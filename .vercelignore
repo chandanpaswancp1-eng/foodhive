@@ -1,0 +1,7 @@
+# Keep local data, snapshots and secrets out of CLI deploys (`vercel deploy`).
+# Git deploys only carry tracked files; this covers uploads from this folder.
+.env*
+shots/
+data/*
+!data/cached_items.json
+!data/official_foodhive_brands.json

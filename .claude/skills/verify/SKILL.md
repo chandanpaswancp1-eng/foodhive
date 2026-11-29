@@ -13,7 +13,8 @@ description: Run and drive the FoodHive dashboard (local server and Vercel deplo
 
 ## Vercel
 - Production: https://foodhive-ops-dashboard.vercel.app. Preview URLs: `vercel ls foodhive-ops-dashboard`. Previews are SSO-protected; call them with `vercel curl /api/... --deployment <url>`.
-- **Previews and production share one Blob store.** Syncing on a preview writes production data.
+- **Previews use the production Neon database** when `DATABASE_URL` is set for Preview in Vercel. Syncing on a preview writes production data; for isolated tests point Preview at a Neon branch (`neon checkout <name> --create`).
+- Locally, `vercel dev --listen 3210 --yes` runs the Vercel functions against `DATABASE_URL` from `.env` (the production branch). `npm run test:store` checks the store itself with its own test rows. `waitUntil` work keeps running after the response ("still running after 30s" is normal for `/api/sync-line-items`).
 - Check `vercel logs foodhive-ops-dashboard.vercel.app --since 15m` after triggering a sync. `Task timed out after 60 seconds` means the sync was killed before `writeMeta`, so `/api/status` `lastSync` does not move.
 - `/api/refresh` returns immediately and syncs in the background (`waitUntil`). Watch `lastSync` on `/api/status` to see it finish.
 

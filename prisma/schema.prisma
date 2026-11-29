@@ -1,0 +1,136 @@
+// FoodHive data in Neon Postgres. Replaces the private Vercel Blob store.
+//
+// `feed` says which stored list a row belongs to, in place of the old file
+// name: "grubcenter" (Motor City: orders.json, order_items.json, items.json)
+// or "urbanpiper" (Jaddaf: up_orders.json, up_order_items.json,
+// up_items.json). Each feed is written whole by its own sync, so a write
+// replaces every row of that feed and never touches the other one.
+//
+// Times are epoch milliseconds, as the app keeps them. Fields a record
+// carries that have no column here are kept in `extra`, so nothing a sync
+// adds later is lost.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Order {
+  feed            String
+  id              String
+  source          String?
+  location        String?
+  brand           String?
+  cuisine         String?
+  channel         String?
+  payment         String?
+  partner         String?
+  status          String?
+  via             String?
+  receivedAt      BigInt?  @map("received_at")
+  acceptedAt      BigInt?  @map("accepted_at")
+  startedAt       BigInt?  @map("started_at")
+  preparedAt      BigInt?  @map("prepared_at")
+  stdAt           BigInt?  @map("std_at")
+  dispatchedAt    BigInt?  @map("dispatched_at")
+  deliveredAt     BigInt?  @map("delivered_at")
+  netSales        Float?   @map("net_sales")
+  receiptTotal    Float?   @map("receipt_total")
+  discount        Float?
+  charges         Float?
+  deliveryCharges Float?   @map("delivery_charges")
+  cancelled       Boolean?
+  postCancelled   Boolean? @map("post_cancelled")
+  reason          String?
+  rating          Float?
+  estPrep         Float?   @map("est_prep")
+  extra           Json?
+  // Position in the stored list, so reads return the order the sync wrote.
+  pos             Int
+
+  @@id([feed, id])
+  @@index([feed, pos])
+  @@index([receivedAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  rowId      BigInt  @id @default(autoincrement()) @map("row_id")
+  feed       String
+  pos        Int
+  orderId    String? @map("order_id")
+  item       String?
+  itemId     String? @map("item_id")
+  modifier   String?
+  modifierId String? @map("modifier_id")
+  type       String?
+  qty        Float?
+  unitPrice  Float?  @map("unit_price")
+  lineTotal  Float?  @map("line_total")
+  discount   Float?
+  brand      String?
+  location   String?
+  channel    String?
+  at         BigInt?
+  extra      Json?
+
+  @@index([feed, pos])
+  @@index([orderId])
+  @@index([at])
+  @@map("order_items")
+}
+
+// 86 (out-of-stock) events: items.json (GrubCENTER snapshot) and
+// up_items.json (Atlas catalogue).
+model ItemEvent {
+  rowId    BigInt  @id @default(autoincrement()) @map("row_id")
+  feed     String
+  pos      Int
+  item     String?
+  brand    String?
+  cuisine  String?
+  location String?
+  type     String?
+  source   String?
+  at       BigInt?
+  extra    Json?
+
+  @@index([feed, pos])
+  @@map("item_events")
+}
+
+// Stored documents that are one object rather than a list of rows, keyed by
+// their old file name: meta.json, li_meta.json, items_meta.json, zoho.json,
+// zoho_meta.json, up_meta.json, up_catalog.json, up_conn.json (Atlas
+// session, never served), up_wh.json, up_wh_pending.json, up_wh_key.json,
+// brand_ratings.json, official_foodhive_brands.json.
+model Document {
+  key       String   @id
+  data      Json
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@map("documents")
+}
+
+// UrbanPiper webhook deliveries waiting to be folded into up_orders. Each
+// delivery is its own row, so deliveries arriving together never overwrite
+// each other (was up_events/<name> blobs).
+model WebhookEvent {
+  name       String   @id
+  data       Json
+  uploadedAt DateTime @default(now()) @map("uploaded_at")
+
+  @@map("webhook_events")
+}
+
+// Cross-instance locks (was create-only blobs under locks/). Inserting an
+// existing name fails, so only one holder at a time.
+model Lock {
+  name       String   @id
+  acquiredAt DateTime @default(now()) @map("acquired_at")
+
+  @@map("locks")
+}

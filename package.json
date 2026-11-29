@@ -4,10 +4,24 @@
   "private": true,
   "description": "FoodHive Operations & Sales Dashboard",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "build": "prisma generate",
+    "postinstall": "prisma generate",
+    "db:migrate": "prisma migrate deploy",
+    "db:copy-from-blob": "node --env-file=.env --env-file-if-exists=.env.local scripts/migrate-blob-to-neon.js",
+    "test:store": "node --env-file=.env scripts/test-store.js"
   },
   "dependencies": {
+    "@neon/config": "^1.14.8",
+    "@neon/env": "^2.1.11",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "@vercel/blob": "^2.8.0",
-    "@vercel/functions": "^3.9.11"
+    "@vercel/functions": "^3.9.11",
+    "dotenv": "17.4.2",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "prisma": "7.10.1"
   }
 }

@@ -1,5 +1,5 @@
 /* Backfill GrubCENTER order line items (Motor City "items sold") into the
- * Vercel Blob store for days the regular syncs never covered. Line items
+ * Neon database (DATABASE_URL, through api/_lib/store.js) for days the regular syncs never covered. Line items
  * take ~20 s per day to pull, far past a Vercel function's limit, so this
  * runs locally:
  *
@@ -19,8 +19,8 @@
  *   by the live syncs meanwhile) are kept.
  * - --local also updates data/order_items.json for the local server.
  * - --local-only pulls from GrubCENTER into data/order_items.backfill.json
- *   without touching the Blob store; --push-local then copies those days
- *   from that file to the Blob store (no GrubCENTER calls). Use this
+ *   without touching the database; --push-local then copies those days
+ *   from that file to the database (no GrubCENTER calls). Use this
  *   to pull first and publish once the windowed /api/order-items is live. */
 const fs = require('fs');
 const path = require('path');
@@ -49,7 +49,7 @@ const day = G.dubaiDateKey;
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const daysBetween = (a, b) => { const out = []; for (let d = a; d <= b; d = addDays(d, 1)) out.push(d); return out; };
 
-// Copy days [from, to] from data/order_items.json into the Blob store,
+// Copy days [from, to] from data/order_items.json into the database,
 // replacing only those days there.
 async function pushLocal() {
   const from = arg('from'), to = arg('to');
