@@ -57,6 +57,10 @@ async function sourceFiles() {
   }));
 }
 
+// The store returns lists day by day (Dubai date, records without a date
+// first), keeping list order within a day: compare in that order.
+const { dubaiDay } = require('../api/_lib/rows');
+const byDay = (spec, arr) => arr.map((r, i) => [dubaiDay(r && r[spec.dayKey]), i, r]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1])).map(x => x[2]);
 const sortKeys = v => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sortKeys(v[k])])) : v);
 
 (async () => {
@@ -82,9 +86,9 @@ const sortKeys = v => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'o
     const data = JSON.parse(await f.read());
     const t0 = Date.now();
     await store.writeRows(store.TABLES[table], feed, data);
-    const back = await store.readRows(store.TABLES[table], feed, null);
+    const back = await store.readRows(store.TABLES[table], feed);
     let ok = true;
-    try { assert.deepStrictEqual(back, data); } catch (_) { ok = false; failed++; }
+    try { assert.deepStrictEqual(back, byDay(store.TABLES[table], data)); } catch (_) { ok = false; failed++; }
     report.push([f.pathname, `${table} (${feed})`, data.length, back ? back.length : 'read failed', ok ? 'match' : 'MISMATCH', `${((Date.now() - t0) / 1000).toFixed(1)} s`]);
   }
 
