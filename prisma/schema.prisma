@@ -6,6 +6,13 @@
 // up_items.json). Each feed is written whole by its own sync, so a write
 // replaces every row of that feed and never touches the other one.
 //
+// Rows are grouped by Dubai day (`day`, YYYY-MM-DD from receivedAt / at; ""
+// when a record has no valid time). feed_days keeps a hash of each day's
+// rows and feed_versions a counter per feed, so a reader fetches only the
+// days that changed since it last looked and a writer rewrites only the
+// days whose rows changed (api/_lib/store.js). This keeps Neon data
+// transfer small: before, every request read whole tables.
+//
 // Times are epoch milliseconds, as the app keeps them. Fields a record
 // carries that have no column here are kept in `extra`, so nothing a sync
 // adds later is lost.
@@ -48,11 +55,12 @@ model Order {
   rating          Float?
   estPrep         Float?   @map("est_prep")
   extra           Json?
-  // Position in the stored list, so reads return the order the sync wrote.
+  day             String   @default("")
+  // Position within the day, so reads return the order the sync wrote.
   pos             Int
 
   @@id([feed, id])
-  @@index([feed, pos])
+  @@index([feed, day, pos])
   @@index([receivedAt])
   @@map("orders")
 }
@@ -60,6 +68,7 @@ model Order {
 model OrderItem {
   rowId      BigInt  @id @default(autoincrement()) @map("row_id")
   feed       String
+  day        String  @default("")
   pos        Int
   orderId    String? @map("order_id")
   item       String?
@@ -77,7 +86,7 @@ model OrderItem {
   at         BigInt?
   extra      Json?
 
-  @@index([feed, pos])
+  @@index([feed, day, pos])
   @@index([orderId])
   @@index([at])
   @@map("order_items")
@@ -88,6 +97,7 @@ model OrderItem {
 model ItemEvent {
   rowId    BigInt  @id @default(autoincrement()) @map("row_id")
   feed     String
+  day      String  @default("")
   pos      Int
   item     String?
   brand    String?
@@ -98,7 +108,7 @@ model ItemEvent {
   at       BigInt?
   extra    Json?
 
-  @@index([feed, pos])
+  @@index([feed, day, pos])
   @@map("item_events")
 }
 
@@ -110,6 +120,9 @@ model ItemEvent {
 model Document {
   key       String   @id
   data      Json
+  // sha1 of the stored JSON. A write with the same hash is skipped, and a
+  // reader holding this hash is told "unchanged" instead of getting data.
+  hash      String?
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
 
   @@map("documents")
@@ -133,4 +146,30 @@ model Lock {
   acquiredAt DateTime @default(now()) @map("acquired_at")
 
   @@map("locks")
+}
+
+// Hash and row count of each day of each list. kind: orders | order_items |
+// item_events.
+model FeedDay {
+  kind      String
+  feed      String
+  day       String
+  hash      String
+  rows      Int
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@id([kind, feed, day])
+  @@map("feed_days")
+}
+
+// Goes up by one each time any day of a feed changes. A reader whose copy
+// has the same version reads nothing else.
+model FeedVersion {
+  kind      String
+  feed      String
+  version   BigInt
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@id([kind, feed])
+  @@map("feed_versions")
 }

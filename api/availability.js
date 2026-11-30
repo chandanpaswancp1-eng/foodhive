@@ -1,6 +1,6 @@
 const { waitUntil } = require('@vercel/functions');
 const { configured, readItems, syncItems, readItemsMeta } = require('./_lib/grubcenter');
-const { readUpItems } = require('./_lib/store');
+const { readUpItems, storeStatus } = require('./_lib/store');
 
 const ITEMS_SYNC_INTERVAL_MS = 10 * 60 * 1000;
 // Only one refresh per warm instance at a time.
@@ -15,7 +15,8 @@ module.exports = async (req, res) => {
   // Atlas (from catalogue captures, see api/up-import.js).
   const [gcItems, meta, upItems] = await Promise.all([readItems(), readItemsMeta(), readUpItems().catch(() => [])]);
   const items = (gcItems || []).concat(upItems || []);
-  if (configured() && !running && Date.now() - (meta.lastSync || 0) > ITEMS_SYNC_INTERVAL_MS) {
+  // No refresh while the database is unreachable: it could not be saved.
+  if (configured() && storeStatus().ok && !running && Date.now() - (meta.lastSync || 0) > ITEMS_SYNC_INTERVAL_MS) {
     running = syncItems().catch(e => console.warn('[items] sync failed:', e.message)).finally(() => { running = null; });
     waitUntil(running);
   }

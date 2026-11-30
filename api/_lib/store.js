@@ -4,63 +4,272 @@
  * did not change. The local server (server.js) keeps its data/ files.
  *
  * Lists (orders, line items, 86 events) are rows in typed tables, one
- * `feed` per old file (grubcenter | urbanpiper). A write replaces that
- * feed's rows in one transaction, so a reader never sees half a write.
+ * `feed` per old file (grubcenter | urbanpiper), grouped by Dubai day.
  * Single objects (meta, Zoho, catalogue, session...) are `documents` rows
- * keyed by their old file name. */
-const { Prisma } = require('@prisma/client');
+ * keyed by their old file name.
+ *
+ * Neon bills data sent out of the database, so nothing is read twice:
+ * - A list read asks for the feed's version (a few bytes). If this instance
+ *   already holds that version it reads nothing more. Otherwise it reads
+ *   the day hashes and fetches only days whose hash changed, from Vercel's
+ *   Runtime Cache (shared by instances, keyed by hash) or else Postgres.
+ * - A list write compares day hashes and rewrites only the days that
+ *   changed; a write that changes nothing writes nothing.
+ * - A document read sends the hash and time this instance holds; Postgres
+ *   answers "unchanged" without the data. A write with the same hash is
+ *   skipped.
+ * A write is one transaction (lists: under a per-feed advisory lock), so a
+ * reader never sees half of it.
+ *
+ * Saved copy: when Postgres cannot be reached (it refused every connection
+ * on 30 Nov 2026 when the Free plan's transfer ran out), reads serve the
+ * newest copy there is: what this instance already holds, or else the
+ * private Vercel Blob store, which keeps each list and document under its
+ * old file name. After a successful write the store refreshes that copy in
+ * the background, at most once an hour per file. An instance that served a
+ * copy refuses writes for FALLBACK_HOLD_MS, so a sync never merges an old
+ * copy with new orders and saves it over newer data. With no copy either,
+ * the read throws: a sync that read [] and wrote back would delete history. */
+const crypto = require('crypto');
 const { db } = require('./db');
-const { TABLES, toRow, fromRow, insertSql, selectSql } = require('./rows');
+const { TABLES, fromRow, insertSql, selectSql, groupByDay } = require('./rows');
 
 const CHUNK = 5000;
+const MIRROR_EVERY_MS = 60 * 60 * 1000;
+const FALLBACK_HOLD_MS = 5 * 60 * 1000;
 const TX = { maxWait: 20000, timeout: 55000 };
+const clone = v => (v === undefined ? v : structuredClone(v));
+const sha1 = str => crypto.createHash('sha1').update(str).digest('hex');
 
-async function readRows(spec, feed, fallback) {
-  try {
-    const rows = await db().$queryRawUnsafe(selectSql(spec), feed);
-    return rows.map(r => fromRow(spec, r));
-  } catch (e) {
-    console.error(`[store] read ${spec.table}/${feed}:`, e.message);
-    return fallback;
+// Vercel Runtime Cache: shared across instances in a region. Entries are
+// keyed by content hash, so they never go stale. Off the platform it is
+// skipped (each local run reads Postgres).
+let runtimeCache;
+function rc() {
+  if (runtimeCache !== undefined) return runtimeCache;
+  runtimeCache = null;
+  if (process.env.VERCEL) {
+    try { runtimeCache = require('@vercel/functions').getCache({ namespace: 'fh-store-v1' }); } catch (_) { runtimeCache = null; }
   }
+  return runtimeCache;
+}
+const RC_TTL = 30 * 24 * 3600;
+async function rcGet(key) { const c = rc(); if (!c) return null; try { return await c.get(key); } catch (_) { return null; } }
+async function rcSet(key, value) { const c = rc(); if (!c) return; try { await c.set(key, value, { ttl: RC_TTL, name: '' }); } catch (_) { /* cache only */ } }
+const dayCacheKey = (spec, feed, day, hash) => `${spec.kind}:${feed}:${day || '-'}:${hash}`;
+
+// ---- Saved copy in Vercel Blob -------------------------------------------
+const LIST_FILES = {
+  'orders:grubcenter': 'orders.json', 'orders:urbanpiper': 'up_orders.json',
+  'order_items:grubcenter': 'order_items.json', 'order_items:urbanpiper': 'up_order_items.json',
+  'item_events:grubcenter': 'items.json', 'item_events:urbanpiper': 'up_items.json'
+};
+const blobOn = () => !!(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
+let fallback = null; // { since, last, error, copies: { file: savedAt } }
+
+function noteFallback(file, e, savedAt) {
+  const now = Date.now();
+  if (!fallback) { fallback = { since: now, last: now, error: e.message, copies: {} }; console.error('[store] database unreachable, serving saved copies:', e.message); }
+  fallback.last = now;
+  fallback.error = e.message;
+  fallback.copies[file] = savedAt || null;
+}
+function assertWritable() {
+  if (fallback && Date.now() - fallback.last < FALLBACK_HOLD_MS) {
+    throw new Error('Database unreachable: the dashboard is showing a saved copy, so nothing is saved until the database is back');
+  }
+}
+function noteHealthy() { if (fallback && Date.now() - fallback.last >= FALLBACK_HOLD_MS) fallback = null; }
+
+async function readCopy(file) {
+  if (!blobOn()) return null;
+  const { get } = require('@vercel/blob');
+  const r = await get(file, { access: 'private', useCache: false });
+  if (!r || !r.stream) return null;
+  const chunks = [];
+  for await (const c of r.stream) chunks.push(Buffer.from(c));
+  return { data: JSON.parse(Buffer.concat(chunks).toString('utf8')), savedAt: r.blob && r.blob.uploadedAt ? +new Date(r.blob.uploadedAt) : null };
+}
+
+const mirrored = new Map(); // file -> time this instance last refreshed it
+function mirror(file, data) {
+  if (!blobOn() || Date.now() - (mirrored.get(file) || 0) < MIRROR_EVERY_MS) return;
+  mirrored.set(file, Date.now());
+  const json = JSON.stringify(data === undefined ? null : data);
+  const job = require('@vercel/blob').put(file, json, { access: 'private', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json', cacheControlMaxAge: 0 })
+    .catch(e => { mirrored.delete(file); console.error('[store] saved copy of ' + file + ' not refreshed:', e.message); });
+  try { require('@vercel/functions').waitUntil(job); } catch (_) { /* not on Vercel: runs on its own */ }
+}
+
+function storeStatus() {
+  return fallback && Date.now() - fallback.last < FALLBACK_HOLD_MS
+    ? { ok: false, since: fallback.since, error: fallback.error, copies: { ...fallback.copies } }
+    : { ok: true };
+}
+
+// Per instance: kind:feed -> { version, days: Map(day -> { hash, recs }) }.
+const lists = new Map();
+const assemble = days => [...days.keys()].sort().flatMap(d => days.get(d).recs);
+
+async function readRows(spec, feed) {
+  const id = `${spec.kind}:${feed}`;
+  try {
+    const out = await readRowsDb(spec, feed);
+    noteHealthy();
+    return out;
+  } catch (e) {
+    const file = LIST_FILES[id];
+    const held = lists.get(id);
+    if (held) { noteFallback(file, e, held.at || null); return clone(assemble(held.days)); }
+    const copy = file ? await readCopy(file).catch(() => null) : null;
+    if (copy && Array.isArray(copy.data)) { noteFallback(file, e, copy.savedAt); return copy.data; }
+    throw e;
+  }
+}
+
+async function readRowsDb(spec, feed) {
+  const id = `${spec.kind}:${feed}`;
+  const held = lists.get(id);
+  const [ver] = await db().$queryRawUnsafe('SELECT "version"::float8 AS v FROM "feed_versions" WHERE "kind" = $1 AND "feed" = $2', spec.kind, feed);
+  if (!ver) {
+    // Feed not written since the day grouping was added: read it whole.
+    const rows = await db().$queryRawUnsafe(selectSql(spec), feed);
+    lists.delete(id);
+    return rows.map(r => fromRow(spec, r));
+  }
+  if (held && held.version === ver.v) { held.at = Date.now(); return clone(assemble(held.days)); }
+
+  // Hashes and changed days from one snapshot, so they agree.
+  const { version, hashes, fetched } = await db().$transaction(async tx => {
+    const [v] = await tx.$queryRawUnsafe('SELECT "version"::float8 AS v FROM "feed_versions" WHERE "kind" = $1 AND "feed" = $2', spec.kind, feed);
+    const hs = await tx.$queryRawUnsafe('SELECT "day", "hash" FROM "feed_days" WHERE "kind" = $1 AND "feed" = $2', spec.kind, feed);
+    const want = hs.filter(h => !(held && held.days.has(h.day) && held.days.get(h.day).hash === h.hash));
+    const fromCache = await Promise.all(want.map(h => rcGet(dayCacheKey(spec, feed, h.day, h.hash))));
+    const missing = want.filter((h, i) => !Array.isArray(fromCache[i]));
+    const rows = missing.length ? await tx.$queryRawUnsafe(selectSql(spec, true), feed, missing.map(h => h.day)) : [];
+    const got = new Map();
+    want.forEach((h, i) => { if (Array.isArray(fromCache[i])) got.set(h.day, fromCache[i]); });
+    for (const h of missing) got.set(h.day, []);
+    for (const r of rows) got.get(r.day).push(fromRow(spec, r));
+    return { version: v ? v.v : ver.v, hashes: hs, fetched: { got, missing } };
+  }, { ...TX, isolationLevel: 'RepeatableRead' });
+
+  const days = new Map();
+  for (const h of hashes) {
+    const recs = fetched.got.has(h.day) ? fetched.got.get(h.day) : held.days.get(h.day).recs;
+    days.set(h.day, { hash: h.hash, recs });
+  }
+  lists.set(id, { version, days, at: Date.now() });
+  await Promise.all(fetched.missing.map(h => rcSet(dayCacheKey(spec, feed, h.day, h.hash), days.get(h.day).recs)));
+  return clone(assemble(days));
 }
 
 async function writeRows(spec, feed, arr) {
-  const rows = (arr || []).map((r, i) => toRow(spec, r, i));
+  assertWritable();
+  const id = `${spec.kind}:${feed}`;
+  const groups = groupByDay(spec, arr);
   const sql = insertSql(spec);
-  await db().$transaction(async tx => {
-    await tx.$executeRawUnsafe(`DELETE FROM "${spec.table}" WHERE "feed" = $1`, feed);
-    for (let i = 0; i < rows.length; i += CHUNK) {
-      await tx.$executeRawUnsafe(sql, feed, JSON.stringify(rows.slice(i, i + CHUNK)));
+  const result = await db().$transaction(async tx => {
+    await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', 'fh:' + id);
+    const hs = await tx.$queryRawUnsafe('SELECT "day", "hash" FROM "feed_days" WHERE "kind" = $1 AND "feed" = $2', spec.kind, feed);
+    const [ver] = await tx.$queryRawUnsafe('SELECT "version"::float8 AS v FROM "feed_versions" WHERE "kind" = $1 AND "feed" = $2', spec.kind, feed);
+    // Rows written before day grouping (or by an older deployment) have no
+    // day hashes: rewrite the whole feed once.
+    const [{ n: ungrouped }] = await tx.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "${spec.table}" WHERE "feed" = $1 AND "day" = ''`, feed);
+    const blankKnown = hs.find(h => h.day === '');
+    const legacy = !ver || (ungrouped > 0 && (!blankKnown || ungrouped !== (groups.get('') || { rows: [] }).rows.length));
+    const dbHash = new Map(hs.map(h => [h.day, h.hash]));
+    const changed = [...groups.keys()].filter(d => legacy || dbHash.get(d) !== groups.get(d).hash);
+    const removed = hs.map(h => h.day).filter(d => !groups.has(d));
+    if (!legacy && !changed.length && !removed.length) return { version: ver.v, wrote: 0 };
+
+    if (legacy) await tx.$executeRawUnsafe(`DELETE FROM "${spec.table}" WHERE "feed" = $1`, feed);
+    else await tx.$executeRawUnsafe(`DELETE FROM "${spec.table}" WHERE "feed" = $1 AND "day" = ANY($2::text[])`, feed, changed.concat(removed));
+    const rows = changed.flatMap(d => groups.get(d).rows);
+    for (let i = 0; i < rows.length; i += CHUNK) await tx.$executeRawUnsafe(sql, feed, JSON.stringify(rows.slice(i, i + CHUNK)));
+
+    if (legacy) await tx.$executeRawUnsafe('DELETE FROM "feed_days" WHERE "kind" = $1 AND "feed" = $2', spec.kind, feed);
+    else if (removed.length) await tx.$executeRawUnsafe('DELETE FROM "feed_days" WHERE "kind" = $1 AND "feed" = $2 AND "day" = ANY($3::text[])', spec.kind, feed, removed);
+    if (changed.length) {
+      await tx.$executeRawUnsafe(
+        'INSERT INTO "feed_days" ("kind", "feed", "day", "hash", "rows", "updated_at") ' +
+        'SELECT $1, $2, r."day", r."hash", r."rows", now() FROM jsonb_to_recordset($3::jsonb) AS r("day" text, "hash" text, "rows" integer) ' +
+        'ON CONFLICT ("kind", "feed", "day") DO UPDATE SET "hash" = EXCLUDED."hash", "rows" = EXCLUDED."rows", "updated_at" = now()',
+        spec.kind, feed, JSON.stringify(changed.map(d => ({ day: d, hash: groups.get(d).hash, rows: groups.get(d).rows.length }))));
     }
+    const [nv] = await tx.$queryRawUnsafe(
+      'INSERT INTO "feed_versions" ("kind", "feed", "version", "updated_at") VALUES ($1, $2, 1, now()) ' +
+      'ON CONFLICT ("kind", "feed") DO UPDATE SET "version" = "feed_versions"."version" + 1, "updated_at" = now() RETURNING "version"::float8 AS v',
+      spec.kind, feed);
+    return { version: nv.v, wrote: rows.length, changed };
   }, TX);
+
+  // The feed now holds exactly what was written: keep it, so the next read
+  // costs one small query.
+  const days = new Map();
+  for (const [d, g] of groups) days.set(d, { hash: g.hash, recs: clone(g.recs) });
+  lists.set(id, { version: result.version, days, at: Date.now() });
+  if (LIST_FILES[id]) mirror(LIST_FILES[id], arr);
+  if (result.changed) await Promise.all(result.changed.map(d => rcSet(dayCacheKey(spec, feed, d, groups.get(d).hash), days.get(d).recs)));
+  return result;
 }
 
 // Documents: same contract as the old readBlobJson/writeBlobJson. A missing
-// document, or a failed read, gives the fallback; null is stored as JSON null.
-async function readDoc(key, fallback) {
+// document gives the fallback; null is stored as JSON null.
+const docs = new Map(); // key -> { hash, at, data }
+async function readDoc(key, fallbackValue) {
   try {
-    const row = await db().document.findUnique({ where: { key }, select: { data: true } });
-    return row ? row.data : fallback;
+    const out = await readDocDb(key, fallbackValue);
+    noteHealthy();
+    return out;
   } catch (e) {
-    console.error(`[store] read document ${key}:`, e.message);
-    return fallback;
+    const held = docs.get(key);
+    if (held) { noteFallback(key, e, held.seen || null); return clone(held.data); }
+    const copy = await readCopy(key).catch(() => null);
+    if (copy) { noteFallback(key, e, copy.savedAt); return copy.data; }
+    if (blobOn()) { noteFallback(key, e, null); return fallbackValue; }
+    throw e;
   }
 }
 
+async function readDocDb(key, fallbackValue) {
+  const held = docs.get(key);
+  const [row] = await db().$queryRawUnsafe(
+    'SELECT "hash", "updated_at" AS at, ("hash" IS NOT DISTINCT FROM $2 AND "updated_at" = $3::timestamp) AS same, ' +
+    'CASE WHEN "hash" IS NOT DISTINCT FROM $2 AND "updated_at" = $3::timestamp THEN NULL ELSE "data" END AS data ' +
+    'FROM "documents" WHERE "key" = $1',
+    key, held ? held.hash : '\u0001none', held ? held.at : '1970-01-01T00:00:00.000');
+  if (!row) { docs.delete(key); return fallbackValue; }
+  if (row.same && held) { held.seen = Date.now(); return clone(held.data); }
+  const at = row.at instanceof Date ? row.at.toISOString().replace('Z', '') : String(row.at);
+  docs.set(key, { hash: row.hash, at, data: row.data, seen: Date.now() });
+  return clone(row.data);
+}
+
 async function writeDoc(key, data) {
-  const value = data === null || data === undefined ? Prisma.JsonNull : JSON.parse(JSON.stringify(data));
-  await db().document.upsert({ where: { key }, create: { key, data: value }, update: { data: value } });
+  assertWritable();
+  const json = JSON.stringify(data === undefined ? null : data);
+  const hash = sha1(json);
+  const [row] = await db().$queryRawUnsafe(
+    'INSERT INTO "documents" ("key", "data", "hash", "updated_at") VALUES ($1, $2::jsonb, $3, now()) ' +
+    'ON CONFLICT ("key") DO UPDATE SET "data" = EXCLUDED."data", "hash" = EXCLUDED."hash", "updated_at" = now() ' +
+    'WHERE "documents"."hash" IS DISTINCT FROM EXCLUDED."hash" RETURNING "updated_at" AS at',
+    key, json, hash);
+  if (row) {
+    const at = row.at instanceof Date ? row.at.toISOString().replace('Z', '') : String(row.at);
+    docs.set(key, { hash, at, data: JSON.parse(json), seen: Date.now() });
+    mirror(key, data);
+  }
 }
 
 const GC = 'grubcenter';
 const UP = 'urbanpiper';
 
-const readOrders = () => readRows(TABLES.orders, GC, []);
+const readOrders = () => readRows(TABLES.orders, GC);
 const writeOrders = arr => writeRows(TABLES.orders, GC, arr);
-const readItems = () => readRows(TABLES.itemEvents, GC, []);
+const readItems = () => readRows(TABLES.itemEvents, GC);
 const writeItems = arr => writeRows(TABLES.itemEvents, GC, arr);
-const readOrderItems = () => readRows(TABLES.orderItems, GC, []);
+const readOrderItems = () => readRows(TABLES.orderItems, GC);
 const writeOrderItems = arr => writeRows(TABLES.orderItems, GC, arr);
 const readMeta = () => readDoc('meta.json', { lastSync: 0, session: null, liveOpsCount: 0, liveCancelCount: 0 });
 const writeMeta = meta => writeDoc('meta.json', meta);
@@ -71,13 +280,13 @@ const writeZohoMeta = meta => writeDoc('zoho_meta.json', meta);
 
 // UrbanPiper (Jaddaf) data is its own feed so its webhook writer never races
 // the GrubCENTER sync. Readers merge at read time.
-const readUpOrders = () => readRows(TABLES.orders, UP, []);
+const readUpOrders = () => readRows(TABLES.orders, UP);
 const writeUpOrders = arr => writeRows(TABLES.orders, UP, arr);
-const readUpOrderItems = () => readRows(TABLES.orderItems, UP, []);
+const readUpOrderItems = () => readRows(TABLES.orderItems, UP);
 const writeUpOrderItems = arr => writeRows(TABLES.orderItems, UP, arr);
 const readUpCatalog = () => readDoc('up_catalog.json', null);
 const writeUpCatalog = doc => writeDoc('up_catalog.json', doc);
-const readUpItems = () => readRows(TABLES.itemEvents, UP, []);
+const readUpItems = () => readRows(TABLES.itemEvents, UP);
 const writeUpItems = arr => writeRows(TABLES.itemEvents, UP, arr);
 // Atlas session handed over by the bookmarklet. Private; never served.
 const readUpConn = () => readDoc('up_conn.json', null);
@@ -159,5 +368,7 @@ module.exports = {
   putUpEvent, listUpEvents, readUpEvent, delUpEvents, readUpWh, writeUpWh, readUpWhPending, writeUpWhPending,
   readUpWhKey, writeUpWhKey, withLock, withBlobLock: withLock,
   // Tables and feeds, for scripts/migrate-blob-to-neon.js.
-  writeRows, readRows, TABLES, FEEDS: { GC, UP }
+  writeRows, readRows, TABLES, FEEDS: { GC, UP },
+  // Database health for /api/sources.
+  storeStatus
 };
