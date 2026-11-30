@@ -24,7 +24,8 @@
     { id: 'upOrders', name: 'UrbanPiper orders', kitchen: 'Jaddaf', staleAfter: DAY, what: 'Orders by UrbanPiper webhook, cross-checked with Atlas', atlas: true },
     { id: 'upCatalog', name: 'UrbanPiper catalogue', kitchen: 'Jaddaf', staleAfter: 7 * DAY, what: 'Items, prices, switched-off (86) items', atlas: true },
     { id: 'aggRatings', name: 'Aggregator ratings', kitchen: 'Group', staleAfter: 7 * DAY, what: 'Brand store ratings captured from partner portals' },
-    { id: 'zoho', name: 'Zoho Books', kitchen: 'Group', staleAfter: 30 * MIN, what: 'Accounting: income, expenses, bills, invoices' }
+    { id: 'zoho', name: 'Zoho Books', kitchen: 'Group', staleAfter: 30 * MIN, what: 'Accounting: income, expenses, bills, invoices' },
+    { id: 'database', name: 'Database (Neon)', kitchen: 'Group', staleAfter: 0, what: 'Stores every source. While it is unreachable the dashboard shows a saved copy and nothing new is saved' }
   ];
 
   function describeSources(facts, now = Date.now()) {

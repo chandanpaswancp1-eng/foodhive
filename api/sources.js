@@ -1,11 +1,25 @@
 const { configured, readMeta, readItemsMeta } = require('./_lib/grubcenter');
-const { readUpMeta, readUpOrders, readUpConn, readZoho, readBrandRatings } = require('./_lib/store');
+const { readUpMeta, readUpOrders, readUpConn, readZoho, readBrandRatings, storeStatus } = require('./_lib/store');
 const { upFacts } = require('./_lib/atlas-sync');
 const FHRatings = require('../public/ratings.js');
 const { describeSources, summarize } = require('../public/sources.js');
 
 // Health of every data source behind the dashboard, for the Data Sources
 // page and the sidebar status pill. Reads small metadata files only.
+// Neon itself. storeStatus() reflects the reads this request just made.
+function databaseFacts(st) {
+  if (!process.env.DATABASE_URL) return { configured: false };
+  if (st.ok) return { configured: true, lastSync: Date.now() };
+  const dubai = ms => new Date(ms).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  // The orders copy dates what the dashboard shows; small files that rarely
+  // change (ratings, catalogue) keep older save times.
+  const at = st.copies['orders.json'] || Math.max(0, ...Object.values(st.copies).filter(Boolean));
+  const copy = at ? `showing orders saved ${dubai(at)}` : 'showing what this server last held';
+  const m = /Message: `([^`]+)`/.exec(st.error);
+  const why = (m ? m[1] : st.error.split('\n').map(x => x.trim()).filter(Boolean).pop() || 'connection failed').slice(0, 160);
+  return { configured: true, lastSync: st.since, error: `Unreachable since ${dubai(st.since)}: ${why} The dashboard is ${copy}; nothing new is saved until it is back.` };
+}
+
 function ratingsFacts(doc) {
   if (doc && doc.__error) return { configured: true, error: doc.__error };
   return { configured: true, lastSync: FHRatings.lastCapture(doc), records: doc ? FHRatings.cellCount(doc) : null, note: doc ? null : 'No ratings imported yet' };
@@ -22,7 +36,8 @@ module.exports = async (req, res) => {
     items86: { configured: configured(), lastSync: itemsMeta.lastSync, records: itemsMeta.events, error: itemsMeta.__error },
     ...upFacts(upMeta, Array.isArray(upOrders) ? upOrders.length : null, upConn && !upConn.__error ? upConn : null),
     aggRatings: ratingsFacts(ratings),
-    zoho: { configured: zohoConfigured, lastSync: zoho && zoho.lastSync, error: zoho && zoho.__error }
+    zoho: { configured: zohoConfigured, lastSync: zoho && zoho.lastSync, error: zoho && zoho.__error },
+    database: databaseFacts(storeStatus())
   };
   const sources = describeSources(facts);
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');

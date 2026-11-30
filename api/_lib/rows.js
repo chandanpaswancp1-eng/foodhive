@@ -7,13 +7,15 @@
  * with no column, values of an unexpected type, an `opt` key holding null,
  * and the names of always-present keys a record lacks (`__absent`). */
 
+const crypto = require('crypto');
+
 const T = { text: 'text', ms: 'bigint', num: 'double precision', bool: 'boolean' };
 
 const c = (key, col, type, opt = false) => ({ key, col, type, opt });
 
 const TABLES = {
   orders: {
-    table: 'orders',
+    table: 'orders', kind: 'orders', dayKey: 'receivedAt',
     cols: [
       c('id', 'id', 'text'),
       c('receivedAt', 'received_at', 'ms'), c('acceptedAt', 'accepted_at', 'ms'),
@@ -30,7 +32,7 @@ const TABLES = {
     ]
   },
   orderItems: {
-    table: 'order_items',
+    table: 'order_items', kind: 'order_items', dayKey: 'at',
     cols: [
       c('orderId', 'order_id', 'text'), c('item', 'item', 'text'), c('itemId', 'item_id', 'text'),
       c('modifier', 'modifier', 'text'), c('modifierId', 'modifier_id', 'text'), c('type', 'type', 'text'),
@@ -40,7 +42,7 @@ const TABLES = {
     ]
   },
   itemEvents: {
-    table: 'item_events',
+    table: 'item_events', kind: 'item_events', dayKey: 'at',
     cols: [
       c('item', 'item', 'text'), c('brand', 'brand', 'text'), c('cuisine', 'cuisine', 'text'),
       c('location', 'location', 'text'), c('type', 'type', 'text'), c('source', 'source', 'text'),
@@ -92,19 +94,47 @@ function fromRow(spec, row) {
   return rec;
 }
 
+// Dubai calendar day (UTC+4, no daylight saving) of an epoch-ms time, or ""
+// when there is no valid time. Same key as dubaiDateKey in grubcenter.js.
+function dubaiDay(ms) {
+  if (!Number.isFinite(ms)) return '';
+  const d = new Date(ms + 4 * 3600 * 1000);
+  return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+}
+
+// Records -> Map(day -> { rows, hash }), days in first-seen order, rows in
+// list order with pos = position within the day. The hash covers the rows
+// exactly as stored, so equal hashes mean equal rows.
+function groupByDay(spec, arr) {
+  const days = new Map();
+  for (const rec of arr || []) {
+    const day = dubaiDay(rec && rec[spec.dayKey]);
+    if (!days.has(day)) days.set(day, { recs: [], rows: [] });
+    const g = days.get(day);
+    const row = toRow(spec, rec, g.rows.length);
+    row.day = day;
+    g.recs.push(rec);
+    g.rows.push(row);
+  }
+  for (const g of days.values()) g.hash = crypto.createHash('sha1').update(JSON.stringify(g.rows)).digest('hex');
+  return days;
+}
+
 // INSERT ... SELECT FROM jsonb_to_recordset($2): one statement per chunk
 // instead of one per row. $1 is the feed.
 function insertSql(spec) {
-  const cols = spec.cols.map(x => x.col).concat(['pos', 'extra']);
-  const defs = spec.cols.map(x => `"${x.col}" ${T[x.type]}`).concat(['"pos" integer', '"extra" jsonb']);
+  const cols = spec.cols.map(x => x.col).concat(['day', 'pos', 'extra']);
+  const defs = spec.cols.map(x => `"${x.col}" ${T[x.type]}`).concat(['"day" text', '"pos" integer', '"extra" jsonb']);
   return `INSERT INTO "${spec.table}" ("feed", ${cols.map(x => `"${x}"`).join(', ')}) ` +
     `SELECT $1, ${cols.map(x => `r."${x}"`).join(', ')} FROM jsonb_to_recordset($2::jsonb) AS r(${defs.join(', ')})`;
 }
 
 // SELECT that returns bigint columns as JS numbers (epoch ms fit exactly).
-function selectSql(spec) {
-  const cols = spec.cols.map(x => (x.type === 'ms' ? `"${x.col}"::float8 AS "${x.col}"` : `"${x.col}"`)).concat(['"extra"']);
-  return `SELECT ${cols.join(', ')} FROM "${spec.table}" WHERE "feed" = $1 ORDER BY "pos"`;
+// With days, only those days ($2 text[]); without, the whole feed.
+function selectSql(spec, byDays = false) {
+  const cols = spec.cols.map(x => (x.type === 'ms' ? `"${x.col}"::float8 AS "${x.col}"` : `"${x.col}"`)).concat(['"extra"', '"day"']);
+  return `SELECT ${cols.join(', ')} FROM "${spec.table}" WHERE "feed" = $1` +
+    (byDays ? ' AND "day" = ANY($2::text[])' : '') + ' ORDER BY "day", "pos"';
 }
 
-module.exports = { TABLES, toRow, fromRow, insertSql, selectSql };
+module.exports = { TABLES, toRow, fromRow, insertSql, selectSql, groupByDay, dubaiDay };

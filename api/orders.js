@@ -1,6 +1,6 @@
 const { waitUntil } = require('@vercel/functions');
 const { configured, syncOnce, readMeta, dubaiDateKey } = require('./_lib/grubcenter');
-const { readAllOrders, readUpMeta, readUpConn } = require('./_lib/store');
+const { readAllOrders, readUpMeta, readUpConn, storeStatus } = require('./_lib/store');
 const { syncAtlasOnce, connectionState } = require('./_lib/atlas-sync');
 const upIo = require('./_lib/up-blob-io');
 const { foldOnce } = require('./_lib/up-webhooks');
@@ -34,7 +34,10 @@ module.exports = async (req, res) => {
   // Order line items are not synced here: they run in api/order-items.js,
   // in their own invocation, so a slow item pull can never stop new orders
   // being saved (it did on 20 Nov 2026: syncs timed out at 60 s).
-  const stale = configured() && Date.now() - (meta.lastSync || 0) > SYNC_INTERVAL_MS;
+  // While the database is unreachable the response is a saved copy and a
+  // sync could not be saved, so none is started (storeStatus in _lib/store).
+  const dbOk = storeStatus().ok;
+  const stale = dbOk && configured() && Date.now() - (meta.lastSync || 0) > SYNC_INTERVAL_MS;
   if (stale) {
     const bgTo = to || dubaiDateKey(Date.now());
     const earliest = dubaiDateKey(Date.now() - 2 * 864e5);
@@ -46,10 +49,10 @@ module.exports = async (req, res) => {
   }
   // Jaddaf (Atlas) on the same 10-minute rhythm while a connection is live.
   // Orders only; the catalogue is refreshed by Sync Now and the cron.
-  const upStale = connectionState(upConn).connected && Date.now() - ((upMeta && upMeta.lastCaptureAt) || 0) > SYNC_INTERVAL_MS;
+  const upStale = dbOk && connectionState(upConn).connected && Date.now() - ((upMeta && upMeta.lastCaptureAt) || 0) > SYNC_INTERVAL_MS;
   // Webhook deliveries are folded as they arrive (api/up-webhook.js); this
   // catches any fold that did not run. Then the Atlas sync, if due.
-  const whDue = whPending && whPending.at > ((upMeta && upMeta.lastFoldAt) || 0);
+  const whDue = dbOk && whPending && whPending.at > ((upMeta && upMeta.lastFoldAt) || 0);
   if (whDue || upStale) waitUntil((async () => {
     if (whDue) await foldOnce(upIo);
     if (upStale) await syncAtlasOnce(upIo, { catalog: false }).catch(() => {});
@@ -66,6 +69,8 @@ module.exports = async (req, res) => {
     // The response still carries the pre-sync cache; the client uses this
     // flag to poll /api/status and re-fetch automatically once the
     // background sync finishes, instead of requiring a second manual reload.
-    stale
+    stale,
+    // false while serving a saved copy because the database is unreachable
+    dbOk
   });
 };
