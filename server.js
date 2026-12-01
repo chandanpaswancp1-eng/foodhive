@@ -14,6 +14,7 @@ const { URL } = require('url');
 const N = require('./public/normalize.js');
 const FHSources = require('./public/sources.js');
 const FHRatings = require('./public/ratings.js');
+const FHOpsReview = require('./public/ops-review.js');
 const { importCapture: importAtlasCapture } = require('./api/up-import.js');
 const { handleWebhook: handleUpWebhook } = require('./api/up-webhook.js');
 const UpWebhooks = require('./api/_lib/up-webhooks');
@@ -411,6 +412,11 @@ function preloadData() {
   const ratingsFile = path.join(__dirname, 'data', 'brand_ratings.json');
   if (fs.existsSync(ratingsFile)) {
     try { STORE.brandRatings = JSON.parse(fs.readFileSync(ratingsFile, 'utf8')); } catch (_) {}
+  }
+
+  const opsReviewFile = path.join(__dirname, 'data', 'ops_review.json');
+  if (fs.existsSync(opsReviewFile)) {
+    try { STORE.opsReview = JSON.parse(fs.readFileSync(opsReviewFile, 'utf8')); } catch (_) {}
   }
 
   const zohoFile = path.join(__dirname, 'data', 'zoho_cache.json');
@@ -1113,6 +1119,18 @@ http.createServer(async (req, res) => {
       STORE.brandRatings = FHRatings.merge(STORE.brandRatings, body);
       fs.writeFileSync(path.join(__dirname, 'data', 'brand_ratings.json'), JSON.stringify(STORE.brandRatings));
       return sendGzip(req, res, 200, { ok: true, doc: STORE.brandRatings });
+    }
+
+    if (u.pathname === '/api/ops-review') {
+      if (req.method === 'GET') return sendGzip(req, res, 200, STORE.opsReview || FHOpsReview.empty());
+      if (req.method !== 'POST') return sendGzip(req, res, 405, { ok: false, error: 'Method not allowed' });
+      let body;
+      try { body = JSON.parse(await readRequestBody(req) || '{}'); } catch (_) { return sendGzip(req, res, 400, { ok: false, error: 'Body is not valid JSON' }); }
+      const err = FHOpsReview.validate(body);
+      if (err) return sendGzip(req, res, 400, { ok: false, error: err });
+      STORE.opsReview = FHOpsReview.merge(STORE.opsReview, body);
+      fs.writeFileSync(path.join(__dirname, 'data', 'ops_review.json'), JSON.stringify(STORE.opsReview));
+      return sendGzip(req, res, 200, { ok: true, doc: STORE.opsReview });
     }
 
     if (u.pathname === '/api/up-connect') {
