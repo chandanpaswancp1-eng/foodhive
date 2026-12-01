@@ -5461,11 +5461,29 @@ function deckPresentGo(deck, idx) {
   deck.style.setProperty('--prog', `${((idx + 1) / Math.max(1, wraps.length)) * 100}%`);
   if (deck.classList.contains('ex-present') && wraps[idx] && !reduceMotion()) deckPlay(wraps[idx]);
 }
-// Before printing: every slide in its final state.
+// Before printing: every slide in its final state, and each chart swapped for
+// a picture of itself. Printing changes the page's pixel ratio, so Chart.js
+// resizes its canvases, which clears them, and redraws on the next frame,
+// after the print is taken: the charts came out blank.
 function deckFinish(deck) {
   $$('.ex-wrap', deck).forEach(w => w.classList.add('in', 'still'));
   $$('[data-counted]', deck).forEach(el => { el.dataset.counted = ''; });
+  deckUnsnap(deck);
+  $$('canvas', deck).forEach(c => {
+    const ch = Chart.getChart(c); if (!ch || !c.width || !c.height) return;
+    let src; try { src = ch.toBase64Image('image/png', 1); } catch (_) { return; }
+    const img = document.createElement('img');
+    img.className = 'deck-snap'; img.alt = ''; img.src = src;
+    c.after(img); c.classList.add('deck-snapped');
+  });
 }
+function deckUnsnap(deck) {
+  $$('.deck-snap', deck).forEach(i => i.remove());
+  $$('.deck-snapped', deck).forEach(c => c.classList.remove('deck-snapped'));
+}
+// Cmd/Ctrl+P on a deck page prints the same pictures.
+window.addEventListener('beforeprint', () => { const d = S.page === 'exec' ? $('#exDeck') : S.page === 'weekly' ? $('#wkDeck') : null; if (d && !$('.deck-snap', d)) deckFinish(d); });
+window.addEventListener('afterprint', () => ['#exDeck', '#wkDeck'].forEach(q => { const d = $(q); if (d) deckUnsnap(d); }));
 
 function exScale() {
   const deck = $('#exDeck'); if (!deck) return;
@@ -5784,8 +5802,11 @@ function wkBuild(W) {
       <div class="ex-cover-s">${esc(W.loc === 'All' ? 'Motor City · Jaddaf' : [].concat(W.loc).join(' · '))}${pres ? ` · Presented by ${esc(pres)}` : ''}</div>
       <div class="ex-cover-f">Prepared ${esc(new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Dubai' }))} from GrubCENTER and UrbanPiper order data</div></div>`
   }];
-  slides.push(wkScorecard(W, W.company, W.loc === 'All' ? 'Overall Company Score' : `${[].concat(W.loc).join(' · ')} Score`));
-  W.kCards.forEach(c => slides.push(wkScorecard(W, c, `${c.name} Kitchen`)));
+  // One kitchen: the company and kitchen cards hold the same figures, so show
+  // one. A Branch pick keeps the kitchen card (its remarks also show under All).
+  const solo = W.kCards.length === 1;
+  if (!(solo && W.loc !== 'All')) slides.push(wkScorecard(W, W.company, W.loc === 'All' ? 'Overall Company Score' : `${[].concat(W.loc).join(' · ')} Score`));
+  if (!(solo && W.loc === 'All')) W.kCards.forEach(c => slides.push(wkScorecard(W, c, `${c.name} Kitchen`)));
   if (W.kCards.length > 1) slides.push(wkCompare(W));
   W.bCards.forEach(c => slides.push(wkScorecard(W, c, `${c.name} — Brand Scorecard`)));
   if (W.bCards.length) slides.push(wkWinners(W));
