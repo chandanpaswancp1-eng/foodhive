@@ -5730,7 +5730,20 @@ function wkCompare(W) {
 }
 
 const wkBest = (cards, pick) => cards.filter(c => pick(c).sc.score14 != null).sort((a, b) => pick(b).sc.score14 - pick(a).sc.score14 || pick(b).v.orders - pick(a).v.orders)[0];
-const wkWinner = (label, c, pick, sub) => `<div class="wk-win"><div class="wk-win-l">${esc(label)}</div>${c ? `<div class="wk-win-n">${esc(c.name)}</div><div class="wk-win-s">${wkScoreTxt(pick(c).sc.score14)}<small> / ${FHOpsReview.MAX}</small></div>${sub ? `<div class="wk-win-x">${esc(sub)}</div>` : ''}` : '<div class="wk-win-n">–</div>'}</div>`;
+const wkWinner = (label, c, pick, sub) => `<div class="wk-win"><div class="wk-win-l">${esc(label)}</div>${c ? `<div class="wk-win-n">${esc(c.name)}</div><div class="wk-win-s">${wkScoreTxt(pick(c).sc.score14)}<small> / ${FHOpsReview.MAX}</small></div>` : '<div class="wk-win-n">–</div>'}${sub ? `<div class="wk-win-x">${esc(sub)}</div>` : ''}</div>`;
+
+// Best kitchen and brand of each week (same tie-break as the month: score,
+// then orders). A week where no card has enough orders shows –.
+function wkWeekWinners(W) {
+  const two = W.kCards.length > 1;
+  const cell = c => (c ? `${esc(c.name)} <b class="${wkBadgeCls(c.sc)}">${wkScoreTxt(c.sc)}</b>` : '–');
+  const rows = W.weeks.map((w, i) => {
+    const pick = c => c.wk[i];
+    const k = two ? wkBest(W.kCards, pick) : null, b = wkBest(W.bCards, pick);
+    return `<tr><td class="ex-tl">${esc(w.label)} <span>${+w.from.slice(8)}–${+w.to.slice(8)}</span></td>${two ? `<td>${cell(k && { name: k.name, sc: k.wk[i].sc.score14 })}</td>` : ''}<td>${cell(b && { name: b.name, sc: b.wk[i].sc.score14 })}</td></tr>`;
+  }).join('');
+  return `<table class="ex-table wk-wkwin-t"><thead><tr><th class="ex-tl">Week</th>${two ? '<th>Kitchen</th>' : ''}<th>Brand</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
 
 function wkWinners(W) {
   const all = W.bCards;
@@ -5740,7 +5753,8 @@ function wkWinners(W) {
   return {
     title: 'Score Comparison & Winners',
     body: `<div class="wk-winners">${exBox(id, 'Average Overall Score (MTD)', 'kitchens and top brands')}
-      <div class="wk-win-col">${wkWinner('Monthly Kitchen Winner', kw, c => c.mtd, W.kCards.length > 1 ? '' : 'needs both kitchens in the Branch filter')}${wkWinner('Monthly Brand Winner', wkBest(all, c => c.mtd), c => c.mtd)}</div></div>`,
+      <div class="wk-win-col">${wkWinner('Monthly Kitchen Winner', kw, c => c.mtd, W.kCards.length > 1 ? '' : 'needs both kitchens in the Branch filter')}${wkWinner('Monthly Brand Winner', wkBest(all, c => c.mtd), c => c.mtd)}
+        <div class="wk-box wk-wkwin"><div class="ex-hf-h">Winners by week</div>${wkWeekWinners(W)}</div></div></div>`,
     draw: () => exChart(id, 'bar', rows.map(r => r.k), [{ label: 'Score', data: rows.map(r => r.s), color: Y }], v => (v == null ? '' : wkScoreTxt(v)), { horizontal: true })
   };
 }
