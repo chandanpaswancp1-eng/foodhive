@@ -937,7 +937,7 @@ const ACCOUNTING_GROUPS = [
 // first; in a cluster, the rate comparable across periods before the counts;
 // supporting detail and "top X" tiles last.
 const KPI_CLUSTERS = {
-  sales: [['Revenue', ['Net Sales', 'Gross Sales', 'AOV']], ['Volume', ['Total Orders', 'Avg Orders / Day']], ['Outlook', ['Projected Month-End', 'Month-End Total', 'Top Performing Brand']], ['Discounts', ['Discount %', 'Total Discount']]],
+  sales: [['Revenue', ['Gross Sales', 'Net Sales', 'AOV']], ['Volume', ['Total Orders', 'Avg Orders / Day']], ['Outlook', ['Projected Month-End', 'Month-End Total', 'Top Performing Brand']], ['Discounts', ['Discount %', 'Total Discount']]],
   cancel: [['Cancellations', ['Cancel Rate %', 'Total Cancelled Orders', 'Cancelled Orders Amount', 'Cancelled AOV']], ['Money returned', ['Refund Amount', 'Reverted by Aggregator']]],
   prep: [['End to end (min)', ['Receiving → Dispatched', 'Received → Delivered']], ['Kitchen stages (min)', ['Acc → Started', 'Started → Prepared', 'Prepared → STD', 'STD → Dispatched']], ['Outlets', ['Best vs Worst Brand Location']]],
   ratings: [['Aggregator ratings', ['Lowest Aggregator Rating', 'Listings Below 4.0★']], ['Rates', ['Negative Ratings %', 'Polarity rate']], ['Ratings', ['Total Ratings', 'Negative Ratings', 'Positive Ratings']]],
