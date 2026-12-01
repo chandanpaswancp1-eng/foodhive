@@ -5774,6 +5774,14 @@ function wkRewards(W) {
   };
 }
 
+// Company and kitchen scorecards shown (the edit panel lists the same). With
+// one kitchen both hold the same figures, so one shows: the kitchen card under
+// a Branch pick (its remarks also show under All), else the company card.
+function wkTopCards(W) {
+  if (W.kCards.length !== 1) return [W.company].concat(W.kCards);
+  return W.loc === 'All' ? [W.company] : W.kCards;
+}
+
 function wkBuild(W) {
   exChartN = 0; exChartPre = 'wkc';
   const pres = W.doc.presenter;
@@ -5786,11 +5794,7 @@ function wkBuild(W) {
       <div class="ex-cover-s">${esc(W.loc === 'All' ? 'Motor City · Jaddaf' : [].concat(W.loc).join(' · '))}${pres ? ` · Presented by ${esc(pres)}` : ''}</div>
       <div class="ex-cover-f">Prepared ${esc(new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Dubai' }))} from GrubCENTER and UrbanPiper order data</div></div>`
   }];
-  // One kitchen: the company and kitchen cards hold the same figures, so show
-  // one. A Branch pick keeps the kitchen card (its remarks also show under All).
-  const solo = W.kCards.length === 1;
-  if (!(solo && W.loc !== 'All')) slides.push(wkScorecard(W, W.company, W.loc === 'All' ? 'Overall Company Score' : `${[].concat(W.loc).join(' · ')} Score`));
-  if (!(solo && W.loc === 'All')) W.kCards.forEach(c => slides.push(wkScorecard(W, c, `${c.name} Kitchen`)));
+  wkTopCards(W).forEach(c => slides.push(wkScorecard(W, c, c.kind === 'kitchen' ? `${c.name} Kitchen` : W.loc === 'All' ? 'Overall Company Score' : `${[].concat(W.loc).join(' · ')} Score`)));
   if (W.kCards.length > 1) slides.push(wkCompare(W));
   W.bCards.forEach(c => slides.push(wkScorecard(W, c, `${c.name} — Brand Scorecard`)));
   if (W.bCards.length) slides.push(wkWinners(W));
@@ -5879,7 +5883,7 @@ function openWkEdit() {
 function renderWkEdit(msg) {
   const body = $('#kpiModalBody'), W = WK.last;
   if (!body || !W) return;
-  const cards = [W.company].concat(W.kCards, W.bCards);
+  const cards = wkTopCards(W).concat(W.bCards);
   if (!WK.cardSel || !cards.some(c => c.key === WK.cardSel)) WK.cardSel = cards[0].key;
   const c = cards.find(x => x.key === WK.cardSel);
   const savedCard = (W.saved.cards && W.saved.cards[c.key]) || { remarks: {}, notes: '' };
