@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FOOD HIVE · Operations &amp; Sales Dashboard</title>
 <link rel="icon" href="assets/favicon.png">
-<link rel="stylesheet" href="style.css?v=3.36">
+<link rel="stylesheet" href="style.css?v=3.42">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 <!-- xlsx-js-style: a drop-in SheetJS fork (same XLSX.* API used for CSV/XLSX import)
@@ -33,6 +33,10 @@
     <div class="side-toggles" id="sideTogglesTop"></div>
 
     <nav id="nav">
+      <div class="nav-sec" data-sec="reports"><button type="button" class="nav-sec-h">Reports</button>
+      <a data-page="exec" href="#exec"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Crect x='12' y='14' width='24' height='16' rx='1.5' fill='none' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Cline x1='24' y1='30' x2='24' y2='35' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Cline x1='18' y1='35' x2='30' y2='35' stroke='%231d1d1d' stroke-width='2.4' stroke-linecap='round'/%3E%3Crect x='16' y='22' width='3' height='5' fill='%231d1d1d'/%3E%3Crect x='21' y='19' width='3' height='8' fill='%231d1d1d'/%3E%3Crect x='26' y='17' width='3' height='10' fill='%231d1d1d'/%3E%3C/svg%3E" alt=""><span>Executive Summary</span></a>
+      <a data-page="weekly" href="#weekly"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Crect x='13' y='15' width='22' height='20' rx='2' fill='none' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Cline x1='13' y1='21' x2='35' y2='21' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Cline x1='18' y1='12' x2='18' y2='17' stroke='%231d1d1d' stroke-width='2.4' stroke-linecap='round'/%3E%3Cline x1='30' y1='12' x2='30' y2='17' stroke='%231d1d1d' stroke-width='2.4' stroke-linecap='round'/%3E%3Cpolyline points='18,28 22,31 30,25' fill='none' stroke='%231d1d1d' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" alt=""><span>Weekly Ops Metrics</span></a>
+      </div>
       <div class="nav-sec" data-sec="sales"><button type="button" class="nav-sec-h">Sales</button>
       <a data-page="sales" href="#sales"><img src="assets/sales.png" alt=""><span>Order Details</span></a>
       <a data-page="comparison" href="#comparison"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Crect x='13' y='24' width='6' height='12' fill='%231d1d1d'/%3E%3Crect x='21' y='18' width='6' height='18' fill='%231d1d1d'/%3E%3Cpolyline points='30,20 35,14 29,14 35,14 35,20' fill='none' stroke='%231d1d1d' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" alt=""><span>Comparison</span></a>
@@ -80,13 +84,13 @@
       <div class="kpis" id="kpi-sales">
         <div class="kpi"><div class="kh">Gross Sales</div><div class="kv">43.68K</div></div>
         <div class="kpi"><div class="kh">Net Sales</div><div class="kv">23.49K</div></div>
+        <div class="kpi"><div class="kh">AOV</div><div class="kv">38.45</div></div>
         <div class="kpi"><div class="kh">Total Orders</div><div class="kv">611</div></div>
         <div class="kpi"><div class="kh">Avg Orders / Day</div><div class="kv">–</div></div>
-        <div class="kpi"><div class="kh">AOV</div><div class="kv">38.45</div></div>
-        <div class="kpi"><div class="kh">Total Discount</div><div class="kv">19.01K</div></div>
-        <div class="kpi"><div class="kh">Discount %</div><div class="kv">43.5%</div></div>
-        <div class="kpi wide"><div class="kh">Top Performing Brand</div><div class="kv">Manakeesh Corner Dine In</div></div>
         <div class="kpi"><div class="kh">Projected Month-End</div><div class="kv">65.10K</div></div>
+        <div class="kpi wide"><div class="kh">Top Performing Brand</div><div class="kv">Manakeesh Corner Dine In</div></div>
+        <div class="kpi"><div class="kh">Discount %</div><div class="kv">43.5%</div></div>
+        <div class="kpi"><div class="kh">Total Discount</div><div class="kv">19.01K</div></div>
       </div>
       <div class="grid g-sales">
         <div class="panel a-brand">
@@ -476,6 +480,20 @@
     </section>
 
     <!-- PAGE : DATA SOURCES -->
+    <!-- EXECUTIVE SUMMARY : monthly slide deck -->
+    <section class="page" id="page-exec">
+      <header class="filters" id="filters-exec"></header>
+      <div class="ex-bar" id="exBar"></div>
+      <div class="ex-deck" id="exDeck"></div>
+    </section>
+
+    <!-- WEEKLY OPS METRICS : weekly scorecard deck -->
+    <section class="page" id="page-weekly">
+      <header class="filters" id="filters-weekly"></header>
+      <div class="ex-bar" id="wkBar"></div>
+      <div class="ex-deck" id="wkDeck"></div>
+    </section>
+
     <section class="page" id="page-sources">
       <div class="kpis" id="kpi-sources"></div>
       <div class="src-grid" id="sourcesGrid"></div>
@@ -604,6 +622,7 @@
 <script src="ratings.js?v=1.0"></script>
 <script src="atlas.js?v=1.5"></script>
 <script src="growth.js?v=1.6"></script>
-<script src="app.js?v=3.76"></script>
+<script src="ops-review.js?v=1.1"></script>
+<script src="app.js?v=3.88"></script>
 </body>
 </html>
