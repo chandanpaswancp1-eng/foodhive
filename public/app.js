@@ -1393,6 +1393,9 @@ function renderSales() {
   };
   const mname = mnameMap[m] || (m === 'gross' ? 'Gross Sales' : 'Net Sales');
   const mf = metricFmt(m);
+  // Chart headers name the measure being plotted (they said Net Sales while
+  // the default measure is Gross Sales).
+  $$('#page-sales .ph[data-ph]').forEach(h => { h.textContent = `${mname}${m === 'orders' ? '' : ' | Total Orders'} ${h.dataset.ph}`; });
 
   kpis('kpi-sales', [
     ['Gross Sales', money(rec), false, () => {
@@ -1603,11 +1606,20 @@ function renderSales() {
   // Average per day of each weekday, not a total: a range with four Mondays
   // and three Fridays made Friday look ~25% weaker purely by count. Today's
   // part-day is left out. Ratio metrics (AOV, Discount %) are per bucket already.
+  // A range with no complete day (the default: today) has nothing to
+  // average, so the chart falls back to the last 8 complete weeks with the
+  // same filters (the window weekdayProjection uses) and says so.
   const todayKey = dkey(Date.now());
-  const Odow = O.filter(o => dkey(o.receivedAt) !== todayKey);
+  let Odow = O.filter(o => dkey(o.receivedAt) !== todayKey);
+  const dowFallback = !Odow.length;
+  if (dowFallback) { const from8 = addDays(todayKey, -56); Odow = base('sales', true).filter(o => !o.cancelled && dkey(o.receivedAt) >= from8 && dkey(o.receivedAt) < todayKey); }
+
   const dowDays = Array.from({ length: 7 }, () => new Set());
   Odow.forEach(o => dowDays[(dubaiDOW(o.receivedAt) + 6) % 7].add(dkey(o.receivedAt)));
   const additive = ['sales', 'gross', 'receipt', 'orders', 'disc'].includes(m);
+  // Totals are averaged per day; ratio measures (AOV, Discount %) are not.
+  const dowHead = $('#c-dow') && $('#c-dow').closest('.panel').querySelector('.ph');
+  if (dowHead) dowHead.textContent += (additive ? ' (avg per day)' : '') + (dowFallback && Odow.length ? ' · last 8 weeks' : '');
   const byDow = new Map(salesAgg(Odow, o => (dubaiDOW(o.receivedAt) + 6) % 7).map(r => [r.k, r]));
   const dw = DOW.map((d, i) => { const r = byDow.get(i), days = dowDays[i].size || 1; return { k: d, v: r ? metricOf(r, m) / (additive ? days : 1) : 0, o: r ? r.orders : 0 }; });
   // dw is always 7 slots long (even with zero orders) -- same reasoning as c-hour above.
