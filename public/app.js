@@ -4966,8 +4966,10 @@ function exGroups(all, kf, prevAll) {
   return groupBy(all, kf).map(g => ({ k: g.k, f: exFig(g.rows), p: prevBy.get(g.k) || exFig([]) })).sort((a, b) => b.f.net - a.f.net);
 }
 
-let exChartN = 0;
-const exCid = () => 'exc' + (++exChartN);
+// Canvas ids per deck: both decks stay in the page, so sharing ids made
+// getElementById find the other deck's canvas and leave this one blank.
+let exChartN = 0, exChartPre = 'exc';
+const exCid = () => exChartPre + (++exChartN);
 function exBox(id, title, sub = '') {
   return `<div class="ex-cbox"><div class="ex-ch">${esc(title)}${sub ? `<span>${esc(sub)}</span>` : ''}</div><div class="ex-cv"><canvas id="${id}"></canvas></div></div>`;
 }
@@ -5387,7 +5389,7 @@ function exPriorities(X, slides) {
 }
 
 function exBuild(X) {
-  exChartN = 0;
+  exChartN = 0; exChartPre = 'exc';
   const slides = [exCover(X), exGlance(X), exSales(X), exCancel(X), exPrep(X), exChannels(X)];
   exGroups(X.c.all, o => o.channel).filter(r => r.f.orders >= 30).slice(0, 3).forEach(r => slides.push(exSpotlight(X, r.k)));
   [exBrands(X), exKitchens(X), exMenu(X), exRatings(X), exFinance(X)].forEach(s => s && slides.push(s));
@@ -5461,29 +5463,11 @@ function deckPresentGo(deck, idx) {
   deck.style.setProperty('--prog', `${((idx + 1) / Math.max(1, wraps.length)) * 100}%`);
   if (deck.classList.contains('ex-present') && wraps[idx] && !reduceMotion()) deckPlay(wraps[idx]);
 }
-// Before printing: every slide in its final state, and each chart swapped for
-// a picture of itself. Printing changes the page's pixel ratio, so Chart.js
-// resizes its canvases, which clears them, and redraws on the next frame,
-// after the print is taken: the charts came out blank.
+// Before printing: every slide in its final state.
 function deckFinish(deck) {
   $$('.ex-wrap', deck).forEach(w => w.classList.add('in', 'still'));
   $$('[data-counted]', deck).forEach(el => { el.dataset.counted = ''; });
-  deckUnsnap(deck);
-  $$('canvas', deck).forEach(c => {
-    const ch = Chart.getChart(c); if (!ch || !c.width || !c.height) return;
-    let src; try { src = ch.toBase64Image('image/png', 1); } catch (_) { return; }
-    const img = document.createElement('img');
-    img.className = 'deck-snap'; img.alt = ''; img.src = src;
-    c.after(img); c.classList.add('deck-snapped');
-  });
 }
-function deckUnsnap(deck) {
-  $$('.deck-snap', deck).forEach(i => i.remove());
-  $$('.deck-snapped', deck).forEach(c => c.classList.remove('deck-snapped'));
-}
-// Cmd/Ctrl+P on a deck page prints the same pictures.
-window.addEventListener('beforeprint', () => { const d = S.page === 'exec' ? $('#exDeck') : S.page === 'weekly' ? $('#wkDeck') : null; if (d && !$('.deck-snap', d)) deckFinish(d); });
-window.addEventListener('afterprint', () => ['#exDeck', '#wkDeck'].forEach(q => { const d = $(q); if (d) deckUnsnap(d); }));
 
 function exScale() {
   const deck = $('#exDeck'); if (!deck) return;
@@ -5791,7 +5775,7 @@ function wkRewards(W) {
 }
 
 function wkBuild(W) {
-  exChartN = 0;
+  exChartN = 0; exChartPre = 'wkc';
   const pres = W.doc.presenter;
   const slides = [{
     cls: 'ex-cover-slide', noFoot: true,

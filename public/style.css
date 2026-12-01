@@ -1557,8 +1557,4 @@ nav a:focus-visible, .nav-sec-h:focus-visible, .tg:focus-visible, .pp-btn:focus-
 @media print {
   body.ex-print .ex-wrap *, body.wk-print .ex-wrap * { animation: none !important; transition: none !important; }
   body.ex-print .ex-wrap :is(*), body.wk-print .ex-wrap :is(*) { clip-path: none !important; }
-  .ex-wrap canvas.deck-snapped { display: none !important; }
-  .ex-wrap img.deck-snap { display: block !important; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 }
-/* Print-only pictures of the charts (deckFinish). */
-.deck-snap { display: none; }
