@@ -84,9 +84,10 @@ function parseEvent(body) {
 
 // Webhook copy of an order: the relay record plus every status update.
 function rebuild(entry) {
-  const ups = (entry.statuses || []).slice().sort((a, b) => (FHAtlas.atlasTime(a.created) || 0) - (FHAtlas.atlasTime(b.created) || 0));
+  const ups = (entry.statuses || []).slice().sort(FHAtlas.byTimeStage);
   const raw = { ...entry.raw, statusUpdates: entry.raw.statusUpdates.concat(ups.map(u => ({ status: u.status, created: u.created, message: u.message || '' }))) };
-  if (ups.length) raw.status = ups[ups.length - 1].status;
+  // The furthest stage reached, never an earlier one that arrived later.
+  for (const u of ups) if (FHAtlas.statusRank(u.status) >= FHAtlas.statusRank(raw.status)) raw.status = u.status;
   return raw;
 }
 
@@ -194,7 +195,14 @@ function reconcile(atlasOrders, whDoc, firstWebhookAt, from, to) {
     const d = String(w.raw.created).slice(0, 10);
     if (d >= from && d <= to && !atlasIds.has(id) && !FHAtlas.isTest(rebuild(w))) extra.push(id);
   }
-  return { from, to, compared: atlasOrders.filter(o => whDoc[o.id]).length, diffs: diffs.slice(0, 50), diffCount: diffs.length, missingInWebhook: missing, extraInWebhook: extra };
+  // Missed deliveries and missed status updates are already filled from Atlas
+  // (this runs on Atlas's records, which the sync just stored); figure,
+  // brand, channel and cancel differences mean the webhook path is wrong.
+  const at = id => (atlasOrders.find(o => o.id === id) || {}).receivedAt || null;
+  const missAt = missing.map(at).filter(Boolean);
+  return { from, to, compared: atlasOrders.filter(o => whDoc[o.id]).length, diffs: diffs.slice(0, 50), diffCount: diffs.length,
+    statusDiffs: diffs.filter(d => d.field === 'status').length, figureDiffs: diffs.filter(d => d.field !== 'status').length,
+    missingInWebhook: missing, missingFrom: missAt.length ? Math.min(...missAt) : null, missingTo: missAt.length ? Math.max(...missAt) : null, extraInWebhook: extra };
 }
 
 // Ask UrbanPiper to resend Order Relay deliveries that failed in the last
@@ -232,13 +240,22 @@ function webhookFacts(m, now = Date.now()) {
   const rec = m.reconcile;
   const retry = m.webhookRetry;
   const notes = [`Live via UrbanPiper webhook. Last order event ${m.lastWebhookAt ? (dubaiDay(m.lastWebhookAt) === dubaiDay(now) ? 'today ' : dubaiDay(m.lastWebhookAt) + ' ') + hhmm(m.lastWebhookAt) : 'none yet'} (Dubai).`];
-  if (rec) notes.push(rec.diffCount || rec.missingInWebhook.length || rec.extraInWebhook.length
-    ? `Cross-check with Atlas ${rec.from} to ${rec.to}: ${rec.diffCount} figure differences, ${rec.missingInWebhook.length} orders missing from webhooks, ${rec.extraInWebhook.length} not in Atlas.`
-    : `Cross-check with Atlas ${rec.from} to ${rec.to}: ${rec.compared} orders match.`);
+  // Records saved before statusDiffs/figureDiffs existed: classify the listed
+  // diffs, and count any beyond the 50 kept as figure differences.
+  const statusDiffs = rec ? (rec.statusDiffs != null ? rec.statusDiffs : rec.diffs.filter(d => d.field === 'status').length) : 0;
+  const figureDiffs = rec ? (rec.figureDiffs != null ? rec.figureDiffs : rec.diffCount - statusDiffs) : 0;
+  const missed = rec ? rec.missingInWebhook.length : 0, extra = rec ? rec.extraInWebhook.length : 0;
+  const when = ms => `${dubaiDay(ms).slice(8, 10)}/${dubaiDay(ms).slice(5, 7)} ${hhmm(ms)}`;
+  if (rec) {
+    const bad = [figureDiffs ? `${figureDiffs} figure differences` : '', extra ? `${extra} webhook orders not in Atlas` : ''].filter(Boolean);
+    notes.push(bad.length ? `Cross-check with Atlas ${rec.from} to ${rec.to}: ${bad.join(', ')}.` : `Cross-check with Atlas ${rec.from} to ${rec.to}: no figure differences across ${rec.compared} orders.`);
+    const lost = [missed ? `${missed} orders${rec.missingFrom ? ` (${when(rec.missingFrom)}–${when(rec.missingTo)} Dubai)` : ''}` : '', statusDiffs ? `${statusDiffs} status updates` : ''].filter(Boolean);
+    if (lost.length) notes.push(`Webhook deliveries missed: ${lost.join(' and ')}; all taken from Atlas, so the figures are complete.`);
+  }
   if (!retry) notes.push('Missed-delivery retry: not run yet.');
   else if (retry.skipped || retry.reason) notes.push('Missed-delivery retry: add UP_API_USERNAME and UP_API_KEY (Atlas → Settings → API Access) in Vercel.');
   else if (retry.error || retry.status !== 'success') notes.push(`Missed-delivery retry failed: ${retry.error || retry.message || retry.httpStatus}.`);
-  const recErr = rec && (rec.diffCount || rec.missingInWebhook.length || rec.extraInWebhook.length) ? `Webhook vs Atlas: ${rec.diffCount + rec.missingInWebhook.length + rec.extraInWebhook.length} differences` : null;
+  const recErr = figureDiffs || extra ? `Webhook vs Atlas: ${figureDiffs + extra} differences` : null;
   return {
     lastSync: m.lastWebhookAt || m.firstWebhookAt,
     staleAfter: open ? STALE_OPEN_MS : 24 * 3600e3,

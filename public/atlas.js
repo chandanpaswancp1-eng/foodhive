@@ -273,6 +273,13 @@
     const k = String(s || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
     return k === 'CUSTOMER_CANCELLED' ? 'CANCELLED' : k;
   }
+  // How far an order has got. Atlas can send two statuses with the same time
+  // (DISPATCHED and FOOD_READY on 29 Nov 2026), and a webhook status can
+  // arrive after a later one, so status never moves back to an earlier stage.
+  const STATUS_RANK = { PLACED: 0, ACKNOWLEDGED: 1, FOOD_READY: 2, DISPATCHED: 3, COMPLETED: 4, CANCELLED: 5 };
+  const statusRank = s => { const r = STATUS_RANK[statusName(s)]; return r == null ? -1 : r; };
+  // Time order; at the same time, the earlier stage first.
+  const byTimeStage = (a, b) => (atlasTime(a.created) || 0) - (atlasTime(b.created) || 0) || statusRank(a.status) - statusRank(b.status);
   // Order Relay payload to the capture record fromDetail() builds, so both
   // paths go through normalizeOrder(). Customer details are dropped here; a
   // test customer only sets test: true.
@@ -323,7 +330,7 @@
   // normalizeOrder() uses: the first time a status is reached counts.
   function applyStatuses(order, updates) {
     const o = { ...order };
-    const sorted = updates.slice().sort((a, b) => (atlasTime(a.created) || 0) - (atlasTime(b.created) || 0));
+    const sorted = updates.slice().sort(byTimeStage);
     for (const u of sorted) {
       const t = atlasTime(u.created), st = statusName(u.status);
       if (st === 'ACKNOWLEDGED' && !o.acceptedAt) o.acceptedAt = t;
@@ -331,7 +338,7 @@
       if (st === 'DISPATCHED' && !o.dispatchedAt) o.dispatchedAt = t;
       if (st === 'COMPLETED' && !o.deliveredAt) o.deliveredAt = t;
       if (st === 'CANCELLED') { o.cancelled = true; o.postCancelled = !!o.acceptedAt; o.reason = cancelReason(u.message) || o.reason || 'Unspecified'; }
-      o.status = st;
+      if (statusRank(st) >= statusRank(o.status)) o.status = st;
     }
     return o;
   }
@@ -342,5 +349,5 @@
     ref: i.merchantRefId || null, brand: i.brandsData && i.brandsData[0] ? i.brandsData[0].name : null
   });
 
-  return { API, QUERIES, fromDetail, fromItem, LOCATION, CHANNELS, channelName, atlasTime, normalizeOrder, normalizeLines, validate, mergeOrders, normalizeCatalog, catalogEvents, summary, isTest, GO_LIVE, GO_LIVE_MS, dubaiString, statusName, fromWebhook, statusFromWebhook, applyStatuses };
+  return { API, QUERIES, fromDetail, fromItem, LOCATION, CHANNELS, channelName, atlasTime, normalizeOrder, normalizeLines, validate, mergeOrders, normalizeCatalog, catalogEvents, summary, isTest, GO_LIVE, GO_LIVE_MS, dubaiString, statusName, statusRank, byTimeStage, fromWebhook, statusFromWebhook, applyStatuses };
 });
