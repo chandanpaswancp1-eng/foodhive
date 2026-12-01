@@ -4966,8 +4966,10 @@ function exGroups(all, kf, prevAll) {
   return groupBy(all, kf).map(g => ({ k: g.k, f: exFig(g.rows), p: prevBy.get(g.k) || exFig([]) })).sort((a, b) => b.f.net - a.f.net);
 }
 
-let exChartN = 0;
-const exCid = () => 'exc' + (++exChartN);
+// Canvas ids per deck: both decks stay in the page, so sharing ids made
+// getElementById find the other deck's canvas and leave this one blank.
+let exChartN = 0, exChartPre = 'exc';
+const exCid = () => exChartPre + (++exChartN);
 function exBox(id, title, sub = '') {
   return `<div class="ex-cbox"><div class="ex-ch">${esc(title)}${sub ? `<span>${esc(sub)}</span>` : ''}</div><div class="ex-cv"><canvas id="${id}"></canvas></div></div>`;
 }
@@ -5387,7 +5389,7 @@ function exPriorities(X, slides) {
 }
 
 function exBuild(X) {
-  exChartN = 0;
+  exChartN = 0; exChartPre = 'exc';
   const slides = [exCover(X), exGlance(X), exSales(X), exCancel(X), exPrep(X), exChannels(X)];
   exGroups(X.c.all, o => o.channel).filter(r => r.f.orders >= 30).slice(0, 3).forEach(r => slides.push(exSpotlight(X, r.k)));
   [exBrands(X), exKitchens(X), exMenu(X), exRatings(X), exFinance(X)].forEach(s => s && slides.push(s));
@@ -5728,7 +5730,20 @@ function wkCompare(W) {
 }
 
 const wkBest = (cards, pick) => cards.filter(c => pick(c).sc.score14 != null).sort((a, b) => pick(b).sc.score14 - pick(a).sc.score14 || pick(b).v.orders - pick(a).v.orders)[0];
-const wkWinner = (label, c, pick, sub) => `<div class="wk-win"><div class="wk-win-l">${esc(label)}</div>${c ? `<div class="wk-win-n">${esc(c.name)}</div><div class="wk-win-s">${wkScoreTxt(pick(c).sc.score14)}<small> / ${FHOpsReview.MAX}</small></div>${sub ? `<div class="wk-win-x">${esc(sub)}</div>` : ''}` : '<div class="wk-win-n">–</div>'}</div>`;
+const wkWinner = (label, c, pick, sub) => `<div class="wk-win"><div class="wk-win-l">${esc(label)}</div>${c ? `<div class="wk-win-n">${esc(c.name)}</div><div class="wk-win-s">${wkScoreTxt(pick(c).sc.score14)}<small> / ${FHOpsReview.MAX}</small></div>` : '<div class="wk-win-n">–</div>'}${sub ? `<div class="wk-win-x">${esc(sub)}</div>` : ''}</div>`;
+
+// Best kitchen and brand of each week (same tie-break as the month: score,
+// then orders). A week where no card has enough orders shows –.
+function wkWeekWinners(W) {
+  const two = W.kCards.length > 1;
+  const cell = c => (c ? `${esc(c.name)} <b class="${wkBadgeCls(c.sc)}">${wkScoreTxt(c.sc)}</b>` : '–');
+  const rows = W.weeks.map((w, i) => {
+    const pick = c => c.wk[i];
+    const k = two ? wkBest(W.kCards, pick) : null, b = wkBest(W.bCards, pick);
+    return `<tr><td class="ex-tl">${esc(w.label)} <span>${+w.from.slice(8)}–${+w.to.slice(8)}</span></td>${two ? `<td>${cell(k && { name: k.name, sc: k.wk[i].sc.score14 })}</td>` : ''}<td>${cell(b && { name: b.name, sc: b.wk[i].sc.score14 })}</td></tr>`;
+  }).join('');
+  return `<table class="ex-table wk-wkwin-t"><thead><tr><th class="ex-tl">Week</th>${two ? '<th>Kitchen</th>' : ''}<th>Brand</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
 
 function wkWinners(W) {
   const all = W.bCards;
@@ -5738,7 +5753,8 @@ function wkWinners(W) {
   return {
     title: 'Score Comparison & Winners',
     body: `<div class="wk-winners">${exBox(id, 'Average Overall Score (MTD)', 'kitchens and top brands')}
-      <div class="wk-win-col">${wkWinner('Monthly Kitchen Winner', kw, c => c.mtd, W.kCards.length > 1 ? '' : 'needs both kitchens in the Branch filter')}${wkWinner('Monthly Brand Winner', wkBest(all, c => c.mtd), c => c.mtd)}</div></div>`,
+      <div class="wk-win-col">${wkWinner('Monthly Kitchen Winner', kw, c => c.mtd, W.kCards.length > 1 ? '' : 'needs both kitchens in the Branch filter')}${wkWinner('Monthly Brand Winner', wkBest(all, c => c.mtd), c => c.mtd)}
+        <div class="wk-box wk-wkwin"><div class="ex-hf-h">Winners by week</div>${wkWeekWinners(W)}</div></div></div>`,
     draw: () => exChart(id, 'bar', rows.map(r => r.k), [{ label: 'Score', data: rows.map(r => r.s), color: Y }], v => (v == null ? '' : wkScoreTxt(v)), { horizontal: true })
   };
 }
@@ -5772,8 +5788,16 @@ function wkRewards(W) {
   };
 }
 
+// Company and kitchen scorecards shown (the edit panel lists the same). With
+// one kitchen both hold the same figures, so one shows: the kitchen card under
+// a Branch pick (its remarks also show under All), else the company card.
+function wkTopCards(W) {
+  if (W.kCards.length !== 1) return [W.company].concat(W.kCards);
+  return W.loc === 'All' ? [W.company] : W.kCards;
+}
+
 function wkBuild(W) {
-  exChartN = 0;
+  exChartN = 0; exChartPre = 'wkc';
   const pres = W.doc.presenter;
   const slides = [{
     cls: 'ex-cover-slide', noFoot: true,
@@ -5784,8 +5808,7 @@ function wkBuild(W) {
       <div class="ex-cover-s">${esc(W.loc === 'All' ? 'Motor City · Jaddaf' : [].concat(W.loc).join(' · '))}${pres ? ` · Presented by ${esc(pres)}` : ''}</div>
       <div class="ex-cover-f">Prepared ${esc(new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Dubai' }))} from GrubCENTER and UrbanPiper order data</div></div>`
   }];
-  slides.push(wkScorecard(W, W.company, W.loc === 'All' ? 'Overall Company Score' : `${[].concat(W.loc).join(' · ')} Score`));
-  W.kCards.forEach(c => slides.push(wkScorecard(W, c, `${c.name} Kitchen`)));
+  wkTopCards(W).forEach(c => slides.push(wkScorecard(W, c, c.kind === 'kitchen' ? `${c.name} Kitchen` : W.loc === 'All' ? 'Overall Company Score' : `${[].concat(W.loc).join(' · ')} Score`)));
   if (W.kCards.length > 1) slides.push(wkCompare(W));
   W.bCards.forEach(c => slides.push(wkScorecard(W, c, `${c.name} — Brand Scorecard`)));
   if (W.bCards.length) slides.push(wkWinners(W));
@@ -5874,7 +5897,7 @@ function openWkEdit() {
 function renderWkEdit(msg) {
   const body = $('#kpiModalBody'), W = WK.last;
   if (!body || !W) return;
-  const cards = [W.company].concat(W.kCards, W.bCards);
+  const cards = wkTopCards(W).concat(W.bCards);
   if (!WK.cardSel || !cards.some(c => c.key === WK.cardSel)) WK.cardSel = cards[0].key;
   const c = cards.find(x => x.key === WK.cardSel);
   const savedCard = (W.saved.cards && W.saved.cards[c.key]) || { remarks: {}, notes: '' };
