@@ -926,23 +926,25 @@ const KPI_ORDER = {
   ebitda: ['Net Sales', 'EBITDA', 'EBITDA Margin %', 'Food Cost %', 'Prime Cost %', 'Portal Commission %', 'Controllable Profit %', 'Download P&L (PDF)']
 };
 const ACCOUNTING_GROUPS = [
-  ['Profit & Loss', ['Total Income', 'Total Expenses', 'Net Profit', 'Net Margin %', 'Sales Net (orders)', 'Portal Commission', 'True Net Profit']],
+  ['Profit & Loss', ['True Net Profit', 'Net Profit', 'Net Margin %', 'Total Income', 'Total Expenses', 'Portal Commission', 'Sales Net (orders)']],
   ['Cash', ['Bank Balance', 'Cash']],
-  ['Receivables & Payables', ['A/R Outstanding', 'Overdue Invoices', 'Total Invoices', 'A/P Outstanding', 'Overdue Bills', 'Total Bills', 'Total Procurement Amount', 'Top Vendor Owed']],
+  ['Receivables & Payables', ['A/R Outstanding', 'A/P Outstanding', 'Overdue Invoices', 'Overdue Bills', 'Total Invoices', 'Total Bills', 'Total Procurement Amount', 'Top Vendor Owed']],
   ['Balance Sheet', ['Total Assets', 'Total Liabilities', 'Total Equity']]
 ];
 // Every page's tiles sit in small labelled clusters (one band, side by
 // side): what kind of number each one is, at a glance. The cluster lists also
-// set the tile order within the page.
+// set the tile order within the page, by importance: the headline result
+// first; in a cluster, the rate comparable across periods before the counts;
+// supporting detail and "top X" tiles last.
 const KPI_CLUSTERS = {
-  sales: [['Revenue', ['Gross Sales', 'Net Sales', 'AOV']], ['Volume', ['Total Orders', 'Avg Orders / Day']], ['Discounts', ['Total Discount', 'Discount %']], ['Outlook', ['Projected Month-End', 'Month-End Total', 'Top Performing Brand']]],
-  cancel: [['Cancellations', ['Cancelled Orders Amount', 'Total Cancelled Orders', 'Cancel Rate %', 'Cancelled AOV']], ['Money returned', ['Refund Amount', 'Reverted by Aggregator']]],
+  sales: [['Revenue', ['Net Sales', 'Gross Sales', 'AOV']], ['Volume', ['Total Orders', 'Avg Orders / Day']], ['Outlook', ['Projected Month-End', 'Month-End Total', 'Top Performing Brand']], ['Discounts', ['Discount %', 'Total Discount']]],
+  cancel: [['Cancellations', ['Cancel Rate %', 'Total Cancelled Orders', 'Cancelled Orders Amount', 'Cancelled AOV']], ['Money returned', ['Refund Amount', 'Reverted by Aggregator']]],
   prep: [['End to end (min)', ['Receiving → Dispatched', 'Received → Delivered']], ['Kitchen stages (min)', ['Acc → Started', 'Started → Prepared', 'Prepared → STD', 'STD → Dispatched']], ['Outlets', ['Best vs Worst Brand Location']]],
-  ratings: [['Aggregator ratings', ['Lowest Aggregator Rating', 'Listings Below 4.0★']], ['Ratings', ['Total Ratings', 'Positive Ratings', 'Negative Ratings']], ['Rates', ['Negative Ratings %', 'Polarity rate']]],
-  items: [['Stock-outs', ['86 Items', '86 per 100 Orders']], ['Hotspots', ['Brand with Most 86 Items', 'Location with Most 86 Items']]],
-  delayed: [['Delays', ['Delayed Orders', 'Total Orders']], ['Rates', ['Delayed %', 'Avg Delay (min)']]],
-  commission: [['Commission', ['Total Commission', 'Net after Commission']], ['Rates', ['Blended Commission %', 'Commission % of Gross Sales']], ['Top channel', ['Highest-Commission Channel']]],
-  ebitda: [['Profit', ['Net Sales', 'EBITDA', 'EBITDA Margin %']], ['Cost ratios', ['Food Cost %', 'Prime Cost %', 'Portal Commission %', 'Controllable Profit %']], ['Report', ['Download P&L (PDF)']]],
+  ratings: [['Aggregator ratings', ['Lowest Aggregator Rating', 'Listings Below 4.0★']], ['Rates', ['Negative Ratings %', 'Polarity rate']], ['Ratings', ['Total Ratings', 'Negative Ratings', 'Positive Ratings']]],
+  items: [['Stock-outs', ['86 per 100 Orders', '86 Items']], ['Hotspots', ['Brand with Most 86 Items', 'Location with Most 86 Items']]],
+  delayed: [['Rates', ['Delayed %', 'Avg Delay (min)']], ['Delays', ['Delayed Orders', 'Total Orders']]],
+  commission: [['Commission', ['Net after Commission', 'Total Commission']], ['Rates', ['Blended Commission %', 'Commission % of Gross Sales']], ['Top channel', ['Highest-Commission Channel']]],
+  ebitda: [['Profit', ['EBITDA', 'EBITDA Margin %', 'Net Sales']], ['Cost ratios', ['Prime Cost %', 'Food Cost %', 'Portal Commission %', 'Controllable Profit %']], ['Report', ['Download P&L (PDF)']]],
   // Planning-mode and live-month tile names both listed; only one set shows at a time.
   targets: [['Target', ['Net Sales Target', 'Status']], ['Progress', ['Projected Net Sales', 'Achieved MTD', 'Projected % of Target', 'Achievement %', 'Gap to Target']], ['Pace', ['Target / Day vs Run-rate / Day', 'Need / Day vs Current / Day', 'Projected Month-End', 'Projected Orders', 'Orders vs Target']]],
   comparison: [['Sales', ['Net Sales Today', 'Net Sales Yesterday']], ['Change', ['Day-over-Day', 'Week-over-Week']], ['Brands', ['Top Gaining Brand', 'Top Declining Brand']]],
@@ -5092,18 +5094,18 @@ function exGlance(X) {
       <div class="ex-row-h">Sales</div>
       <div class="ex-krow">
         ${card('Net Sales', aed(c.net), was(p.net, aed), exChip(c.net, p.net))}
+        ${card('Net after Commission', aed(c.afterComm), was(p.afterComm, aed), exChip(c.afterComm, p.afterComm), `commission ${pcOr(c.commPct)} of net`)}
         ${card('Orders', cnt(c.orders), was(p.orders, cnt), exChip(c.orders, p.orders))}
         ${card('Average Order Value', aed(c.aov), was(p.aov, aed), exChip(c.aov, p.aov))}
         ${card('Avg Net Sales / Day', aed(c.daily), was(p.daily, aed), exChip(c.daily, p.daily), `${c.days} trading days`)}
-        ${card('Net after Commission', aed(c.afterComm), was(p.afterComm, aed), exChip(c.afterComm, p.afterComm), `commission ${pcOr(c.commPct)} of net`)}
       </div>
       <div class="ex-row-h">Operations</div>
       <div class="ex-krow">
         ${card('Cancellation Rate', pcOr(c.cancelRate, 2), was(p.cancelRate, v => pcOr(v, 2)), exChip(c.cancelRate, p.cancelRate, { mode: 'pp', goodUp: false, dp: 2 }), `${cnt(c.cancels)} orders · ${aed(c.cancelAmt)}`)}
-        ${card('Average Prep Time', minSec(c.prep), was(p.prep, minSec), exChip(c.prep, p.prep, { mode: 'abs', goodUp: false, unit: ' min' }))}
         ${card('Delayed Orders', pcOr(c.delayedPct), was(p.delayedPct, pcOr), exChip(c.delayedPct, p.delayedPct, { mode: 'pp', goodUp: false }), `over ${DELAY_LIMIT} min past estimated prep`)}
-        ${card('86 per 100 Orders', e100 == null ? '–' : e100.toFixed(2), X.evP.length >= EX_MIN_86 ? was(e100p, v => (v == null ? '–' : v.toFixed(2))) : '', X.evP.length >= EX_MIN_86 ? exChip(e100, e100p, { mode: 'abs', goodUp: false, dp: 2 }) : '', `${cnt(X.ev.length)} items switched off`)}
+        ${card('Average Prep Time', minSec(c.prep), was(p.prep, minSec), exChip(c.prep, p.prep, { mode: 'abs', goodUp: false, unit: ' min' }))}
         ${card('Aggregator Rating', rating ? rating.v.toFixed(2) + '★' : '–', '', '', rating ? `partner portals, updated ${esc(fmtDay(rating.last))}` : 'not imported yet (Ratings page)')}
+        ${card('86 per 100 Orders', e100 == null ? '–' : e100.toFixed(2), X.evP.length >= EX_MIN_86 ? was(e100p, v => (v == null ? '–' : v.toFixed(2))) : '', X.evP.length >= EX_MIN_86 ? exChip(e100, e100p, { mode: 'abs', goodUp: false, dp: 2 }) : '', `${cnt(X.ev.length)} items switched off`)}
       </div>
     </div>`
   };
@@ -5199,8 +5201,8 @@ function exChannels(X) {
   const { c, p } = X;
   const ch = exGroups(c.all, o => o.channel, p.all).filter(r => r.f.orders || r.f.cancels);
   const td = (v, cls = '') => `<td class="${cls}">${v}</td>`;
-  const rows = ch.map(r => `<tr><td class="ex-tl">${esc(aggChName(r.k))}</td>${td(aed(r.f.net))}${td(pc(r.f.net / (c.net || 1), 1))}${td(exChip(r.f.net, r.p.net) || '–')}${td(cnt(r.f.orders))}${td(aed(r.f.aov))}${td(pcOr(r.f.discPct))}${td(pcOr(r.f.commPct))}${td(aed(r.f.afterComm))}${td(pcOr(r.f.cancelRate, 2), r.f.cancelRate > 0.05 ? 'ex-bad' : '')}${td(minTxt(r.f.prep))}${td(pcOr(r.f.delayedPct), r.f.delayedPct > 0.2 ? 'ex-bad' : '')}</tr>`).join('');
-  const tot = `<tr class="ex-tot"><td class="ex-tl">Total</td>${td(aed(c.net))}${td('100%')}${td(exChip(c.net, p.net) || '–')}${td(cnt(c.orders))}${td(aed(c.aov))}${td(pcOr(c.discPct))}${td(pcOr(c.commPct))}${td(aed(c.afterComm))}${td(pcOr(c.cancelRate, 2))}${td(minTxt(c.prep))}${td(pcOr(c.delayedPct))}</tr>`;
+  const rows = ch.map(r => `<tr><td class="ex-tl">${esc(aggChName(r.k))}</td>${td(aed(r.f.net))}${td(pc(r.f.net / (c.net || 1), 1))}${td(exChip(r.f.net, r.p.net) || '–')}${td(aed(r.f.afterComm))}${td(cnt(r.f.orders))}${td(aed(r.f.aov))}${td(pcOr(r.f.cancelRate, 2), r.f.cancelRate > 0.05 ? 'ex-bad' : '')}${td(pcOr(r.f.delayedPct), r.f.delayedPct > 0.2 ? 'ex-bad' : '')}${td(minTxt(r.f.prep))}${td(pcOr(r.f.discPct))}${td(pcOr(r.f.commPct))}</tr>`).join('');
+  const tot = `<tr class="ex-tot"><td class="ex-tl">Total</td>${td(aed(c.net))}${td('100%')}${td(exChip(c.net, p.net) || '–')}${td(aed(c.afterComm))}${td(cnt(c.orders))}${td(aed(c.aov))}${td(pcOr(c.cancelRate, 2))}${td(pcOr(c.delayedPct))}${td(minTxt(c.prep))}${td(pcOr(c.discPct))}${td(pcOr(c.commPct))}</tr>`;
   const big = ch.filter(r => r.f.orders >= 30);
   const grow = X.noCompare ? null : big.filter(r => r.p.net).sort((a, b) => (b.f.net / b.p.net) - (a.f.net / a.p.net))[0];
   const keep = big.filter(r => r.f.net).sort((a, b) => a.f.afterComm / a.f.net - b.f.afterComm / b.f.net)[0];
@@ -5211,7 +5213,7 @@ function exChannels(X) {
   if (canc && canc.f.cancelRate) notes.push(exB('Most Cancellations', `${esc(aggChName(canc.k))} at ${pc(canc.f.cancelRate, 2)} of orders.`));
   return {
     title: 'Aggregator Scorecard',
-    body: `<div class="ex-tablewrap"><table class="ex-table"><thead><tr><th class="ex-tl">Channel</th><th>Net Sales</th><th>Share</th><th>vs ${esc(X.pShort)}</th><th>Orders</th><th>AOV</th><th>Discount</th><th>Commission</th><th>Net after Comm.</th><th>Cancel %</th><th>Avg Prep</th><th>Delayed</th></tr></thead><tbody>${rows}${tot}</tbody></table></div>
+    body: `<div class="ex-tablewrap"><table class="ex-table"><thead><tr><th class="ex-tl">Channel</th><th>Net Sales</th><th>Share</th><th>vs ${esc(X.pShort)}</th><th>Net after Comm.</th><th>Orders</th><th>AOV</th><th>Cancel %</th><th>Delayed</th><th>Avg Prep</th><th>Discount</th><th>Commission</th></tr></thead><tbody>${rows}${tot}</tbody></table></div>
       <div class="ex-notes">${notes.map(n => `<div>${n}</div>`).join('')}</div>
       <div class="ex-fine">Commission is estimated from each aggregator's contract terms (Commission page). Discount is a share of gross; cancel rate leaves out duplicated orders.</div>`,
     focus: canc && canc.f.cancelRate > 0.05 ? [exB(`Cancellations on ${aggChName(canc.k)}`, `${pc(canc.f.cancelRate, 1)} of its orders cancelled; take it up with the account manager.`)] : []
@@ -5251,7 +5253,7 @@ function exBrands(X) {
   const { c, p } = X;
   const br = exGroups(c.all, o => o.brand, p.all).filter(r => r.f.orders);
   const top = br.slice(0, 12);
-  const rows = top.map((r, i) => `<tr><td>${i + 1}</td><td class="ex-tl">${esc(r.k)}</td><td>${aed(r.f.net)}</td><td>${exChip(r.f.net, r.p.net) || (X.noCompare ? '–' : '<span class="ex-chip flat">new</span>')}</td><td>${cnt(r.f.orders)}</td><td>${aed(r.f.aov)}</td><td class="${r.f.cancelRate > 0.05 ? 'ex-bad' : ''}">${pcOr(r.f.cancelRate, 1)}</td><td>${minTxt(r.f.prep)}</td><td class="${r.f.delayedPct > 0.2 ? 'ex-bad' : ''}">${pcOr(r.f.delayedPct)}</td></tr>`).join('');
+  const rows = top.map((r, i) => `<tr><td>${i + 1}</td><td class="ex-tl">${esc(r.k)}</td><td>${aed(r.f.net)}</td><td>${exChip(r.f.net, r.p.net) || (X.noCompare ? '–' : '<span class="ex-chip flat">new</span>')}</td><td>${cnt(r.f.orders)}</td><td>${aed(r.f.aov)}</td><td class="${r.f.cancelRate > 0.05 ? 'ex-bad' : ''}">${pcOr(r.f.cancelRate, 1)}</td><td class="${r.f.delayedPct > 0.2 ? 'ex-bad' : ''}">${pcOr(r.f.delayedPct)}</td><td>${minTxt(r.f.prep)}</td></tr>`).join('');
   const moved = br.filter(r => r.p.orders).map(r => ({ k: r.k, d: r.f.net - r.p.net }));
   const gain = moved.filter(r => r.d > 0).sort((a, b) => b.d - a.d).slice(0, 3);
   const drop = moved.filter(r => r.d < 0).sort((a, b) => a.d - b.d).slice(0, 3);
@@ -5259,7 +5261,7 @@ function exBrands(X) {
   const share3 = sum(br.slice(0, 3), r => r.f.net) / (c.net || 1);
   return {
     title: 'Brand Performance',
-    body: `<div class="ex-brands"><div class="ex-tablewrap"><table class="ex-table"><thead><tr><th>#</th><th class="ex-tl">Brand</th><th>Net Sales</th><th>vs ${esc(X.pShort)}</th><th>Orders</th><th>AOV</th><th>Cancel %</th><th>Avg Prep</th><th>Delayed</th></tr></thead><tbody>${rows}</tbody></table></div>
+    body: `<div class="ex-brands"><div class="ex-tablewrap"><table class="ex-table"><thead><tr><th>#</th><th class="ex-tl">Brand</th><th>Net Sales</th><th>vs ${esc(X.pShort)}</th><th>Orders</th><th>AOV</th><th>Cancel %</th><th>Delayed</th><th>Avg Prep</th></tr></thead><tbody>${rows}</tbody></table></div>
       <div class="ex-side">${list('Biggest Gains', gain, 'up')}${list('Biggest Drops', drop, 'down')}
       <div class="ex-mv"><div class="ex-hf-h">Concentration</div><p>The top 3 brands make ${pc(share3, 0)} of net sales; ${br.length} brands sold this month.</p></div></div></div>`,
     focus: drop[0] ? [exB(`Recover ${drop[0].k}`, `down ${aed(-drop[0].d)} on ${esc(X.pShort)}; check availability, ratings and promotions.`)] : []
@@ -5271,10 +5273,9 @@ function exKitchens(X) {
   const kc = KITCHENS.map(k => ({ k, c: exFig(X.c.all.filter(o => o.location === k)), p: exFig(X.p.all.filter(o => o.location === k)) }));
   if (kc.some(x => !x.c.orders)) return null;
   const metrics = [
-    ['Net Sales', f => f.net, aed, {}], ['Orders', f => f.orders, cnt, {}], ['AOV', f => f.aov, aed, {}],
-    ['Discount %', f => f.discPct, pcOr, { mode: 'pp', goodUp: false }], ['Net after Commission', f => f.afterComm, aed, {}],
-    ['Cancellation Rate', f => f.cancelRate, v => pcOr(v, 2), { mode: 'pp', goodUp: false, dp: 2 }],
-    ['Avg Prep Time', f => f.prep, minTxt, { mode: 'abs', goodUp: false, unit: ' min' }], ['Delayed Orders', f => f.delayedPct, pcOr, { mode: 'pp', goodUp: false }]
+    ['Net Sales', f => f.net, aed, {}], ['Net after Commission', f => f.afterComm, aed, {}], ['Orders', f => f.orders, cnt, {}], ['AOV', f => f.aov, aed, {}],
+    ['Cancellation Rate', f => f.cancelRate, v => pcOr(v, 2), { mode: 'pp', goodUp: false, dp: 2 }], ['Delayed Orders', f => f.delayedPct, pcOr, { mode: 'pp', goodUp: false }],
+    ['Avg Prep Time', f => f.prep, minTxt, { mode: 'abs', goodUp: false, unit: ' min' }], ['Discount %', f => f.discPct, pcOr, { mode: 'pp', goodUp: false }]
   ];
   const id = exCid(), id2 = exCid();
   const tr = X.trend.map(t => ({ label: t.label, mc: exFig(t.f.all.filter(o => o.location === 'Motor City')), jd: exFig(t.f.all.filter(o => o.location === 'Jaddaf')) }));

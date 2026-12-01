@@ -18,14 +18,15 @@
   else root.FHOpsReview = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   // unit: min = minutes, pct = share (0.1 = 10%), num = plain number.
+  // Listed by importance; tables, the edit panel and Major Focus follow it.
   const MEASURES = [
-    { key: 'prepTalabat', label: 'Prep time – Talabat', unit: 'min', target: 16, replaces: 'Prep time – Talabat' },
     { key: 'delayed', label: 'Delayed %', unit: 'pct', target: 0.10, replaces: 'Delayed %' },
     { key: 'cancelRate', label: 'Cancellation rate', unit: 'pct', target: 0.01, replaces: 'Waste %' },
-    { key: 'per100_86', label: '86 per 100 orders', unit: 'num', target: 3, replaces: '86 complaints' },
-    { key: 'postCancel', label: 'Cancelled after acceptance', unit: 'pct', target: 0.005, replaces: 'Ops complaints %' },
+    { key: 'prepTalabat', label: 'Prep time – Talabat', unit: 'min', target: 16, replaces: 'Prep time – Talabat' },
+    { key: 'prepKeeta', label: 'Prep time – Keeta', unit: 'min', target: 16, replaces: 'Prep time – Keeta' },
     { key: 'delivery', label: 'Received → Delivered', unit: 'min', target: 40, replaces: 'Negative ratings %' },
-    { key: 'prepKeeta', label: 'Prep time – Keeta', unit: 'min', target: 16, replaces: 'Prep time – Keeta' }
+    { key: 'postCancel', label: 'Cancelled after acceptance', unit: 'pct', target: 0.005, replaces: 'Ops complaints %' },
+    { key: 'per100_86', label: '86 per 100 orders', unit: 'num', target: 3, replaces: '86 complaints' }
   ];
   const KEYS = MEASURES.map(m => m.key);
   const DEFAULT_TARGETS = Object.fromEntries(MEASURES.map(m => [m.key, m.target]));
