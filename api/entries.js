@@ -1,0 +1,98 @@
+const FHEntries = require('../public/finance-entries.js');
+
+// Accounts & Sales and Procurement & Sales entries (public/finance-entries.js).
+//   GET  ?book=acct|proc&from=YYYY-MM&to=YYYY-MM  -> { book, months: { 'YYYY-MM': doc|null } } (at most 13 months)
+//   GET  ?index=1                                 -> { acct: { updatedAt, months }, proc: {...} }
+//   POST { book, month, section, op: 'upsert', rows } | { ..., op: 'delete', ids } -> { ok, doc, index }
+//   GET  ?settings=1 / POST { settings }          -> food-cost target and monthly payroll
+// Each month is its own document, so a read only carries the months asked
+// for. Writes take one lock so two people saving at once never overwrite each
+// other. server.js reuses handle() with its data/ files.
+const MAX_MONTHS = 13;
+
+async function handle({ method, query, body }, io) {
+  if (method === 'GET') {
+    if (query.index) return { status: 200, json: (await io.readIndex()) || FHEntries.emptyIndex() };
+    if (query.settings) return { status: 200, json: (await io.readSettings()) || FHEntries.defaultSettings() };
+    // Zoho Books data for the finance pages (written by the Zoho sync,
+    // api/_lib/zoho-finance.js): bill lines by month, payouts, progress.
+    if (query.zoho === 'payouts') return { status: 200, json: (await io.readZoho('zoho_payouts.json')) || { transfers: [], checkedAt: 0, lastActivity: {} } };
+    if (query.zoho === 'state') {
+      const st = (await io.readZoho('zoho_bills_state.json')) || {};
+      return { status: 200, json: { total: st.total || 0, pending: st.pending == null ? null : st.pending, lastRun: st.lastRun || 0, callsToday: st.calls || 0, lastError: st.lastError || null } };
+    }
+    if (query.zoho === 'proc') {
+      const zf = query.from, zt = query.to || query.from;
+      if (!FHEntries.isMonth(zf) || !FHEntries.isMonth(zt) || zf > zt) return { status: 400, json: { ok: false, error: 'from and to must be YYYY-MM' } };
+      const ms = FHEntries.monthsBetween(zf, zt);
+      if (ms.length > MAX_MONTHS) return { status: 400, json: { ok: false, error: `At most ${MAX_MONTHS} months per request` } };
+      const docs = await Promise.all(ms.map(m => io.readZoho(`zoho_proc_${m}.json`)));
+      return { status: 200, json: { months: Object.fromEntries(ms.map((m, i) => [m, docs[i] || null])) } };
+    }
+    const book = query.book;
+    if (!FHEntries.BOOKS.includes(book)) return { status: 400, json: { ok: false, error: 'book must be acct or proc' } };
+    const from = query.from, to = query.to || query.from;
+    if (!FHEntries.isMonth(from) || !FHEntries.isMonth(to) || from > to) return { status: 400, json: { ok: false, error: 'from and to must be YYYY-MM, from not after to' } };
+    const months = FHEntries.monthsBetween(from, to);
+    if (months.length > MAX_MONTHS) return { status: 400, json: { ok: false, error: `At most ${MAX_MONTHS} months per request` } };
+    const docs = await Promise.all(months.map(m => io.read(book, m)));
+    return { status: 200, json: { book, months: Object.fromEntries(months.map((m, i) => [m, docs[i] || null])) } };
+  }
+  if (method !== 'POST') return { status: 405, json: { ok: false, error: 'Method not allowed' }, allow: 'GET, POST' };
+  // Food-cost target and monthly payroll (FHEntries settings).
+  if (body && body.settings) {
+    const e = FHEntries.validateSettings(body.settings);
+    if (e) return { status: 400, json: { ok: false, error: e } };
+    return io.withLock('entries', async () => {
+      const doc = FHEntries.cleanSettings(body.settings, Date.now());
+      await io.writeSettings(doc);
+      return { status: 200, json: { ok: true, settings: doc } };
+    });
+  }
+  const err = FHEntries.validate(body);
+  if (err) return { status: 400, json: { ok: false, error: err } };
+  return io.withLock('entries', async () => {
+    const now = Date.now();
+    const doc = FHEntries.merge(await io.read(body.book, body.month), body, now, FHEntries.newId);
+    await io.write(body.book, body.month, doc);
+    const index = FHEntries.touchIndex(await io.readIndex(), body.book, body.month, doc, now);
+    await io.writeIndex(index);
+    return { status: 200, json: { ok: true, doc, index } };
+  });
+}
+
+async function readJsonBody(req) {
+  if (req.body && typeof req.body === 'object') return req.body;
+  if (typeof req.body === 'string') return JSON.parse(req.body);
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+}
+
+module.exports = async (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  const store = require('./_lib/store');
+  const io = {
+    read: (book, month) => store.readEntries(book, month),
+    write: (book, month, doc) => store.writeEntries(book, month, doc),
+    readIndex: () => store.readEntriesIndex(),
+    writeIndex: doc => store.writeEntriesIndex(doc),
+    readZoho: k => store.readDoc(k, null),
+    readSettings: () => store.readDoc(FHEntries.SETTINGS_KEY, null),
+    writeSettings: doc => store.writeDoc(FHEntries.SETTINGS_KEY, doc),
+    withLock: (name, fn) => store.withLock(name, fn)
+  };
+  try {
+    let body = null;
+    if (req.method === 'POST') {
+      try { body = await readJsonBody(req); } catch (_) { res.status(400).json({ ok: false, error: 'Body is not valid JSON' }); return; }
+    }
+    const out = await handle({ method: req.method, query: req.query || {}, body }, io);
+    if (out.allow) res.setHeader('Allow', out.allow);
+    res.status(out.status).json(out.json);
+  } catch (e) {
+    const msg = /being updated by another request/.test(e.message) ? 'Someone else is saving entries; try again in a minute' : e.message;
+    res.status(500).json({ ok: false, error: msg });
+  }
+};
+module.exports.handle = handle;

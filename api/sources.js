@@ -1,5 +1,5 @@
 const { configured, readMeta, readItemsMeta } = require('./_lib/grubcenter');
-const { readUpMeta, readUpOrders, readUpConn, readZoho, readBrandRatings, storeStatus } = require('./_lib/store');
+const { readUpMeta, readUpOrders, readUpConn, readZoho, readBrandRatings, readEntriesIndex, readDoc, storeStatus } = require('./_lib/store');
 const { upFacts } = require('./_lib/atlas-sync');
 const FHRatings = require('../public/ratings.js');
 const { describeSources, summarize } = require('../public/sources.js');
@@ -20,6 +20,23 @@ function databaseFacts(st) {
   return { configured: true, lastSync: st.since, error: `Unreachable since ${dubai(st.since)}: ${why} The dashboard is ${copy}; nothing new is saved until it is back.` };
 }
 
+// Finance entries: when anything was last saved, and how many rows.
+function entriesFacts(index, book) {
+  if (index && index.__error) return { configured: true, error: index.__error };
+  const b = index && index[book];
+  const rows = b ? Object.values(b.months || {}).reduce((s, n) => s + n, 0) : 0;
+  return { configured: true, lastSync: (b && b.updatedAt) || 0, records: rows || null, note: rows ? null : 'Nothing entered yet' };
+}
+
+// Zoho bill lines (api/_lib/zoho-finance.js): how many bills are read.
+function zohoBillsFacts(st, zohoOn) {
+  if (!zohoOn) return { configured: false };
+  if (st && st.__error) return { configured: true, error: st.__error };
+  if (!st || !st.lastRun) return { configured: true, note: 'Starts with the next Zoho sync' };
+  const read = (st.total || 0) - (st.pending || 0);
+  return { configured: true, lastSync: st.lastRun, records: read, error: st.lastError && /429|limit/i.test(st.lastError) ? null : st.lastError || null, note: st.pending ? `${read} of ${st.total} bills read; the rest follow over the next syncs` : null };
+}
+
 function ratingsFacts(doc) {
   if (doc && doc.__error) return { configured: true, error: doc.__error };
   return { configured: true, lastSync: FHRatings.lastCapture(doc), records: doc ? FHRatings.cellCount(doc) : null, note: doc ? null : 'No ratings imported yet' };
@@ -27,8 +44,8 @@ function ratingsFacts(doc) {
 
 module.exports = async (req, res) => {
   const safe = p => p.catch(e => ({ __error: e.message }));
-  const [meta, itemsMeta, upMeta, upOrders, upConn, zoho, ratings] = await Promise.all([
-    safe(readMeta()), safe(readItemsMeta()), safe(readUpMeta()), safe(readUpOrders()), safe(readUpConn()), safe(readZoho()), safe(readBrandRatings())
+  const [meta, itemsMeta, upMeta, upOrders, upConn, zoho, ratings, entries, billState] = await Promise.all([
+    safe(readMeta()), safe(readItemsMeta()), safe(readUpMeta()), safe(readUpOrders()), safe(readUpConn()), safe(readZoho()), safe(readBrandRatings()), safe(readEntriesIndex()), safe(readDoc('zoho_bills_state.json', null))
   ]);
   const zohoConfigured = !!(process.env.ZOHO_CLIENT_ID && process.env.ZOHO_CLIENT_SECRET && process.env.ZOHO_REFRESH_TOKEN && process.env.ZOHO_ORG_ID);
   const facts = {
@@ -36,6 +53,9 @@ module.exports = async (req, res) => {
     items86: { configured: configured(), lastSync: itemsMeta.lastSync, records: itemsMeta.events, error: itemsMeta.__error },
     ...upFacts(upMeta, Array.isArray(upOrders) ? upOrders.length : null, upConn && !upConn.__error ? upConn : null),
     aggRatings: ratingsFacts(ratings),
+    acctEntries: entriesFacts(entries, 'acct'),
+    procEntries: entriesFacts(entries, 'proc'),
+    zohoBills: zohoBillsFacts(billState, zohoConfigured),
     zoho: { configured: zohoConfigured, lastSync: zoho && zoho.lastSync, error: zoho && zoho.__error },
     database: databaseFacts(storeStatus())
   };

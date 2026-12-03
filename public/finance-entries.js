@@ -1,0 +1,797 @@
+/* Finance entries typed in by the team: the Accounts & Sales page (#acctsales)
+   and the Procurement & Sales page (#procsales). Shared by the server
+   (/api/entries on Vercel and in server.js) and the browser, like
+   ops-review.js and ratings.js.
+
+   Two books, each saved as one document per month so a read only carries the
+   months asked for (Neon bills data sent out; see CLAUDE.md):
+     acct_YYYY-MM.json  { month, updatedAt, recon: [], expenses: [], payouts: [] }
+     proc_YYYY-MM.json  { month, updatedAt, purchases: [], stock: [] }
+   plus entries_index.json { acct: { updatedAt, months: { 'YYYY-MM': rows } }, proc: {...} }.
+
+   Every row has an id, createdAt and updatedAt. A row belongs to the month of
+   its date (payouts: periodTo; stock: countedOn). Figures are computed in the
+   browser against the dashboard's own orders, with the functions below. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.FHEntries = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  const DAY = 86400000;
+  const VAT = 0.05;
+  const BRANCHES = ['Motor City', 'Jaddaf'];
+  const BRANCHES_GROUP = BRANCHES.concat(['Group']);
+  // Aggregators settle by payout; their sales are reconciled against their own
+  // reports. Everything else is the kitchen's own till (cash or card).
+  const AGGREGATORS = ['Talabat', 'Keeta 2.0', 'Deliveroo', 'Careem', 'Noon'];
+  const TENDERS = ['Cash', 'Card'].concat(AGGREGATORS);
+  const EXPENSE_CATS = ['Rent', 'Salaries & Staff', 'Utilities', 'Marketing', 'Repairs & Maintenance', 'Petty Cash', 'Licences & Fees', 'Other'];
+  // Food cost covers food and beverage only; packaging has its own ratio and
+  // cleaning is an operating supply (in Total Purchases, not in COGS).
+  const FOOD_CATS = ['Meat & Poultry', 'Seafood', 'Vegetables & Fruit', 'Dairy', 'Dry Goods', 'Beverages', 'Other Food'];
+  const PURCHASE_CATS = FOOD_CATS.concat(['Packaging', 'Cleaning & Disposables']);
+  // Detail row for food cost estimated from the target (cogs opts).
+  const ESTIMATE_CAT = 'Food (estimate)';
+  const CAT_ORDER = FOOD_CATS.concat([ESTIMATE_CAT, 'Packaging', 'Cleaning & Disposables']);
+  const UNITS = ['kg', 'g', 'L', 'ml', 'pcs', 'box', 'carton', 'pack', 'tray', 'bag', 'bottle', 'can', 'dozen'];
+  const PAYOUT_DUE_DAYS = 14;
+  const PRICE_RISE = 0.05;
+  const MAX_POST_ROWS = 500;
+  const MAX_DOC_ROWS = 5000;
+  const TEXT_MAX = 200;
+
+  // Field specs drive the forms, the CSV template, upload mapping and
+  // validation. `aliases` are header names accepted on upload.
+  const F = (key, label, type, extra) => Object.assign({ key, label, type, required: false, aliases: [] }, extra || {});
+  const SECTIONS = {
+    acct: {
+      recon: {
+        label: 'Sales reconciliation', dateKey: 'date',
+        help: 'What was actually collected or reported per day, branch and tender: Cash and Card from the till, each aggregator from its daily sales report (customer-paid, VAT-inclusive).',
+        fields: [
+          F('date', 'Date', 'date', { required: true, aliases: ['day', 'business date'] }),
+          F('location', 'Branch', 'branch', { required: true, aliases: ['kitchen', 'location', 'outlet'] }),
+          F('tender', 'Tender', 'enum', { required: true, options: TENDERS, aliases: ['channel', 'payment', 'payment method', 'aggregator'] }),
+          F('declared', 'Declared amount (AED)', 'num', { required: true, aliases: ['amount', 'declared', 'collected', 'actual', 'reported'] }),
+          F('note', 'Note', 'text', { aliases: ['remarks', 'comment'] })
+        ]
+      },
+      expenses: {
+        label: 'Expenses', dateKey: 'date',
+        help: 'Operating expenses paid or incurred, ex-VAT. Branch "Group" for head-office costs (shown only when Branch is All).',
+        fields: [
+          F('date', 'Date', 'date', { required: true, aliases: ['bill date', 'invoice date'] }),
+          F('location', 'Branch', 'branchGroup', { required: true, aliases: ['kitchen', 'location', 'outlet'] }),
+          F('category', 'Category', 'enum', { required: true, options: EXPENSE_CATS, aliases: ['type', 'account'] }),
+          F('vendor', 'Vendor / payee', 'text', { aliases: ['supplier', 'payee', 'paid to'] }),
+          F('amount', 'Amount ex-VAT (AED)', 'num', { required: true, aliases: ['amount', 'net amount', 'value'] }),
+          F('vat', 'VAT (AED)', 'num', { aliases: ['tax', 'vat amount'] }),
+          F('note', 'Note', 'text', { aliases: ['remarks', 'description', 'comment'] })
+        ]
+      },
+      payouts: {
+        label: 'Aggregator payouts', dateKey: 'periodTo',
+        help: 'Settlements received from aggregators, for the sales period they cover.',
+        fields: [
+          F('channel', 'Aggregator', 'enum', { required: true, options: AGGREGATORS, aliases: ['aggregator', 'platform', 'portal'] }),
+          F('location', 'Branch', 'branch', { required: true, aliases: ['kitchen', 'location', 'outlet'] }),
+          F('periodFrom', 'Sales from', 'date', { required: true, aliases: ['from', 'period from', 'start'] }),
+          F('periodTo', 'Sales to', 'date', { required: true, aliases: ['to', 'period to', 'end'] }),
+          F('received', 'Amount received (AED)', 'num', { required: true, aliases: ['amount', 'payout', 'settled', 'net payout'] }),
+          F('receivedOn', 'Received on', 'date', { aliases: ['payment date', 'paid on', 'settlement date'] }),
+          F('ref', 'Reference', 'text', { aliases: ['reference', 'statement', 'utr'] })
+        ]
+      }
+    },
+    proc: {
+      purchases: {
+        label: 'Purchases', dateKey: 'date',
+        help: 'One line per item on a supplier invoice. Unit cost ex-VAT; line total = qty × unit cost.',
+        fields: [
+          F('date', 'Date', 'date', { required: true, aliases: ['invoice date', 'delivery date'] }),
+          F('location', 'Branch', 'branch', { required: true, aliases: ['kitchen', 'location', 'outlet'] }),
+          F('supplier', 'Supplier', 'text', { required: true, aliases: ['vendor'] }),
+          F('invoiceNo', 'Invoice no.', 'text', { aliases: ['invoice', 'invoice number', 'bill no', 'lpo'] }),
+          F('category', 'Category', 'enum', { required: true, options: PURCHASE_CATS, aliases: ['type', 'group'] }),
+          F('item', 'Item', 'text', { required: true, aliases: ['description', 'product', 'item name'] }),
+          F('qty', 'Qty', 'num', { required: true, aliases: ['quantity'] }),
+          F('unit', 'Unit', 'unit', { required: true, aliases: ['uom'] }),
+          F('unitCost', 'Unit cost ex-VAT (AED)', 'num', { required: true, aliases: ['rate', 'price', 'unit price', 'cost'] }),
+          F('vat', 'VAT (AED)', 'num', { aliases: ['tax', 'vat amount'] })
+        ]
+      },
+      stock: {
+        label: 'Month-end stock count', dateKey: 'countedOn',
+        help: 'Closing stock value per branch and category, counted at month end (at cost, ex-VAT). It becomes next month\'s opening stock.',
+        fields: [
+          F('countedOn', 'Counted on', 'date', { required: true, aliases: ['date', 'count date'] }),
+          F('location', 'Branch', 'branch', { required: true, aliases: ['kitchen', 'location', 'outlet'] }),
+          F('category', 'Category', 'enum', { required: true, options: PURCHASE_CATS, aliases: ['type', 'group'] }),
+          F('closingValue', 'Closing value (AED)', 'num', { required: true, aliases: ['value', 'amount', 'closing stock', 'stock value'] })
+        ]
+      }
+    }
+  };
+  const BOOKS = Object.keys(SECTIONS);
+
+  const isMonth = v => typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
+  const isDate = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v + 'T00:00:00Z')) && new Date(v + 'T00:00:00Z').toISOString().slice(0, 10) === v;
+  const docKey = (book, month) => `${book}_${month}.json`;
+  const INDEX_KEY = 'entries_index.json';
+  const monthOf = (book, section, row) => String(row[SECTIONS[book][section].dateKey] || '').slice(0, 7);
+  const addMonths = (m, n) => { const [y, mo] = m.split('-').map(Number); const d = new Date(Date.UTC(y, mo - 1 + n, 1)); return d.toISOString().slice(0, 7); };
+  const monthsBetween = (a, b) => { const out = []; for (let m = a; m <= b && out.length < 240; m = addMonths(m, 1)) out.push(m); return out; };
+  const daysInMonth = m => { const [y, mo] = m.split('-').map(Number); return new Date(Date.UTC(y, mo, 0)).getUTCDate(); };
+  const round2 = n => Math.round(n * 100) / 100;
+
+  function emptyDoc(book, month) {
+    const d = { month, updatedAt: 0 };
+    Object.keys(SECTIONS[book]).forEach(s => { d[s] = []; });
+    return d;
+  }
+  const emptyIndex = () => ({ acct: { updatedAt: 0, months: {} }, proc: { updatedAt: 0, months: {} } });
+
+  // Clean one row against its section's fields. Returns { row } or { error }.
+  function cleanRow(book, section, raw) {
+    const spec = SECTIONS[book] && SECTIONS[book][section];
+    if (!spec) return { error: 'Unknown section' };
+    if (!raw || typeof raw !== 'object') return { error: 'Row is not an object' };
+    const row = {};
+    for (const f of spec.fields) {
+      let v = raw[f.key];
+      if (v === undefined || v === null || v === '') {
+        if (f.required) return { error: `${f.label} is required` };
+        continue;
+      }
+      if (f.type === 'num') {
+        if (typeof v !== 'number' || !isFinite(v)) return { error: `${f.label} must be a number` };
+        if (v < 0) return { error: `${f.label} cannot be negative` };
+        if (v > 1e8) return { error: `${f.label} is too large` };
+        v = round2(v);
+        if (f.key === 'qty' && v === 0) return { error: 'Qty must be more than 0' };
+      } else if (f.type === 'date') {
+        if (!isDate(v)) return { error: `${f.label} must be a date (YYYY-MM-DD)` };
+      } else if (f.type === 'branch') {
+        if (!BRANCHES.includes(v)) return { error: `${f.label} must be ${BRANCHES.join(' or ')}` };
+      } else if (f.type === 'branchGroup') {
+        if (!BRANCHES_GROUP.includes(v)) return { error: `${f.label} must be ${BRANCHES_GROUP.join(', ')}` };
+      } else if (f.type === 'enum') {
+        if (!f.options.includes(v)) return { error: `${f.label} "${String(v).slice(0, 40)}" is not one of: ${f.options.join(', ')}` };
+      } else if (f.type === 'unit') {
+        if (typeof v !== 'string' || !v.trim() || v.length > 20) return { error: `${f.label} must be short text` };
+        v = v.trim();
+      } else {
+        if (typeof v !== 'string') return { error: `${f.label} must be text` };
+        v = v.trim();
+        if (v.length > TEXT_MAX) return { error: `${f.label} is longer than ${TEXT_MAX} characters` };
+        if (!v) { if (f.required) return { error: `${f.label} is required` }; continue; }
+      }
+      row[f.key] = v;
+    }
+    if (section === 'payouts' && row.periodFrom > row.periodTo) return { error: 'Sales from is after Sales to' };
+    if (typeof raw.id === 'string' && /^[a-z0-9_-]{4,40}$/i.test(raw.id)) row.id = raw.id;
+    return { row };
+  }
+
+  // POST body: { book, month, section, op: 'upsert', rows: [...] } or
+  // { book, month, section, op: 'delete', ids: [...] }.
+  function validate(body) {
+    if (!body || typeof body !== 'object') return 'Body must be an object';
+    if (!BOOKS.includes(body.book)) return 'book must be acct or proc';
+    if (!isMonth(body.month)) return 'month must be YYYY-MM';
+    if (!SECTIONS[body.book][body.section]) return 'Unknown section for this book';
+    if (body.op === 'delete') {
+      if (!Array.isArray(body.ids) || !body.ids.length || body.ids.length > MAX_POST_ROWS || !body.ids.every(i => typeof i === 'string' && i.length <= 40)) return 'ids must be a list of row ids';
+      return null;
+    }
+    if (body.op !== 'upsert') return 'op must be upsert or delete';
+    if (!Array.isArray(body.rows) || !body.rows.length) return 'rows must be a non-empty list';
+    if (body.rows.length > MAX_POST_ROWS) return `At most ${MAX_POST_ROWS} rows per save`;
+    for (let i = 0; i < body.rows.length; i++) {
+      const r = cleanRow(body.book, body.section, body.rows[i]);
+      if (r.error) return `Row ${i + 1}: ${r.error}`;
+      if (monthOf(body.book, body.section, r.row) !== body.month) return `Row ${i + 1}: ${SECTIONS[body.book][body.section].dateKey} is not in ${body.month}`;
+    }
+    return null;
+  }
+
+  // Apply a validated body to a month document. Stock counts are one per
+  // branch and category: saving one replaces the earlier count.
+  function merge(doc, body, now, newId) {
+    const d = doc && typeof doc === 'object' ? JSON.parse(JSON.stringify(doc)) : emptyDoc(body.book, body.month);
+    Object.keys(SECTIONS[body.book]).forEach(s => { if (!Array.isArray(d[s])) d[s] = []; });
+    d.month = body.month;
+    const list = d[body.section];
+    if (body.op === 'delete') {
+      const ids = new Set(body.ids);
+      d[body.section] = list.filter(r => !ids.has(r.id));
+    } else {
+      for (const raw of body.rows) {
+        const { row } = cleanRow(body.book, body.section, raw);
+        let i = row.id ? list.findIndex(r => r.id === row.id) : -1;
+        if (i < 0 && body.section === 'stock') i = list.findIndex(r => r.location === row.location && r.category === row.category);
+        if (i >= 0) {
+          list[i] = Object.assign({}, row, { id: list[i].id, createdAt: list[i].createdAt || now, updatedAt: now });
+        } else {
+          list.push(Object.assign({}, row, { id: newId(), createdAt: now, updatedAt: now }));
+        }
+      }
+      const total = Object.keys(SECTIONS[body.book]).reduce((n, s) => n + d[s].length, 0);
+      if (total > MAX_DOC_ROWS) throw new Error(`A month holds at most ${MAX_DOC_ROWS} rows`);
+    }
+    const dk = SECTIONS[body.book][body.section].dateKey;
+    d[body.section].sort((a, b) => String(a[dk]).localeCompare(String(b[dk])) || (a.createdAt || 0) - (b.createdAt || 0));
+    d.updatedAt = now;
+    return d;
+  }
+  const rowCount = (book, doc) => Object.keys(SECTIONS[book]).reduce((n, s) => n + ((doc && doc[s]) || []).length, 0);
+  function touchIndex(index, book, month, doc, now) {
+    const ix = index && typeof index === 'object' ? JSON.parse(JSON.stringify(index)) : emptyIndex();
+    if (!ix[book]) ix[book] = { updatedAt: 0, months: {} };
+    const n = rowCount(book, doc);
+    if (n) ix[book].months[month] = n; else delete ix[book].months[month];
+    ix[book].updatedAt = now;
+    return ix;
+  }
+  const newId = () => 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+  // ---------- upload: CSV / TSV text or a sheet's rows ----------
+  // Pasting a range from Excel gives tab-separated text; a .csv file gives
+  // commas. Quotes follow RFC 4180.
+  function parseTable(text) {
+    text = String(text || '').replace(/^﻿/, '');
+    const first = text.split(/\r?\n/, 1)[0] || '';
+    const sep = (first.match(/\t/g) || []).length >= (first.match(/,/g) || []).length && first.includes('\t') ? '\t' : (first.match(/;/g) || []).length > (first.match(/,/g) || []).length ? ';' : ',';
+    const rows = [];
+    let row = [], cell = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) {
+        if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c;
+      } else if (c === '"' && cell === '') q = true;
+      else if (c === sep) { row.push(cell); cell = ''; }
+      else if (c === '\n' || c === '\r') {
+        if (c === '\r' && text[i + 1] === '\n') i++;
+        row.push(cell); rows.push(row); row = []; cell = '';
+      } else cell += c;
+    }
+    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+    return rows.filter(r => r.some(c => String(c).trim() !== ''));
+  }
+
+  const norm = s => String(s == null ? '' : s).toLowerCase().replace(/\(.*?\)/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
+  // Dates as typed in the UAE: day first. Excel serial numbers come from .xlsx.
+  function parseDate(v) {
+    if (v == null || v === '') return '';
+    if (typeof v === 'number' || /^\d{5}(\.\d+)?$/.test(String(v).trim())) {
+      const n = +v;
+      if (n > 20000 && n < 80000) return new Date(Date.UTC(1899, 11, 30) + Math.floor(n) * DAY).toISOString().slice(0, 10);
+    }
+    const s = String(v).trim();
+    let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(s);
+    if (m) return `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
+    m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/.exec(s);
+    if (m) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return `${y}-${String(m[2]).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`; }
+    m = /^(\d{1,2})[\s-]+([A-Za-z]{3,9})[\s,-]+(\d{2,4})$/.exec(s);
+    if (m) {
+      const mo = MONTHS[m[2].slice(0, 4).toLowerCase()] || MONTHS[m[2].slice(0, 3).toLowerCase()];
+      const y = m[3].length === 2 ? '20' + m[3] : m[3];
+      if (mo) return `${y}-${String(mo).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`;
+    }
+    return s;
+  }
+  function parseNum(v) {
+    if (typeof v === 'number') return v;
+    const s = String(v == null ? '' : v).replace(/aed|dhs?|,|\s/gi, '');
+    if (s === '') return '';
+    const neg = /^\(.*\)$/.test(s);
+    const n = Number(s.replace(/[()]/g, ''));
+    return isFinite(n) ? (neg ? -n : n) : String(v);
+  }
+  // Case-insensitive match to an option list ("talabat" -> "Talabat",
+  // "motor city" -> "Motor City", "keeta" -> "Keeta 2.0").
+  function matchOption(v, options) {
+    const n = norm(v);
+    if (!n) return '';
+    const exact = options.find(o => norm(o) === n);
+    if (exact) return exact;
+    const starts = options.filter(o => norm(o).startsWith(n) || n.startsWith(norm(o)));
+    if (starts.length === 1) return starts[0];
+    const firstWord = options.filter(o => norm(o).split(' ')[0] === n.split(' ')[0]);
+    return firstWord.length === 1 ? firstWord[0] : String(v).trim();
+  }
+  function coerce(f, v) {
+    if (f.type === 'num') return parseNum(v);
+    if (f.type === 'date') return parseDate(v);
+    if (f.type === 'branch') return matchOption(v, BRANCHES);
+    if (f.type === 'branchGroup') return matchOption(v, BRANCHES_GROUP);
+    if (f.type === 'enum') return matchOption(v, f.options);
+    return v == null ? '' : String(v).trim();
+  }
+  // Map a header row to fields. Returns { map: [fieldKey|null per column], missing: [labels] }.
+  function mapHeaders(book, section, header) {
+    const spec = SECTIONS[book][section];
+    const used = new Set();
+    // "Unit cost", "Unit Cost (AED)" and "Unit cost ex-VAT" all name the same
+    // column: the loose form drops currency and VAT wording (never to nothing,
+    // so a plain "VAT" column still matches the VAT field).
+    const loose = s => { const l = norm(s).replace(/\b(ex|excl|incl|inc|vat|aed)\b/g, ' ').replace(/\s+/g, ' ').trim(); return l || norm(s); };
+    const map = header.map(h => {
+      const n = norm(h);
+      if (!n) return null;
+      const f = spec.fields.find(f => !used.has(f.key) && (norm(f.label) === n || norm(f.key) === n))
+        || spec.fields.find(f => !used.has(f.key) && f.aliases.some(a => norm(a) === n))
+        || spec.fields.find(f => !used.has(f.key) && (loose(f.label) === loose(h) || f.aliases.some(a => loose(a) === loose(h))));
+      if (f) { used.add(f.key); return f.key; }
+      return null;
+    });
+    const missing = spec.fields.filter(f => f.required && !used.has(f.key)).map(f => f.label);
+    return { map, missing };
+  }
+  // Rows (array of arrays, first row = headers) -> [{ row, error, line }].
+  function rowsFromTable(book, section, table) {
+    if (!table.length) return { error: 'Nothing to read: the sheet is empty', items: [] };
+    const { map, missing } = mapHeaders(book, section, table[0]);
+    if (missing.length) return { error: `Missing column${missing.length > 1 ? 's' : ''}: ${missing.join(', ')}. Download the template to see the expected headers.`, items: [] };
+    const spec = SECTIONS[book][section];
+    const items = table.slice(1).map((cells, i) => {
+      const raw = {};
+      map.forEach((k, c) => { if (k) raw[k] = coerce(spec.fields.find(f => f.key === k), cells[c]); });
+      const out = cleanRow(book, section, raw);
+      return { line: i + 2, raw, row: out.row || null, error: out.error || null };
+    });
+    return { error: null, items };
+  }
+  function templateCsv(book, section) {
+    const fields = SECTIONS[book][section].fields;
+    const ex = {
+      recon: ['2026-12-01', 'Motor City', 'Cash', '1250.50', ''],
+      expenses: ['2026-12-01', 'Motor City', 'Utilities', 'DEWA', '2400', '120', 'November bill'],
+      payouts: ['Talabat', 'Motor City', '2026-11-16', '2026-11-30', '18500', '2026-12-05', 'TLB-1130'],
+      purchases: ['2026-12-01', 'Motor City', 'Al Ain Farms', 'INV-1042', 'Dairy', 'Fresh milk', '24', 'L', '4.75', '5.70'],
+      stock: ['2026-11-30', 'Motor City', 'Meat & Poultry', '6400']
+    }[section];
+    const q = s => (/[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s);
+    return [fields.map(f => q(f.label)).join(','), ex.map(q).join(',')].join('\r\n') + '\r\n';
+  }
+  // Same supplier, invoice and item (or for recon: day, branch, tender) as a
+  // row already saved: shown as a duplicate in the upload preview.
+  function dupKey(section, r) {
+    if (section === 'purchases') return [r.supplier, r.invoiceNo || '', r.item, r.date, r.location].map(norm).join('|');
+    if (section === 'recon') return [r.date, r.location, r.tender].join('|');
+    if (section === 'payouts') return [r.channel, r.location, r.periodFrom, r.periodTo].join('|');
+    if (section === 'stock') return [r.location, r.category, String(r.countedOn).slice(0, 7)].join('|');
+    return [r.date, r.location, r.category, norm(r.vendor), r.amount].join('|');
+  }
+
+  // ---------- figures ----------
+  // Orders are the dashboard's normalised orders (receivedAt ms, location,
+  // channel, payment, receiptTotal, discount, netSales, cancelled); dayOf
+  // turns receivedAt into a Dubai 'YYYY-MM-DD'.
+  const paidOf = o => (o.receiptTotal || 0) - (o.discount || 0);
+  function tenderOf(o) {
+    if (AGGREGATORS.includes(o.channel)) return o.channel;
+    const p = String(o.payment || '').toUpperCase();
+    if (p === 'CASH') return 'Cash';
+    if (p === 'CARD' || p === 'PREPAID' || p === 'ONLINE') return 'Card';
+    return null; // FOC and unknown: nothing to collect
+  }
+  // System amount per day|branch|tender, customer-paid (VAT-inclusive).
+  function systemByTender(orders, dayOf) {
+    const m = new Map();
+    for (const o of orders) {
+      if (o.cancelled) continue;
+      const t = tenderOf(o);
+      if (!t) continue;
+      const k = `${dayOf(o.receivedAt)}|${o.location}|${t}`;
+      m.set(k, (m.get(k) || 0) + paidOf(o));
+    }
+    return m;
+  }
+  // Declared rows against the system. Only (day, branch, tender) combinations
+  // someone declared are compared; variance = declared − system (negative = short).
+  function reconcile(reconRows, orders, dayOf) {
+    const sys = systemByTender(orders, dayOf);
+    const decl = new Map();
+    for (const r of reconRows) {
+      const k = `${r.date}|${r.location}|${r.tender}`;
+      const g = decl.get(k) || { date: r.date, location: r.location, tender: r.tender, declared: 0, notes: [] };
+      g.declared += r.declared || 0;
+      if (r.note) g.notes.push(r.note);
+      decl.set(k, g);
+    }
+    const lines = [...decl.entries()].map(([k, g]) => {
+      const system = round2(sys.get(k) || 0);
+      return Object.assign(g, { declared: round2(g.declared), system, variance: round2(g.declared - system) });
+    }).sort((a, b) => a.date.localeCompare(b.date) || a.location.localeCompare(b.location) || TENDERS.indexOf(a.tender) - TENDERS.indexOf(b.tender));
+    const tot = (f, ls = lines) => round2(ls.reduce((s, l) => s + f(l), 0));
+    const cash = lines.filter(l => l.tender === 'Cash');
+    return {
+      lines,
+      declared: tot(l => l.declared), system: tot(l => l.system), variance: tot(l => l.variance),
+      absVariance: tot(l => Math.abs(l.variance)), cashVariance: cash.length ? tot(l => l.variance, cash) : null,
+      daysReconciled: new Set(lines.map(l => `${l.date}|${l.location}`)).size
+    };
+  }
+
+  // Expected payout per order: what the customer paid less the aggregator's
+  // commission and 5% VAT on that commission. An estimate: aggregator
+  // statements also carry adjustments, refunds and marketing charges.
+  function expectedPayout(o, commissionFor) {
+    const c = commissionFor(o);
+    return paidOf(o) - c * (1 + VAT);
+  }
+  // Aggregator receivables for a window of sales days [from, to]. orders
+  // must be the kitchen's whole history (not only the window): a payout whose
+  // period crosses the window's edge is split by the expected payout of its
+  // sales inside and outside the window, so only the part paying for the
+  // window's sales counts as received.
+  function receivables(orders, payoutRows, dayOf, commissionFor, from, to, today) {
+    const inWin = d => (!from || d >= from) && (!to || d <= to);
+    const agg = [];
+    for (const o of orders) {
+      if (o.cancelled || !AGGREGATORS.includes(o.channel)) continue;
+      agg.push({ channel: o.channel, location: o.location, d: dayOf(o.receivedAt), e: expectedPayout(o, commissionFor) });
+    }
+    const covers = (p, x) => p.channel === x.channel && p.location === x.location && x.d >= p.periodFrom && x.d <= p.periodTo;
+    const dueCut = today ? new Date(Date.parse(today + 'T00:00:00Z') - PAYOUT_DUE_DAYS * DAY).toISOString().slice(0, 10) : '';
+    const byChannel = new Map();
+    const row = ch => byChannel.get(ch) || byChannel.set(ch, { channel: ch, expected: 0, received: 0, unsettled: 0, overdue: 0 }).get(ch);
+    let expected = 0, overdue = 0, received = 0;
+    for (const x of agg) {
+      if (!inWin(x.d)) continue;
+      expected += x.e;
+      const c = row(x.channel);
+      c.expected += x.e;
+      if (!payoutRows.some(p => covers(p, x))) { c.unsettled += x.e; if (dueCut && x.d < dueCut) { c.overdue += x.e; overdue += x.e; } }
+    }
+    for (const p of payoutRows) {
+      if ((to && p.periodFrom > to) || (from && p.periodTo < from)) continue;
+      let all = 0, inside = 0;
+      for (const x of agg) if (covers(p, x)) { all += x.e; if (inWin(x.d)) inside += x.e; }
+      // No sales on record for the period: count it where its period ends.
+      const share = all > 0 ? inside / all : (inWin(p.periodTo) ? 1 : 0);
+      const r = (p.received || 0) * share;
+      received += r;
+      row(p.channel).received += r;
+    }
+    const channels = [...byChannel.values()].map(c => ({ channel: c.channel, expected: round2(c.expected), received: round2(c.received), outstanding: round2(c.expected - c.received), unsettled: round2(c.unsettled), overdue: round2(c.overdue) }))
+      .sort((a, b) => b.expected - a.expected);
+    return { expected: round2(expected), received: round2(received), outstanding: round2(expected - received), overdue: round2(overdue), collection: expected ? received / expected : null, channels };
+  }
+
+  // Cost of goods for [from, to], per branch and category. For a calendar
+  // month fully inside the window, a category counted at the end of that
+  // month AND at the end of the month before uses
+  //   used = opening (last month's count) + purchases − closing (this month's count);
+  // any other category or month counts its purchases as used ("purchases
+  // basis"). Food & beverage make COGS; packaging is worked out the same way
+  // and reported on its own; cleaning is only in Total Purchases.
+  // docs: { 'YYYY-MM': procDoc }.
+  // opts.estimateRate with opts.netByLocMonth ({ 'Branch|YYYY-MM': Net Sales
+  // in the window }): a branch-month in the window with no food purchases and
+  // no food counts is estimated as rate × its Net Sales (row "Food (estimate)",
+  // basis "estimate"), so cost of goods is never silently zero. Packaging is
+  // not estimated.
+  // Part of a month: deliveries are lumpy (nothing bought on most days), so
+  // with opts.netWholeLocMonth ({ 'Branch|YYYY-MM': that month's whole Net
+  // Sales }) a part-month window gets the WHOLE month's cost of goods shared
+  // out by its share of the month's sales: a day carries the month's food
+  // cost %. Total Purchases and the purchase list stay what was bought in
+  // the window. Full months in the window are worked out as they are.
+  function cogs(docs, from, to, location, opts) {
+    const whole = opts && opts.netWholeLocMonth;
+    if (!whole || !from || !to) return cogsCore(docs, from, to, location, opts);
+    const locs = location && location !== 'All' ? (Array.isArray(location) ? location : [location]) : BRANCHES;
+    const actual = cogsCore(docs, from, to, location, null); // purchases bought in the window
+    const rows = new Map();
+    const add = (r, f, allocated) => {
+      const k = r.location + '|' + r.category;
+      const c = rows.get(k) || { location: r.location, category: r.category, bought: 0, open: 0, close: 0, used: 0, counted: 0, uncounted: 0, kinds: new Set(), estMonths: [], allocated: false };
+      c.bought += r.bought * f; c.open += r.open * f; c.close += r.close * f; c.used += r.used * f;
+      c.counted += r.counted || 0; c.uncounted += (r.uncounted || 0) * f; c.kinds.add(r.basis);
+      if (r.estMonths) c.estMonths = c.estMonths.concat(r.estMonths);
+      if (allocated) c.allocated = true;
+      rows.set(k, c);
+    };
+    for (const m of monthsBetween(from.slice(0, 7), to.slice(0, 7))) {
+      const mStart = m + '-01', mEnd = `${m}-${String(daysInMonth(m)).padStart(2, '0')}`;
+      const a = from > mStart ? from : mStart, b = to < mEnd ? to : mEnd;
+      if (a === mStart && b === mEnd) {
+        cogsCore(docs, a, b, locs, opts).detail.forEach(r => add(r, 1, false));
+        continue;
+      }
+      // Whole month, then each branch's share of it by Net Sales (by days if no sales).
+      const monthOpts = Object.assign({}, opts, { netByLocMonth: Object.fromEntries(locs.map(l => [l + '|' + m, whole[l + '|' + m] || 0])) });
+      const full = cogsCore(docs, mStart, mEnd, locs, monthOpts);
+      const days = (Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / DAY + 1;
+      const share = {};
+      locs.forEach(l => {
+        const w = whole[l + '|' + m] || 0, part = (opts.netByLocMonth || {})[l + '|' + m] || 0;
+        share[l] = w > 0 ? Math.min(1, part / w) : days / daysInMonth(m);
+      });
+      full.detail.forEach(r => add(r, share[r.location] || 0, share[r.location] < 1));
+    }
+    const detail = [...rows.values()].map(c => ({
+      location: c.location, category: c.category, bought: round2(c.bought), open: round2(c.open), close: round2(c.close), used: round2(c.used),
+      counted: c.counted, uncounted: c.uncounted, estMonths: c.estMonths, allocated: c.allocated,
+      basis: c.kinds.size === 1 ? [...c.kinds][0] : 'mixed'
+    })).filter(r => r.used || r.bought || r.counted)
+      .sort((a, b) => a.location.localeCompare(b.location) || CAT_ORDER.indexOf(a.category) - CAT_ORDER.indexOf(b.category));
+    const usedOf = cats => round2(detail.filter(r => cats.includes(r.category)).reduce((t, r) => t + r.used, 0));
+    const scope = detail.filter(r => r.category !== 'Cleaning & Disposables');
+    const kinds = new Set(scope.map(r => r.basis));
+    return Object.assign({}, actual, {
+      detail, foodCogs: usedOf(FOOD_CATS.concat([ESTIMATE_CAT])), packaging: usedOf(['Packaging']), estimated: usedOf([ESTIMATE_CAT]),
+      basis: kinds.size === 1 ? [...kinds][0] : kinds.size ? 'mixed' : 'purchases',
+      allocated: detail.some(r => r.allocated)
+    });
+  }
+  function cogsCore(docs, from, to, location, opts) {
+    const locs = location && location !== 'All' ? (Array.isArray(location) ? location : [location]) : BRANCHES;
+    const inRange = d => (!from || d >= from) && (!to || d <= to);
+    const lineTotal = p => round2((p.qty || 0) * (p.unitCost || 0));
+    const purchases = [];
+    Object.values(docs || {}).forEach(doc => ((doc && doc.purchases) || []).forEach(p => { if (locs.includes(p.location) && inRange(p.date)) purchases.push(p); }));
+    const byCat = {};
+    PURCHASE_CATS.forEach(c => { byCat[c] = 0; });
+    purchases.forEach(p => { byCat[p.category] = (byCat[p.category] || 0) + lineTotal(p); });
+    const countOf = (m, loc, cat) => {
+      const r = ((docs[m] && docs[m].stock) || []).filter(s => s.location === loc && s.category === cat);
+      return r.length ? r.reduce((s, x) => s + x.closingValue, 0) : null;
+    };
+    // Per branch|category: purchases, stock change (opening − closing) over
+    // counted months, and whether any of its purchases stay on purchases basis.
+    const detail = new Map();
+    const cell = (loc, cat) => detail.get(loc + '|' + cat) || detail.set(loc + '|' + cat, { location: loc, category: cat, bought: 0, open: 0, close: 0, counted: 0, uncounted: 0 }).get(loc + '|' + cat);
+    purchases.forEach(p => { cell(p.location, p.category).bought += lineTotal(p); });
+    const counted = new Set();
+    const months = from && to ? monthsBetween(from.slice(0, 7), to.slice(0, 7)) : [];
+    for (const m of months) {
+      const full = from <= m + '-01' && to >= `${m}-${String(daysInMonth(m)).padStart(2, '0')}`;
+      if (!full) continue;
+      for (const loc of locs) for (const cat of FOOD_CATS.concat(['Packaging'])) {
+        const close = countOf(m, loc, cat), open = countOf(addMonths(m, -1), loc, cat);
+        if (close == null || open == null) continue;
+        const c = cell(loc, cat);
+        c.open += open; c.close += close; c.counted++;
+        counted.add(m + '|' + loc + '|' + cat);
+      }
+    }
+    purchases.forEach(p => { if (!counted.has(p.date.slice(0, 7) + '|' + p.location + '|' + p.category)) cell(p.location, p.category).uncounted += lineTotal(p); });
+    // Estimates for branch-months with nothing entered.
+    const rate = opts && opts.estimateRate, net = (opts && opts.netByLocMonth) || {};
+    if (rate > 0) {
+      const hasFood = new Set();
+      purchases.forEach(p => { if (FOOD_CATS.includes(p.category)) hasFood.add(p.location + '|' + p.date.slice(0, 7)); });
+      counted.forEach(k => { const [m, loc, cat] = k.split('|'); if (FOOD_CATS.includes(cat)) hasFood.add(loc + '|' + m); });
+      for (const m of months) for (const loc of locs) {
+        const sales = net[loc + '|' + m] || 0;
+        if (hasFood.has(loc + '|' + m) || sales <= 0) continue;
+        const c = cell(loc, ESTIMATE_CAT);
+        c.estimated = (c.estimated || 0) + rate * sales;
+        c.estMonths = (c.estMonths || []).concat([m]);
+      }
+    }
+    const rows = [...detail.values()].map(c => c.category === ESTIMATE_CAT ? Object.assign(c, { used: round2(c.estimated), basis: 'estimate' }) : Object.assign(c, {
+      bought: round2(c.bought), open: round2(c.open), close: round2(c.close),
+      used: round2(c.bought + c.open - c.close),
+      basis: c.category === 'Cleaning & Disposables' ? 'not in COGS' : c.counted && c.uncounted > 0.004 ? 'mixed' : c.counted ? 'stock' : 'purchases'
+    })).sort((a, b) => a.location.localeCompare(b.location) || CAT_ORDER.indexOf(a.category) - CAT_ORDER.indexOf(b.category));
+    const usedOf = cats => round2(rows.filter(r => cats.includes(r.category)).reduce((s, r) => s + r.used, 0));
+    const scope = rows.filter(r => r.category !== 'Cleaning & Disposables' && (r.bought || r.counted || r.basis === 'estimate'));
+    const kinds = new Set(scope.map(r => r.basis));
+    const estimated = usedOf([ESTIMATE_CAT]);
+    // Closing stock: food & beverage in the latest month in the window with a count.
+    let closing = null, closingMonth = null;
+    for (const m of months.slice().reverse()) {
+      const vals = [];
+      locs.forEach(l => FOOD_CATS.forEach(c => { const v = countOf(m, l, c); if (v != null) vals.push(v); }));
+      if (vals.length) { closing = round2(vals.reduce((a, b) => a + b, 0)); closingMonth = m; break; }
+    }
+    return {
+      purchases, lineTotal, detail: rows,
+      total: round2(PURCHASE_CATS.reduce((s, c) => s + byCat[c], 0)),
+      food: round2(FOOD_CATS.reduce((s, c) => s + byCat[c], 0)),
+      cleaning: round2(byCat['Cleaning & Disposables']),
+      byCat: Object.fromEntries(Object.entries(byCat).map(([k, v]) => [k, round2(v)])),
+      foodCogs: usedOf(FOOD_CATS.concat([ESTIMATE_CAT])), packaging: usedOf(['Packaging']), estimated,
+      basis: kinds.size === 1 ? [...kinds][0] : kinds.size ? 'mixed' : 'purchases',
+      closing, closingMonth
+    };
+  }
+
+  // Price change per supplier and item over the window: the latest unit cost
+  // in the window against the price at its start (the last buy before the
+  // window, or else the first buy in it). Needs two buys.
+  function priceChanges(allPurchases, from, to) {
+    const by = new Map();
+    allPurchases.slice().sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0)).forEach(p => {
+      const k = norm(p.supplier) + '|' + norm(p.item) + '|' + norm(p.unit);
+      if (!by.has(k)) by.set(k, []);
+      by.get(k).push(p);
+    });
+    const out = [];
+    for (const list of by.values()) {
+      const inWin = list.filter(p => (!from || p.date >= from) && (!to || p.date <= to));
+      if (!inWin.length) continue;
+      const last = inWin[inWin.length - 1];
+      const before = from ? list.filter(p => p.date < from).pop() : null;
+      const base = before || inWin[0];
+      if (base === last || !base.unitCost) continue;
+      const change = (last.unitCost - base.unitCost) / base.unitCost;
+      out.push({ item: last.item, unit: last.unit, supplier: last.supplier, category: last.category, prevCost: base.unitCost, prevDate: base.date, lastCost: last.unitCost, lastDate: last.date, change });
+    }
+    return out.sort((a, b) => b.change - a.change);
+  }
+
+  // ---------- Zoho Books -> rows (api/_lib/zoho-finance.js stores the raw data) ----------
+  // A bill line is a purchase when its account is a cost of goods, packaging
+  // or stock (Inventory Asset) account; equipment, services and other
+  // accounts are not purchases. Food lines are sorted by item name; what no
+  // word matches goes to Other Food.
+  const FOOD_WORDS = [
+    ['Meat & Poultry', /chicken|beef|lamb|mutton|meat|mince|burger patt|patty|steak|turkey|sausage|bacon|wing|breast|thigh|kofta|shawarma|liver/i],
+    ['Seafood', /shrimp|prawn|fish|salmon|tuna|calamari|squid|seafood|crab|hammour|sea ?bass/i],
+    ['Dairy', /milk|chee?se|chhese|parmesan|mozzarella|cheddar|labneh|laban|yogh?urt|butter|cream|halloumi|feta|ghee|\begg|kashkaval|akkawi|emmental|gouda|ricotta|mascarpone|whip/i],
+    ['Vegetables & Fruit', /tomato|onion|potato|lettuce|lolo|lollo|iceberg|romaine|cucumber|pepper|capsicum|carrot|garlic|ginger|lemon|lime|apple|banana|orange|berr|avocado|mushroom|cabbage|spinach|pars[le]+y|mint|coriander|herb|thyme|basil|rosemary|dill leaves|broccoli|cauliflower|zucchini|eggplant|radish|beetroot|celery|leek|corn|veg|fruit|salad leaves|rocket|arugula|jalape|olive|pomegranate(?! molasses)/i],
+    ['Beverages', /water|juice|soda|cola|pepsi|7 ?up|sprite|drink|beverage|coffee|tea\b|syrup|\bcan\b|energy/i],
+    ['Dry Goods', /rice|flour|oil|sugar|salt|spice|sauce|mayo|ketchup|mustard|vinegar|pasta|noodle|bread|bun|roll\b|bagel|begal|tortilla|wrap|pita|seed|nut|bean|lentil|chick ?peas?|tahin|honey|powder|crumb|starch|stock|seasoning|dough|frozen|fries|wedges|zaatar|za'atar|molasses|semolina|pickle|dill chips|chile|chili|paprika|cumin|sumac|oregano|yeast|vanilla|chocolate|syrup|jam|dates/i]
+  ];
+  const CLEANING_WORDS = /hair ?net|glove|tissue|napkin|wipe|detergent|sanitiz|soap|bleach|apron|garbage|trash bag|cling|foil|cleaning|mop|sponge|microfib|towel|pot wash|dish ?wash|thermal roll|maxi roll|kitchen roll/i;
+  // Packaging booked to a cost-of-goods account is still packaging.
+  const PACKAGING_WORDS = /\bbox\b|boxes|\bbag\b|bags|\btub\b|container|\bcont\b|\blid\b|lids|\bcups?\b|cutlery|liner|grease ?proof|kraft|bagasse|pet bottle|pizza stand|straw|sleeve|sticker|label|takeaway|take away/i;
+  const isFoodAccount = a => /^cost of goods sold$|^cogs\b|inventory asset|food cost|raw material/i.test(a || '');
+  const isPackagingAccount = a => /packag/i.test(a || '');
+  const zohoBranch = (account, location) => (/jaddaf/i.test(account || '') || /jaddaf/i.test(location || '') ? 'Jaddaf' : 'Motor City');
+  function zohoLineCategory(line) {
+    const name = line.name || '';
+    if (isPackagingAccount(line.account)) return CLEANING_WORDS.test(name) ? 'Cleaning & Disposables' : 'Packaging';
+    if (!isFoodAccount(line.account)) return null;
+    if (CLEANING_WORDS.test(name)) return 'Cleaning & Disposables';
+    if (PACKAGING_WORDS.test(name)) return 'Packaging';
+    const hit = FOOD_WORDS.find(([, re]) => re.test(name));
+    return hit ? hit[0] : 'Other Food';
+  }
+  // One stored bill (zoho-finance slimBill) -> purchase rows (read-only, source 'zoho').
+  function zohoBillToPurchases(bill) {
+    const out = [];
+    (bill.lines || []).forEach((l, i) => {
+      const category = zohoLineCategory(l);
+      if (!category || !(l.total > 0)) return;
+      const qty = l.qty > 0 ? l.qty : 1;
+      out.push({
+        id: `z${bill.id}-${i}`, source: 'zoho', readOnly: true, billId: bill.id,
+        date: bill.date, location: zohoBranch(l.account, bill.location), supplier: bill.vendor, invoiceNo: bill.number,
+        category, item: l.name || '(no description)', qty, unit: l.unit || 'unit',
+        // Unit cost such that qty x unitCost is Zoho's own line total (ex-VAT).
+        unitCost: Math.round((l.total / qty) * 10000) / 10000, account: l.account
+      });
+    });
+    return out;
+  }
+  // A Zoho P&L expense account -> an expense category; null = not an
+  // expense here (aggregator commission comes from the orders).
+  function zohoAccountCategory(name) {
+    const n = String(name || '');
+    if (/commission/i.test(n) && /talabat|deliveroo|careem|keeta|noon|aggregat|portal|delivery hero/i.test(n)) return null;
+    if (/rent|lease/i.test(n)) return 'Rent';
+    // Only real pay: a booked salary replaces the monthly payroll setting for
+    // that month, so staff welfare, gratuity or freelance stay under Other.
+    if (/salar|wage|payroll/i.test(n)) return 'Salaries & Staff';
+    if (/utilit|dewa|electric|water|internet|telephone|etisalat|\bdu\b|gas/i.test(n)) return 'Utilities';
+    if (/market|advert|promotion|social media|influencer/i.test(n)) return 'Marketing';
+    if (/repair|maintenance/i.test(n)) return 'Repairs & Maintenance';
+    if (/licen|government|visa|permit|municipal|registration|bank (fee|charge)/i.test(n)) return 'Licences & Fees';
+    if (/petty/i.test(n)) return 'Petty Cash';
+    return 'Other';
+  }
+  // Zoho expense accounts for [from, to], from each month's P&L accounts
+  // (trend[].accounts: opex + nonop): spread by days like payroll (a month
+  // still running counts its days up to today). Rows carry the Zoho account.
+  function zohoExpenseRows(trend, from, to, today, locs) {
+    const out = [];
+    if (!from || !to) return out;
+    const end = today && to > today ? today : to;
+    (trend || []).forEach(t => {
+      if (!t.accounts || t.key < from.slice(0, 7) || t.key > end.slice(0, 7)) return;
+      const mStart = t.key + '-01', mEndFull = `${t.key}-${String(daysInMonth(t.key)).padStart(2, '0')}`;
+      const mEnd = today && today < mEndFull && today.slice(0, 7) === t.key ? today : mEndFull;
+      const a = from > mStart ? from : mStart, b = end < mEnd ? end : mEnd;
+      if (a > b) return;
+      const span = (Date.parse(mEnd + 'T00:00:00Z') - Date.parse(mStart + 'T00:00:00Z')) / DAY + 1;
+      const days = (Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / DAY + 1;
+      (t.accounts.opex || []).concat(t.accounts.nonop || []).forEach(acc => {
+        const category = zohoAccountCategory(acc.name);
+        if (!category || !acc.amount) return;
+        const location = /jaddaf/i.test(acc.name) ? 'Jaddaf' : 'Group';
+        if (location !== 'Group' && locs && !locs.includes(location)) return;
+        out.push({ id: `za-${t.key}-${acc.name}`, source: 'zoho', readOnly: true, month: t.key, date: t.key, location, category, vendor: acc.name, account: acc.name, amount: round2(acc.amount * days / span), monthAmount: acc.amount, days, span });
+      });
+    });
+    return out;
+  }
+  // Aggregator payouts from Zoho transfers: each one pays the sales since the
+  // channel's previous transfer (the first: from its own date).
+  function zohoPayoutRows(doc) {
+    const out = [];
+    const last = {};
+    ((doc && doc.transfers) || []).slice().sort((a, b) => a.date.localeCompare(b.date)).forEach(t => {
+      const prev = last[t.channel];
+      const periodFrom = prev ? addDays(prev, 1) : t.date;
+      out.push({ id: 'zp-' + t.id, source: 'zoho', readOnly: true, channel: t.channel, location: 'Motor City', periodFrom: periodFrom <= t.date ? periodFrom : t.date, periodTo: t.date, received: t.amount, receivedOn: t.date, ref: 'Zoho transfer to ' + (t.to || 'bank') });
+      last[t.channel] = t.date;
+    });
+    return out;
+  }
+  const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * DAY).toISOString().slice(0, 10);
+
+  // ---------- settings: food-cost target and monthly payroll ----------
+  // finance_settings.json: { foodCostTarget, payroll: [{ from: 'YYYY-MM', monthly }], updatedAt }.
+  // A pay change is a new row with its own "from" month, so earlier months
+  // keep the amount they had.
+  const SETTINGS_KEY = 'finance_settings.json';
+  const defaultSettings = () => ({ foodCostTarget: 0.25, payroll: [{ from: '2026-08', monthly: 71700 }], updatedAt: 0 });
+  function validateSettings(x) {
+    if (!x || typeof x !== 'object') return 'settings must be an object';
+    if (typeof x.foodCostTarget !== 'number' || !(x.foodCostTarget > 0 && x.foodCostTarget < 1)) return 'Food cost target must be between 0% and 100%';
+    if (!Array.isArray(x.payroll) || x.payroll.length > 60) return 'payroll must be a list of at most 60 rows';
+    const seen = new Set();
+    for (const r of x.payroll) {
+      if (!r || !isMonth(r.from)) return 'Each payroll row needs a "from" month (YYYY-MM)';
+      if (typeof r.monthly !== 'number' || !isFinite(r.monthly) || r.monthly < 0 || r.monthly > 1e8) return 'Monthly payroll must be a number from 0';
+      if (seen.has(r.from)) return `Two payroll rows start in ${r.from}`;
+      seen.add(r.from);
+    }
+    return null;
+  }
+  const cleanSettings = (x, now) => ({
+    foodCostTarget: Math.round(x.foodCostTarget * 10000) / 10000,
+    payroll: x.payroll.map(r => ({ from: r.from, monthly: round2(r.monthly) })).sort((a, b) => a.from.localeCompare(b.from)),
+    updatedAt: now
+  });
+  // Monthly payroll in force for a month (0 before the first row).
+  function payrollFor(settings, month) {
+    let amt = 0;
+    ((settings && settings.payroll) || []).slice().sort((a, b) => a.from.localeCompare(b.from)).forEach(r => { if (r.from <= month) amt = r.monthly; });
+    return amt;
+  }
+  // Payroll cost for [from, to] per month and branch: the month's payroll ×
+  // the days of it inside the window ÷ its days, split by each branch's share
+  // of that whole month's Net Sales (shareOf(month) -> { Branch: share }).
+  // A month with any "Salaries & Staff" expense entry uses those entries
+  // instead (expenseRows: every loaded expense row), so salary is never
+  // counted twice. locs: the branches in scope.
+  function payrollCost(settings, from, to, shareOf, expenseRows, locs) {
+    const out = [];
+    if (!from || !to || from > to) return out;
+    const actual = new Set((expenseRows || []).filter(r => r.category === 'Salaries & Staff').map(r => String(r.date).slice(0, 7)));
+    for (const m of monthsBetween(from.slice(0, 7), to.slice(0, 7))) {
+      const monthly = payrollFor(settings, m);
+      if (!monthly || actual.has(m)) continue;
+      const dim = daysInMonth(m);
+      const a = from > m + '-01' ? from : m + '-01';
+      const endKey = `${m}-${String(dim).padStart(2, '0')}`;
+      const b = to < endKey ? to : endKey;
+      const days = Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / DAY) + 1;
+      if (days <= 0) continue;
+      const share = shareOf(m) || {};
+      for (const loc of locs) {
+        const amount = round2(monthly * (share[loc] || 0) * days / dim);
+        if (amount) out.push({ month: m, location: loc, amount, days, dim, monthly, share: share[loc] || 0 });
+      }
+    }
+    return out;
+  }
+
+  return {
+    zohoLineCategory, zohoBillToPurchases, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows,
+    SETTINGS_KEY, ESTIMATE_CAT, defaultSettings, validateSettings, cleanSettings, payrollFor, payrollCost,
+    BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,
+    PAYOUT_DUE_DAYS, PRICE_RISE, MAX_POST_ROWS, INDEX_KEY,
+    isMonth, isDate, docKey, monthOf, addMonths, monthsBetween, daysInMonth,
+    emptyDoc, emptyIndex, cleanRow, validate, merge, touchIndex, rowCount, newId,
+    parseTable, parseDate, parseNum, matchOption, mapHeaders, rowsFromTable, templateCsv, dupKey,
+    tenderOf, paidOf, systemByTender, reconcile, expectedPayout, receivables, cogs, priceChanges
+  };
+});
