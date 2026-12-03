@@ -1684,3 +1684,7 @@ nav a:focus-visible, .nav-sec-h:focus-visible, .tg:focus-visible, .pp-btn:focus-
   .a-commchan .pb { padding-right: 6px; padding-bottom: 64px; }
   .a-commchan .donut-total { top: auto; bottom: 10px; transform: none; right: 14px; text-align: right; }
 }
+/* Prep Time: the date filter fits the 180px filter column. */
+.range-col .fbox.dates .period-pill-row { flex-wrap: wrap; }
+.range-col .fbox.dates .date-inputs { flex-direction: column; gap: 4px; }
+.range-col .fbox.dates .date-inputs input { width: 100%; box-sizing: border-box; }

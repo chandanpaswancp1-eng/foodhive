@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FOOD HIVE · Operations &amp; Sales Dashboard</title>
 <link rel="icon" href="assets/favicon.png">
-<link rel="stylesheet" href="style.css?v=3.51">
+<link rel="stylesheet" href="style.css?v=3.52">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 <!-- xlsx-js-style: a drop-in SheetJS fork (same XLSX.* API used for CSV/XLSX import)
@@ -157,11 +157,11 @@
           <div class="tbl-wrap kc-wrap"><table class="kc-table" id="kc-cancel"></table></div>
         </div>
         <div class="panel">
-          <div class="ph">Orders Value | Total Orders by Channel</div>
+          <div class="ph" data-cph="by Channel">Orders Value | Total Orders by Channel</div>
           <div class="pb"><canvas id="c-cchan"></canvas></div>
         </div>
         <div class="panel">
-          <div class="ph">Orders Value | Total Orders by Post Cancelled</div>
+          <div class="ph" data-cph="by Post Cancelled">Orders Value | Total Orders by Post Cancelled</div>
           <div class="pb"><canvas id="c-cpost"></canvas></div>
         </div>
         <div class="panel">
@@ -169,7 +169,7 @@
           <div class="pb"><canvas id="c-cbrand"></canvas></div>
         </div>
         <div class="panel wide">
-          <div class="ph">Orders Value | Total Orders Trend</div>
+          <div class="ph" data-cph="Trend">Orders Value | Total Orders Trend</div>
           <div class="pb"><canvas id="c-ctrend"></canvas></div>
         </div>
       </div>
@@ -668,6 +668,6 @@
 <script src="growth.js?v=1.6"></script>
 <script src="ops-review.js?v=1.1"></script>
 <script src="finance-entries.js?v=1.5"></script>
-<script src="app.js?v=4.13"></script>
+<script src="app.js?v=4.19"></script>
 </body>
 </html>
