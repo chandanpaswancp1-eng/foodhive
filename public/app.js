@@ -6194,6 +6194,52 @@ function feLoadZoho(months) {
   }
   if (jobs.length) Promise.all(jobs).then(() => { FE.ver++; if (FE_PAGES.concat(['accounting']).includes(S.page)) render(); });
 }
+// Keeping open pages current. Data is fetched per month and kept, so without
+// this a page opened before a Zoho sync or someone else's entry kept the old
+// figures until a reload (seen live: November showed no purchases after its
+// bills were read). feRefresh reads three tiny status documents and drops
+// only the months whose change stamp moved (entries_index.json stamps,
+// zoho_bills_state.json monthStamps, payouts checkedAt, settings updatedAt);
+// feEnsure then refetches just those. Runs on the 2-minute refresh, after
+// Sync Now and when the tab becomes visible.
+FE.seen = null;
+let feRefreshing = false;
+async function feRefresh() {
+  if (feRefreshing) return;
+  feRefreshing = true;
+  try {
+    const get = u => fetch(u, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const [ix, st, set] = await Promise.all([get('/api/entries?index=1'), get('/api/entries?zoho=state'), get('/api/entries?settings=1')]);
+    if (!ix || !st) return;
+    const now = { acct: (ix.acct && ix.acct.stamps) || {}, proc: (ix.proc && ix.proc.stamps) || {}, zoho: st.monthStamps || {}, payoutsAt: st.payoutsAt || 0 };
+    const prev = FE.seen;
+    let changed = false;
+    const drop = (obj, m) => { if (m in obj) { delete obj[m]; changed = true; } };
+    if (prev) {
+      ['acct', 'proc'].forEach(b => Object.keys(now[b]).forEach(m => { if (now[b][m] !== prev[b][m]) drop(FE.docs[b], m); }));
+      Object.keys(now.zoho).forEach(m => { if (now.zoho[m] !== prev.zoho[m]) drop(FE.zoho.proc, m); });
+      if (now.payoutsAt !== prev.payoutsAt && FE.zoho.payouts) { FE.zoho.payouts = null; changed = true; }
+    } else {
+      // First check: a month held as empty that now has data was fetched
+      // before it changed.
+      ['acct', 'proc'].forEach(b => Object.keys(now[b]).forEach(m => { const d = FE.docs[b][m]; if (d && !FHEntries.rowCount(b, d)) drop(FE.docs[b], m); }));
+      Object.keys(now.zoho).forEach(m => { if (m in FE.zoho.proc && !FE.zoho.proc[m]) drop(FE.zoho.proc, m); });
+    }
+    FE.seen = now;
+    FE.index = ix;
+    if (FE.zoho.state && FE.zoho.state.pending !== st.pending) changed = true;
+    FE.zoho.state = st;
+    if (set && Array.isArray(set.payroll) && JSON.stringify(set) !== JSON.stringify(FE.settings)) { FE.settings = set; changed = true; }
+    if (changed) {
+      FE.ver++;
+      if (FE_PAGES.concat(['accounting']).includes(S.page)) render();
+    }
+  } finally {
+    feRefreshing = false;
+  }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') feRefresh(); });
+
 // Purchases and stock the pages read: typed entries plus Zoho bill lines.
 // A typed purchase with the same supplier and invoice number as a Zoho bill
 // is the same purchase, so only Zoho's copy counts (FE.dupTyped lists them).
@@ -7709,6 +7755,8 @@ async function syncNow(full = false) {
     if (msg) { msg.textContent = text; msg.className = 'sync-msg' + (cls ? ' ' + cls : ''); }
     btn.disabled = false; btn.textContent = '🔄 Sync Now';
     syncPolling = false;
+    // Finance pages pick up whatever the sync changed.
+    feRefresh().catch(() => {});
   };
   try {
     const before = await fetch('/api/status').then(r => r.json()).then(j => j.lastSync || 0).catch(() => 0);
@@ -8055,7 +8103,11 @@ async function waitForBackgroundSync(since, opts = {}) {
       const ordData = await fetchOrdersAndRender();
       if (ordData && ordData.stale && ordData.lastSync != null) waitForBackgroundSync(ordData.lastSync);
     } catch (_) {}
+    // Finance pages: refetch only the months that changed (feRefresh).
+    feRefresh().catch(() => {});
   }, 2 * 60 * 1000);
+  // Record the finance change stamps once the page has its data.
+  setTimeout(() => { feRefresh().catch(() => {}); }, 15 * 1000);
 
   // 4. Live view: every 10 s pull today's orders straight from GrubCENTER via
   // /api/live (shared and cached server-side for 10 s, never written to

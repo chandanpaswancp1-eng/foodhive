@@ -18,8 +18,10 @@ async function handle({ method, query, body }, io) {
     // api/_lib/zoho-finance.js): bill lines by month, payouts, progress.
     if (query.zoho === 'payouts') return { status: 200, json: (await io.readZoho('zoho_payouts.json')) || { transfers: [], checkedAt: 0, lastActivity: {} } };
     if (query.zoho === 'state') {
-      const st = (await io.readZoho('zoho_bills_state.json')) || {};
-      return { status: 200, json: { total: st.total || 0, pending: st.pending == null ? null : st.pending, lastRun: st.lastRun || 0, callsToday: st.calls || 0, lastError: st.lastError || null } };
+      const [st, pay] = await Promise.all([io.readZoho('zoho_bills_state.json'), io.readZoho('zoho_payouts.json')]);
+      const s = st || {};
+      // monthStamps / payoutsAt let open pages refetch only what changed.
+      return { status: 200, json: { total: s.total || 0, pending: s.pending == null ? null : s.pending, lastRun: s.lastRun || 0, callsToday: s.calls || 0, lastError: s.lastError || null, monthStamps: s.monthStamps || {}, payoutsAt: (pay && pay.checkedAt) || 0 } };
     }
     if (query.zoho === 'proc') {
       const zf = query.from, zt = query.to || query.from;

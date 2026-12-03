@@ -293,6 +293,11 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.strictEqual(r.fetched, 1); assert.strictEqual(r.pending, 0);
     assert.strictEqual(mem['zoho_proc_2026-11.json'].complete, true);
     assert.strictEqual(Object.keys(mem['zoho_proc_2026-11.json'].bills).length, 3); // the draft is not read
+    // Stamps move only for months rewritten.
+    const stamp = mem['zoho_bills_state.json'].monthStamps['2026-11'];
+    assert.ok(stamp > 0);
+    await ZF.syncBillLines({ zget, io, allBills: list, perRun: 5 });
+    assert.strictEqual(mem['zoho_bills_state.json'].monthStamps['2026-11'], stamp);
     // Nothing new: no calls. A changed bill is read again; a deleted one leaves.
     calls = 0; await ZF.syncBillLines({ zget, io, allBills: list, perRun: 5 }); assert.strictEqual(calls, 0);
     list[0].last_modified_time = 'v2'; list.splice(1, 1);
@@ -345,6 +350,7 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.strictEqual(ok.status, 200);
     const id = ok.json.doc.expenses[0].id;
     assert.strictEqual(ok.json.index.acct.months['2026-12'], 1);
+    assert.ok(ok.json.index.acct.stamps['2026-12'] > 0); // open pages refetch months whose stamp moved
     const got = await handle({ method: 'GET', query: { book: 'acct', from: '2026-11', to: '2026-12' } }, io);
     assert.strictEqual(got.json.months['2026-11'], null);
     assert.strictEqual(got.json.months['2026-12'].expenses[0].amount, 5000);
@@ -352,6 +358,11 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     const del = await handle({ method: 'POST', query: {}, body: { book: 'acct', month: '2026-12', section: 'expenses', op: 'delete', ids: [id] } }, io);
     assert.strictEqual(del.json.doc.expenses.length, 0);
     assert.strictEqual(del.json.index.acct.months['2026-12'], undefined);
+  });
+  await t('API handler: Zoho state carries month stamps and the payouts time', async () => {
+    const docs = { 'zoho_bills_state.json': { total: 10, pending: 2, lastRun: 5, calls: 3, monthStamps: { '2026-11': 77 } }, 'zoho_payouts.json': { checkedAt: 99, transfers: [] } };
+    const r = await handle({ method: 'GET', query: { zoho: 'state' } }, { readZoho: async k => docs[k] || null });
+    assert.deepStrictEqual([r.json.monthStamps['2026-11'], r.json.payoutsAt, r.json.pending], [77, 99, 2]);
   });
   await t('API handler: settings default, save, reject bad', async () => {
     const mem = {};
