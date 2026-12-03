@@ -229,6 +229,9 @@
     if (!ix[book]) ix[book] = { updatedAt: 0, months: {} };
     const n = rowCount(book, doc);
     if (n) ix[book].months[month] = n; else delete ix[book].months[month];
+    // When each month last changed: open pages refetch only those (app.js feRefresh).
+    if (!ix[book].stamps) ix[book].stamps = {};
+    ix[book].stamps[month] = now;
     ix[book].updatedAt = now;
     return ix;
   }

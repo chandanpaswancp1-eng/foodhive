@@ -95,6 +95,7 @@ http://localhost:3000
   - Pages read them through `/api/entries?zoho=proc|payouts|state` and merge them read-only (badge "Zoho"); a typed purchase with the same supplier and invoice number as a Zoho bill is left out (`feProcDocs`, `FE.dupTyped`). Data Sources row "Zoho bill lines & payouts".
 - One profit everywhere: Accounting's "Profit (all costs)" is `acctFigures('All', { from, to })` over its whole months, the same as Accounts & Sales' Operating Profit; "Net Profit (Zoho booked)" is income minus what Zoho has booked. Accounting shows "Check in Zoho" notes (`acctDataChecks`: accounts below zero, aggregator accounts not booked lately, bills still being read, typed duplicates) and a Net Margin note when a month's booked costs are under half the 3 months before (`acctLowBooking`).
 - Price changes over +100% are marked "check pack size" and not counted in Price Increases.
+- Open pages stay current (`feRefresh` in `public/app.js`): on the 2-minute refresh, after Sync Now and when the tab becomes visible it reads `?index=1`, `?zoho=state` and `?settings=1` and drops only the cached months whose change stamp moved (`entries_index.json` `stamps`, `zoho_bills_state.json` `monthStamps`, payouts `checkedAt`); `feEnsure` refetches just those. Without it a page opened before a Zoho sync kept showing no purchases until a reload.
 - Tests: `node scripts/test-entries.js`.
 
 ## Executive Summary (`#exec`, nav Reports)

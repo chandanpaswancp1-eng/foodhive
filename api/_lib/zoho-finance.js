@@ -131,6 +131,9 @@ async function syncBillLines({ zget, io, allBills, log = () => {}, perRun = PER_
     doc.complete = monthLive.every(b => doc.bills[String(b.bill_id)] && doc.bills[String(b.bill_id)].modified === (b.last_modified_time || ''));
     doc.updatedAt = Date.now();
     await io.writeDoc(monthDocKey(m), doc);
+    // When each month's document last changed: open pages refetch only those.
+    if (!state.monthStamps) state.monthStamps = {};
+    state.monthStamps[m] = doc.updatedAt;
   }
   fetched.forEach(b => { state.bills[b.id] = { modified: b.modified, month: b.date.slice(0, 7) }; });
   // Months whose completeness may have changed without a fetch (all done earlier).
