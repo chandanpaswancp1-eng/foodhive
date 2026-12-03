@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FOOD HIVE · Operations &amp; Sales Dashboard</title>
 <link rel="icon" href="assets/favicon.png">
-<link rel="stylesheet" href="style.css?v=3.44">
+<link rel="stylesheet" href="style.css?v=3.48">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 <!-- xlsx-js-style: a drop-in SheetJS fork (same XLSX.* API used for CSV/XLSX import)
@@ -51,6 +51,8 @@
       <a data-page="commission" href="#commission"><img src="assets/commission.svg" alt=""><span>Commission</span></a>
       <a data-page="ebitda" href="#ebitda"><img src="assets/ebitda.svg" alt=""><span>EBITDA</span></a>
       <a data-page="accounting" href="#accounting"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Ctext x='24' y='32' font-family='Arial, sans-serif' font-size='23' font-weight='700' text-anchor='middle' fill='%231d1d1d'%3E%24%3C/text%3E%3C/svg%3E" alt=""><span>Accounting</span></a>
+      <a data-page="acctsales" href="#acctsales"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Cpath d='M15 12h18v24l-3-2-3 2-3-2-3 2-3-2-3 2z' fill='none' stroke='%231d1d1d' stroke-width='2.3' stroke-linejoin='round'/%3E%3Cline x1='19' y1='19' x2='29' y2='19' stroke='%231d1d1d' stroke-width='2.2' stroke-linecap='round'/%3E%3Cline x1='19' y1='24' x2='29' y2='24' stroke='%231d1d1d' stroke-width='2.2' stroke-linecap='round'/%3E%3Cline x1='19' y1='29' x2='25' y2='29' stroke='%231d1d1d' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E" alt=""><span>Accounts &amp; Sales</span></a>
+      <a data-page="procsales" href="#procsales"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Cpath d='M11 14h4l3 14h14l3-10H17' fill='none' stroke='%231d1d1d' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='20' cy='33' r='2.2' fill='%231d1d1d'/%3E%3Ccircle cx='30' cy='33' r='2.2' fill='%231d1d1d'/%3E%3C/svg%3E" alt=""><span>Procurement &amp; Sales</span></a>
       </div>
       <div class="nav-sec" data-sec="reports"><button type="button" class="nav-sec-h">Reports</button>
       <a data-page="exec" href="#exec"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Crect x='12' y='14' width='24' height='16' rx='1.5' fill='none' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Cline x1='24' y1='30' x2='24' y2='35' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Cline x1='18' y1='35' x2='30' y2='35' stroke='%231d1d1d' stroke-width='2.4' stroke-linecap='round'/%3E%3Crect x='16' y='22' width='3' height='5' fill='%231d1d1d'/%3E%3Crect x='21' y='19' width='3' height='8' fill='%231d1d1d'/%3E%3Crect x='26' y='17' width='3' height='10' fill='%231d1d1d'/%3E%3C/svg%3E" alt=""><span>Executive Summary</span></a>
@@ -347,6 +349,46 @@
       </div>
     </section>
 
+    <!-- PAGE : ACCOUNTS & SALES (typed entries vs order data; app.js renderAcctSales, public/finance-entries.js) -->
+    <section class="page" id="page-acctsales">
+      <header class="filters" id="filters-acctsales"></header>
+      <div class="fe-status muted small" id="fe-status-acctsales"></div>
+      <div class="fe-sel" id="fe-sel-acctsales" hidden></div>
+      <div class="kpis" id="kpi-acctsales"></div>
+      <div class="grid fe-grid">
+        <div class="panel fe-half fe-chart"><div class="ph">Declared vs System Sales by Day <span class="muted small">(reconciled tenders only)</span></div><div class="pb"><canvas id="c-fe-recon"></canvas></div></div>
+        <div class="panel fe-half fe-chart"><div class="ph">Expenses by Category</div><div class="pb"><canvas id="c-fe-exp"></canvas></div></div>
+        <div class="panel fe-half fe-tblp"><div class="ph">Aggregator Receivables <span class="muted small">(expected payout is an estimate)</span></div><div class="tbl-wrap"><table class="fe-table" id="fe-recv"></table></div></div>
+        <div class="panel fe-half fe-tblp"><div class="ph">Kitchens: Motor City vs Jaddaf</div><div class="tbl-wrap kc-wrap"><table class="kc-table" id="kc-acctsales"></table></div></div>
+        <div class="panel fe-full fe-entries" id="fe-entries-acct">
+          <div class="fe-tabs" id="fe-tabs-acct" role="tablist" aria-label="Entries"></div>
+          <div class="fe-sec" id="fe-sec-acct-recon"></div>
+          <div class="fe-sec" id="fe-sec-acct-expenses" hidden></div>
+          <div class="fe-sec" id="fe-sec-acct-payouts" hidden></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PAGE : PROCUREMENT & SALES (typed entries vs order data; app.js renderProcSales) -->
+    <section class="page" id="page-procsales">
+      <header class="filters" id="filters-procsales"></header>
+      <div class="fe-status muted small" id="fe-status-procsales"></div>
+      <div class="fe-sel" id="fe-sel-procsales" hidden></div>
+      <div class="kpis" id="kpi-procsales"></div>
+      <div class="grid fe-grid">
+        <div class="panel fe-full fe-chart"><div class="ph">Purchases vs Net Sales by Day</div><div class="pb"><canvas id="c-fe-pvs"></canvas></div></div>
+        <div class="panel fe-half fe-chart"><div class="ph">Purchases by Category</div><div class="pb"><canvas id="c-fe-pcat"></canvas></div></div>
+        <div class="panel fe-half fe-chart"><div class="ph">Top Suppliers</div><div class="pb"><canvas id="c-fe-supp"></canvas></div></div>
+        <div class="panel fe-half fe-tblp"><div class="ph">Price Changes <span class="muted small">(latest price vs the start of the range, per supplier)</span></div><div class="tbl-wrap"><table class="fe-table" id="fe-prices"></table></div></div>
+        <div class="panel fe-half fe-tblp"><div class="ph">Kitchens: Motor City vs Jaddaf</div><div class="tbl-wrap kc-wrap"><table class="kc-table" id="kc-procsales"></table></div></div>
+        <div class="panel fe-full fe-entries" id="fe-entries-proc">
+          <div class="fe-tabs" id="fe-tabs-proc" role="tablist" aria-label="Entries"></div>
+          <div class="fe-sec" id="fe-sec-proc-purchases"></div>
+          <div class="fe-sec" id="fe-sec-proc-stock" hidden></div>
+        </div>
+      </div>
+    </section>
+
     <!-- PAGE : COMPARISON (Channel & Brand Day/Week-over-Period) -->
     <section class="page" id="page-comparison">
       <header class="filters" id="filters-comparison"></header>
@@ -618,11 +660,12 @@
 
 <script src="normalize.js?v=3.15"></script>
 <script src="commission.js?v=3.13"></script>
-<script src="sources.js?v=1.6"></script>
+<script src="sources.js?v=1.7"></script>
 <script src="ratings.js?v=1.0"></script>
 <script src="atlas.js?v=1.6"></script>
 <script src="growth.js?v=1.6"></script>
 <script src="ops-review.js?v=1.1"></script>
-<script src="app.js?v=3.93"></script>
+<script src="finance-entries.js?v=1.3"></script>
+<script src="app.js?v=4.03"></script>
 </body>
 </html>

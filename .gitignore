@@ -37,6 +37,7 @@ data/brand_ratings.json
 data/order_items.backfill.json
 data/up_wh.json
 data/up_events/
+data/entries/
 .neon
 
 # Production Blob snapshot taken for the Neon migration (holds the Atlas session)

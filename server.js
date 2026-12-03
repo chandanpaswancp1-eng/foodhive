@@ -15,6 +15,8 @@ const N = require('./public/normalize.js');
 const FHSources = require('./public/sources.js');
 const FHRatings = require('./public/ratings.js');
 const FHOpsReview = require('./public/ops-review.js');
+const FHEntries = require('./public/finance-entries.js');
+const { handle: handleEntries } = require('./api/entries.js');
 const { importCapture: importAtlasCapture } = require('./api/up-import.js');
 const { handleWebhook: handleUpWebhook } = require('./api/up-webhook.js');
 const UpWebhooks = require('./api/_lib/up-webhooks');
@@ -1024,6 +1026,29 @@ setInterval(() => { syncZoho().catch(() => {}); }, SYNC_INTERVAL_MS);
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
 
 // Request body as text, capped at 2 MB (ratings captures are a few KB).
+// Local store for finance entries (api/entries.js handle()).
+const ENTRIES_DIR = path.join(__dirname, 'data', 'entries');
+let entriesChain = Promise.resolve();
+const entriesFile = name => path.join(ENTRIES_DIR, name);
+const readEntriesFile = name => { try { return JSON.parse(fs.readFileSync(entriesFile(name), 'utf8')); } catch (_) { return null; } };
+const writeEntriesFile = (name, doc) => { fs.mkdirSync(ENTRIES_DIR, { recursive: true }); fs.writeFileSync(entriesFile(name), JSON.stringify(doc)); };
+function entriesSourceFacts(book) {
+  const ix = readEntriesFile(FHEntries.INDEX_KEY);
+  const b = ix && ix[book];
+  const rows = b ? Object.values(b.months || {}).reduce((s, n) => s + n, 0) : 0;
+  return { configured: true, lastSync: (b && b.updatedAt) || 0, records: rows || null, note: rows ? null : 'Nothing entered yet' };
+}
+const entriesFileIo = {
+  read: async (book, month) => readEntriesFile(FHEntries.docKey(book, month)),
+  write: async (book, month, doc) => writeEntriesFile(FHEntries.docKey(book, month), doc),
+  readIndex: async () => readEntriesFile(FHEntries.INDEX_KEY),
+  writeIndex: async doc => writeEntriesFile(FHEntries.INDEX_KEY, doc),
+  readSettings: async () => readEntriesFile(FHEntries.SETTINGS_KEY),
+  writeSettings: async doc => writeEntriesFile(FHEntries.SETTINGS_KEY, doc),
+  // One write at a time in this process.
+  withLock: (name, fn) => { const run = entriesChain.then(fn, fn); entriesChain = run.catch(() => {}); return run; }
+};
+
 function readRequestBody(req, limit = 2 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
@@ -1104,6 +1129,8 @@ http.createServer(async (req, res) => {
         items86: { configured: gcConfigured, lastSync: STORE.itemsLastSync || 0, records: STORE.itemsArray.length },
         ...AtlasSync.upFacts(STORE.upMeta, STORE.upOrders.length, STORE.upConn),
         aggRatings: { configured: true, lastSync: FHRatings.lastCapture(STORE.brandRatings), records: STORE.brandRatings ? FHRatings.cellCount(STORE.brandRatings) : null, note: STORE.brandRatings ? null : 'No ratings imported yet' },
+        acctEntries: entriesSourceFacts('acct'),
+        procEntries: entriesSourceFacts('proc'),
         zoho: { configured: zohoConfigured, lastSync: STORE.zoho && STORE.zoho.lastSync }
       });
       return sendGzip(req, res, 200, { checkedAt: Date.now(), summary: FHSources.summarize(sources), sources });
@@ -1131,6 +1158,21 @@ http.createServer(async (req, res) => {
       STORE.opsReview = FHOpsReview.merge(STORE.opsReview, body);
       fs.writeFileSync(path.join(__dirname, 'data', 'ops_review.json'), JSON.stringify(STORE.opsReview));
       return sendGzip(req, res, 200, { ok: true, doc: STORE.opsReview });
+    }
+
+    // Accounts & Sales / Procurement & Sales entries: same handler as
+    // api/entries.js, one file per book per month under data/entries/.
+    if (u.pathname === '/api/entries') {
+      let body = null;
+      if (req.method === 'POST') {
+        try { body = JSON.parse(await readRequestBody(req) || '{}'); } catch (_) { return sendGzip(req, res, 400, { ok: false, error: 'Body is not valid JSON' }); }
+      }
+      try {
+        const out = await handleEntries({ method: req.method, query: Object.fromEntries(u.searchParams), body }, entriesFileIo);
+        return sendGzip(req, res, out.status, out.json);
+      } catch (e) {
+        return sendGzip(req, res, 500, { ok: false, error: e.message });
+      }
     }
 
     if (u.pathname === '/api/up-connect') {

@@ -1566,3 +1566,94 @@ nav a:focus-visible, .nav-sec-h:focus-visible, .tg:focus-visible, .pp-btn:focus-
   body.ex-print .ex-wrap *, body.wk-print .ex-wrap * { animation: none !important; transition: none !important; }
   body.ex-print .ex-wrap :is(*), body.wk-print .ex-wrap :is(*) { clip-path: none !important; }
 }
+
+/* ================= Accounts & Sales, Procurement & Sales (finance entries) ================= */
+.fe-status { margin: 0 0 8px; min-height: 16px; }
+.fe-err, .fe-bad { color: #b3261e; }
+.fe-warn { color: #9a6700; }
+.fe-ok { color: #17692f; }
+.fe-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 10px; }
+.fe-full { grid-column: 1 / -1; }
+.fe-chart { height: 290px; }
+.fe-grid .fe-full.fe-chart { height: 300px; }
+.fe-tblp { height: 290px; }
+.fe-sec { min-height: 160px; }
+.fe-ph { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; text-align: left; padding: 5px 8px; }
+.fe-count { font-weight: 500; font-size: 11.5px; opacity: .75; margin-left: 4px; }
+.fe-tools { display: flex; gap: 6px; flex-wrap: wrap; }
+.fe-btn { border: 1px solid var(--k); background: var(--k); color: #fff; border-radius: 3px; padding: 4px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.fe-btn.ghost { background: #fff; color: var(--k); }
+.fe-btn:disabled { opacity: .45; cursor: default; }
+.fe-btn:focus-visible, .fe-ico:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.fe-help { margin: 6px 10px 4px; }
+.fe-tw { max-height: 420px; }
+.fe-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.fe-table th, .fe-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.fe-table td:first-child { font-weight: 600; }
+.fe-table th { background: #fafbfb; font-weight: 700; }
+.fe-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.fe-table tbody tr:hover { background: #fff8e1; }
+.fe-table .fe-total td { font-weight: 700; border-top: 2px solid var(--k); background: #fafbfb; }
+.fe-empty { text-align: center !important; color: var(--g); font-weight: 400 !important; padding: 18px 8px !important; white-space: normal !important; }
+.fe-act { width: 1%; text-align: right !important; }
+.fe-ico { border: 0; background: transparent; cursor: pointer; font-size: 13px; padding: 2px 6px; border-radius: 3px; color: var(--g); }
+.fe-ico:hover { background: #eef3f4; color: var(--k); }
+.fe-ico.confirm { background: #b3261e; color: #fff; font-size: 11px; font-weight: 700; }
+.fe-more { margin: 6px 10px; }
+.fe-form .fe-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+.fe-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; }
+.fe-field b { color: #b3261e; }
+.fe-field.wide { grid-column: 1 / -1; }
+.fe-field input, .fe-field select, .fe-up textarea { font: inherit; font-weight: 400; font-size: 13px; padding: 7px 8px; border: 1px solid #b9c2c5; border-radius: 3px; background: #fff; color: var(--k); width: 100%; box-sizing: border-box; }
+.fe-field input:focus, .fe-field select:focus, .fe-up textarea:focus { outline: 2px solid var(--y); border-color: var(--k); }
+.fe-calc { margin-top: 8px; min-height: 16px; }
+.fe-form-foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
+.fe-msg { flex: 1; font-size: 12px; }
+.fe-keep { font-size: 12px; display: inline-flex; gap: 6px; align-items: center; }
+.fe-up { display: flex; flex-direction: column; gap: 10px; }
+.fe-up-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.fe-up textarea { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; min-height: 110px; resize: vertical; }
+.fe-file { cursor: pointer; }
+.fe-up-sum { margin: 4px 0; font-size: 13px; }
+.fe-up-tw { max-height: 300px; border: 1px solid var(--line); }
+.fe-row-bad td { background: #fdeceb; }
+.fe-row-dup td { background: #fff6dd; }
+.fe-chk { white-space: normal !important; min-width: 160px; }
+@media (max-width: 900px) {
+  .fe-grid { grid-template-columns: minmax(0, 1fr); }
+  .fe-form .fe-fields { grid-template-columns: minmax(0, 1fr); }
+}
+/* The drill-down modal's Close button sizes to its text (.btn-dark is full width). */
+#kpiModalClose { width: auto; flex: none; margin-left: 12px; }
+/* Finance pages: click-to-select */
+.fe-sel { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 8px; font-size: 12px; }
+.fe-sel[hidden] { display: none; }
+.fe-sel-h { color: var(--g); font-weight: 600; }
+.fe-chip { border: 1px solid var(--k); background: var(--y); color: var(--k); border-radius: 14px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.fe-chip.ghost { background: #fff; }
+.fe-chip:hover { background: var(--k); color: #fff; }
+.fe-table tr.fe-click { cursor: pointer; }
+.fe-table tr.fe-on td { background: #fff1c2; font-weight: 700; }
+.fe-drill { margin-bottom: 4px; }
+.fe-drill tbody tr.fe-click:hover td { background: #fff1c2; }
+/* Finance pages: entry tabs, settings, target colours, long values */
+.fe-entries { min-height: 200px; }
+.fe-tabs { display: flex; gap: 2px; flex-wrap: wrap; background: var(--k); padding: 4px 4px 0; }
+.fe-tab { border: 0; background: #3a3a3a; color: #fff; padding: 7px 14px; font-size: 13px; font-weight: 600; cursor: pointer; border-radius: 3px 3px 0 0; }
+.fe-tab.on { background: var(--y); color: var(--k); }
+.fe-tab:hover:not(.on) { background: #555; }
+.fe-tab:focus-visible { outline: 2px solid var(--y); outline-offset: 1px; }
+.fe-tab-n { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: rgba(255,255,255,.18); font-size: 11px; }
+.fe-tab.on .fe-tab-n { background: rgba(0,0,0,.12); }
+.fe-settings-btn { margin-left: auto; background: transparent; border: 1px solid #777; border-bottom: 0; }
+.fe-sec[hidden] { display: none; }
+.fe-ro { font-size: 11px; color: var(--g); background: #eef3f4; border-radius: 3px; padding: 1px 6px; }
+.fe-set-h { margin: 16px 0 6px; font-size: 13px; }
+.fe-pay input { font: inherit; font-size: 13px; padding: 5px 6px; border: 1px solid #b9c2c5; border-radius: 3px; width: 100%; box-sizing: border-box; }
+.fe-pay td.num input { text-align: right; }
+.kv-note { font-size: 11px; font-weight: 600; color: var(--g); margin-left: 2px; }
+.kpis--clustered .kpi:not(.wide) .kv.kv-long { font-size: clamp(17px, 1.5vw, 23px); }
+.kpi--ok .kv { color: #17692f; }
+.kpi--warn .kv { color: #9a6700; }
+.kpi--bad .kv { color: #b3261e; }
+.pb .empty { white-space: normal; text-align: center; padding: 0 16px; line-height: 1.4; }

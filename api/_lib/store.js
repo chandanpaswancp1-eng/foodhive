@@ -347,6 +347,12 @@ const writeBrandRatings = doc => writeDoc('brand_ratings.json', doc);
 // Weekly Ops Metrics: typed targets, remarks and notes (public/ops-review.js).
 const readOpsReview = () => readDoc('ops_review.json', null);
 const writeOpsReview = doc => writeDoc('ops_review.json', doc);
+// Accounts & Sales / Procurement & Sales entries (public/finance-entries.js):
+// one document per book per month, plus a small index of months held.
+const readEntries = (book, month) => readDoc(`${book}_${month}.json`, null);
+const writeEntries = (book, month, doc) => writeDoc(`${book}_${month}.json`, doc);
+const readEntriesIndex = () => readDoc('entries_index.json', null);
+const writeEntriesIndex = doc => writeDoc('entries_index.json', doc);
 
 // Every order carries its source. Orders stored before this field existed
 // all came from GrubCENTER.
@@ -368,6 +374,7 @@ module.exports = {
   readUpOrders, writeUpOrders, readUpOrderItems, writeUpOrderItems, readUpMeta, writeUpMeta,
   readUpCatalog, writeUpCatalog, readUpItems, writeUpItems, readUpConn, writeUpConn,
   readAllOrders, readAllOrderItems, withSource, readBrandRatings, writeBrandRatings, readOpsReview, writeOpsReview,
+  readEntries, writeEntries, readEntriesIndex, writeEntriesIndex,
   putUpEvent, listUpEvents, readUpEvent, delUpEvents, readUpWh, writeUpWh, readUpWhPending, writeUpWhPending,
   readUpWhKey, writeUpWhKey, withLock, withBlobLock: withLock,
   // Tables and feeds, for scripts/migrate-blob-to-neon.js.
