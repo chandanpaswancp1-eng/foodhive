@@ -1677,3 +1677,10 @@ nav a:focus-visible, .nav-sec-h:focus-visible, .tg:focus-visible, .pp-btn:focus-
 /* Targets: no target yet. */
 .tgt-set { font-size: 15px; font-weight: 700; color: var(--blue); }
 .tgt-set-btn { padding: 3px 10px; font-size: 12px; margin-left: 4px; }
+/* Commission by Channel: the total sits beside the donut, as on Order Details. */
+.a-commchan .pb { padding-right: 170px; }
+.a-commchan .donut-total { top: 50%; bottom: auto; right: 22px; transform: translateY(-50%); text-align: left; }
+@media (max-width: 720px) {
+  .a-commchan .pb { padding-right: 6px; padding-bottom: 64px; }
+  .a-commchan .donut-total { top: auto; bottom: 10px; transform: none; right: 14px; text-align: right; }
+}

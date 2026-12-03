@@ -955,7 +955,7 @@ const KPI_ORDER = {
   items: ['86 Items', '86 per 100 Orders', 'Brand with Most 86 Items', 'Location with Most 86 Items'],
   delayed: ['Delayed Orders', 'Total Orders', 'Delayed %', 'Avg Delay (min)'],
   commission: ['Total Commission', 'Net after Commission', 'Blended Commission %', 'Commission % of Gross Sales', 'Highest-Commission Channel'],
-  ebitda: ['Net Sales', 'EBITDA', 'EBITDA Margin %', 'Food Cost %', 'Prime Cost %', 'Portal Commission %', 'Controllable Profit %', 'Download P&L (PDF)']
+  ebitda: ['Net Sales', 'EBITDA', 'EBITDA Margin %', 'COGS %', 'Prime Cost %', 'Portal Commission %', 'Controllable Profit %', 'Download P&L (PDF)']
 };
 const ACCOUNTING_GROUPS = [
   ['Profit & Loss', ['Profit (all costs)', 'Net Margin %', 'Net Profit (Zoho booked)', 'Total Income', 'Total Expenses', 'Portal Commission', 'Sales Net (orders)']],
@@ -977,7 +977,7 @@ const KPI_CLUSTERS = {
   items: [['Stock-outs', ['86 per 100 Orders', '86 Items']], ['Hotspots', ['Brand with Most 86 Items', 'Location with Most 86 Items']]],
   delayed: [['Rates', ['Delayed %', 'Avg Delay (min)']], ['Delays', ['Delayed Orders', 'Total Orders']]],
   commission: [['Commission', ['Net after Commission', 'Total Commission']], ['Rates', ['Blended Commission %', 'Commission % of Gross Sales']], ['Top channel', ['Highest-Commission Channel']]],
-  ebitda: [['Profit', ['EBITDA', 'EBITDA Margin %', 'Net Sales']], ['Cost ratios', ['Prime Cost %', 'Food Cost %', 'Portal Commission %', 'Controllable Profit %']], ['Report', ['Download P&L (PDF)']]],
+  ebitda: [['Profit', ['EBITDA', 'EBITDA Margin %', 'Net Sales']], ['Cost ratios', ['Prime Cost %', 'COGS %', 'Portal Commission %', 'Controllable Profit %']], ['Report', ['Download P&L (PDF)']]],
   // Planning-mode and live-month tile names both listed; only one set shows at a time.
   targets: [['Target', ['Net Sales Target', 'Status']], ['Progress', ['Projected Net Sales', 'Achieved MTD', 'Projected % of Target', 'Achievement %', 'Gap to Target']], ['Pace', ['Target / Day vs Run-rate / Day', 'Need / Day vs Current / Day', 'Projected Month-End', 'Projected Orders', 'Orders vs Target']]],
   comparison: [['Sales', ['Net Sales Today', 'Net Sales Yesterday']], ['Change', ['Day-over-Day', 'Week-over-Week']], ['Brands', ['Top Gaining Brand', 'Top Declining Brand']]],
@@ -1128,8 +1128,19 @@ function fitKpiTitles(band) {
   });
   band.classList.toggle('kh2', wraps);
 }
+// A value wider than its tile shrinks until it fits (never below 13px), so
+// no figure is cut off when a cluster is narrow (seen: "Food Cost vs Target",
+// "Aggregator Outstanding" at desktop widths).
+function fitKpiValues(band) {
+  if (!band || !band.isConnected) return;
+  band.querySelectorAll('.kpi .kv').forEach(v => {
+    v.style.fontSize = '';
+    let size = parseFloat(getComputedStyle(v).fontSize) || 24;
+    while (v.scrollWidth > v.clientWidth + 1 && size > 13) { size -= 1; v.style.fontSize = size + 'px'; }
+  });
+}
 let fitKpiTimer = null;
-window.addEventListener('resize', () => { clearTimeout(fitKpiTimer); fitKpiTimer = setTimeout(() => $$('.kpis--clustered').forEach(fitKpiTitles), 150); });
+window.addEventListener('resize', () => { clearTimeout(fitKpiTimer); fitKpiTimer = setTimeout(() => $$('.kpis--clustered').forEach(b => { fitKpiTitles(b); fitKpiValues(b); }), 150); });
 
 function kpis(id, list) {
   const container = $('#' + id);
@@ -1174,6 +1185,7 @@ function kpis(id, list) {
       <div class="kpi-cluster-row">${c.items.map(([t, idx]) => tileHtml(t, idx)).join('')}</div>
     </section>`).join('');
   fitKpiTitles(container);
+  fitKpiValues(container);
 
   container.querySelectorAll('.kpi').forEach(el => {
     const idx = +el.dataset.idx;
@@ -2791,7 +2803,7 @@ function renderCommission() {
       openCommissionDrillModal();
     }, false, 'Total Commission / Gross Sales excluding VAT (receipt total / 1.05, before discount), so both sides are ex-VAT. Click to view the full per-channel breakdown.', 'drill'],
 
-    ['Highest-Commission Channel', topComm ? esc(topComm.k) : '–', true, () => {
+    ['Highest-Commission Channel', topComm ? `${esc(topComm.k)} · ${money(topComm.commission)}` : '–', true, () => {
       if (!topComm) return;
       S.f.channel = S.f.channel === topComm.k ? 'All' : topComm.k;
       syncFilterUI();
@@ -2803,8 +2815,12 @@ function renderCommission() {
   donut('c-commchan', dc, { legend: 'left', filterKey: 'channel' });
   $('#commTotal').textContent = money(commission);
 
-  const rateRows = chanAgg.filter(r => r.netSales > 0).sort((a, b) => b.effRate - a.effRate).map(r => ({ k: r.k, v: r.effRate * 100 }));
+  // Own channels pay no commission: they are named in a note, not drawn as empty rows.
+  const rateRows = chanAgg.filter(r => r.netSales > 0 && r.effRate > 0).sort((a, b) => b.effRate - a.effRate).map(r => ({ k: r.k, v: r.effRate * 100 }));
   hbar('c-commbar', rateRows, { fmt: v => v.toFixed(1) + '%', name: 'Effective Commission Rate', filterKey: 'channel' });
+  const freeCh = chanAgg.filter(r => r.netSales > 0 && !(r.effRate > 0)).map(r => r.k);
+  const rh = $('#c-commbar') && $('#c-commbar').closest('.panel').querySelector('.ph');
+  if (rh) rh.innerHTML = 'Effective Commission Rate % by Channel' + (freeCh.length ? ` <span class="muted small">(no commission: ${esc(freeCh.join(', '))})</span>` : '');
 
   const rc = $('#rateCardTable');
   if (rc) {
@@ -3156,7 +3172,7 @@ function renderEbitda() {
   if (procCogs && !procCogs.skipped) {
     costs.total += procCogs.value - costs.cogs;
     costs.cogs = procCogs.value;
-    cogsNote = `Cost of Goods Sold / Net Sales. COGS comes from the Procurement & Sales page (food, beverage and packaging; ${procCogs.basis === 'stock' ? 'opening + purchases − closing stock' : procCogs.basis === 'mixed' ? 'stock counts, purchases and estimates combined' : procCogs.basis === 'estimate' ? 'estimated' : 'purchases basis'}${procCogs.estimated ? `; ${money(procCogs.estimated)} estimated at the ${pc(FE.settings.foodCostTarget, 0)} target where no purchases are entered` : ''}); the COGS typed below is not used. Target ${pc(FE.settings.foodCostTarget, 1)} (food & beverage).`;
+    cogsNote = `Cost of Goods Sold (food, beverage and packaging) / Net Sales; Procurement & Sales' Food Cost % is food and beverage only. COGS comes from the Procurement & Sales page (food, beverage and packaging; ${procCogs.basis === 'stock' ? 'opening + purchases − closing stock' : procCogs.basis === 'mixed' ? 'stock counts, purchases and estimates combined' : procCogs.basis === 'estimate' ? 'estimated' : 'purchases basis'}${procCogs.estimated ? `; ${money(procCogs.estimated)} estimated at the ${pc(FE.settings.foodCostTarget, 0)} target where no purchases are entered` : ''}); the COGS typed below is not used. Target ${pc(FE.settings.foodCostTarget, 1)} (food & beverage).`;
   } else if (procCogs && procCogs.skipped) {
     cogsNote = 'Cost of Goods Sold / Net Sales. COGS is the figure typed below: Procurement entries are per kitchen, so they are not used while a brand, channel or other order filter is set.';
   }
@@ -3170,6 +3186,16 @@ function renderEbitda() {
   } else if (procLabor && procLabor.skipped) {
     laborNote = 'Labor is the figure typed below: payroll is per kitchen, so it is not used while a brand, channel or other order filter is set.';
   }
+  // Other expenses (Zoho expense accounts and typed expenses) on their EBITDA
+  // lines, so EBITDA equals Profit (all costs) on Accounting and Operating
+  // Profit on Accounts & Sales for the same dates. Before, only what was typed
+  // here counted, and EBITDA ran higher than both.
+  const procOpex = feEbitdaOpex();
+  let opexNote = '';
+  if (procOpex && !procOpex.skipped) {
+    ['controllable', 'occupancy', 'ga'].forEach(k => { costs.total += procOpex[k] - costs[k]; costs[k] = procOpex[k]; });
+    opexNote = ` Controllable, Occupancy and G&A come from Accounts & Sales (Zoho expense accounts and typed expenses: ${money(procOpex.controllable + procOpex.occupancy + procOpex.ga)}); the figures typed below are not used.`;
+  }
 
   const grossProfit = net - costs.cogs;
   const primeCost = costs.cogs + costs.labor;
@@ -3182,7 +3208,7 @@ function renderEbitda() {
   kpis('kpi-ebitda', [
     ['Net Sales', money(net), false, () => { openEbitdaDrillModal(); }, false, 'Net Sales for the current filter. Click to view the full P&L waterfall.', 'drill'],
 
-    ['Food Cost %', net ? pc(costs.cogs / net, 1) : '0%', false, () => {
+    ['COGS %', net ? pc(costs.cogs / net, 1) : '0%', false, () => {
       const el = document.getElementById('costsBuilder'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, false, cogsNote, 'nav'],
 
@@ -3192,7 +3218,7 @@ function renderEbitda() {
       show('commission');
     }, false, 'Commission / Net Sales. Click to see the full channel breakdown on the Commission page.', 'nav'],
 
-    ['Controllable Profit %', net ? pc(controllableProfit / net, 1) : '0%', false, () => { openEbitdaDrillModal(); }, false, 'Controllable Profit = Gross Profit − Labor − Commission − Other Controllable Expenses, as % of Net Sales. Click to view the full P&L waterfall.', 'drill'],
+    ['Controllable Profit %', net ? pc(controllableProfit / net, 1) : '0%', false, () => { openEbitdaDrillModal(); }, false, 'Controllable Profit = Gross Profit − Labor − Commission − Other Controllable Expenses, as % of Net Sales.' + opexNote + ' Click to view the full P&L waterfall.', 'drill'],
 
     ['EBITDA', money(eb), false, () => { openEbitdaDrillModal(); }, false, 'Net Sales − Commission − all Operating Costs (COGS, Labor, Controllable, Occupancy, G&A). Click to view the full P&L waterfall.', 'drill'],
 
@@ -4140,7 +4166,7 @@ function renderAccounting() {
     ['A/R Outstanding', has ? money(z.ar) : '–', false, drill(() => openAccountingAgingDrillModal('ar')), false, 'Total unpaid invoice balance (Accounts Receivable aging summary). Click for the aging breakdown and outstanding invoices.', 'drill'],
     ['A/P Outstanding', has ? money(z.ap) : '–', false, drill(() => openAccountingAgingDrillModal('ap')), false, 'Total unpaid bill balance (Accounts Payable aging summary). Click for the aging breakdown and outstanding bills.', 'drill'],
     ['Total Procurement Amount', has ? money(totalProcurement) : '–', false, drill(() => show('export')), false, `Confirmed Zoho Books bills dated ${rLabel} (open, overdue, paid, partially paid; draft and void excluded): what was procured from vendors in the range, not only what is still owed. Click to open Data Export for the full list.`, 'nav'],
-    ['Overdue Invoices', has ? `${z.overdueInvoices.count} · ${money(z.overdueInvoices.amount)}` : '–', false, drill(() => openAccountingOverdueDrillModal('invoices')), false, 'Count and total balance of invoices past their due date. Click to list them.', 'drill'],
+    ['Overdue Invoices', has ? (z.overdueInvoices.count ? `${z.overdueInvoices.count} · ${money(z.overdueInvoices.amount)}` : 'None') : '–', false, drill(() => openAccountingOverdueDrillModal('invoices')), false, 'Count and total balance of invoices past their due date. Click to list them.', 'drill'],
     ['Overdue Bills', has ? money(z.overdueBills.amount) : '–', false, drill(() => openAccountingOverdueDrillModal('bills')), false, `Total balance of ${has ? z.overdueBills.count : 0} vendor bill(s) past their due date. Click to list them.`, 'drill'],
     ['Total Invoices', has ? cnt(invInR) : '–', false, drill(() => show('export')), false, `Zoho Books invoices dated ${rLabel}, any status (${cnt(has ? z.invoices.length : 0)} in all). Click to open Data Export for the full list.`, 'nav'],
     ['Total Bills', has ? cnt(billsInR) : '–', false, drill(() => show('export')), false, `Zoho Books bills dated ${rLabel}, any status (${cnt(has ? z.bills.length : 0)} in all). Click to open Data Export for the full list.`, 'nav'],
@@ -4171,7 +4197,7 @@ function renderAccounting() {
     // Same GrubCENTER-Income-minus-Zoho-Expenses basis as the Net Profit
     // tile above, not Zoho's own t.netProfit -- same null-for-no-coverage
     // treatment as the Income line, for the same reason.
-    { name: 'Net Profit', color: BLUE, data: z.trend.map(t => (!coverageStart || t.key < coverageStart || t.key === partialMonth) ? null : (byMonth[t.key] || 0) - t.expenses) }
+    { name: 'Net Profit (Zoho booked)', color: BLUE, data: z.trend.map(t => (!coverageStart || t.key < coverageStart || t.key === partialMonth) ? null : (byMonth[t.key] || 0) - t.expenses) }
   ], { fmt: money });
 
   // Selected months stand out on the trend.
@@ -7240,6 +7266,20 @@ function feEbitdaCogs() {
   if (narrowed) return { skipped: true };
   return { value: cg.foodCogs + cg.packaging, basis: cg.basis, estimated: cg.estimated };
 }
+// EBITDA's other expense lines from Accounts & Sales' expenses (Zoho expense
+// accounts and typed rows), by category; salaries are Labor (feEbitdaLabor).
+const EBITDA_LINE = { Rent: 'occupancy', Utilities: 'controllable', 'Repairs & Maintenance': 'controllable', Marketing: 'controllable', 'Petty Cash': 'controllable', 'Licences & Fees': 'ga', Other: 'ga' };
+function feEbitdaOpex() {
+  const f = S.f;
+  const narrowed = ['channel', 'brand', 'payment', 'partner', 'day', 'slot', 'hour', 'cuisine'].some(k => f[k] != null && f[k] !== 'All' && !(Array.isArray(f[k]) && !f[k].length));
+  const [from, to] = feRange();
+  const rows = feRows('acct', 'expenses', { from, to, loc: f.location }).concat(feZohoExpenses(from, to, f.location)).filter(r => r.category !== 'Salaries & Staff');
+  if (!rows.length) return null;
+  if (narrowed) return { skipped: true };
+  const out = { controllable: 0, occupancy: 0, ga: 0 };
+  rows.forEach(r => { out[EBITDA_LINE[r.category] || 'ga'] += r.amount || 0; });
+  return out;
+}
 // EBITDA labour: the payroll (or Salaries & Staff entries) from Accounts &
 // Sales, under the same rule as COGS: not while an order filter narrows sales.
 function feEbitdaLabor() {
@@ -7248,7 +7288,8 @@ function feEbitdaLabor() {
   const narrowed = ['channel', 'brand', 'payment', 'partner', 'day', 'slot', 'hour', 'cuisine'].some(k => f[k] != null && f[k] !== 'All' && !(Array.isArray(f[k]) && !f[k].length));
   const [from, to] = feRange();
   const payroll = sum(fePayroll(from, to, f.location), r => r.amount);
-  const salaries = sum(feRows('acct', 'expenses', { from, to, loc: f.location }).filter(r => r.category === 'Salaries & Staff'), r => r.amount || 0);
+  // Typed salary rows and salary booked in Zoho (which replaces the payroll setting for its month).
+  const salaries = sum(feRows('acct', 'expenses', { from, to, loc: f.location }).concat(feZohoExpenses(from, to, f.location)).filter(r => r.category === 'Salaries & Staff'), r => r.amount || 0);
   if (!payroll && !salaries) return null;
   if (narrowed) return { skipped: true };
   return { value: payroll + salaries, payroll, salaries };
