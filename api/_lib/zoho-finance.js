@@ -1,0 +1,181 @@
+/* Zoho Books -> finance pages (Accounts & Sales, Procurement & Sales).
+ * Shared by the Vercel sync (api/_lib/zoho.js) and the local server
+ * (server.js): both pass their own `zget(path, query)` and storage `io`.
+ *
+ *  - plAccounts(tree): a month's P&L by account (cost of goods, operating
+ *    and non-operating expenses), kept on every trend month.
+ *  - syncBillLines(): bill line items (item, qty, unit, rate, account), one
+ *    /bills/{id} call per new or changed bill, at most PER_RUN per run and
+ *    PER_DAY per Dubai day (Zoho counts calls per day), stopping on 429.
+ *    Stored one document per month: zoho_proc_YYYY-MM.json.
+ *  - syncPayouts(): aggregator payouts = transfers from each aggregator's
+ *    Zoho bank account to the main bank, at most every PAYOUT_EVERY_MS.
+ *    Stored in zoho_payouts.json.
+ * Turning these into purchase, expense and payout rows is in
+ * public/finance-entries.js (zohoLineToPurchase, zohoAccountCategory). */
+
+const PER_RUN = 40;
+const PER_DAY = 400;
+const PAYOUT_EVERY_MS = 6 * 3600 * 1000;
+const STATE_KEY = 'zoho_bills_state.json';
+const PAYOUTS_KEY = 'zoho_payouts.json';
+const monthDocKey = m => `zoho_proc_${m}.json`;
+const DUBAI_OFFSET_MS = 4 * 3600 * 1000;
+const dubaiDay = (t = Date.now()) => new Date(t + DUBAI_OFFSET_MS).toISOString().slice(0, 10);
+
+// ---------- P&L accounts ----------
+function findSection(rows, name) {
+  for (const r of (rows || [])) {
+    if (r.name === name) return r;
+    if (r.account_transactions && r.account_transactions.length) {
+      const f = findSection(r.account_transactions, name);
+      if (f) return f;
+    }
+  }
+  return null;
+}
+// Leaf accounts of a section; a nested group contributes its own leaves.
+function leaves(section) {
+  const out = [];
+  const walk = rows => (rows || []).forEach(r => {
+    if (r.account_transactions && r.account_transactions.length) walk(r.account_transactions);
+    else out.push({ name: r.name, amount: Math.round((+r.total || 0) * 100) / 100 });
+  });
+  walk(section && section.account_transactions);
+  return out.filter(x => x.amount);
+}
+function plAccounts(tree) {
+  return {
+    cogs: leaves(findSection(tree, 'Cost of Goods Sold')),
+    opex: leaves(findSection(tree, 'Operating Expense')),
+    nonop: leaves(findSection(tree, 'Non Operating Expense'))
+  };
+}
+
+// ---------- bill line items ----------
+// What we keep of a bill: enough to make purchase rows and to link back.
+function slimBill(b) {
+  return {
+    id: String(b.bill_id),
+    modified: b.last_modified_time || '',
+    date: b.date,
+    vendor: b.vendor_name || '',
+    number: b.bill_number || '',
+    location: b.location_name || '',
+    status: b.status || '',
+    lines: (b.line_items || []).map(l => ({
+      name: String(l.name || l.description || '').trim().slice(0, 160),
+      qty: +l.quantity || 0,
+      unit: String(l.unit || '').trim().slice(0, 20),
+      rate: +l.rate || 0,
+      total: Math.round((+l.item_total || 0) * 100) / 100,
+      account: l.account_name || ''
+    }))
+  };
+}
+const liveBill = b => b && b.status !== 'void' && b.status !== 'draft' && /^\d{4}-\d{2}-\d{2}$/.test(b.date || '');
+
+// io: readDoc(key) / writeDoc(key, data). zget: (path, query) => json.
+// allBills: the bill list the sync already fetched (no extra list call).
+// perRun / deadline (ms timestamp) keep a run inside the caller's time limit.
+async function syncBillLines({ zget, io, allBills, log = () => {}, perRun = PER_RUN, deadline = Infinity }) {
+  const state = (await io.readDoc(STATE_KEY)) || { bills: {}, day: '', calls: 0 };
+  if (!state.bills) state.bills = {};
+  const today = dubaiDay();
+  if (state.day !== today) { state.day = today; state.calls = 0; }
+  const live = (allBills || []).filter(liveBill);
+  const liveIds = new Set(live.map(b => String(b.bill_id)));
+  // Which months need their documents rewritten.
+  const dirty = new Set();
+  // Bills gone (deleted, voided, drafted) leave their month.
+  for (const [id, s] of Object.entries(state.bills)) {
+    if (!liveIds.has(id)) { dirty.add(s.month); delete state.bills[id]; }
+  }
+  // Moved to another month (date changed): drop from the old one.
+  const moved = new Map();
+  for (const b of live) {
+    const s = state.bills[String(b.bill_id)];
+    if (s && s.month !== b.date.slice(0, 7)) { moved.set(String(b.bill_id), s.month); dirty.add(s.month); }
+  }
+  // New or changed since we read it; newest first so recent months fill first.
+  const todo = live.filter(b => { const s = state.bills[String(b.bill_id)]; return !s || s.modified !== (b.last_modified_time || '') || moved.has(String(b.bill_id)); })
+    .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const budget = Math.max(0, Math.min(perRun, PER_DAY - state.calls));
+  const fetched = [];
+  let stopped = null;
+  for (const b of todo.slice(0, budget)) {
+    if (Date.now() > deadline) break;
+    try {
+      const j = await zget('/bills/' + b.bill_id, {});
+      state.calls++;
+      // The list's modified time is the one compared next run, so keep it.
+      if (j && j.bill) fetched.push(Object.assign(slimBill(j.bill), { modified: b.last_modified_time || '' }));
+    } catch (e) {
+      state.calls++;
+      stopped = e.message;
+      if (/429|maximum number of requests|limit/i.test(e.message)) break;
+    }
+  }
+  // Write the months touched.
+  const byMonth = new Map();
+  fetched.forEach(b => { const m = b.date.slice(0, 7); dirty.add(m); if (!byMonth.has(m)) byMonth.set(m, []); byMonth.get(m).push(b); });
+  for (const m of dirty) {
+    const doc = (await io.readDoc(monthDocKey(m))) || { month: m, bills: {} };
+    if (!doc.bills) doc.bills = {};
+    for (const id of Object.keys(doc.bills)) {
+      if (!liveIds.has(id) || (moved.has(id) && moved.get(id) === m)) delete doc.bills[id];
+    }
+    (byMonth.get(m) || []).forEach(b => { doc.bills[b.id] = b; });
+    // Complete when every live bill dated in the month has its lines.
+    const monthLive = live.filter(b => b.date.slice(0, 7) === m);
+    doc.complete = monthLive.every(b => doc.bills[String(b.bill_id)] && doc.bills[String(b.bill_id)].modified === (b.last_modified_time || ''));
+    doc.updatedAt = Date.now();
+    await io.writeDoc(monthDocKey(m), doc);
+  }
+  fetched.forEach(b => { state.bills[b.id] = { modified: b.modified, month: b.date.slice(0, 7) }; });
+  // Months whose completeness may have changed without a fetch (all done earlier).
+  const pending = live.filter(b => { const s = state.bills[String(b.bill_id)]; return !s || s.modified !== (b.last_modified_time || ''); }).length;
+  state.total = live.length;
+  state.pending = pending;
+  state.lastRun = Date.now();
+  if (stopped) state.lastError = stopped; else delete state.lastError;
+  await io.writeDoc(STATE_KEY, state);
+  log(`[Zoho bill lines] fetched ${fetched.length}, ${pending} still to read, ${state.calls} calls today${stopped ? ' (stopped: ' + stopped + ')' : ''}`);
+  return { fetched: fetched.length, pending, total: live.length, callsToday: state.calls, error: stopped };
+}
+
+// ---------- aggregator payouts ----------
+const PAYOUT_ACCOUNTS = [
+  ['Talabat', /talabat|delivery hero/i], ['Keeta 2.0', /keeta/i], ['Deliveroo', /deliveroo/i], ['Careem', /careem/i], ['Noon', /\bnoon\b/i]
+];
+// bankAccounts: the /bankaccounts list the sync already fetched.
+async function syncPayouts({ zget, io, bankAccounts, force = false, log = () => {} }) {
+  const doc = (await io.readDoc(PAYOUTS_KEY)) || { transfers: [], checkedAt: 0, lastActivity: {} };
+  if (!force && Date.now() - (doc.checkedAt || 0) < PAYOUT_EVERY_MS) return { skipped: true };
+  const accounts = (bankAccounts || []).filter(a => a.account_type === 'bank');
+  const transfers = [];
+  const lastActivity = {};
+  for (const [channel, re] of PAYOUT_ACCOUNTS) {
+    const acc = accounts.find(a => re.test(a.account_name || ''));
+    if (!acc) continue;
+    for (let page = 1; page <= 5; page++) {
+      const j = await zget('/banktransactions', { account_id: acc.account_id, per_page: 200, page, sort_column: 'date', sort_order: 'A' });
+      const rows = j.banktransactions || [];
+      rows.forEach(t => {
+        if (t.date && (!lastActivity[channel] || t.date > lastActivity[channel])) lastActivity[channel] = t.date;
+        // Money leaving the aggregator account for another bank account is the payout.
+        if (t.transaction_type === 'transfer_fund' && t.debit_or_credit === 'credit') {
+          transfers.push({ id: String(t.transaction_id || t.imported_transaction_id || `${channel}-${t.date}-${t.amount}`), channel, date: t.date, amount: Math.round((+t.amount || 0) * 100) / 100, to: t.offset_account_name || '', account: acc.account_name });
+        }
+      });
+      if (!j.page_context || !j.page_context.has_more_page) break;
+    }
+  }
+  transfers.sort((a, b) => a.date.localeCompare(b.date) || a.channel.localeCompare(b.channel));
+  const out = { transfers, lastActivity, checkedAt: Date.now() };
+  await io.writeDoc(PAYOUTS_KEY, out);
+  log(`[Zoho payouts] ${transfers.length} transfers; last activity ${JSON.stringify(lastActivity)}`);
+  return { transfers: transfers.length };
+}
+
+module.exports = { plAccounts, syncBillLines, syncPayouts, slimBill, STATE_KEY, PAYOUTS_KEY, monthDocKey, PER_RUN, PER_DAY };

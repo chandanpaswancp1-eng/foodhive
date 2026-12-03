@@ -17,6 +17,7 @@ const FHRatings = require('./public/ratings.js');
 const FHOpsReview = require('./public/ops-review.js');
 const FHEntries = require('./public/finance-entries.js');
 const { handle: handleEntries } = require('./api/entries.js');
+const ZohoFinance = require('./api/_lib/zoho-finance.js');
 const { importCapture: importAtlasCapture } = require('./api/up-import.js');
 const { handleWebhook: handleUpWebhook } = require('./api/up-webhook.js');
 const UpWebhooks = require('./api/_lib/up-webhooks');
@@ -938,8 +939,11 @@ async function syncZoho() {
       offsetsToFetch = Array.from({ length: monthsOfHistory + 1 }, (_, i) => i - monthsOfHistory);
       console.log(`[Zoho Sync] First run -- backfilling ${offsetsToFetch.length} month(s) of P&L history from ${earliest || 'this month'}`);
     } else {
-      // Closed months don't change -- only refresh current + previous month.
+      // Closed months don't change -- only refresh current + previous month,
+      // plus a few closed months saved before the per-account breakdown was
+      // kept (finance pages read it).
       offsetsToFetch = [-1, 0];
+      [...prevByKey.values()].filter(t => !t.accounts).map(t => -monthsBack(t.key + '-01')).filter(o => o < -1).slice(0, 4).forEach(o => offsetsToFetch.unshift(o));
     }
 
     // Sequential, not parallel: Zoho's reports endpoints enforce a fairly
@@ -951,7 +955,7 @@ async function syncZoho() {
     for (const offset of offsetsToFetch) {
       const { key, label, from, to } = monthRange(offset);
       const { income, expenses, netProfit, rawTree } = await fetchPLTotals(from, to);
-      fetched.push({ key, label, income, expenses, netProfit });
+      fetched.push({ key, label, income, expenses, netProfit, accounts: ZohoFinance.plAccounts(rawTree) });
       if (offset === 0) currentMonthTree = rawTree;
     }
     fetched.forEach(f => prevByKey.set(f.key, f));
@@ -1012,6 +1016,13 @@ async function syncZoho() {
 
     fs.writeFile(path.join(__dirname, 'data', 'zoho_cache.json'), JSON.stringify(STORE.zoho), () => {});
     console.log(`[Zoho Sync Complete] Income ${STORE.zoho.income}, Expenses ${STORE.zoho.expenses}, Net Profit ${STORE.zoho.netProfit}`);
+    // Finance pages: bill line items and aggregator payouts (own files).
+    try {
+      await ZohoFinance.syncBillLines({ zget, io: zohoFinanceIo, allBills, log: m => console.log(m) });
+      await ZohoFinance.syncPayouts({ zget, io: zohoFinanceIo, bankAccounts: bankResp.bankaccounts, log: m => console.log(m) });
+    } catch (e) {
+      console.error('[Zoho finance]', e.message);
+    }
   } catch (err) {
     console.error('[Zoho Sync Error]', err.message);
   } finally {
@@ -1032,6 +1043,13 @@ let entriesChain = Promise.resolve();
 const entriesFile = name => path.join(ENTRIES_DIR, name);
 const readEntriesFile = name => { try { return JSON.parse(fs.readFileSync(entriesFile(name), 'utf8')); } catch (_) { return null; } };
 const writeEntriesFile = (name, doc) => { fs.mkdirSync(ENTRIES_DIR, { recursive: true }); fs.writeFileSync(entriesFile(name), JSON.stringify(doc)); };
+// Zoho bill lines and payouts for the finance pages, under data/zoho_finance/.
+const ZOHO_FIN_DIR = path.join(__dirname, 'data', 'zoho_finance');
+const zohoFinanceIo = {
+  readDoc: async k => { try { return JSON.parse(fs.readFileSync(path.join(ZOHO_FIN_DIR, k), 'utf8')); } catch (_) { return null; } },
+  writeDoc: async (k, d) => { fs.mkdirSync(ZOHO_FIN_DIR, { recursive: true }); fs.writeFileSync(path.join(ZOHO_FIN_DIR, k), JSON.stringify(d)); }
+};
+
 function entriesSourceFacts(book) {
   const ix = readEntriesFile(FHEntries.INDEX_KEY);
   const b = ix && ix[book];
@@ -1043,6 +1061,7 @@ const entriesFileIo = {
   write: async (book, month, doc) => writeEntriesFile(FHEntries.docKey(book, month), doc),
   readIndex: async () => readEntriesFile(FHEntries.INDEX_KEY),
   writeIndex: async doc => writeEntriesFile(FHEntries.INDEX_KEY, doc),
+  readZoho: k => zohoFinanceIo.readDoc(k),
   readSettings: async () => readEntriesFile(FHEntries.SETTINGS_KEY),
   writeSettings: async doc => writeEntriesFile(FHEntries.SETTINGS_KEY, doc),
   // One write at a time in this process.
@@ -1131,6 +1150,7 @@ http.createServer(async (req, res) => {
         aggRatings: { configured: true, lastSync: FHRatings.lastCapture(STORE.brandRatings), records: STORE.brandRatings ? FHRatings.cellCount(STORE.brandRatings) : null, note: STORE.brandRatings ? null : 'No ratings imported yet' },
         acctEntries: entriesSourceFacts('acct'),
         procEntries: entriesSourceFacts('proc'),
+        zohoBills: (() => { let st = null; try { st = JSON.parse(fs.readFileSync(path.join(ZOHO_FIN_DIR, 'zoho_bills_state.json'), 'utf8')); } catch (_) {} if (!zohoConfigured) return { configured: false }; if (!st || !st.lastRun) return { configured: true, note: 'Starts with the next Zoho sync' }; const read = (st.total || 0) - (st.pending || 0); return { configured: true, lastSync: st.lastRun, records: read, note: st.pending ? `${read} of ${st.total} bills read; the rest follow over the next syncs` : null }; })(),
         zoho: { configured: zohoConfigured, lastSync: STORE.zoho && STORE.zoho.lastSync }
       });
       return sendGzip(req, res, 200, { checkedAt: Date.now(), summary: FHSources.summarize(sources), sources });

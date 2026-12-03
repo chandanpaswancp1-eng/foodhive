@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FOOD HIVE · Operations &amp; Sales Dashboard</title>
 <link rel="icon" href="assets/favicon.png">
-<link rel="stylesheet" href="style.css?v=3.48">
+<link rel="stylesheet" href="style.css?v=3.49">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 <!-- xlsx-js-style: a drop-in SheetJS fork (same XLSX.* API used for CSV/XLSX import)
@@ -471,6 +471,8 @@
     <!-- PAGE 9 : ACCOUNTING (Zoho Books) -->
     <section class="page" id="page-accounting">
       <header class="filters" id="filters-accounting"></header>
+      <div class="fe-status muted small" id="acctPeriod"></div>
+      <div class="acct-checks" id="acctChecks" hidden></div>
       <div class="kpis" id="kpi-accounting">
         <div class="kpi"><div class="kh">Total Income</div><div class="kv">–</div></div>
         <div class="kpi"><div class="kh">Total Expenses</div><div class="kv">–</div></div>
@@ -665,7 +667,7 @@
 <script src="atlas.js?v=1.6"></script>
 <script src="growth.js?v=1.6"></script>
 <script src="ops-review.js?v=1.1"></script>
-<script src="finance-entries.js?v=1.3"></script>
-<script src="app.js?v=4.03"></script>
+<script src="finance-entries.js?v=1.5"></script>
+<script src="app.js?v=4.09"></script>
 </body>
 </html>

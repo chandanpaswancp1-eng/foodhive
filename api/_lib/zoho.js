@@ -3,7 +3,8 @@
  * meta blob (via store.js) and passed in/out explicitly instead of living
  * in a module-level variable, since nothing here can rely on surviving
  * between invocations other than what's written to the Blob store. */
-const { readZoho, writeZoho, readZohoMeta, writeZohoMeta } = require('./store');
+const { readZoho, writeZoho, readZohoMeta, writeZohoMeta, readDoc, writeDoc } = require('./store');
+const ZohoFinance = require('./zoho-finance');
 
 const E = process.env;
 const CFG = {
@@ -218,6 +219,7 @@ async function syncOnce() {
 }
 
 async function syncOnceInner() {
+  const startedAt = Date.now();
   const meta = await readZohoMeta();
   const session = await ensureSession(meta.session);
 
@@ -231,8 +233,11 @@ async function syncOnceInner() {
     const monthsOfHistory = earliest ? monthsBack(earliest) : 0;
     offsetsToFetch = Array.from({ length: monthsOfHistory + 1 }, (_, i) => i - monthsOfHistory);
   } else {
-    // Closed months don't change -- only refresh current + previous month.
+    // Closed months don't change -- only refresh current + previous month,
+    // plus (a few per run) closed months saved before the per-account
+    // breakdown was kept (finance pages read it: zoho-finance plAccounts).
     offsetsToFetch = [-1, 0];
+    [...prevByKey.values()].filter(t => !t.accounts).map(t => -monthsBack(t.key + '-01')).filter(o => o < -1).slice(0, 4).forEach(o => offsetsToFetch.unshift(o));
   }
 
   // Sequential, not parallel: Zoho's reports endpoints enforce a fairly
@@ -244,7 +249,7 @@ async function syncOnceInner() {
   for (const offset of offsetsToFetch) {
     const { key, label, from, to } = monthRange(offset);
     const { income, expenses, netProfit, rawTree } = await fetchPLTotals(from, to, session);
-    fetched.push({ key, label, income, expenses, netProfit });
+    fetched.push({ key, label, income, expenses, netProfit, accounts: ZohoFinance.plAccounts(rawTree) });
     if (offset === 0) currentMonthTree = rawTree;
   }
   fetched.forEach(f => prevByKey.set(f.key, f));
@@ -306,7 +311,20 @@ async function syncOnceInner() {
   await writeZoho(zoho);
   await writeZohoMeta({ session });
 
-  return { ok: true, income: zoho.income, expenses: zoho.expenses, netProfit: zoho.netProfit };
+  // Finance pages: bill line items (a few per run, newest first) and
+  // aggregator payouts. Their own failures never undo the sync above.
+  let finance;
+  try {
+    const io = { readDoc: k => readDoc(k, null), writeDoc: (k, d) => writeDoc(k, d) };
+    const zg = (p, q) => zget(p, q, session);
+    const bills = await ZohoFinance.syncBillLines({ zget: zg, io, allBills, perRun: 25, deadline: startedAt + 35 * 1000 });
+    const payouts = await ZohoFinance.syncPayouts({ zget: zg, io, bankAccounts: bankResp.bankaccounts });
+    finance = { bills, payouts };
+  } catch (e) {
+    finance = { error: e.message };
+  }
+
+  return { ok: true, income: zoho.income, expenses: zoho.expenses, netProfit: zoho.netProfit, finance };
 }
 
 module.exports = { CFG, configured, syncOnce, readZoho };

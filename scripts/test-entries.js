@@ -4,6 +4,7 @@
 const assert = require('assert');
 const E = require('../public/finance-entries.js');
 const { handle } = require('../api/entries.js');
+const ZF = require('../api/_lib/zoho-finance.js');
 
 let passed = 0;
 const t = async (name, fn) => {
@@ -227,6 +228,107 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     close(e.foodCogs, 500); assert.strictEqual(e.basis, 'estimate');
     // No estimate rate: unchanged behaviour.
     close(E.cogs({}, '2026-12-01', '2026-12-03', 'Motor City').foodCogs, 0);
+  });
+  await t('cogs: a part-month window carries its share of the month\'s cost of goods', () => {
+    const d = { '2026-11': { purchases: [P('2026-11-05', 'Motor City', 'Dairy', 10, 100), P('2026-11-05', 'Motor City', 'Packaging', 10, 10)], stock: [] } };
+    const opts = { estimateRate: 0.25, netByLocMonth: { 'Motor City|2026-11': 500 }, netWholeLocMonth: { 'Motor City|2026-11': 10000 } };
+    const day = E.cogs(d, '2026-11-07', '2026-11-07', 'Motor City', opts);
+    close(day.foodCogs, 1000 * 0.05); close(day.packaging, 100 * 0.05);
+    close(day.total, 0); // nothing was bought on the 7th
+    assert.ok(day.allocated); assert.strictEqual(day.estimated, 0);
+    // The full month is unchanged by the rule.
+    const month = E.cogs(d, '2026-11-01', '2026-11-30', 'Motor City', Object.assign({}, opts, { netByLocMonth: { 'Motor City|2026-11': 10000 } }));
+    close(month.foodCogs, 1000); assert.ok(!month.allocated);
+    // A part of a month with no food at all: the estimate, on the window's sales.
+    const none = E.cogs({}, '2026-12-01', '2026-12-03', 'Motor City', { estimateRate: 0.25, netByLocMonth: { 'Motor City|2026-12': 2000 }, netWholeLocMonth: { 'Motor City|2026-12': 2000 } });
+    close(none.foodCogs, 500); assert.strictEqual(none.basis, 'estimate');
+    // Across a month boundary: November part shared, December estimated.
+    const span = E.cogs(d, '2026-11-29', '2026-12-02', 'Motor City', { estimateRate: 0.25, netByLocMonth: { 'Motor City|2026-11': 1000, 'Motor City|2026-12': 400 }, netWholeLocMonth: { 'Motor City|2026-11': 10000, 'Motor City|2026-12': 400 } });
+    close(span.foodCogs, 1000 * 0.1 + 0.25 * 400);
+  });
+  await t('zoho: bill lines become purchases by account and item name', () => {
+    const b = { id: '9', date: '2026-12-01', vendor: 'SNH', number: 'B-1', location: '', lines: [
+      { name: 'SALAD CONTAINER', qty: 1, unit: 'BOX', rate: 130, total: 130, account: 'Packaging Materials' },
+      { name: 'HAIRNET BLACK', qty: 1, unit: 'BOX', rate: 45, total: 45, account: 'Cost of Goods Sold' },
+      { name: 'CHICKEN BREAST', qty: 10, unit: 'kg', rate: 22, total: 220, account: 'Inventory Asset' },
+      { name: 'Mystery item', qty: 2, unit: '', rate: 5, total: 10, account: 'COGS-Al Jaddaf' },
+      { name: 'Oven', qty: 1, unit: '', rate: 5000, total: 5000, account: 'Furniture and Equipment' }] };
+    const r = E.zohoBillToPurchases(b);
+    assert.deepStrictEqual(r.map(x => x.category), ['Packaging', 'Cleaning & Disposables', 'Meat & Poultry', 'Other Food']);
+    assert.strictEqual(r[3].location, 'Jaddaf');
+    r.forEach(x => assert.ok(x.readOnly && x.source === 'zoho'));
+    close(r[2].qty * r[2].unitCost, 220);
+    // Each row passes the same validation as typed purchases.
+    r.forEach(x => assert.strictEqual(E.cleanRow('proc', 'purchases', x).error, undefined));
+  });
+  await t('zoho: expense accounts by name, spread by days; commission left out', () => {
+    assert.strictEqual(E.zohoAccountCategory('Talabat-Commission'), null);
+    assert.strictEqual(E.zohoAccountCategory('Freelance Fee'), 'Other');
+    assert.strictEqual(E.zohoAccountCategory('Salaries and Employee Wages'), 'Salaries & Staff');
+    const trend = [{ key: '2026-11', accounts: { opex: [{ name: 'Office Rent', amount: 3000 }, { name: 'Utilities-Al Jaddaf', amount: 300 }, { name: 'Talabat-Commission', amount: 999 }], nonop: [] } }];
+    const half = E.zohoExpenseRows(trend, '2026-11-01', '2026-11-15', '2026-12-03', E.BRANCHES);
+    close(half.find(r => r.category === 'Rent').amount, 1500);
+    assert.strictEqual(half.find(r => r.category === 'Utilities').location, 'Jaddaf');
+    assert.ok(!half.some(r => /Commission/.test(r.account)));
+    // A month still running counts its days up to today.
+    const cur = E.zohoExpenseRows([{ key: '2026-12', accounts: { opex: [{ name: 'Office Rent', amount: 300 }], nonop: [] } }], '2026-12-01', '2026-12-31', '2026-12-03', E.BRANCHES);
+    close(cur[0].amount, 300);
+  });
+  await t('zoho: payouts from transfers cover the days since the previous one', () => {
+    const rows = E.zohoPayoutRows({ transfers: [{ id: '1', channel: 'Careem', date: '2026-10-01', amount: 3081.85, to: 'EI' }, { id: '2', channel: 'Careem', date: '2026-10-03', amount: 1109.4, to: 'EI' }, { id: '3', channel: 'Deliveroo', date: '2026-10-07', amount: 10528.09, to: 'EI' }] });
+    const c2 = rows.find(r => r.id === 'zp-2');
+    assert.deepStrictEqual([c2.periodFrom, c2.periodTo, c2.received], ['2026-10-02', '2026-10-03', 1109.4]);
+    rows.forEach(r => assert.strictEqual(E.cleanRow('acct', 'payouts', r).error, undefined));
+  });
+  await t('zoho sync: bill lines are read incrementally, capped, and months kept complete', async () => {
+    const mem = {}; let calls = 0;
+    const io = { readDoc: async k => (k in mem ? JSON.parse(JSON.stringify(mem[k])) : null), writeDoc: async (k, d) => { mem[k] = JSON.parse(JSON.stringify(d)); } };
+    const list = [1, 2, 3].map(i => ({ bill_id: i, date: `2026-11-0${i}`, status: 'paid', last_modified_time: 'v1', vendor_name: 'V', bill_number: 'B' + i }))
+      .concat([{ bill_id: 4, date: '2026-11-04', status: 'draft', last_modified_time: 'v1' }]);
+    const zget = async p => { calls++; const id = +p.split('/').pop(); return { bill: Object.assign({}, list.find(b => b.bill_id === id), { line_items: [{ name: 'Milk', quantity: 2, unit: 'L', rate: 5, item_total: 10, account_name: 'Cost of Goods Sold' }] }) }; };
+    let r = await ZF.syncBillLines({ zget, io, allBills: list, perRun: 2 });
+    assert.strictEqual(r.fetched, 2); assert.strictEqual(r.pending, 1);
+    assert.strictEqual(mem['zoho_proc_2026-11.json'].complete, false);
+    r = await ZF.syncBillLines({ zget, io, allBills: list, perRun: 2 });
+    assert.strictEqual(r.fetched, 1); assert.strictEqual(r.pending, 0);
+    assert.strictEqual(mem['zoho_proc_2026-11.json'].complete, true);
+    assert.strictEqual(Object.keys(mem['zoho_proc_2026-11.json'].bills).length, 3); // the draft is not read
+    // Nothing new: no calls. A changed bill is read again; a deleted one leaves.
+    calls = 0; await ZF.syncBillLines({ zget, io, allBills: list, perRun: 5 }); assert.strictEqual(calls, 0);
+    list[0].last_modified_time = 'v2'; list.splice(1, 1);
+    await ZF.syncBillLines({ zget, io, allBills: list, perRun: 5 });
+    assert.strictEqual(calls, 1);
+    assert.deepStrictEqual(Object.keys(mem['zoho_proc_2026-11.json'].bills).sort(), ['1', '3']);
+    assert.strictEqual(mem['zoho_proc_2026-11.json'].bills['1'].modified, 'v2');
+  });
+  await t('zoho sync: the daily cap and a 429 stop the reading', async () => {
+    const mem = { 'zoho_bills_state.json': { bills: {}, day: new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 10), calls: ZF.PER_DAY - 1 } };
+    const io = { readDoc: async k => mem[k] || null, writeDoc: async (k, d) => { mem[k] = d; } };
+    const list = [1, 2, 3].map(i => ({ bill_id: i, date: '2026-11-01', status: 'open', last_modified_time: 'v' }));
+    let n = 0; const zget = async () => { n++; return { bill: { bill_id: n, date: '2026-11-01', line_items: [] } }; };
+    const r = await ZF.syncBillLines({ zget, io, allBills: list });
+    assert.strictEqual(n, 1); assert.strictEqual(r.pending, 2);
+    const mem2 = {}; const io2 = { readDoc: async k => mem2[k] || null, writeDoc: async (k, d) => { mem2[k] = d; } };
+    let m = 0; const z429 = async () => { m++; throw new Error('Zoho 429 /bills: exceeded the maximum number of requests per minute'); };
+    const r2 = await ZF.syncBillLines({ zget: z429, io: io2, allBills: list });
+    assert.strictEqual(m, 1); assert.ok(/429/.test(r2.error));
+  });
+  await t('zoho sync: payouts read transfers out of the aggregator accounts', async () => {
+    const mem = {}; const io = { readDoc: async k => mem[k] || null, writeDoc: async (k, d) => { mem[k] = d; } };
+    const zget = async (p, q) => ({ banktransactions: q.account_id === 'c' ? [
+      { transaction_id: 't1', date: '2026-10-01', transaction_type: 'transfer_fund', debit_or_credit: 'credit', amount: 3081.85, offset_account_name: 'EI - 8601 - AED' },
+      { transaction_id: 't2', date: '2026-10-02', transaction_type: 'customer_payment', debit_or_credit: 'debit', amount: 811.5 },
+      { transaction_id: 't3', date: '2026-10-07', transaction_type: 'expense', debit_or_credit: 'credit', amount: 1065.22 }] : [], page_context: { has_more_page: false } });
+    await ZF.syncPayouts({ zget, io, bankAccounts: [{ account_id: 'c', account_name: 'Careem Deliveries A/c', account_type: 'bank' }, { account_id: 'x', account_name: 'EI - 8601 - AED', account_type: 'bank' }] });
+    assert.deepStrictEqual(mem['zoho_payouts.json'].transfers.map(t => [t.channel, t.amount]), [['Careem', 3081.85]]);
+    assert.strictEqual(mem['zoho_payouts.json'].lastActivity.Careem, '2026-10-07');
+    assert.ok((await ZF.syncPayouts({ zget, io, bankAccounts: [] })).skipped); // within 6 hours
+  });
+  await t('zoho: P&L accounts by section, nested groups flattened', () => {
+    const tree = [{ name: 'Gross Profit', account_transactions: [{ name: 'Cost of Goods Sold', total: 63117.78, account_transactions: [{ name: 'Cost of Goods Sold', total: 57274.18 }, { name: 'Packaging Materials', total: 5761.1 }] }] },
+      { name: 'Operating Profit', account_transactions: [{ name: 'Operating Expense', total: 3953.43, account_transactions: [{ name: 'Freelance Fee', total: 3000 }, { name: 'Utilities-Al Jaddaf', total: 1063.43 }, { name: 'Purchase Discounts', total: -110 }] }] }];
+    const a = ZF.plAccounts(tree);
+    assert.strictEqual(a.cogs.length, 2); assert.strictEqual(a.opex.length, 3); assert.deepStrictEqual(a.nonop, []);
   });
   await t('API handler: save, read back by month range, index, delete', async () => {
     const mem = {};

@@ -940,7 +940,7 @@ const KPI_ORDER = {
   ebitda: ['Net Sales', 'EBITDA', 'EBITDA Margin %', 'Food Cost %', 'Prime Cost %', 'Portal Commission %', 'Controllable Profit %', 'Download P&L (PDF)']
 };
 const ACCOUNTING_GROUPS = [
-  ['Profit & Loss', ['True Net Profit', 'Net Profit', 'Net Margin %', 'Total Income', 'Total Expenses', 'Portal Commission', 'Sales Net (orders)']],
+  ['Profit & Loss', ['Profit (all costs)', 'Net Margin %', 'Net Profit (Zoho booked)', 'Total Income', 'Total Expenses', 'Portal Commission', 'Sales Net (orders)']],
   ['Bills & invoices', ['Total Procurement Amount', 'Total Bills', 'Total Invoices']],
   ['Cash · today', ['Bank Balance', 'Cash']],
   ['Owed · today', ['A/R Outstanding', 'A/P Outstanding', 'Overdue Invoices', 'Overdue Bills', 'Top Vendor Owed']],
@@ -3980,51 +3980,7 @@ function grubCenterMonthFigures(loc, months) {
   };
 }
 
-function openTrueProfitDrillModal() {
-  renderTrueProfitDrillBody();
-  openKpiModal('True Net Profit — GrubCENTER Revenue + Zoho Expenses', 'Blends this month\'s real GrubCENTER sales with Zoho\'s actual booked operating expenses.');
-}
-// Aggregator vendors whose Zoho bills are commission statements (e.g. talabat
-// "Commission Adjt"). True Net Profit already subtracts the dashboard's own
-// commission per order, so these bills are taken back out of Zoho's expenses
-// or commission would be counted twice. Bill totals carry 5% VAT (talabat
-// 6,070.05 = 5,781.00 x 1.05) while the P&L expense is ex-VAT, hence / 1.05.
-const AGGREGATOR_VENDOR_RE = /talabat|delivery hero|deliveroo|careem|keeta|noon food/i;
-function aggregatorBillsInMonth(z, months) {
-  const set = new Set(months || acctMonths());
-  const rows = ((z && z.bills) || []).filter(b => set.has((b.date || '').slice(0, 7)) && b.status !== 'draft' && b.status !== 'void' && AGGREGATOR_VENDOR_RE.test(b.vendor_name || ''));
-  return { rows, exVat: rows.reduce((s, b) => s + (+b.total || 0), 0) / 1.05 };
-}
 
-function renderTrueProfitDrillBody() {
-  const body = $('#kpiModalBody');
-  const z = S.zoho;
-  if (!body || !z) return;
-  const months = acctMonths();
-  const grub = grubCenterMonthFigures(null, months);
-  const aggBills = aggregatorBillsInMonth(z, months);
-  const zexp = zohoExpensesFor(z, months).value;
-  const trueNetProfit = grub.netSales - grub.commission - (zexp - aggBills.exVat);
-  const rows = [
-    { label: `Order Net Sales (both kitchens), ${acctMonthsLabel(months)}`, amount: grub.netSales, cls: '' },
-    { label: '(−) Portal Commission (per order)', amount: -grub.commission, cls: '' },
-    { label: '(−) Zoho Expenses', amount: -zexp, cls: '' },
-    ...(aggBills.rows.length ? [{ label: `(+) Aggregator bills in Zoho, ex-VAT (${aggBills.rows.map(b => b.vendor_name).join(', ')}): already in the commission line`, amount: aggBills.exVat, cls: '' }] : []),
-    { label: '= True Net Profit', amount: trueNetProfit, cls: 'pl-total' }
-  ];
-  const staleMonth = months.includes(liveCurrentMonthKey()) && z.currentMonthKey && z.currentMonthKey !== liveCurrentMonthKey();
-  body.innerHTML = `
-    ${staleMonth ? `<div class="costs-range-banner">⚠ Zoho's Operating Expenses are from <b>${esc(z.currentMonthKey)}</b>, but GrubCENTER Net Sales/Commission above are already for <b>${esc(liveCurrentMonthKey())}</b> -- the next Zoho sync hasn't caught up to this month yet. True Net Profit below blends two different months.</div>` : ''}
-    <div class="a-plwaterfall">
-      <table>
-        <thead><tr><th>Line</th><th>AED</th></tr></thead>
-        <tbody>
-          ${rows.map(r => `<tr class="${r.cls}"><td>${esc(r.label)}</td><td class="cost-amt">${money(r.amount)}</td></tr>`).join('')}
-        </tbody>
-      </table>
-      <div class="pl-memo">Revenue comes from the order data (GrubCENTER and UrbanPiper), not Zoho's own income: Zoho holds some aggregator sales invoices, and using both would count sales twice.</div>
-    </div>`;
-}
 
 // Recursively renders a Zoho report tree (Balance Sheet, same shape as P&L)
 // as an indented table -- unlike flattenPL()'s name->total lookup, the
@@ -4062,6 +4018,43 @@ function renderBalanceSheetDrillBody() {
     </div>`;
 }
 
+let acctProfitParts = null;
+// What Zoho has not booked for the months (payroll and rent), for tooltips.
+function acctMissingNote(months) {
+  const t = ((S.zoho && S.zoho.trend) || []).filter(x => months.includes(x.key) && x.accounts);
+  if (!t.length) return '';
+  const names = t.flatMap(x => (x.accounts.opex || []).concat(x.accounts.nonop || [])).map(a => FHEntries.zohoAccountCategory(a.name));
+  const miss = ['Salaries & Staff', 'Rent'].filter(c => !names.includes(c));
+  return miss.length ? ` Zoho has no ${miss.join(' or ').toLowerCase()} booked for these months.` : '';
+}
+// A month whose booked costs are under half the 3 months before it.
+function acctLowBooking(z, months) {
+  const tr = (z && z.trend) || [];
+  const notes = months.map(m => {
+    const i = tr.findIndex(t => t.key === m);
+    const prev = tr.slice(Math.max(0, i - 3), i).filter(t => t.expenses > 0);
+    if (i < 0 || prev.length < 2) return null;
+    const avg = prev.reduce((a, t) => a + t.expenses, 0) / prev.length;
+    return tr[i].expenses < avg / 2 ? `${feMonthName(m)} has ${money(tr[i].expenses)} of costs booked in Zoho against ${money(avg)} a month before it: bills may not be booked yet.` : null;
+  }).filter(Boolean);
+  return notes.length ? ' ' + notes.join(' ') : '';
+}
+// Zoho balances that need attention (accounts in the red, aggregator
+// accounts not booked lately).
+function acctDataChecks(z) {
+  const out = [];
+  const neg = (z.bankAccounts || []).filter(a => a.balance < -0.5);
+  if (neg.length) out.push(`${neg.map(a => `${a.name.trim()} ${money(a.balance)}`).join(', ')} ${neg.length === 1 ? 'is' : 'are'} below zero in Zoho: payments recorded without the money coming in.`);
+  const act = FE.zoho.payouts && FE.zoho.payouts.lastActivity;
+  if (act) {
+    const old = Object.entries(act).filter(([, d]) => d < addDays(feToday(), -14));
+    if (old.length) out.push(`Aggregator accounts not booked in Zoho since ${old.map(([c, d]) => `${c} ${shortDay(d)}`).join(', ')}: their payouts are missing after that.`);
+  }
+  const st = FE.zoho.state;
+  if (st && st.pending) out.push(`Reading bill lines from Zoho: ${cnt(st.total - st.pending)} of ${cnt(st.total)} bills so far; purchases fill in over the next syncs.`);
+  if (FE.dupTyped.length) out.push(`${FE.dupTyped.length} typed purchase${FE.dupTyped.length === 1 ? '' : 's'} match a Zoho bill (same supplier and invoice) and ${FE.dupTyped.length === 1 ? 'is' : 'are'} left out to avoid counting twice.`);
+  return out;
+}
 function renderAccounting() {
   const z = S.zoho;
   const has = z && z.lastSync;
@@ -4079,7 +4072,14 @@ function renderAccounting() {
   // Commission -- kept consistent with the two tiles it's shown beside,
   // unlike True Net Profit below which additionally subtracts commission.
   const netProfit = plOk ? grub.netSales - zExpenses : 0;
-  const trueNetProfit = plOk ? grub.netSales - grub.commission - (zExpenses - aggregatorBillsInMonth(z, months).exVat) : 0;
+  // One profit everywhere: the same figure as Accounts & Sales' Operating
+  // Profit for these whole months (orders, commission, cost of goods from
+  // Zoho bills and entries, Zoho expense accounts, typed expenses, payroll).
+  feEnsure(['acct', 'proc']);
+  const pEnd = (() => { const l = months[months.length - 1]; const e = `${l}-${pad(FHEntries.daysInMonth(l))}`; return e < feToday() ? e : feToday(); })();
+  const pf = acctFigures('All', { sel: false, from: months[0] + '-01', to: pEnd });
+  const allCosts = pf.opProfit;
+  acctProfitParts = pf;
   const [rFrom, rTo] = feRange();
   const inR = d => (d || '') >= rFrom && (d || '') <= rTo;
   const bankOnly = has ? (z.bankAccounts || []).filter(a => a.type === 'bank').reduce((s, a) => s + (+a.balance || 0), 0) : 0;
@@ -4095,8 +4095,8 @@ function renderAccounting() {
   kpis('kpi-accounting', [
     ['Total Income', has ? money(grub.netSales) : '–', false, drill(openAccountingTrendDrillModal), false, `Order Net Sales (both kitchens) for ${mLabel}. Zoho\'s own income is not used: it holds only some aggregator sales invoices, and adding it would count sales twice. Click for the full month-by-month history.`, 'drill'],
     ['Total Expenses', plOk ? money(zExpenses) : '–', false, drill(openAccountingTrendDrillModal), false, plOk ? `Cost of Goods Sold + Operating + Non-Operating Expenses in Zoho for ${mLabel}. Click for the full month-by-month history.` : plWhy, 'drill'],
-    ['Net Profit', plOk ? money(netProfit) : '–', false, drill(openAccountingTrendDrillModal), false, plOk ? `Total Income (order Net Sales) − Total Expenses (Zoho) for ${mLabel}, before Portal Commission. See True Net Profit for the commission-inclusive version.` : plWhy, 'drill'],
-    ['Net Margin %', plOk && grub.netSales ? pc(netProfit / grub.netSales, 1) : '–', false, drill(openAccountingTrendDrillModal), false, plOk ? `Net Profit / Total Income for ${mLabel}. A month in progress has few bills booked yet, so its margin runs high until month end. Click for the full month-by-month history.` : plWhy, 'drill'],
+    ['Net Profit (Zoho booked)', plOk ? money(netProfit) : '–', false, drill(openAccountingTrendDrillModal), false, plOk ? `Total Income (order Net Sales) − Total Expenses booked in Zoho for ${mLabel}, before Portal Commission.${acctMissingNote(months)} Profit (all costs) is the complete figure.` : plWhy, 'drill'],
+    ['Net Margin %', grub.netSales ? pc(allCosts / grub.netSales, 1) : '–', false, () => feDrillProfit(pf), false, `Profit (all costs) ÷ Net Sales for ${mLabel}.${acctLowBooking(z, months)} Click for every line.`, 'drill'],
     ['Bank Balance', has ? money(bankOnly) : '–', false, drill(() => openAccountingCashDrillModal('bank')), false, 'Sum of all active bank account balances in Zoho Books. Click for the per-account breakdown.', 'drill'],
     ['Cash', has ? money(cashOnly) : '–', false, drill(() => openAccountingCashDrillModal('cash')), false, 'Sum of all active cash account balances in Zoho Books. Click for the per-account breakdown.', 'drill'],
     ['A/R Outstanding', has ? money(z.ar) : '–', false, drill(() => openAccountingAgingDrillModal('ar')), false, 'Total unpaid invoice balance (Accounts Receivable aging summary). Click for the aging breakdown and outstanding invoices.', 'drill'],
@@ -4109,7 +4109,7 @@ function renderAccounting() {
     ['Top Vendor Owed', has ? topVendorOwedLabel(z) : '–', true, drill(() => openAccountingAgingDrillModal('ap')), false, 'The vendor with the highest total outstanding balance across all their bills. Click for the full A/P breakdown.', 'drill'],
     ['Sales Net (orders)', money(grub.netSales), false, () => show('ebitda'), false, `Net Sales for ${mLabel}, from the order data (both kitchens). Zoho\'s income is not used, to avoid counting sales twice. Click to see the full P&L on the EBITDA page.`, 'nav'],
     ['Portal Commission', money(grub.commission), false, () => show('commission'), false, `Portal/aggregator commission for ${mLabel}, computed from order data. Click to see the full channel breakdown on the Commission page.`, 'nav'],
-    ['True Net Profit', plOk ? money(trueNetProfit) : '–', false, drill(openTrueProfitDrillModal), false, plOk ? `Order Net Sales (both kitchens) − Portal Commission − Zoho Expenses (less any aggregator commission bills, already counted in Portal Commission), for ${mLabel}. Click for the full breakdown.` : plWhy, 'drill'],
+    ['Profit (all costs)', money(allCosts) + (pf.cg.estimated ? ' <small class="kv-note">est.</small>' : ''), false, () => feDrillProfit(pf), false, `Order Net Sales − commission − cost of goods (Zoho bills and Procurement entries${pf.cg.estimated ? ', part estimated at the food-cost target' : ''}) − expenses (Zoho expense accounts, typed expenses and the monthly payroll) for ${mLabel}, both kitchens. The same figure as Operating Profit on Accounts & Sales. Click for every line.`, 'drill'],
     ['Total Assets', has && z.balanceSheet ? money(z.balanceSheet.totalAssets) : '–', false, (has && z.balanceSheet) ? openBalanceSheetDrillModal : null, false, 'Total assets on the balance sheet, as of today (Zoho Books). Click for the full breakdown.', 'drill'],
     ['Total Liabilities', has && z.balanceSheet ? money(z.balanceSheet.totalLiabilities) : '–', false, (has && z.balanceSheet) ? openBalanceSheetDrillModal : null, false, 'Total liabilities on the balance sheet, as of today (Zoho Books). Click for the full breakdown.', 'drill'],
     ['Total Equity', has && z.balanceSheet ? money(z.balanceSheet.totalEquity) : '–', false, (has && z.balanceSheet) ? openBalanceSheetDrillModal : null, false, "Total equity on the balance sheet, as of today (Zoho Books' own Total Equities figure, cross-checked against Assets − Liabilities). Click for the full breakdown.", 'drill']
@@ -4152,9 +4152,13 @@ function renderAccounting() {
   renderAccountingBillsTable(z, inR, rLabel);
   renderAccountingInvoicesTable(z, inR, rLabel);
 
+  const checks = $('#acctChecks');
+  if (checks) { const c = acctDataChecks(z); checks.hidden = !c.length; checks.innerHTML = c.length ? '<b>Check in Zoho:</b> ' + c.map(esc).join(' ') : ''; }
   const el = $('#acctLastSync');
   if (el) {
     const mins = Math.max(0, Math.round((Date.now() - z.lastSync) / 60000));
+    const top = $('#acctPeriod');
+    if (top) top.textContent = `Profit & loss for ${mLabel} (Zoho reports by month) · bills and invoices dated ${rLabel} · cash, owed and balance sheet as of today.`;
     el.textContent = `Profit & loss for ${mLabel} (Zoho reports by month) · bills and invoices dated ${rLabel} · cash, owed and balance sheet as of today · Zoho Books synced ${mins < 1 ? 'just now' : mins + 'm ago'} · ${z.currency || 'AED'}`;
   }
 }
@@ -6083,6 +6087,7 @@ async function feFetch(book, months) {
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
       Object.entries(j.months || {}).forEach(([m, d]) => { FE.docs[book][m] = d || FHEntries.emptyDoc(book, m); });
+      FE.ver++;
     }
     FE.error = null;
   } catch (e) {
@@ -6097,6 +6102,7 @@ async function feFetch(book, months) {
 // and renders again when it arrives (a failure waits 30 s before retrying).
 function feEnsure(books) {
   feLoadSettings();
+  feLoadZoho(feMonths('proc'));
   const missing = books.filter(b => feMonths(b).some(m => !(m in FE.docs[b])));
   if (!missing.length) return true;
   if (Date.now() - FE.failedAt < 30000) return false;
@@ -6163,11 +6169,70 @@ function feRestoreRange(page) {
 const feOrders = loc => S.orders.filter(o => dateOk(o.receivedAt) && eq(o.location, loc == null ? S.f.location : loc));
 // Saved rows of one section, by its date field and Branch. "Group" rows
 // (head-office expenses) count only when Branch is All.
+// Zoho Books data for these pages (api/_lib/zoho-finance.js, read through
+// /api/entries?zoho=...): bill lines by month become purchases, transfers
+// from the aggregator accounts become payouts. Read-only on the pages.
+FE.zoho = { proc: {}, payouts: null, state: null, pending: new Set() };
+FE.ver = 0;
+function feLoadZoho(months) {
+  const need = months.filter(m => !(m in FE.zoho.proc) && !FE.zoho.pending.has(m)).sort();
+  const jobs = [];
+  if (need.length) {
+    need.forEach(m => FE.zoho.pending.add(m));
+    const chunks = [];
+    need.forEach(m => { const c = chunks[chunks.length - 1]; if (c && FHEntries.monthsBetween(c[0], m).length <= 13) c.push(m); else chunks.push([m]); });
+    chunks.forEach(c => jobs.push(fetch(`/api/entries?zoho=proc&from=${c[0]}&to=${c[c.length - 1]}`, { cache: 'no-store' }).then(r => r.json()).then(j => {
+      Object.entries((j && j.months) || {}).forEach(([m, d]) => { FE.zoho.proc[m] = d; });
+    }).catch(() => {}).finally(() => c.forEach(m => FE.zoho.pending.delete(m)))));
+  }
+  if (FE.zoho.payouts == null && !FE.zoho.pending.has('payouts')) {
+    FE.zoho.pending.add('payouts');
+    jobs.push(Promise.all([
+      fetch('/api/entries?zoho=payouts', { cache: 'no-store' }).then(r => r.json()),
+      fetch('/api/entries?zoho=state', { cache: 'no-store' }).then(r => r.json())
+    ]).then(([p, st]) => { FE.zoho.payouts = p || { transfers: [] }; FE.zoho.state = st; }).catch(() => { FE.zoho.payouts = { transfers: [] }; }).finally(() => FE.zoho.pending.delete('payouts')));
+  }
+  if (jobs.length) Promise.all(jobs).then(() => { FE.ver++; if (FE_PAGES.concat(['accounting']).includes(S.page)) render(); });
+}
+// Purchases and stock the pages read: typed entries plus Zoho bill lines.
+// A typed purchase with the same supplier and invoice number as a Zoho bill
+// is the same purchase, so only Zoho's copy counts (FE.dupTyped lists them).
+let feMergedKey = '', feMerged = null;
+FE.dupTyped = [];
+function feProcDocs() {
+  const key = FE.ver + '|' + Object.keys(FE.docs.proc).length + '|' + Object.keys(FE.zoho.proc).length;
+  if (key === feMergedKey && feMerged) return feMerged;
+  const norm = x => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const zohoKeys = new Set();
+  const zrows = {};
+  Object.entries(FE.zoho.proc).forEach(([m, d]) => {
+    zrows[m] = [];
+    Object.values((d && d.bills) || {}).forEach(b => {
+      zohoKeys.add(norm(b.vendor) + '|' + norm(b.number));
+      FHEntries.zohoBillToPurchases(b).forEach(r => zrows[m].push(r));
+    });
+  });
+  const out = {};
+  FE.dupTyped = [];
+  new Set(Object.keys(FE.docs.proc).concat(Object.keys(zrows))).forEach(m => {
+    const d = FE.docs.proc[m] || {};
+    const typed = (d.purchases || []).filter(p => {
+      const dup = p.invoiceNo && zohoKeys.has(norm(p.supplier) + '|' + norm(p.invoiceNo));
+      if (dup) FE.dupTyped.push(p);
+      return !dup;
+    });
+    out[m] = { month: m, purchases: typed.concat(zrows[m] || []), stock: d.stock || [] };
+  });
+  feMergedKey = key; feMerged = out;
+  return out;
+}
+const feZohoPayouts = () => (FE.zoho.payouts ? FHEntries.zohoPayoutRows(FE.zoho.payouts) : []);
 function feRows(book, section, { from, to, loc } = {}) {
   const dk = FHEntries.SECTIONS[book][section].dateKey;
   const kitchen = loc == null ? S.f.location : loc;
   const out = [];
-  Object.values(FE.docs[book]).forEach(d => ((d && d[section]) || []).forEach(r => {
+  const docs = book === 'proc' ? Object.values(feProcDocs()) : Object.values(FE.docs[book]).concat(section === 'payouts' ? [{ payouts: feZohoPayouts() }] : []);
+  docs.forEach(d => ((d && d[section]) || []).forEach(r => {
     const day = String(r[dk] || '');
     if ((from && day < from) || (to && day > to)) return;
     if (r.location === 'Group') { if (kitchen !== 'All') return; } else if (!eq(r.location, kitchen)) return;
@@ -6209,14 +6274,24 @@ function feShareOf(month) {
 }
 const feLocs = kitchen => (kitchen === 'All' ? FHEntries.BRANCHES : FHEntries.BRANCHES.filter(k => eq(k, kitchen)));
 // Payroll for the range (up to today: it accrues by day), per month and branch.
+// Zoho expense accounts for the range and kitchen (FHEntries.zohoExpenseRows).
+function feZohoExpenses(from, to, kitchen) {
+  const z = S.zoho;
+  if (!z || !z.trend) return [];
+  return FHEntries.zohoExpenseRows(z.trend, from, to, feToday(), feLocs(kitchen)).filter(r => (r.location === 'Group' ? kitchen === 'All' : eq(r.location, kitchen)));
+}
 function fePayroll(from, to, kitchen) {
-  const allExp = Object.values(FE.docs.acct).flatMap(d => (d && d.expenses) || []);
+  // Salary booked in Zoho, or typed, makes that month's payroll an actual.
+  const zSalary = ((S.zoho && S.zoho.trend) || []).filter(t => t.accounts && (t.accounts.opex || []).concat(t.accounts.nonop || []).some(a => FHEntries.zohoAccountCategory(a.name) === 'Salaries & Staff')).map(t => ({ category: 'Salaries & Staff', date: t.key + '-01' }));
+  const allExp = Object.values(FE.docs.acct).flatMap(d => (d && d.expenses) || []).concat(zSalary);
   const end = to < feToday() ? to : feToday();
   return FHEntries.payrollCost(FE.settings, from, end, feShareOf, allExp, feLocs(kitchen));
 }
 // Cost of goods with the food-cost target as the estimate for branch-months
 // that have nothing entered.
-function feCogs(from, to, kitchen) {
+// flt narrows to a category, supplier or item (a selection): then only those
+// purchases count, stock counts only for a category, and nothing is estimated.
+function feCogs(from, to, kitchen, flt) {
   const net = {};
   S.orders.forEach(o => {
     if (o.cancelled || !eq(o.location, kitchen)) return;
@@ -6225,70 +6300,111 @@ function feCogs(from, to, kitchen) {
     const k = o.location + '|' + d.slice(0, 7);
     net[k] = (net[k] || 0) + o.netSales;
   });
-  return FHEntries.cogs(FE.docs.proc, from, to, kitchen, { estimateRate: FE.settings.foodCostTarget, netByLocMonth: net });
+  // Whole-month Net Sales per branch, for sharing a month's cost of goods
+  // across part-month ranges (FHEntries.cogs).
+  const whole = {};
+  const months = new Set(FHEntries.monthsBetween(from.slice(0, 7), to.slice(0, 7)));
+  S.orders.forEach(o => {
+    if (o.cancelled || !eq(o.location, kitchen)) return;
+    const m = dkey(o.receivedAt).slice(0, 7);
+    if (!months.has(m)) return;
+    const k = o.location + '|' + m;
+    whole[k] = (whole[k] || 0) + o.netSales;
+  });
+  let docs = feProcDocs(), rate = FE.settings.foodCostTarget;
+  if (flt && (flt.category || flt.supplier || flt.item)) {
+    const keep = p => (!flt.category || p.category === flt.category) && (!flt.supplier || p.supplier === flt.supplier) && (!flt.item || p.item === flt.item);
+    docs = Object.fromEntries(Object.entries(docs).map(([m, d]) => [m, d && { purchases: (d.purchases || []).filter(keep), stock: flt.supplier || flt.item ? [] : (d.stock || []).filter(x => x.category === flt.category) }]));
+    rate = 0;
+  }
+  return FHEntries.cogs(docs, from, to, kitchen, { estimateRate: rate, netByLocMonth: net, netWholeLocMonth: whole });
 }
 // Percentages on a kitchen with under AED 1,000 of Net Sales are not shown
 // in split lines or the kitchen table (e.g. Jaddaf at 4252.9% expenses).
 const FE_MIN_NET = 1000;
 
-function acctFigures(loc) {
+// Figures for Accounts & Sales. By default they follow the page's selection
+// (FE.sel.acctsales): a day narrows everything to that day; a tender narrows
+// orders, reconciliation and receivables (expenses and profit cannot be split
+// by tender, so they are left out: f.byTender); a category narrows expenses.
+// { sel: false } gives the whole range (charts and tables use that).
+function acctFigures(loc, opts) {
   const kitchen = loc == null ? S.f.location : loc;
-  const [from, to] = feRange();
-  const O = feOrders(kitchen);
+  const sel = opts && opts.sel === false ? {} : FE.sel.acctsales;
+  let [from, to] = opts && opts.from ? [opts.from, opts.to] : feRange();
+  if (sel.day) from = to = sel.day;
+  const O = S.orders.filter(o => { const d = dkey(o.receivedAt); return d >= from && d <= to && eq(o.location, kitchen) && (!sel.tender || FHEntries.tenderOf(o) === sel.tender); });
   const live = O.filter(o => !o.cancelled);
   const net = sum(live, o => o.netSales);
   const commission = sum(live, o => FHCommission.commissionForOrder(o));
-  const reconRows = feRows('acct', 'recon', { from, to, loc: kitchen });
+  const reconRows = feRows('acct', 'recon', { from, to, loc: kitchen }).filter(r => !sel.tender || r.tender === sel.tender);
   const recon = FHEntries.reconcile(reconRows, O, dkey);
-  const exp = feRows('acct', 'expenses', { from, to, loc: kitchen });
-  const payroll = fePayroll(from, to, kitchen);
+  const typedExp = feRows('acct', 'expenses', { from, to, loc: kitchen }).filter(r => !sel.category || r.category === sel.category);
+  // Zoho P&L expense accounts, spread by days (Group rows only under All).
+  const zohoExp = feZohoExpenses(from, to, kitchen).filter(r => !sel.category || r.category === sel.category);
+  const exp = typedExp.concat(zohoExp);
+  const payroll = !sel.category || sel.category === 'Salaries & Staff' ? fePayroll(from, to, kitchen) : [];
   const payrollTotal = sum(payroll, r => r.amount);
-  const enteredExp = sum(exp, r => r.amount || 0);
-  const expTotal = enteredExp + payrollTotal;
+  const enteredExp = sum(typedExp, r => r.amount || 0);
+  const zohoExpTotal = sum(zohoExp, r => r.amount || 0);
+  const expTotal = enteredExp + zohoExpTotal + payrollTotal;
   const byCat = {};
   exp.forEach(r => { byCat[r.category] = (byCat[r.category] || 0) + (r.amount || 0); });
   if (payrollTotal) byCat['Salaries & Staff'] = (byCat['Salaries & Staff'] || 0) + payrollTotal;
-  const pays = feRows('acct', 'payouts', { loc: kitchen }).filter(p => p.location !== 'Group');
+  const pays = feRows('acct', 'payouts', { loc: kitchen }).filter(p => p.location !== 'Group' && (!sel.tender || p.channel === sel.tender));
   // Whole history for the kitchen: a payout crossing the range edge is split
   // by its sales on each side (FHEntries.receivables).
-  const recv = FHEntries.receivables(S.orders.filter(o => eq(o.location, kitchen)), pays, dkey, FHCommission.commissionForOrder, from, to, feToday());
+  const recv = FHEntries.receivables(S.orders.filter(o => eq(o.location, kitchen) && (!sel.tender || o.channel === sel.tender)), pays, dkey, FHCommission.commissionForOrder, from, to, feToday());
   const cg = feCogs(from, to, kitchen);
   const traded = new Set(live.map(o => dkey(o.receivedAt) + '|' + o.location));
   const branchDays = traded.size;
   // Declared branch-days that traded (a declaration for a closed day does not count).
   recon.daysReconciled = new Set(recon.lines.map(l => l.date + '|' + l.location).filter(k => traded.has(k))).size;
   const goods = cg.foodCogs + cg.packaging;
-  return { from, to, net, commission, reconRows, recon, exp, payroll, payrollTotal, enteredExp, expTotal, byCat, pays, recv, cg, goods, branchDays, opProfit: net - commission - goods - expTotal, orders: O };
+  // Profit needs every cost: not shown for one tender or one expense category.
+  const partial = !!(sel.tender || sel.category);
+  return { from, to, sel, net, commission, reconRows, recon, exp, typedExp, zohoExp, zohoExpTotal, payroll, payrollTotal, enteredExp, expTotal, byCat, pays, recv, cg, goods, branchDays, partial, byTender: !!sel.tender, opProfit: partial ? null : net - commission - goods - expTotal, orders: O };
 }
 
-function procFigures(loc) {
+// Figures for Procurement & Sales, following the page's selection
+// (FE.sel.procsales: a day, category, supplier or item); { sel: false } gives
+// the whole range for the charts and tables.
+function procFigures(loc, opts) {
   const kitchen = loc == null ? S.f.location : loc;
-  const [from, to] = feRange();
-  const live = feOrders(kitchen).filter(o => !o.cancelled);
+  const sel = opts && opts.sel === false ? {} : FE.sel.procsales;
+  let [from, to] = feRange();
+  if (sel.day) from = to = sel.day;
+  const live = S.orders.filter(o => { const d = dkey(o.receivedAt); return !o.cancelled && d >= from && d <= to && eq(o.location, kitchen); });
   const net = sum(live, o => o.netSales);
-  const cg = feCogs(from, to, kitchen);
+  const narrowed = !!(sel.category || sel.supplier || sel.item);
+  const cg = feCogs(from, to, kitchen, narrowed ? sel : null);
   const days = feDayCount(from, to);
   const supp = {};
   cg.purchases.forEach(p => { supp[p.supplier] = (supp[p.supplier] || 0) + cg.lineTotal(p); });
   const suppliers = Object.entries(supp).map(([k, v]) => ({ k, v })).sort((a, b) => b.v - a.v);
-  const allP = feRows('proc', 'purchases', { loc: kitchen });
+  const allP = feRows('proc', 'purchases', { loc: kitchen }).filter(p => (!sel.category || p.category === sel.category) && (!sel.supplier || p.supplier === sel.supplier) && (!sel.item || p.item === sel.item));
   const prices = FHEntries.priceChanges(allP, from, to);
-  const rises = prices.filter(p => p.change > FHEntries.PRICE_RISE);
+  // Over +100% is almost always a different pack size under the same name,
+  // not a price rise: listed with "check pack size", not counted.
+  const rises = prices.filter(p => p.change > FHEntries.PRICE_RISE && p.change <= 1);
   const perDay = cg.foodCogs / days;
   const target = FE.settings.foodCostTarget;
   const foodPct = net && cg.foodCogs ? cg.foodCogs / net : null;
   return {
-    from, to, net, orders: live.length, cg, days, suppliers, prices, rises, target,
+    from, to, sel, narrowed, net, orders: live.length, cg, days, suppliers, prices, rises, target,
     foodPct, packPct: net ? cg.packaging / net : null, purchPct: net ? cg.total / net : null,
-    // Only an estimate: it equals the target by construction, so no comparison.
-    vsTarget: foodPct == null || cg.basis === 'estimate' ? null : foodPct - target, gapAed: foodPct == null ? null : cg.foodCogs - target * net,
+    // Only an estimate (equals the target by construction), or one category,
+    // supplier or item (the target is for all food): no comparison.
+    vsTarget: foodPct == null || cg.basis === 'estimate' || narrowed ? null : foodPct - target, gapAed: foodPct == null ? null : cg.foodCogs - target * net,
     perOrder: live.length ? cg.total / live.length : null,
     daysOnHand: cg.closing != null && perDay > 0 ? cg.closing / perDay : null
   };
 }
 // Food cost against target: green at or under, amber up to 2 points over, red beyond.
 const feTargetKind = d => (d == null ? null : d <= 0 ? 'ok' : d <= 0.02 ? 'warn' : 'bad');
-const fePts = d => { const r = Math.round(d * 1000) / 10; return (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r).toFixed(1) + ' pts'; };
+// "1.4 pts over", "6.1 pts under", "on target" (words, not a minus sign:
+// under target is good, and a leading minus would colour it red).
+const fePts = d => { const r = Math.round(d * 1000) / 10; return r === 0 ? 'on target' : `${Math.abs(r).toFixed(1)} pts ${r > 0 ? 'over' : 'under'}`; };
 
 KITCHEN_CALC.acctsales = loc => {
   const f = acctFigures(loc);
@@ -6296,9 +6412,9 @@ KITCHEN_CALC.acctsales = loc => {
   return {
     'Recon Variance': { v: f.recon.lines.length ? f.recon.variance : null, f: money, add: true },
     'Cash Short/Excess': { v: f.recon.cashVariance, f: money, add: true },
-    'Expense % of Net Sales': { v: pct(f.net && f.expTotal ? f.expTotal / f.net : null), f: x => pc(x, 1) },
-    'Total Expenses': { v: f.expTotal, f: money, add: true },
-    'Payroll': { v: f.payrollTotal || null, f: money, add: true },
+    'Expense % of Net Sales': { v: f.byTender ? null : pct(f.net && f.expTotal ? f.expTotal / f.net : null), f: x => pc(x, 1) },
+    'Total Expenses': { v: f.byTender ? null : f.expTotal, f: money, add: true },
+    'Payroll': { v: f.byTender ? null : f.payrollTotal || null, f: money, add: true },
     'Aggregator Outstanding': { v: f.recv.expected ? f.recv.outstanding : null, f: money, add: true },
     'Collection %': { v: f.recv.collection, f: x => pc(x, 1) },
     'Operating Profit': { v: f.opProfit, f: money, add: true },
@@ -6329,8 +6445,14 @@ function feStatus(page, books, ready) {
   const rows = books.reduce((n, b) => n + Object.keys(FHEntries.SECTIONS[b]).reduce((m, s) => m + feRows(b, s, { from, to, loc: 'All' }).length, 0), 0);
   const msg = FE.error && !ready ? `<span class="fe-err">Entries could not be loaded: ${esc(FE.error)}. Retrying shortly.</span>`
     : !ready ? 'Loading saved entries…'
-    : `${cnt(rows)} entr${rows === 1 ? 'y' : 'ies'} for ${shortDay(from)} – ${shortDay(to)}. Saved for everyone; only the date and Branch filters apply. Click a chart, a table row or a tile to look closer.`;
-  el.innerHTML = msg;
+    : `${cnt(rows)} entr${rows === 1 ? 'y' : 'ies'} for ${shortDay(from)} – ${shortDay(to)}, including Zoho Books bills, expense accounts and payouts. Only the date and Branch filters apply. Click a chart, a table row or a tile to look closer.`;
+  // Zoho's aggregator accounts may not be booked up to date.
+  const act = FE.zoho.payouts && FE.zoho.payouts.lastActivity;
+  const lastPay = act && Object.values(act).sort().pop();
+  const payNote = page === 'acctsales' && lastPay && lastPay < to ? ` <span class="fe-warn">Zoho has aggregator payouts up to ${shortDay(lastPay)} only, so later sales show as not yet collected.</span>` : '';
+  const st = FE.zoho.state;
+  const billNote = page === 'procsales' && st && st.pending ? ` <span class="fe-warn">Reading Zoho bills: ${cnt(st.total - st.pending)} of ${cnt(st.total)} so far (newest first); older months fill in over the next syncs.</span>` : '';
+  el.innerHTML = msg + (ready ? payNote + billNote : '');
 }
 const feScroll = id => () => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
 
@@ -6355,7 +6477,7 @@ function feChips(page) {
   const s = FE.sel[page];
   const keys = Object.keys(s);
   el.hidden = !keys.length;
-  el.innerHTML = keys.length ? `<span class="fe-sel-h">Tables show only:</span>${keys.map(k => `<button type="button" class="fe-chip" data-k="${k}" title="Clear this selection">${esc(FE_SEL_LABEL[k] || k)}: <b>${esc(k === 'day' ? shortDay(s[k]) : s[k])}</b> <span aria-hidden="true">✕</span></button>`).join('')}<button type="button" class="fe-chip ghost" data-k="*">Clear all</button>` : '';
+  el.innerHTML = keys.length ? `<span class="fe-sel-h">Showing only:</span>${keys.map(k => `<button type="button" class="fe-chip" data-k="${k}" title="Clear this selection">${esc(FE_SEL_LABEL[k] || k)}: <b>${esc(k === 'day' ? shortDay(s[k]) : s[k])}</b> <span aria-hidden="true">✕</span></button>`).join('')}<button type="button" class="fe-chip ghost" data-k="*">Clear all</button>` : '';
   $$('.fe-chip', el).forEach(b => { b.onclick = () => { if (b.dataset.k === '*') FE.sel[page] = {}; else delete FE.sel[page][b.dataset.k]; render(); }; });
 }
 // Make a chart select on click; keys[i] is the value of point i.
@@ -6468,7 +6590,7 @@ function feDrillCogs(f) {
     { label: 'Branch', val: r => r.location }, { label: 'Category', val: r => r.category },
     { label: 'Opening stock', num: true, val: r => (r.counted ? feAmt(r.open) : '–') }, { label: '+ Purchases', num: true, val: r => (r.basis === 'estimate' ? '–' : feAmt(r.bought)) },
     { label: '− Closing stock', num: true, val: r => (r.counted ? feAmt(r.close) : '–') }, { label: '= Used', num: true, html: r => (r.basis === 'not in COGS' ? `<span class="muted">${feAmt(r.used)}</span>` : `<b>${feAmt(r.used)}</b>`) },
-    { label: 'Basis', val: r => (r.basis === 'estimate' ? `estimate: ${target} of Net Sales (${(r.estMonths || []).join(', ')}, no food purchases entered)` : r.basis) }
+    { label: 'Basis', val: r => (r.basis === 'estimate' ? `estimate: ${target} of Net Sales (${uniq(r.estMonths || []).join(', ')}, no food purchases entered)` : r.basis) + (r.allocated ? '; the range\'s share of the month (by sales)' : '') }
   ], rows, { total: tot('food, beverage & packaging') }) + `<p class="muted small">COGS (food &amp; beverage) ${feAmt(f.cg.foodCogs)}${f.cg.estimated ? ` (of which ${feAmt(f.cg.estimated)} estimated)` : ''} · Packaging used ${feAmt(f.cg.packaging)} · Target food cost ${pc(FE.settings.foodCostTarget, 1)}.</p>`, r => { if (r.basis === 'estimate') return; $('#kpiModal').hidden = true; feSelect('procsales', 'category', r.category); }, rows);
 }
 function feDrillStock(f) {
@@ -6530,29 +6652,33 @@ function renderAcctSales() {
     feTabs('acct', { recon: feRows('acct', 'recon', { from: a, to: b }).length, expenses: feRows('acct', 'expenses', { from: a, to: b }).length, payouts: feRows('acct', 'payouts', {}).filter(p => p.periodTo >= a && p.periodTo <= b).length });
   }
   const sel = FE.sel.acctsales;
+  // Tiles follow the selection (f); charts and tables use the whole range
+  // (fAll) so another day or category can still be picked.
   const f = acctFigures();
+  const fAll = Object.keys(sel).length ? acctFigures(null, { sel: false }) : f;
   f.kitchenList = feKitchens();
   const r = f.recon;
+  const noTender = 'Not split by tender: clear the Tender selection to see it.';
   const topCat = Object.entries(f.byCat).sort((a, b) => b[1] - a[1])[0];
   const sign = v => (v > 0 ? '+' : '') + money(v);
   kpis('kpi-acctsales', [
     ['Recon Variance', r.lines.length ? sign(r.variance) : '–', false, () => feDrillRecon(r.lines.filter(l => Math.abs(l.variance) >= 0.01), 'Reconciliation differences', `Declared − system for every line that does not match (absolute total ${money(r.absVariance)}).`), false, `Declared − system, over the ${r.lines.length} day/branch/tender lines entered (customer-paid, VAT-inclusive). Negative = short, positive = excess. Click for the lines that differ.`, 'drill'],
     ['Cash Short/Excess', r.cashVariance == null ? '–' : sign(r.cashVariance), false, () => feDrillRecon(r.lines.filter(l => l.tender === 'Cash'), 'Cash: declared vs system', 'Every cash line, biggest difference first.'), false, 'Cash declared − cash orders in the system (own channels, payment CASH), on the days cash was declared. Click for each day.', 'drill'],
     ['Days Reconciled', f.branchDays ? `${r.daysReconciled} / ${f.branchDays}` : '–', false, () => feDrillUnreconciled(f), false, 'Branch-days with at least one declared line, out of branch-days that traded in the range. Click for the days still missing.', 'drill'],
-    ['Expense % of Net Sales', f.net && f.expTotal ? pc(f.expTotal / f.net, 1) : '–', false, () => feDrillProfit(f), false, f.net ? 'Expenses (entered, ex-VAT, plus monthly payroll) ÷ Net Sales from orders. Click for the breakdown.' : 'No sales in the range.', 'drill'],
-    ['Total Expenses', money(f.expTotal), false, () => feTab('acct', 'expenses', true), false, `Expenses for the range, ex-VAT: ${money(f.enteredExp)} entered${S.f.location === 'All' ? ' (including Group / head-office rows)' : ''} + ${money(f.payrollTotal)} monthly payroll.`, 'nav'],
-    ['Payroll', f.payrollTotal ? money(f.payrollTotal) : '–', false, () => feDrillPayroll(f), false, f.payrollTotal ? `Monthly payroll from Targets & payroll (AED ${feAmt(FHEntries.payrollFor(FE.settings, f.to.slice(0, 7)))} a month now), for the days of the range up to today, split by each kitchen's share of that month's Net Sales. A month with Salaries & Staff entries uses those instead. Click for each month.` : 'No payroll for this range: none set for these months, or Salaries & Staff entries are used instead.', 'drill'],
-    ['Top Expense Category', topCat ? `${esc(topCat[0])} · ${money(topCat[1])}` : '–', true, topCat ? () => feSelect('acctsales', 'category', topCat[0]) : null, !!(topCat && sel.category === topCat[0]), topCat ? `Click to show only ${topCat[0]} in the expense table (click again to clear).` : ''],
+    ['Expense % of Net Sales', !f.byTender && f.net && f.expTotal ? pc(f.expTotal / f.net, 1) : '–', false, () => feDrillProfit(fAll), false, f.byTender ? noTender : f.net ? `Expenses${f.sel.category ? ' (' + f.sel.category + ' only)' : ''} (entered, ex-VAT, plus monthly payroll) ÷ Net Sales from orders. Click for the breakdown.` : 'No sales in the range.', 'drill'],
+    ['Total Expenses', f.byTender ? '–' : money(f.expTotal), false, () => feTab('acct', 'expenses', true), false, f.byTender ? noTender : `Expenses for the range, ex-VAT: ${money(f.enteredExp)} entered${S.f.location === 'All' ? ' (including Group / head-office rows)' : ''} + ${money(f.payrollTotal)} monthly payroll.`, 'nav'],
+    ['Payroll', !f.byTender && f.payrollTotal ? money(f.payrollTotal) : '–', false, () => feDrillPayroll(f), false, f.payrollTotal ? `Monthly payroll from Targets & payroll (AED ${feAmt(FHEntries.payrollFor(FE.settings, f.to.slice(0, 7)))} a month now), for the days of the range up to today, split by each kitchen's share of that month's Net Sales. A month with Salaries & Staff entries uses those instead. Click for each month.` : 'No payroll for this range: none set for these months, or Salaries & Staff entries are used instead.', 'drill'],
+    ['Top Expense Category', !f.byTender && topCat ? `${esc(topCat[0])} · ${money(topCat[1])}` : '–', true, topCat ? () => feSelect('acctsales', 'category', topCat[0]) : null, !!(topCat && sel.category === topCat[0]), topCat ? `Click to show only ${topCat[0]} in the expense table (click again to clear).` : ''],
     ['Aggregator Outstanding', f.recv.expected ? money(f.recv.outstanding) : '–', false, () => feDrillReceivables(f, false), false, 'Expected aggregator payouts for sales in the range (customer-paid − commission − 5% VAT on commission) minus payouts entered for periods ending in the range. An estimate: statements also carry refunds and adjustments. Click for the sales no payout covers.', 'drill'],
     ['Collection %', f.recv.collection == null ? '–' : pc(f.recv.collection, 1), false, feScroll('fe-recv'), false, 'Payouts received ÷ expected payouts for the range.', 'nav'],
     ['Overdue Payouts', f.recv.expected ? money(f.recv.overdue) : '–', false, () => feDrillReceivables(f, true), false, `Expected payouts for sales more than ${FHEntries.PAYOUT_DUE_DAYS} days old that no entered payout period covers. Click for each aggregator.`, 'drill'],
-    ['Operating Profit', money(f.opProfit) + (f.cg.estimated ? ' <small class="kv-note">est.</small>' : ''), false, () => feDrillProfit(f), false, `Net Sales ${money(f.net)} − commission ${money(f.commission)} − cost of goods ${money(f.goods)} (Procurement page, ${f.cg.basis} basis${f.cg.estimated ? `; ${money(f.cg.estimated)} estimated at ${pc(FE.settings.foodCostTarget, 0)} of sales where no purchases are entered` : ''}) − expenses ${money(f.expTotal)} (payroll included). Click for the breakdown.`, 'drill'],
-    ['Net Sales', money(f.net), false, null, false, 'Net Sales (ex-VAT) from orders, whole kitchen, all brands and channels.']
+    ['Operating Profit', f.opProfit == null ? '–' : money(f.opProfit) + (f.cg.estimated ? ' <small class="kv-note">est.</small>' : ''), false, () => feDrillProfit(f.partial ? fAll : f), false, f.partial ? `Profit needs every cost, so it is not shown for one ${f.sel.tender ? 'tender' : 'expense category'}. Clear the selection to see it.` : `Net Sales ${money(f.net)} − commission ${money(f.commission)} − cost of goods ${money(f.goods)} (Procurement page, ${f.cg.basis} basis${f.cg.estimated ? `; ${money(f.cg.estimated)} estimated at ${pc(FE.settings.foodCostTarget, 0)} of sales where no purchases are entered` : ''}) − expenses ${money(f.expTotal)} (payroll included). Click for the breakdown.`, 'drill'],
+    ['Net Sales', money(f.net), false, null, false, f.sel.tender ? `Net Sales (ex-VAT) of ${f.sel.tender} orders.` : 'Net Sales (ex-VAT) from orders, whole kitchen, all brands and channels.']
   ]);
 
   // Declared vs system by day; click a day to narrow the tables to it.
   const byDay = {};
-  r.lines.forEach(l => { const d = byDay[l.date] || (byDay[l.date] = { d: 0, s: 0 }); d.d += l.declared; d.s += l.system; });
+  fAll.recon.lines.forEach(l => { const d = byDay[l.date] || (byDay[l.date] = { d: 0, s: 0 }); d.d += l.declared; d.s += l.system; });
   const days = Object.keys(byDay).sort();
   if (!days.length) mk('c-fe-recon', { __empty: true, __emptyText: `Nothing declared for ${shortDay(f.from)} – ${shortDay(f.to)}. Add the day's cash, card and aggregator figures under Entries → Reconciliation.` });
   else mk('c-fe-recon', {
@@ -6570,17 +6696,17 @@ function renderAcctSales() {
     })
   });
   feClickChart('c-fe-recon', days, 'acctsales', 'day');
-  const cats = Object.entries(f.byCat).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ k, v }));
+  const cats = Object.entries(fAll.byCat).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ k, v }));
   if (cats.length) donut('c-fe-exp', cats, { legend: 'right' }); else mk('c-fe-exp', { __empty: true, __emptyText: 'No expenses for this range. Add them under Entries → Expenses, or set the monthly payroll under ⚙ Targets & payroll.' });
   feClickChart('c-fe-exp', cats.map(c => c.k), 'acctsales', 'category');
 
   // Receivables by aggregator; click a row to narrow recon and payouts to it.
   const rt = $('#fe-recv');
   if (rt) {
-    const ch = f.recv.channels;
+    const ch = fAll.recv.channels;
     rt.innerHTML = `<thead><tr><th>Aggregator</th><th class="num">Expected</th><th class="num">Received</th><th class="num">Outstanding</th><th class="num">Not yet settled</th><th class="num">Overdue</th></tr></thead><tbody>${
       ch.length ? ch.map(c => `<tr class="fe-click${sel.tender === c.channel ? ' fe-on' : ''}" data-k="${esc(c.channel)}" title="Show only ${esc(c.channel)} in the tables below"><td>${esc(c.channel)}</td><td class="num">${feAmt(c.expected)}</td><td class="num">${feAmt(c.received)}</td><td class="num${c.outstanding > 0.5 ? ' fe-warn' : ''}">${feAmt(c.outstanding)}</td><td class="num">${feAmt(c.unsettled)}</td><td class="num${c.overdue > 0.5 ? ' fe-bad' : ''}">${feAmt(c.overdue)}</td></tr>`).join('')
-        + `<tr class="fe-total"><td>Total</td><td class="num">${feAmt(f.recv.expected)}</td><td class="num">${feAmt(f.recv.received)}</td><td class="num">${feAmt(f.recv.outstanding)}</td><td class="num">${feAmt(sum(ch, c => c.unsettled))}</td><td class="num">${feAmt(f.recv.overdue)}</td></tr>`
+        + `<tr class="fe-total"><td>Total</td><td class="num">${feAmt(fAll.recv.expected)}</td><td class="num">${feAmt(fAll.recv.received)}</td><td class="num">${feAmt(fAll.recv.outstanding)}</td><td class="num">${feAmt(sum(ch, c => c.unsettled))}</td><td class="num">${feAmt(fAll.recv.overdue)}</td></tr>`
         : '<tr><td colspan="6" class="fe-empty">No aggregator sales in this range.</td></tr>'
     }</tbody>`;
     $$('tr.fe-click', rt).forEach(tr => { tr.onclick = () => feSelect('acctsales', 'tender', tr.dataset.k); });
@@ -6589,15 +6715,15 @@ function renderAcctSales() {
 
   // Saved rows, narrowed by the selection, with the system figure beside each
   // declared line; clicking a line lists its orders.
-  const lineOf = new Map(r.lines.map(l => [`${l.date}|${l.location}|${l.tender}`, l]));
-  const reconRows = f.reconRows.filter(x => (!sel.day || x.date === sel.day) && (!sel.tender || x.tender === sel.tender));
+  const lineOf = new Map(fAll.recon.lines.map(l => [`${l.date}|${l.location}|${l.tender}`, l]));
+  const reconRows = fAll.reconRows.filter(x => (!sel.day || x.date === sel.day) && (!sel.tender || x.tender === sel.tender));
   feSection('acct', 'recon', reconRows, [
     { label: 'System', val: x => { const l = lineOf.get(`${x.date}|${x.location}|${x.tender}`); return l ? feAmt(l.system) : ''; } },
     { label: 'Variance', val: x => { const l = lineOf.get(`${x.date}|${x.location}|${x.tender}`); return l ? feVar(l.variance) : ''; } }
   ], { onRow: x => feDrillOrders(x.date, x.location, x.tender), rowTitle: 'Click to see the orders behind the system figure' });
-  const payLines = (!sel.category || sel.category === 'Salaries & Staff') ? f.payroll.filter(p => !sel.day || sel.day.slice(0, 7) === p.month).map(p => ({ id: 'payroll-' + p.month + '-' + p.location, readOnly: true, date: p.month, location: p.location, category: 'Salaries & Staff', vendor: `Monthly payroll (${p.days} of ${p.dim} days, ${pc(p.share, 1)} of sales)`, amount: p.amount, note: 'From Targets & payroll' })) : [];
-  feSection('acct', 'expenses', f.exp.filter(x => (!sel.day || x.date === sel.day) && (!sel.category || x.category === sel.category)).concat(payLines), [], { onRow: x => feSelect('acctsales', 'category', x.category), rowTitle: 'Click to show only this category' });
-  const payRows = feRows('acct', 'payouts', { loc: S.f.location }).filter(p => p.periodTo >= f.from && p.periodTo <= f.to && (!sel.tender || p.channel === sel.tender) && (!sel.day || (sel.day >= p.periodFrom && sel.day <= p.periodTo)));
+  const payLines = (!sel.category || sel.category === 'Salaries & Staff') ? fAll.payroll.filter(p => !sel.day || sel.day.slice(0, 7) === p.month).map(p => ({ id: 'payroll-' + p.month + '-' + p.location, readOnly: true, date: p.month, location: p.location, category: 'Salaries & Staff', vendor: `Monthly payroll (${p.days} of ${p.dim} days, ${pc(p.share, 1)} of sales)`, amount: p.amount, note: 'From Targets & payroll' })) : [];
+  feSection('acct', 'expenses', fAll.exp.filter(x => (!sel.day || x.date === sel.day) && (!sel.category || x.category === sel.category)).concat(payLines), [], { onRow: x => feSelect('acctsales', 'category', x.category), rowTitle: 'Click to show only this category' });
+  const payRows = feRows('acct', 'payouts', { loc: S.f.location }).filter(p => p.periodTo >= fAll.from && p.periodTo <= fAll.to && (!sel.tender || p.channel === sel.tender) && (!sel.day || (sel.day >= p.periodFrom && sel.day <= p.periodTo)));
   const expectedFor = p => sum(S.orders.filter(o => !o.cancelled && o.channel === p.channel && o.location === p.location && dkey(o.receivedAt) >= p.periodFrom && dkey(o.receivedAt) <= p.periodTo), o => FHEntries.expectedPayout(o, FHCommission.commissionForOrder));
   feSection('acct', 'payouts', payRows, [
     { label: 'Expected', val: p => feAmt(expectedFor(p)) },
@@ -6614,11 +6740,15 @@ function renderProcSales() {
     feTabs('proc', { purchases: feRows('proc', 'purchases', { from: a, to: b }).length, stock: feRows('proc', 'stock', { from: FHEntries.addMonths(a.slice(0, 7), -1) + '-01', to: b }).length });
   }
   const sel = FE.sel.procsales;
+  // Tiles follow the selection (f); charts and tables use the whole range (fAll).
   const f = procFigures();
+  const fAll = Object.keys(sel).length ? procFigures(null, { sel: false }) : f;
+  const cgAll = fAll.cg;
   f.kitchenList = feKitchens();
   const cg = f.cg, has = cg.purchases.length > 0 || cg.estimated > 0;
   const est = cg.estimated ? ' <small class="kv-note">est.</small>' : '';
-  const estNote = cg.estimated ? ` Includes ${money(cg.estimated)} estimated at the ${pc(f.target, 0)} target for branch-months with no food purchases entered.` : '';
+  const allocNote = cg.allocated ? ' For part of a month, the range carries its share (by Net Sales) of that whole month\'s cost of goods, since deliveries do not arrive every day.' : '';
+  const estNote = allocNote + (cg.estimated ? ` Includes ${money(cg.estimated)} estimated at the ${pc(f.target, 0)} target for branch-months with no food purchases entered.` : '');
   const basisNote = cg.basis === 'estimate' ? `an estimate of ${pc(f.target, 0)} of Net Sales (no food purchases entered)` : cg.basis === 'stock' ? 'opening stock + purchases − closing stock' : cg.basis === 'mixed' ? 'opening + purchases − closing for categories counted at both ends of a full month, purchases for the rest' : 'purchases basis: no category counted at both ends of a full month in the range';
   const top = f.suppliers[0];
   kpis('kpi-procsales', [
@@ -6638,11 +6768,11 @@ function renderProcSales() {
   // Purchases (bars) against Net Sales (line) per day; click a day.
   const [from, to] = feRange();
   const pDay = {}, sDay = {};
-  cg.purchases.forEach(p => { pDay[p.date] = (pDay[p.date] || 0) + cg.lineTotal(p); });
+  cgAll.purchases.forEach(p => { pDay[p.date] = (pDay[p.date] || 0) + cgAll.lineTotal(p); });
   feOrders().forEach(o => { if (!o.cancelled) { const d = dkey(o.receivedAt); sDay[d] = (sDay[d] || 0) + o.netSales; } });
   const days = [];
   for (let d = from; d <= to && d <= feToday() && days.length < 400; d = addDays(d, 1)) days.push(d);
-  if (!cg.purchases.length || !days.length) mk('c-fe-pvs', { __empty: true, __emptyText: `No purchases entered for ${shortDay(from)} – ${shortDay(to)}. Use Entries → Purchases: + Add or Upload / paste.${cg.estimated ? ` Food cost is estimated at ${pc(f.target, 0)} of sales meanwhile.` : ''}` });
+  if (!cgAll.purchases.length || !days.length) mk('c-fe-pvs', { __empty: true, __emptyText: `No purchases entered for ${shortDay(from)} – ${shortDay(to)}. Use Entries → Purchases: + Add or Upload / paste.${cgAll.estimated ? ` Food cost is estimated at ${pc(f.target, 0)} of sales meanwhile.` : ''}` });
   else mk('c-fe-pvs', {
     type: 'bar',
     data: { labels: days.map(shortDay), datasets: [
@@ -6657,26 +6787,26 @@ function renderProcSales() {
     })
   });
   feClickChart('c-fe-pvs', days, 'procsales', 'day');
-  const cats = Object.entries(cg.byCat).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ k, v }));
+  const cats = Object.entries(cgAll.byCat).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ k, v }));
   if (cats.length) donut('c-fe-pcat', cats, { legend: 'right' }); else mk('c-fe-pcat', { __empty: true, __emptyText: 'No purchases entered for this range.' });
   feClickChart('c-fe-pcat', cats.map(c => c.k), 'procsales', 'category');
-  const sup = f.suppliers.slice(0, 10);
+  const sup = fAll.suppliers.slice(0, 10);
   if (sup.length) hbar('c-fe-supp', sup, { name: 'Purchases' }); else mk('c-fe-supp', { __empty: true, __emptyText: 'No purchases entered for this range.' });
   feClickChart('c-fe-supp', sup.map(s => s.k), 'procsales', 'supplier');
 
   const pt = $('#fe-prices');
   if (pt) {
-    const list = f.prices.filter(p => Math.abs(p.change) >= 0.005).slice(0, 60);
+    const list = fAll.prices.filter(p => Math.abs(p.change) >= 0.005).slice(0, 60);
     pt.innerHTML = `<thead><tr><th>Item</th><th>Supplier</th><th class="num">Before</th><th class="num">Latest</th><th class="num">Change</th></tr></thead><tbody>${
-      list.length ? list.map(p => `<tr class="fe-click${sel.item === p.item ? ' fe-on' : ''}" data-k="${esc(p.item)}" title="Show only ${esc(p.item)} purchases"><td>${esc(p.item)} <span class="muted small">/${esc(p.unit)}</span></td><td>${esc(p.supplier)}</td><td class="num" title="${esc(p.prevDate)}">${feAmt(p.prevCost)}</td><td class="num" title="${esc(p.lastDate)}">${feAmt(p.lastCost)}</td><td class="num ${p.change > FHEntries.PRICE_RISE ? 'fe-bad' : p.change < 0 ? 'fe-ok' : ''}">${(p.change > 0 ? '+' : '') + pc(p.change, 1)}</td></tr>`).join('')
+      list.length ? list.map(p => `<tr class="fe-click${sel.item === p.item ? ' fe-on' : ''}" data-k="${esc(p.item)}" title="Show only ${esc(p.item)} purchases"><td>${esc(p.item)} <span class="muted small">/${esc(p.unit)}</span></td><td>${esc(p.supplier)}</td><td class="num" title="${esc(p.prevDate)}">${feAmt(p.prevCost)}</td><td class="num" title="${esc(p.lastDate)}">${feAmt(p.lastCost)}</td><td class="num ${p.change > 1 ? 'fe-warn' : p.change > FHEntries.PRICE_RISE ? 'fe-bad' : p.change < 0 ? 'fe-ok' : ''}"${p.change > 1 ? ' title="Over +100%: probably a different pack size under the same name. Check the unit on the bill."' : ''}>${(p.change > 0 ? '+' : '') + pc(p.change, 1)}${p.change > 1 ? ' <small>check pack size</small>' : ''}</td></tr>`).join('')
         : '<tr><td colspan="5" class="fe-empty">No price changes: needs the same item bought at least twice.</td></tr>'
     }</tbody>`;
     $$('tr.fe-click', pt).forEach(tr => { tr.onclick = () => feSelect('procsales', 'item', tr.dataset.k); });
   }
   kitchenCompareTable('kc-procsales', 'procsales');
 
-  const pRows = cg.purchases.filter(p => (!sel.day || p.date === sel.day) && (!sel.category || p.category === sel.category) && (!sel.supplier || p.supplier === sel.supplier) && (!sel.item || p.item === sel.item));
-  feSection('proc', 'purchases', pRows, [{ label: 'Line total', val: p => feAmt(cg.lineTotal(p)), sum: p => cg.lineTotal(p) }], { onRow: p => feSelect('procsales', 'supplier', p.supplier), rowTitle: 'Click to show only this supplier' });
+  const pRows = cgAll.purchases.filter(p => (!sel.day || p.date === sel.day) && (!sel.category || p.category === sel.category) && (!sel.supplier || p.supplier === sel.supplier) && (!sel.item || p.item === sel.item));
+  feSection('proc', 'purchases', pRows, [{ label: 'Line total', val: p => feAmt(cgAll.lineTotal(p)), sum: p => cgAll.lineTotal(p) }], { onRow: p => feSelect('procsales', 'supplier', p.supplier), rowTitle: 'Click to show only this supplier' });
   // Counts dated in the range, plus the month before's (the opening stock).
   const stock = feRows('proc', 'stock', { from: FHEntries.addMonths(from.slice(0, 7), -1) + '-01', to }).filter(s => !sel.category || s.category === sel.category);
   feSection('proc', 'stock', stock, [], { onRow: s => feSelect('procsales', 'category', s.category), rowTitle: 'Click to show only this category' });
@@ -6706,7 +6836,7 @@ function feSection(book, section, rows, extra = [], { onRow, rowTitle } = {}) {
     <p class="fe-help muted small">${esc(spec.help)}${onRow && rows.length ? ' ' + esc(rowTitle || '') + '.' : ''}</p>
     <div class="tbl-wrap fe-tw"><table class="fe-table">
       <thead><tr>${spec.fields.map(fd => `<th${fd.type === 'num' ? ' class="num"' : ''}>${esc(head(fd.label))}</th>`).join('')}${extra.map(x => `<th class="num">${esc(x.label)}</th>`).join('')}<th class="fe-act"></th></tr></thead>
-      <tbody>${shown.length ? shown.map(r => `<tr data-id="${esc(r.id)}"${onRow ? ` class="fe-click" title="${esc(rowTitle || '')}"` : ''}>${spec.fields.map(fd => cell(fd, r)).join('')}${extra.map(x => `<td class="num">${x.val(r)}</td>`).join('')}<td class="fe-act">${r.readOnly ? '<span class="fe-ro" title="Set under ⚙ Targets &amp; payroll">auto</span>' : '<button type="button" class="fe-ico" data-act="edit" title="Edit" aria-label="Edit">✎</button><button type="button" class="fe-ico" data-act="del" title="Delete" aria-label="Delete">✕</button>'}</td></tr>`).join('')
+      <tbody>${shown.length ? shown.map(r => `<tr data-id="${esc(r.id)}"${onRow ? ` class="fe-click" title="${esc(rowTitle || '')}"` : ''}>${spec.fields.map(fd => cell(fd, r)).join('')}${extra.map(x => `<td class="num">${x.val(r)}</td>`).join('')}<td class="fe-act">${r.readOnly ? (r.source === 'zoho' ? `<span class="fe-ro fe-ro-z" title="${esc('From Zoho Books' + (r.invoiceNo ? ': bill ' + r.invoiceNo : r.account ? ': ' + r.account : ''))}">Zoho</span>` : '<span class="fe-ro" title="Set under ⚙ Targets &amp; payroll">auto</span>') : '<button type="button" class="fe-ico" data-act="edit" title="Edit" aria-label="Edit">✎</button><button type="button" class="fe-ico" data-act="del" title="Delete" aria-label="Delete">✕</button>'}</td></tr>`).join('')
         + (rows.length > 1 && total.length ? `<tr class="fe-total">${spec.fields.map((fd, i) => (total.includes(fd) ? `<td class="num">${feAmt(sum(rows, x => x[fd.key] || 0))}</td>` : `<td>${i === 0 ? 'Total' : ''}</td>`)).join('')}${extra.map(x => (x.sum ? `<td class="num">${feAmt(sum(rows, x.sum))}</td>` : '<td></td>')).join('')}<td></td></tr>` : '')
         : `<tr><td colspan="${spec.fields.length + extra.length + 1}" class="fe-empty">${narrowed ? 'Nothing matches the selection. Clear it above the tiles.' : 'Nothing entered for this range yet. Use + Add, or Upload / paste from Excel.'}</td></tr>`}</tbody>
     </table>${rows.length > FE_LIMIT ? `<p class="muted small fe-more">Showing the latest ${FE_LIMIT} of ${cnt(rows.length)}. Export CSV for all of them.</p>` : ''}</div>`;
@@ -6752,6 +6882,7 @@ async function fePost(body) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.ok) throw new Error(j.error || 'HTTP ' + r.status);
   FE.docs[body.book][body.month] = j.doc;
+  FE.ver++;
   if (j.index) FE.index = j.index;
   return j;
 }

@@ -26,6 +26,7 @@
     { id: 'aggRatings', name: 'Aggregator ratings', kitchen: 'Group', staleAfter: 7 * DAY, what: 'Brand store ratings captured from partner portals' },
     { id: 'acctEntries', name: 'Accounts entries', kitchen: 'Group', staleAfter: 0, what: 'Typed or uploaded: sales reconciliation, expenses, aggregator payouts (Accounts & Sales page)' },
     { id: 'procEntries', name: 'Procurement entries', kitchen: 'Group', staleAfter: 0, what: 'Typed or uploaded: supplier purchases and month-end stock counts (Procurement & Sales page)' },
+    { id: 'zohoBills', name: 'Zoho bill lines & payouts', kitchen: 'Group', staleAfter: 2 * DAY, what: 'Bill items for Procurement & Sales, aggregator payouts for Accounts & Sales (read a few bills per Zoho sync)' },
     { id: 'zoho', name: 'Zoho Books', kitchen: 'Group', staleAfter: 30 * MIN, what: 'Accounting: income, expenses, bills, invoices' },
     { id: 'database', name: 'Database (Neon)', kitchen: 'Group', staleAfter: 0, what: 'Stores every source. While it is unreachable the dashboard shows a saved copy and nothing new is saved' }
   ];

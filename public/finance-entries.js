@@ -27,7 +27,7 @@
   const EXPENSE_CATS = ['Rent', 'Salaries & Staff', 'Utilities', 'Marketing', 'Repairs & Maintenance', 'Petty Cash', 'Licences & Fees', 'Other'];
   // Food cost covers food and beverage only; packaging has its own ratio and
   // cleaning is an operating supply (in Total Purchases, not in COGS).
-  const FOOD_CATS = ['Meat & Poultry', 'Seafood', 'Vegetables & Fruit', 'Dairy', 'Dry Goods', 'Beverages'];
+  const FOOD_CATS = ['Meat & Poultry', 'Seafood', 'Vegetables & Fruit', 'Dairy', 'Dry Goods', 'Beverages', 'Other Food'];
   const PURCHASE_CATS = FOOD_CATS.concat(['Packaging', 'Cleaning & Disposables']);
   // Detail row for food cost estimated from the target (cogs opts).
   const ESTIMATE_CAT = 'Food (estimate)';
@@ -473,7 +473,61 @@
   // no food counts is estimated as rate × its Net Sales (row "Food (estimate)",
   // basis "estimate"), so cost of goods is never silently zero. Packaging is
   // not estimated.
+  // Part of a month: deliveries are lumpy (nothing bought on most days), so
+  // with opts.netWholeLocMonth ({ 'Branch|YYYY-MM': that month's whole Net
+  // Sales }) a part-month window gets the WHOLE month's cost of goods shared
+  // out by its share of the month's sales: a day carries the month's food
+  // cost %. Total Purchases and the purchase list stay what was bought in
+  // the window. Full months in the window are worked out as they are.
   function cogs(docs, from, to, location, opts) {
+    const whole = opts && opts.netWholeLocMonth;
+    if (!whole || !from || !to) return cogsCore(docs, from, to, location, opts);
+    const locs = location && location !== 'All' ? (Array.isArray(location) ? location : [location]) : BRANCHES;
+    const actual = cogsCore(docs, from, to, location, null); // purchases bought in the window
+    const rows = new Map();
+    const add = (r, f, allocated) => {
+      const k = r.location + '|' + r.category;
+      const c = rows.get(k) || { location: r.location, category: r.category, bought: 0, open: 0, close: 0, used: 0, counted: 0, uncounted: 0, kinds: new Set(), estMonths: [], allocated: false };
+      c.bought += r.bought * f; c.open += r.open * f; c.close += r.close * f; c.used += r.used * f;
+      c.counted += r.counted || 0; c.uncounted += (r.uncounted || 0) * f; c.kinds.add(r.basis);
+      if (r.estMonths) c.estMonths = c.estMonths.concat(r.estMonths);
+      if (allocated) c.allocated = true;
+      rows.set(k, c);
+    };
+    for (const m of monthsBetween(from.slice(0, 7), to.slice(0, 7))) {
+      const mStart = m + '-01', mEnd = `${m}-${String(daysInMonth(m)).padStart(2, '0')}`;
+      const a = from > mStart ? from : mStart, b = to < mEnd ? to : mEnd;
+      if (a === mStart && b === mEnd) {
+        cogsCore(docs, a, b, locs, opts).detail.forEach(r => add(r, 1, false));
+        continue;
+      }
+      // Whole month, then each branch's share of it by Net Sales (by days if no sales).
+      const monthOpts = Object.assign({}, opts, { netByLocMonth: Object.fromEntries(locs.map(l => [l + '|' + m, whole[l + '|' + m] || 0])) });
+      const full = cogsCore(docs, mStart, mEnd, locs, monthOpts);
+      const days = (Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / DAY + 1;
+      const share = {};
+      locs.forEach(l => {
+        const w = whole[l + '|' + m] || 0, part = (opts.netByLocMonth || {})[l + '|' + m] || 0;
+        share[l] = w > 0 ? Math.min(1, part / w) : days / daysInMonth(m);
+      });
+      full.detail.forEach(r => add(r, share[r.location] || 0, share[r.location] < 1));
+    }
+    const detail = [...rows.values()].map(c => ({
+      location: c.location, category: c.category, bought: round2(c.bought), open: round2(c.open), close: round2(c.close), used: round2(c.used),
+      counted: c.counted, uncounted: c.uncounted, estMonths: c.estMonths, allocated: c.allocated,
+      basis: c.kinds.size === 1 ? [...c.kinds][0] : 'mixed'
+    })).filter(r => r.used || r.bought || r.counted)
+      .sort((a, b) => a.location.localeCompare(b.location) || CAT_ORDER.indexOf(a.category) - CAT_ORDER.indexOf(b.category));
+    const usedOf = cats => round2(detail.filter(r => cats.includes(r.category)).reduce((t, r) => t + r.used, 0));
+    const scope = detail.filter(r => r.category !== 'Cleaning & Disposables');
+    const kinds = new Set(scope.map(r => r.basis));
+    return Object.assign({}, actual, {
+      detail, foodCogs: usedOf(FOOD_CATS.concat([ESTIMATE_CAT])), packaging: usedOf(['Packaging']), estimated: usedOf([ESTIMATE_CAT]),
+      basis: kinds.size === 1 ? [...kinds][0] : kinds.size ? 'mixed' : 'purchases',
+      allocated: detail.some(r => r.allocated)
+    });
+  }
+  function cogsCore(docs, from, to, location, opts) {
     const locs = location && location !== 'All' ? (Array.isArray(location) ? location : [location]) : BRANCHES;
     const inRange = d => (!from || d >= from) && (!to || d <= to);
     const lineTotal = p => round2((p.qty || 0) * (p.unitCost || 0));
@@ -571,6 +625,107 @@
     return out.sort((a, b) => b.change - a.change);
   }
 
+  // ---------- Zoho Books -> rows (api/_lib/zoho-finance.js stores the raw data) ----------
+  // A bill line is a purchase when its account is a cost of goods, packaging
+  // or stock (Inventory Asset) account; equipment, services and other
+  // accounts are not purchases. Food lines are sorted by item name; what no
+  // word matches goes to Other Food.
+  const FOOD_WORDS = [
+    ['Meat & Poultry', /chicken|beef|lamb|mutton|meat|mince|burger patt|patty|steak|turkey|sausage|bacon|wing|breast|thigh|kofta|shawarma|liver/i],
+    ['Seafood', /shrimp|prawn|fish|salmon|tuna|calamari|squid|seafood|crab|hammour|sea ?bass/i],
+    ['Dairy', /milk|chee?se|chhese|parmesan|mozzarella|cheddar|labneh|laban|yogh?urt|butter|cream|halloumi|feta|ghee|\begg|kashkaval|akkawi|emmental|gouda|ricotta|mascarpone|whip/i],
+    ['Vegetables & Fruit', /tomato|onion|potato|lettuce|lolo|lollo|iceberg|romaine|cucumber|pepper|capsicum|carrot|garlic|ginger|lemon|lime|apple|banana|orange|berr|avocado|mushroom|cabbage|spinach|pars[le]+y|mint|coriander|herb|thyme|basil|rosemary|dill leaves|broccoli|cauliflower|zucchini|eggplant|radish|beetroot|celery|leek|corn|veg|fruit|salad leaves|rocket|arugula|jalape|olive|pomegranate(?! molasses)/i],
+    ['Beverages', /water|juice|soda|cola|pepsi|7 ?up|sprite|drink|beverage|coffee|tea\b|syrup|\bcan\b|energy/i],
+    ['Dry Goods', /rice|flour|oil|sugar|salt|spice|sauce|mayo|ketchup|mustard|vinegar|pasta|noodle|bread|bun|roll\b|bagel|begal|tortilla|wrap|pita|seed|nut|bean|lentil|chick ?peas?|tahin|honey|powder|crumb|starch|stock|seasoning|dough|frozen|fries|wedges|zaatar|za'atar|molasses|semolina|pickle|dill chips|chile|chili|paprika|cumin|sumac|oregano|yeast|vanilla|chocolate|syrup|jam|dates/i]
+  ];
+  const CLEANING_WORDS = /hair ?net|glove|tissue|napkin|wipe|detergent|sanitiz|soap|bleach|apron|garbage|trash bag|cling|foil|cleaning|mop|sponge|microfib|towel|pot wash|dish ?wash|thermal roll|maxi roll|kitchen roll/i;
+  // Packaging booked to a cost-of-goods account is still packaging.
+  const PACKAGING_WORDS = /\bbox\b|boxes|\bbag\b|bags|\btub\b|container|\bcont\b|\blid\b|lids|\bcups?\b|cutlery|liner|grease ?proof|kraft|bagasse|pet bottle|pizza stand|straw|sleeve|sticker|label|takeaway|take away/i;
+  const isFoodAccount = a => /^cost of goods sold$|^cogs\b|inventory asset|food cost|raw material/i.test(a || '');
+  const isPackagingAccount = a => /packag/i.test(a || '');
+  const zohoBranch = (account, location) => (/jaddaf/i.test(account || '') || /jaddaf/i.test(location || '') ? 'Jaddaf' : 'Motor City');
+  function zohoLineCategory(line) {
+    const name = line.name || '';
+    if (isPackagingAccount(line.account)) return CLEANING_WORDS.test(name) ? 'Cleaning & Disposables' : 'Packaging';
+    if (!isFoodAccount(line.account)) return null;
+    if (CLEANING_WORDS.test(name)) return 'Cleaning & Disposables';
+    if (PACKAGING_WORDS.test(name)) return 'Packaging';
+    const hit = FOOD_WORDS.find(([, re]) => re.test(name));
+    return hit ? hit[0] : 'Other Food';
+  }
+  // One stored bill (zoho-finance slimBill) -> purchase rows (read-only, source 'zoho').
+  function zohoBillToPurchases(bill) {
+    const out = [];
+    (bill.lines || []).forEach((l, i) => {
+      const category = zohoLineCategory(l);
+      if (!category || !(l.total > 0)) return;
+      const qty = l.qty > 0 ? l.qty : 1;
+      out.push({
+        id: `z${bill.id}-${i}`, source: 'zoho', readOnly: true, billId: bill.id,
+        date: bill.date, location: zohoBranch(l.account, bill.location), supplier: bill.vendor, invoiceNo: bill.number,
+        category, item: l.name || '(no description)', qty, unit: l.unit || 'unit',
+        // Unit cost such that qty x unitCost is Zoho's own line total (ex-VAT).
+        unitCost: Math.round((l.total / qty) * 10000) / 10000, account: l.account
+      });
+    });
+    return out;
+  }
+  // A Zoho P&L expense account -> an expense category; null = not an
+  // expense here (aggregator commission comes from the orders).
+  function zohoAccountCategory(name) {
+    const n = String(name || '');
+    if (/commission/i.test(n) && /talabat|deliveroo|careem|keeta|noon|aggregat|portal|delivery hero/i.test(n)) return null;
+    if (/rent|lease/i.test(n)) return 'Rent';
+    // Only real pay: a booked salary replaces the monthly payroll setting for
+    // that month, so staff welfare, gratuity or freelance stay under Other.
+    if (/salar|wage|payroll/i.test(n)) return 'Salaries & Staff';
+    if (/utilit|dewa|electric|water|internet|telephone|etisalat|\bdu\b|gas/i.test(n)) return 'Utilities';
+    if (/market|advert|promotion|social media|influencer/i.test(n)) return 'Marketing';
+    if (/repair|maintenance/i.test(n)) return 'Repairs & Maintenance';
+    if (/licen|government|visa|permit|municipal|registration|bank (fee|charge)/i.test(n)) return 'Licences & Fees';
+    if (/petty/i.test(n)) return 'Petty Cash';
+    return 'Other';
+  }
+  // Zoho expense accounts for [from, to], from each month's P&L accounts
+  // (trend[].accounts: opex + nonop): spread by days like payroll (a month
+  // still running counts its days up to today). Rows carry the Zoho account.
+  function zohoExpenseRows(trend, from, to, today, locs) {
+    const out = [];
+    if (!from || !to) return out;
+    const end = today && to > today ? today : to;
+    (trend || []).forEach(t => {
+      if (!t.accounts || t.key < from.slice(0, 7) || t.key > end.slice(0, 7)) return;
+      const mStart = t.key + '-01', mEndFull = `${t.key}-${String(daysInMonth(t.key)).padStart(2, '0')}`;
+      const mEnd = today && today < mEndFull && today.slice(0, 7) === t.key ? today : mEndFull;
+      const a = from > mStart ? from : mStart, b = end < mEnd ? end : mEnd;
+      if (a > b) return;
+      const span = (Date.parse(mEnd + 'T00:00:00Z') - Date.parse(mStart + 'T00:00:00Z')) / DAY + 1;
+      const days = (Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / DAY + 1;
+      (t.accounts.opex || []).concat(t.accounts.nonop || []).forEach(acc => {
+        const category = zohoAccountCategory(acc.name);
+        if (!category || !acc.amount) return;
+        const location = /jaddaf/i.test(acc.name) ? 'Jaddaf' : 'Group';
+        if (location !== 'Group' && locs && !locs.includes(location)) return;
+        out.push({ id: `za-${t.key}-${acc.name}`, source: 'zoho', readOnly: true, month: t.key, date: t.key, location, category, vendor: acc.name, account: acc.name, amount: round2(acc.amount * days / span), monthAmount: acc.amount, days, span });
+      });
+    });
+    return out;
+  }
+  // Aggregator payouts from Zoho transfers: each one pays the sales since the
+  // channel's previous transfer (the first: from its own date).
+  function zohoPayoutRows(doc) {
+    const out = [];
+    const last = {};
+    ((doc && doc.transfers) || []).slice().sort((a, b) => a.date.localeCompare(b.date)).forEach(t => {
+      const prev = last[t.channel];
+      const periodFrom = prev ? addDays(prev, 1) : t.date;
+      out.push({ id: 'zp-' + t.id, source: 'zoho', readOnly: true, channel: t.channel, location: 'Motor City', periodFrom: periodFrom <= t.date ? periodFrom : t.date, periodTo: t.date, received: t.amount, receivedOn: t.date, ref: 'Zoho transfer to ' + (t.to || 'bank') });
+      last[t.channel] = t.date;
+    });
+    return out;
+  }
+  const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * DAY).toISOString().slice(0, 10);
+
   // ---------- settings: food-cost target and monthly payroll ----------
   // finance_settings.json: { foodCostTarget, payroll: [{ from: 'YYYY-MM', monthly }], updatedAt }.
   // A pay change is a new row with its own "from" month, so earlier months
@@ -630,6 +785,7 @@
   }
 
   return {
+    zohoLineCategory, zohoBillToPurchases, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows,
     SETTINGS_KEY, ESTIMATE_CAT, defaultSettings, validateSettings, cleanSettings, payrollFor, payrollCost,
     BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,
     PAYOUT_DUE_DAYS, PRICE_RISE, MAX_POST_ROWS, INDEX_KEY,

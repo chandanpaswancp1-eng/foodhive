@@ -14,6 +14,21 @@ async function handle({ method, query, body }, io) {
   if (method === 'GET') {
     if (query.index) return { status: 200, json: (await io.readIndex()) || FHEntries.emptyIndex() };
     if (query.settings) return { status: 200, json: (await io.readSettings()) || FHEntries.defaultSettings() };
+    // Zoho Books data for the finance pages (written by the Zoho sync,
+    // api/_lib/zoho-finance.js): bill lines by month, payouts, progress.
+    if (query.zoho === 'payouts') return { status: 200, json: (await io.readZoho('zoho_payouts.json')) || { transfers: [], checkedAt: 0, lastActivity: {} } };
+    if (query.zoho === 'state') {
+      const st = (await io.readZoho('zoho_bills_state.json')) || {};
+      return { status: 200, json: { total: st.total || 0, pending: st.pending == null ? null : st.pending, lastRun: st.lastRun || 0, callsToday: st.calls || 0, lastError: st.lastError || null } };
+    }
+    if (query.zoho === 'proc') {
+      const zf = query.from, zt = query.to || query.from;
+      if (!FHEntries.isMonth(zf) || !FHEntries.isMonth(zt) || zf > zt) return { status: 400, json: { ok: false, error: 'from and to must be YYYY-MM' } };
+      const ms = FHEntries.monthsBetween(zf, zt);
+      if (ms.length > MAX_MONTHS) return { status: 400, json: { ok: false, error: `At most ${MAX_MONTHS} months per request` } };
+      const docs = await Promise.all(ms.map(m => io.readZoho(`zoho_proc_${m}.json`)));
+      return { status: 200, json: { months: Object.fromEntries(ms.map((m, i) => [m, docs[i] || null])) } };
+    }
     const book = query.book;
     if (!FHEntries.BOOKS.includes(book)) return { status: 400, json: { ok: false, error: 'book must be acct or proc' } };
     const from = query.from, to = query.to || query.from;
@@ -62,6 +77,7 @@ module.exports = async (req, res) => {
     write: (book, month, doc) => store.writeEntries(book, month, doc),
     readIndex: () => store.readEntriesIndex(),
     writeIndex: doc => store.writeEntriesIndex(doc),
+    readZoho: k => store.readDoc(k, null),
     readSettings: () => store.readDoc(FHEntries.SETTINGS_KEY, null),
     writeSettings: doc => store.writeDoc(FHEntries.SETTINGS_KEY, doc),
     withLock: (name, fn) => store.withLock(name, fn)

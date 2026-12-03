@@ -1657,3 +1657,6 @@ nav a:focus-visible, .nav-sec-h:focus-visible, .tg:focus-visible, .pp-btn:focus-
 .kpi--warn .kv { color: #9a6700; }
 .kpi--bad .kv { color: #b3261e; }
 .pb .empty { white-space: normal; text-align: center; padding: 0 16px; line-height: 1.4; }
+.acct-checks { margin: 0 0 8px; padding: 8px 12px; background: #fff6dd; border: 1px solid #f0d27a; border-radius: 4px; font-size: 12px; line-height: 1.5; color: #5a4300; }
+.acct-checks[hidden] { display: none; }
+.fe-ro-z { background: #e6ecff; color: var(--blue); }
