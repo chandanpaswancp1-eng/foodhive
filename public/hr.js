@@ -333,13 +333,28 @@
 
 
   // ---------- attendance: absences and the month's salary ----------
-  // One document, hr_absence.json = { days: { staffId: { 'YYYY-MM-DD': code } },
-  // notes: { staffId: { 'YYYY-MM': text } }, updatedAt }. Deduction for an
+  // One document per month, hr_absence_YYYY-MM.json = { month, days: { staffId:
+  // { 'YYYY-MM-DD': code } }, notes: { staffId: text }, updatedAt }, plus the
+  // list of months that have one (hr_absence_months.json). Pages work on the
+  // months merged (mergeAbsence): { days: { staffId: { date: code } },
+  // notes: { staffId: { 'YYYY-MM': text } } }. Deduction for an
   // unpaid day = package ÷ days in that month. UAE defaults: annual leave is
   // paid against its balance; sick leave per service year (from each joining
   // anniversary) is 15 days full pay, 30 half pay, then unpaid, and unpaid
   // during probation.
-  const ABSENCE_KEY = 'hr_absence.json';
+  const ABSENCE_INDEX = 'hr_absence_months.json';
+  const absenceKey = m => `hr_absence_${m}.json`;
+  // Month documents ({ 'YYYY-MM': doc }) as one view for the rules.
+  function mergeAbsence(byMonth) {
+    const out = { days: {}, notes: {}, updatedAt: 0 };
+    Object.keys(byMonth || {}).sort().forEach(m => {
+      const d = byMonth[m] || {};
+      Object.entries(d.days || {}).forEach(([id, x]) => { out.days[id] = Object.assign(out.days[id] || {}, x); });
+      Object.entries(d.notes || {}).forEach(([id, t]) => { (out.notes[id] = out.notes[id] || {})[m] = t; });
+      out.updatedAt = Math.max(out.updatedAt, d.updatedAt || 0);
+    });
+    return out;
+  }
   const ABSENCE = {
     A: { label: 'Absent', long: 'Absent without leave', unpaid: 1 },
     H: { label: 'Half day', long: 'Half day absent', unpaid: 0.5 },
@@ -429,6 +444,7 @@
   function validateAbsenceUpdate(u, p, today) {
     if (!u || typeof u !== 'object') return 'Expected the changes';
     if (!p) return 'Not on the roster';
+    if (!isMonth(u.month)) return 'Month must be YYYY-MM';
     const set = u.set || {};
     const dates = Object.keys(set);
     if (!dates.length && !u.note) return 'Nothing to change';
@@ -436,23 +452,24 @@
     const limit = new Date(Date.parse(today + 'T00:00:00Z') + 60 * DAY).toISOString().slice(0, 10);
     for (const d of dates) {
       if (!isDate(d)) return `Not a date: ${d}`;
+      if (d.slice(0, 7) !== u.month) return `${d} is not in ${u.month}: save each month on its own`;
       if (p.joiningDate && d < p.joiningDate) return `${d} is before ${fullName(p)} joined`;
       if (d > limit) return `${d} is more than 60 days ahead`;
       if (set[d] !== null && !ABSENCE[set[d]]) return `Unknown code ${set[d]}`;
     }
     if (u.note) {
-      if (!isMonth(u.note.month)) return 'Note month must be YYYY-MM';
+      if (u.note.month !== u.month) return 'The note must be for the same month';
       if (typeof u.note.text !== 'string' || u.note.text.length > 300 || leaks(u.note.text)) return 'The note must be short text without ID or account numbers';
     }
     return null;
   }
-  // An absence document with one update applied.
+  // A month's absence document with one update applied.
   function applyAbsence(doc, staffId, u) {
-    const out = { days: Object.assign({}, doc && doc.days), notes: Object.assign({}, doc && doc.notes) };
+    const out = { month: u.month, days: Object.assign({}, doc && doc.days), notes: Object.assign({}, doc && doc.notes) };
     const mine = Object.assign({}, out.days[staffId]);
     Object.entries(u.set || {}).forEach(([d, c]) => { if (c) mine[d] = c; else delete mine[d]; });
     if (Object.keys(mine).length) out.days[staffId] = mine; else delete out.days[staffId];
-    if (u.note) { const n = Object.assign({}, out.notes[staffId]); if (u.note.text.trim()) n[u.note.month] = u.note.text.trim(); else delete n[u.note.month]; if (Object.keys(n).length) out.notes[staffId] = n; else delete out.notes[staffId]; }
+    if (u.note) { if (u.note.text.trim()) out.notes[staffId] = u.note.text.trim(); else delete out.notes[staffId]; }
     return out;
   }
 
@@ -641,7 +658,7 @@
     parseWorkbook, docFlag, toDate, payMonth, monthlyTotals, expectedPay, checks, summary,
     serviceDays, gratuity, leaveDays, leaveValue, probationEnd, fullName, activeIn, monthEnd, monthLabel,
     cleanRoster, validateRoster, leaks, isMonth,
-    ABSENCE_KEY, ABSENCE, monthDays, sickBands, leaveEarned, monthSalary, validateAbsenceUpdate, applyAbsence, serviceYearStart,
+    ABSENCE_INDEX, absenceKey, mergeAbsence, ABSENCE, monthDays, sickBands, leaveEarned, monthSalary, validateAbsenceUpdate, applyAbsence, serviceYearStart,
     SCAN_DOCS, cleanScans, validateScanUpdate, addScan, dropScan, applyScans,
     DOCS_KEY, DOC_TYPES, DOC_TYPE, DOC_STATUS, docStatus, docSummary, docNeeded, daysLeft, validateDocMeta
   };

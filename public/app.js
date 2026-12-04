@@ -8335,12 +8335,34 @@ async function haLoad(force) {
   HA.loading = true;
   try {
     const { status, j } = await hxApi('GET', '?absence=1');
-    if (status === 200) { HA.doc = j.absence || { days: {}, notes: {} }; HA.error = ''; } else HA.error = j.error || 'HTTP ' + status;
+    if (status === 200) { HA.byMonth = j.months || {}; HA.doc = FHHR.mergeAbsence(HA.byMonth); HA.error = ''; } else HA.error = j.error || 'HTTP ' + status;
   } catch (e) { HA.error = e.message; }
   HA.loading = false;
   if (['hr', 'hrattend'].includes(S.page)) render();
 }
 const haDays = id => (HA.doc && HA.doc.days[id]) || {};
+// A save's answer: that person's days of that month, as the server holds them.
+function haApply(id, j) {
+  const m = j.month, mine = Object.assign({}, haDays(id));
+  Object.keys(mine).forEach(d => { if (d.slice(0, 7) === m) delete mine[d]; });
+  Object.assign(mine, j.days || {});
+  const pend = HA.pending[id] || {};
+  Object.entries(pend).forEach(([d, c]) => { if (c) mine[d] = c; else delete mine[d]; }); // marks made while saving stay
+  HA.doc.days[id] = mine;
+  const n = Object.assign({}, HA.doc.notes[id]); if (j.note) n[m] = j.note; else delete n[m]; HA.doc.notes[id] = n;
+  HA.doc.updatedAt = j.updatedAt;
+}
+// Changes for one person, one POST per month (each month is its own record).
+async function haSave(id, set, note) {
+  const byM = {};
+  Object.keys(set).forEach(d => { (byM[d.slice(0, 7)] = byM[d.slice(0, 7)] || {})[d] = set[d]; });
+  if (note && !byM[note.month]) byM[note.month] = {};
+  for (const m of Object.keys(byM).sort()) {
+    const { status, j } = await hxApi('POST', '', { absence: Object.assign({ month: m, staffId: id, set: byM[m] }, note && note.month === m ? { note } : {}) });
+    if (status !== 200) throw new Error(j.error || 'HTTP ' + status);
+    haApply(id, j);
+  }
+}
 const haMonthNow = () => dkey(Date.now()).slice(0, 7);
 function haMonths() {
   const ms = new Set((HR.roster && HR.roster.months) || []);
@@ -8365,17 +8387,8 @@ async function haFlush(id) {
   const set = HA.pending[id];
   if (!set || !Object.keys(set).length) return;
   delete HA.pending[id];
-  const chunks = [];
-  const keys = Object.keys(set);
-  for (let i = 0; i < keys.length; i += 60) chunks.push(Object.fromEntries(keys.slice(i, i + 60).map(k => [k, set[k]])));
   try {
-    let last = null;
-    for (const c of chunks) {
-      const { status, j } = await hxApi('POST', '', { absence: { staffId: id, set: c } });
-      if (status !== 200) throw new Error(j.error || 'HTTP ' + status);
-      last = j;
-    }
-    if (!HA.pending[id]) HA.doc.days[id] = last.days;
+    await haSave(id, set);
     HA.state[id] = 'saved';
   } catch (e) {
     HA.pending[id] = Object.assign({}, set, HA.pending[id]);
@@ -8390,7 +8403,7 @@ function renderHrAttend() {
   if (HR.state !== 'open') { body.hidden = true; hrLockInto(lock); return; }
   lock.hidden = true; body.hidden = false;
   const r = hrScoped();
-  if (!r || !r.staff) { $('#ha-bar').innerHTML = ''; $('#kpi-hrattend').innerHTML = ''; $('#ha-grid').innerHTML = `<div class="panel hx-empty"><p>No staff roster yet. Upload the salary sheet on <a href="#hr">HR → Staff &amp; Payroll</a> first.</p></div>`; $('#ha-pay-panel').hidden = true; return; }
+  if (!r || !r.staff) { $('#ha-bar').innerHTML = ''; $('#kpi-hrattend').innerHTML = ''; $('#ha-grid').innerHTML = `<div class="panel hx-empty"><p>No staff roster yet. Upload the salary sheet on <a href="#hr">HR → Staff &amp; Payroll</a> first.</p></div>`; return; }
   if (!HA.doc) { $('#ha-grid').innerHTML = `<div class="panel hx-empty"><p>${HA.error ? `<span class="fe-bad">${esc(HA.error)}</span>` : 'Loading attendance…'}</p></div>`; haLoad(); return; }
   const months = haMonths();
   if (!HA.month || !months.includes(HA.month)) HA.month = months.includes(haMonthNow()) ? haMonthNow() : months[months.length - 1];
@@ -8405,7 +8418,7 @@ function renderHrAttend() {
   const list = (title, rows, cols) => hrPeopleModal(title, `${rows.length} staff · ${FHHR.monthLabel(m)}`, rows.map(x => x.p), cols);
   const rOf = p => res.find(x => x.p === p).r;
   kpis('kpi-hrattend', [
-    ['Calculated Payroll', money(sumBy(x => x.r.salary)), false, () => $('#ha-pay-panel').scrollIntoView({ behavior: 'smooth' }), false, `Every salary for ${FHHR.monthLabel(m)} after deductions for unpaid days (package ÷ ${FHHR.monthDays(m).length} days × unpaid days).`, 'drill'],
+    ['Calculated Payroll', money(sumBy(x => x.r.salary)), false, () => list('Calculated salary', res, [{ label: 'Package', num: true, val: p => feAmt(p.total) }, { label: 'Unpaid days', num: true, val: p => rOf(p).unpaid || '' }, { label: 'Deduction', num: true, val: p => (rOf(p).deduction ? feAmt(rOf(p).deduction) : '') }, { label: 'Salary', num: true, val: p => `<b>${feAmt(rOf(p).salary)}</b>` }]), false, `Every salary for ${FHHR.monthLabel(m)} after deductions for unpaid days (package ÷ ${FHHR.monthDays(m).length} days × unpaid days).`, 'drill'],
     ['Deductions', money(sumBy(x => x.r.deduction)), false, () => list('Deductions', res.filter(x => x.r.deduction > 0), [{ label: 'Unpaid days', num: true, val: p => rOf(p).unpaid }, { label: 'Daily rate', num: true, val: p => feAmt(rOf(p).daily) }, { label: 'Deduction', num: true, val: p => `<b>${feAmt(rOf(p).deduction)}</b>` }]), false, 'Click for who was deducted and why.', 'drill'],
     ['Absent Days', haN(sumBy(x => x.r.days.A + 0.5 * x.r.days.H)), false, () => list('Absent without leave', res.filter(x => x.r.days.A || x.r.days.H), [{ label: 'Absent', num: true, val: p => rOf(p).days.A }, { label: 'Half days', num: true, val: p => rOf(p).days.H }]), false, 'Days absent without leave (half days count 0.5).', 'drill'],
     ['Unpaid Days', haN(sumBy(x => x.r.unpaid)), false, () => list('Unpaid days', res.filter(x => x.r.unpaid), [{ label: 'Absent', num: true, val: p => rOf(p).days.A + 0.5 * rOf(p).days.H }, { label: 'Unpaid leave', num: true, val: p => rOf(p).days.U }, { label: 'Sick unpaid / half', num: true, val: p => `${rOf(p).days.sickUnpaid} / ${rOf(p).days.sickHalf}` }, { label: 'Unpaid days', num: true, val: p => `<b>${rOf(p).unpaid}</b>` }]), false, 'Absent + unpaid leave + half days × 0.5 + unpaid sick + half-pay sick × 0.5.', 'drill'],
@@ -8420,6 +8433,7 @@ function renderHrAttend() {
     <input id="haQ" class="hx-q" type="search" placeholder="Search name or ID" value="${esc(HA.q)}" aria-label="Search staff">
     <span class="small ${errs.length ? 'fe-bad' : 'muted'}" id="haSave">${errs.length ? `Not saved for ${errs.length} ${errs.length === 1 ? 'person' : 'people'}: ${esc(errs[0][1].slice(6))} <button type="button" class="fe-btn ghost hx-mini" id="haRetry">Retry</button>` : saving ? 'Saving…' : HA.doc.updatedAt ? 'Saved ✓' : ''}</span>
     <span class="hx-sp"></span>
+    <button type="button" class="fe-btn ghost" id="haCsv" title="Each person's days, deduction and salary for ${FHHR.monthLabel(m)}">⤓ CSV</button>
     <button type="button" class="btn-yellow" id="haAdd">+ Add absence</button>`;
   $('#haMonth').onchange = e => { HA.month = e.target.value; render(); };
   $$('#ha-bar [data-code]').forEach(b => { b.onclick = () => { HA.code = b.dataset.code; render(); }; });
@@ -8436,15 +8450,6 @@ function renderHrAttend() {
   haWireGrid();
   hxWireThumbs($('#ha-grid'));
 
-  // Salary for the month.
-  $('#ha-pay-panel').hidden = false;
-  $('#ha-pay-title').textContent = `Salary for ${FHHR.monthLabel(m)}`;
-  const tot = k => feAmt(sumBy(x => x.r[k] || 0));
-  $('#ha-pay').innerHTML = `<thead><tr><th>Employee</th><th class="num">Package</th><th class="num">Days</th><th class="num">Worked</th><th class="num">Absent</th><th class="num">Half</th><th class="num">Unpaid lv</th><th class="num">Annual lv</th><th class="num">Sick F/H/U</th><th class="num">Unpaid days</th><th class="num">Daily rate</th><th class="num">Deduction</th><th class="num">Salary</th><th class="num">Paid on sheet</th><th class="num">Difference</th></tr></thead><tbody>${
-    res.map(({ p, r: x }) => `<tr class="fe-click" data-key="${esc(p.id)}"><td><b>${esc(FHHR.fullName(p))}</b> <span class="muted small">${esc(p.id)}</span></td><td class="num">${feAmt(p.total)}</td><td class="num">${x.onRoll < x.dim ? `${x.onRoll}/${x.dim}` : x.dim}</td><td class="num">${x.worked}</td><td class="num">${x.days.A || ''}</td><td class="num">${x.days.H || ''}</td><td class="num">${x.days.U || ''}</td><td class="num">${x.days.L || ''}</td><td class="num">${x.days.S ? `${x.days.sickFull}/${x.days.sickHalf}/${x.days.sickUnpaid}` : ''}</td><td class="num">${x.unpaid || ''}</td><td class="num">${feAmt(x.daily)}</td><td class="num">${x.deduction ? feAmt(x.deduction) : ''}</td><td class="num"><b>${feAmt(x.salary)}</b></td><td class="num">${x.paidOnSheet == null ? '<span class="muted">–</span>' : feAmt(x.paidOnSheet)}</td><td class="num">${x.diff == null || Math.abs(x.diff) <= 1 ? '' : `<span class="${x.marked ? 'fe-bad' : 'fe-warn'}" title="${x.marked ? 'Differs from the calculated salary' : 'No absences marked: differs from the package / joining pro-rata'}">${x.diff > 0 ? '+' : ''}${feAmt(x.diff)}</span>`}</td></tr>`).join('')
-  }<tr class="fe-total"><td>Total (${res.length})</td><td class="num">${feAmt(sumBy(x => x.p.total))}</td><td></td><td></td><td class="num">${sumBy(x => x.r.days.A) || ''}</td><td class="num">${sumBy(x => x.r.days.H) || ''}</td><td class="num">${sumBy(x => x.r.days.U) || ''}</td><td class="num">${sumBy(x => x.r.days.L) || ''}</td><td></td><td class="num">${sumBy(x => x.r.unpaid) || ''}</td><td></td><td class="num">${tot('deduction')}</td><td class="num">${tot('salary')}</td><td class="num">${feAmt(sumBy(x => x.r.paidOnSheet || 0))}</td><td></td></tr></tbody>`;
-  const pt = $('#ha-pay');
-  if (!pt._wired) { pt._wired = true; pt.addEventListener('click', e => { const tr = e.target.closest('tr[data-key]'); if (tr) haDrill(tr.dataset.key); }); }
   $('#haCsv').onclick = () => haCsv(m, res);
 }
 // Click or drag to paint days; works with mouse, pen and touch.
@@ -8501,9 +8506,7 @@ function haQuickAdd({ staffId = '' }) {
     if (!Object.keys(set).length) { msg.className = 'small fe-bad'; msg.textContent = 'All these days are before joining.'; return; }
     const note = String(f.get('note') || '').trim();
     msg.className = 'small muted'; msg.textContent = 'Saving…';
-    const { status, j } = await hxApi('POST', '', { absence: Object.assign({ staffId: p.id, set }, note ? { note: { month: from.slice(0, 7), text: note } } : {}) });
-    if (status !== 200) { msg.className = 'small fe-bad'; msg.textContent = j.error || 'HTTP ' + status; return; }
-    HA.doc.days[p.id] = j.days; HA.doc.notes[p.id] = j.notes; HA.doc.updatedAt = j.updatedAt;
+    try { await haSave(p.id, set, note ? { month: from.slice(0, 7), text: note } : null); } catch (err) { msg.className = 'small fe-bad'; msg.textContent = err.message; return; }
     HA.month = from.slice(0, 7);
     $('#kpiModal').hidden = true; render();
   };
@@ -8540,9 +8543,8 @@ function haDrill(id) {
   $('#haNote').onsubmit = async e => {
     e.preventDefault();
     const text = new FormData(e.target).get('text') || '', msg = $('#haNoteMsg');
-    const { status, j } = await hxApi('POST', '', { absence: { staffId: id, set: {}, note: { month: m, text } } });
-    if (status !== 200) { msg.className = 'small fe-bad'; msg.textContent = j.error || 'HTTP ' + status; return; }
-    HA.doc.notes[id] = j.notes; msg.className = 'small fe-ok'; msg.textContent = 'Saved';
+    try { await haSave(id, {}, { month: m, text }); } catch (err) { msg.className = 'small fe-bad'; msg.textContent = err.message; return; }
+    msg.className = 'small fe-ok'; msg.textContent = 'Saved';
   };
 }
 function haCsv(m, res) {
