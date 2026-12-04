@@ -48,7 +48,8 @@ const weekdayOf = key => new Date(key + 'T00:00:00Z').getUTCDay();
 const shortDay = key => new Date(key + 'T00:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' });
 const dubaiDOW = t => dubaiDate(t).getUTCDay();
 const money = n => { const s = n < 0 ? '-' : '', a = Math.abs(n); return s + (a >= 1e6 ? (a / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (a / 1e3).toFixed(2) + 'K' : a.toFixed(2)); };
-const cnt = n => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K' : String(Math.round(n));
+// Counts: 8,964 (thousands separator up to 9,999), then 12.5K, 1.20M.
+const cnt = n => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K' : Math.round(n).toLocaleString('en-US');
 const pc = (n, d = 1) => (n * 100).toFixed(d) + '%';
 const trunc = (s, n = 15) => (s && s.length > n ? s.slice(0, n - 1) + '…' : s || '');
 const DOW = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -197,10 +198,25 @@ function addBarClick(opts, kf, filterKey) {
 }
 
 /** value bars + % of total line */
+// Axis label over two lines instead of cutting it ("American / Fusion").
+function wrapLabel(s, width = 14, lines = 2) {
+  const words = String(s).split(/\s+/);
+  const out = [''];
+  for (const w of words) {
+    const cur = out[out.length - 1];
+    if (!cur || (cur + ' ' + w).length <= width) out[out.length - 1] = cur ? cur + ' ' + w : w;
+    else if (out.length < lines) out.push(w);
+    else { out[out.length - 1] = trunc(cur + ' ' + w, width); break; }
+  }
+  return out.map(l => trunc(l, width + 1));
+}
 function combo(id, rows, { vk = 'v', name = 'Value', pctName = '%GT', fmt = money, horizontal = false, color = Y, filterKey } = {}) {
   if (!rows.length) return mk(id, { __empty: true });
   const total = sum(rows, r => r[vk]) || 1;
   const many = rows.length > 26;
+  // Past 12 points the bar values and the % line's labels collide (Hours
+  // chart): keep the bar values, the % stays in the tooltip.
+  const busy = rows.length > 12;
   const curF = filterKey ? S.f[filterKey] : 'All';
   const colors = rows.map(r => (curF !== 'All' ? (String(r.k) === String(curF) ? '#1d1d1d' : '#FEEBB4') : color));
 
@@ -216,7 +232,7 @@ function combo(id, rows, { vk = 'v', name = 'Value', pctName = '%GT', fmt = mone
     ds.push({
       type: 'line', label: pctName, data: rows.map(r => r[vk] / total * 100),
       borderColor: BLUE, backgroundColor: BLUE, borderWidth: 1.6, pointRadius: 2, cubicInterpolationMode: 'monotone', yAxisID: 'y1', order: 1,
-      datalabels: many ? { display: false } : pctLbl()
+      datalabels: many || busy ? { display: false } : pctLbl()
     });
     scales.y1 = { position: 'right', beginAtZero: true, grid: { display: false }, ticks: { callback: v => v + '%', maxTicksLimit: 5 } };
   }
@@ -371,7 +387,7 @@ function base(page, skipDate, loc) {
     if (!eq(o.brand, f.brand) || !eq(o.location, kitchen) || !eq(o.cuisine, f.cuisine)) return false;
     if (page === 'sales' || page === 'commission' || page === 'ebitda') {
       if (!eq(o.channel, f.channel) || !eq(o.payment, f.payment) || !eq(o.partner, f.partner)) return false;
-      if (f.day !== 'All' && dowOf(o.receivedAt) !== f.day) return false;
+      if (!eq(dowOf(o.receivedAt), f.day)) return false;
       if (f.slot && f.slot !== 'All' && slotOf(dubaiHour(o.receivedAt)) !== f.slot) return false;
       if (f.hour != null && f.hour !== 'All' && String(dubaiHour(o.receivedAt)) !== String(f.hour)) return false;
       return true;
@@ -654,7 +670,9 @@ function usualDefaultPeriod() {
 }
 
 // ---------------- Brand/Channel multi-select filter ----------------
-const MULTI_FILTER_KEYS = new Set(['brand', 'channel', 'location']);
+// Every list filter is the same multi-select (one look across the filter bar);
+// a chart click still sets a single value, and eq() reads either.
+const MULTI_FILTER_KEYS = new Set(['brand', 'channel', 'location', 'payment', 'day', 'partner']);
 
 function selectedValuesFor(key) {
   const f = S.f[key];
@@ -988,7 +1006,7 @@ function orderKpis(page, list) {
 // and days it sold none of that brand count as zero.
 const tradingDays = loc => {
   const kitchen = loc == null ? S.f.location : loc;
-  return new Set(S.orders.filter(o => dateOk(o.receivedAt) && eq(o.location, kitchen) && (S.f.day === 'All' || dowOf(o.receivedAt) === S.f.day)).map(o => dkey(o.receivedAt))).size;
+  return new Set(S.orders.filter(o => dateOk(o.receivedAt) && eq(o.location, kitchen) && eq(dowOf(o.receivedAt), S.f.day)).map(o => dkey(o.receivedAt))).size;
 };
 const kAvg = a => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
 const KITCHEN_CALC = {
@@ -1134,7 +1152,7 @@ function kpis(id, list) {
     const sub = split && split[h] ? `<div class="ks">${split[h]}</div>` : '';
     return `<div class="kpi${wide ? ' wide' : ''}${act}${kindCls}" data-idx="${idx}"${tip} role="button" tabindex="0">
       <div class="kh">${h}</div>
-      <div class="kv${/^\s*[-−]\d/.test(String(v)) ? ' kv-neg' : ''}${String(v).replace(/<small[^>]*>.*?<\/small>|<[^>]+>/g, '').trim().length > 7 ? ' kv-long' : ''}">${v}</div>${sub}
+      <div class="kv${/^\s*[-−]\d/.test(String(v)) ? ' kv-neg' : ''}${String(v).replace(/<small[^>]*>.*?<\/small>|<div class="kv-sub">.*?<\/div>|<[^>]+>/g, '').trim().length > 7 ? ' kv-long' : ''}">${v}</div>${sub}
     </div>`;
   };
   // Consecutive tiles of the same group form one labelled cluster; tiles
@@ -1389,10 +1407,11 @@ function renderSales() {
   // real final total, no extrapolation -- see getPeriodStats' isLiveMonth).
   const liveMonth = !stats || stats.projection.isLiveMonth;
   const projLabel = liveMonth ? 'Projected Month-End' : 'Month-End Total';
+  const effAvgDaily = stats && stats.projection.daysInMonth ? stats.projection.value / stats.projection.daysInMonth : 0;
   const projSubtitle = stats
     ? (liveMonth
-        ? `~${effAvgDailyStr}/day avg · MTD thru ${stats.latestDate}: ${money(stats.projection.mtdNet)}`
-        : `~${effAvgDailyStr}/day avg · Final total for ${stats.projection.viewMonthStart.slice(0, 7)}`)
+        ? `≈${money(effAvgDaily)}/day · MTD to ${shortDay(stats.latestDate)}: ${money(stats.projection.mtdNet)}`
+        : `≈${money(effAvgDaily)}/day · final total for ${feMonthName(stats.projection.viewMonthStart.slice(0, 7))}`)
     : '';
   const projTooltip = !stats
     ? 'Weekday-seasonal month-end Net Sales projection'
@@ -1473,7 +1492,7 @@ function renderSales() {
       render();
     }, top && S.f.brand === top.k, top ? `Click to filter dashboard for "${top.k}" (click again to reset)` : ''],
 
-    [projLabel, stats ? `${money(stats.projection.value)}<div style="font-size:9.5px;font-weight:600;color:#555;margin-top:2px;">${projSubtitle}</div>` : '0.00', false, () => {
+    [projLabel, stats ? `${money(stats.projection.value)}<div class="kv-sub">${projSubtitle}</div>` : '0.00', false, () => {
       if (!stats) return;
       setDates(stats.curMonthStart, stats.latestDate);
       dateChanged();
@@ -1487,7 +1506,7 @@ function renderSales() {
   const curBrand = S.f[S.ui.group === 'brand' ? 'brand' : 'cuisine'];
   const bColors = br.map(r => (curBrand !== 'All' ? (String(r.k) === String(curBrand) ? '#1d1d1d' : '#FEEBB4') : Y));
   const bOpts = baseOpts({
-    scales: { x: { ...gridless, ticks: { autoSkip: false, maxRotation: 0, font: { size: 10 }, callback(v) { return trunc(this.getLabelForValue(v), 12); } } }, y: { display: false, beginAtZero: true } }
+    scales: { x: { ...gridless, ticks: { autoSkip: false, maxRotation: 0, font: { size: 10 }, callback(v) { return wrapLabel(this.getLabelForValue(v), br.length > 8 ? 10 : 14); } } }, y: { display: false, beginAtZero: true } }
   });
   addBarClick(bOpts, r => r.k, S.ui.group === 'brand' ? 'brand' : 'cuisine');
   mk('c-brand', br.length ? {
@@ -1572,13 +1591,16 @@ function renderSales() {
   // Kitchens side by side (replaces the single-location bar chart).
   kitchenCompareTable('kc-sales', 'sales');
 
-  const sl = salesAgg(O, o => slotOf(dubaiHour(o.receivedAt))).sort((a, b) => metricOf(b, m) - metricOf(a, m));
+  // Through the day, not by size: Breakfast → … → Overnight.
+  const slotIdx = k => SLOTS.findIndex(x => x[0] === k);
+  const sl = salesAgg(O, o => slotOf(dubaiHour(o.receivedAt))).sort((a, b) => slotIdx(a.k) - slotIdx(b.k));
   combo('c-slot', sl.map(r => ({ k: r.k, v: metricOf(r, m) })), { name: mname, pctName: '%GT Total Orders', filterKey: 'slot', fmt: mf });
   patchPct('c-slot', sl, n);
 
-  // Fixed dual-metric view (Net Sales + Orders together) -- does not track
-  // the Sales Metric toggle like the rest of this page's charts.
-  const chanRows = salesAgg(O, o => o.channel).sort((a, b) => b.sales - a.sales);
+  // The selected measure (its header names it) plus Total Orders. It used to
+  // plot Net Sales under a "Gross Sales" header and legend.
+  const chanRows = salesAgg(O, o => o.channel).sort((a, b) => metricOf(b, m) - metricOf(a, m));
+  const chanOrdersOnly = m === 'orders';
   const curChan = S.f.channel;
   const chanNetColors = chanRows.map(r => (curChan !== 'All' ? (String(r.k) === String(curChan) ? '#1d1d1d' : '#FEEBB4') : Y));
   const chanOrdColors = chanRows.map(r => (curChan !== 'All' ? (String(r.k) === String(curChan) ? '#1d1d1d' : '#FEEBB4') : BLUE));
@@ -1588,8 +1610,8 @@ function renderSales() {
     plugins: { legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 10 } } } },
     scales: {
       y: { ...gridless, ticks: { font: { size: 10 }, autoSkip: false, callback(v) { return trunc(this.getLabelForValue(v), 20); } } },
-      x: { beginAtZero: true, position: 'bottom', ticks: { callback: money, maxTicksLimit: 5 }, grid: { color: '#eee' } },
-      x1: { beginAtZero: true, position: 'top', grid: { display: false }, ticks: { callback: cnt, maxTicksLimit: 5 } }
+      x: { beginAtZero: true, position: 'bottom', ticks: { callback: mf, maxTicksLimit: 5 }, grid: { color: '#eee' } },
+      x1: { display: !chanOrdersOnly, beginAtZero: true, position: 'top', grid: { display: false }, ticks: { callback: cnt, maxTicksLimit: 5 } }
     }
   });
   addBarClick(chanOpts, r => r.k, 'channel');
@@ -1598,9 +1620,10 @@ function renderSales() {
     data: {
       labels: chanRows.map(r => r.k),
       datasets: [
-        { label: 'Net Sales', data: chanRows.map(r => r.sales), backgroundColor: chanNetColors, xAxisID: 'x', yAxisID: 'y', datalabels: lbl(money, { align: 'end', anchor: 'end' }) },
+        { label: mname, data: chanRows.map(r => metricOf(r, m)), backgroundColor: chanNetColors, xAxisID: 'x', yAxisID: 'y', datalabels: lbl(mf, { align: 'end', anchor: 'end' }) }
+      ].concat(chanOrdersOnly ? [] : [
         { label: 'Total Orders', data: chanRows.map(r => r.orders), backgroundColor: chanOrdColors, xAxisID: 'x1', yAxisID: 'y', datalabels: lbl(cnt, { align: 'end', anchor: 'end' }) }
-      ]
+      ])
     },
     options: chanOpts
   } : { __empty: true });
@@ -1614,7 +1637,17 @@ function renderSales() {
   // Net Sales, so Discount % read as AED with a "%" (e.g. 196.8%).
   const tmap = {};
   salesAgg(O, o => todOf(dubaiHour(o.receivedAt)) + '|' + dkey(o.receivedAt)).forEach(r => { tmap[r.k] = metricOf(r, m); });
-  lineChart('c-tod', dates, tods.map(t => ({ name: t, color: cols[t], data: dates.map(d => tmap[t + '|' + d] || 0) })), { fmt: mf });
+  if (dates.length === 1) {
+    // One day: four lone dots said little; bars by time of day instead.
+    const d0 = dates[0];
+    mk('c-tod', {
+      type: 'bar',
+      data: { labels: tods.map(t => `${t} · ${shortDay(d0)}`), datasets: [{ label: mname, data: tods.map(t => tmap[t + '|' + d0] || 0), backgroundColor: tods.map(t => cols[t]), datalabels: lbl(mf) }] },
+      options: baseOpts({ scales: { x: { ...gridless, ticks: { font: { size: 10 } } }, y: { beginAtZero: true, ticks: { callback: mf, maxTicksLimit: 5 }, grid: { color: '#eee' } } } })
+    });
+  } else {
+    lineChart('c-tod', dates.map(shortDay), tods.map(t => ({ name: t, color: cols[t], data: dates.map(d => tmap[t + '|' + d] || 0) })), { fmt: mf });
+  }
 
   const byHour = new Map(salesAgg(O, o => dubaiHour(o.receivedAt)).map(r => [r.k, r]));
   const hr = Array.from({ length: 24 }, (_, h) => { const r = byHour.get(h); return { k: String(h), v: r ? metricOf(r, m) : 0, o: r ? r.orders : 0 }; });
@@ -1647,7 +1680,7 @@ function renderSales() {
   else mk('c-dow', { __empty: true });
 
   const dc = salesAgg(O, o => o.channel).filter(r => r.disc > 0).sort((a, b) => b.disc - a.disc).map(r => ({ k: r.k, v: r.disc }));
-  donut('c-disc', dc, { legend: 'left', filterKey: 'channel' });
+  donut('c-disc', dc, { legend: 'right', filterKey: 'channel' });
   const discGrossPct = rec ? pc(disc / rec, 1) : '0%';
   // Both sides ex-VAT: discount is VAT-inclusive, net sales are not.
   const discNetPct = net ? pc(disc / 1.05 / net, 1) : '0%';
@@ -3346,9 +3379,13 @@ function brandDeltaRows() {
   const prevDayM = new Map(salesAgg(O.filter(o => dkey(o.receivedAt) === w.yesterdayKey), o => o.brand).map(r => [r.k, r[mk]]));
   const sdlwM = new Map(salesAgg(O.filter(o => dkey(o.receivedAt) === w.yesterdaySameDayLastWeekKey), o => o.brand).map(r => [r.k, r[mk]]));
   const brands = uniq(O.map(o => o.brand)).filter(Boolean);
+  // A % on a tiny base is noise (30.95 -> 219.05 read +607%): under 5 orders
+  // or AED 100 last week there is no %, only "new" when this side is real.
+  const minBase = mk === 'orders' ? 5 : 100;
   return brands.map(b => {
     const prevDayNet = prevDayM.get(b) || 0, sdlwNet = sdlwM.get(b) || 0;
-    return { brand: b, prevDayNet, sdlwNet, delta: prevDayNet - sdlwNet, pct: deltaPct(prevDayNet, sdlwNet) };
+    const thin = sdlwNet < minBase;
+    return { brand: b, prevDayNet, sdlwNet, delta: prevDayNet - sdlwNet, pct: thin ? null : deltaPct(prevDayNet, sdlwNet), isNew: thin && prevDayNet >= minBase };
   });
 }
 
@@ -3526,7 +3563,8 @@ function renderChannelDeltaTable() {
   const el = $('#cmpChannelTable');
   if (!el) return;
   const fmt = cmpFmt();
-  const rows = sortRows(channelDeltaRows(), S.ui.cmpChannelSort, {
+  // A channel with nothing in any column (Pickup) is left out.
+  const rows = sortRows(channelDeltaRows().filter(r => r.ydayNet || r.todayNet || r.lwNet || r.twNet), S.ui.cmpChannelSort, {
     channel: r => r.channel, todayNet: r => r.todayNet, ydayNet: r => r.ydayNet, dodPct: r => r.dodPct,
     twNet: r => r.twNet, lwNet: r => r.lwNet, wowPct: r => r.wowPct
   });
@@ -3583,7 +3621,7 @@ function renderBrandDeltaTable() {
       <td>${esc(r.brand)}</td>
       <td class="num">${fmt(r.prevDayNet)}</td>
       <td class="num">${fmt(r.sdlwNet)}</td>
-      <td class="num">${deltaHtml(r.pct)}</td>
+      <td class="num">${r.isNew ? '<span class="delta up" title="Under the base last week (5 orders / AED 100), so no %">new</span>' : deltaHtml(r.pct)}</td>
     </tr>`).join('')}</tbody>`;
   $$('th[data-k]', el).forEach(th => th.onclick = () => {
     const k = th.dataset.k;
@@ -3656,8 +3694,8 @@ function renderComparison() {
     [`${metricLabel} Yesterday`, fmt(ydayTotal), false, null, false, `Total ${metricDesc} ${scopeDesc} the day before.`],
     ['Day-over-Day', deltaHtml(deltaPct(todayTotal, ydayToNowTotal)), false, null, false, `Today vs Yesterday at the same time of day, ${metricDesc} ${scopeDesc}. Yesterday is only counted up to this time so a part-day is not compared with a full day.`],
     ['Week-over-Week', deltaHtml(deltaPct(twTotal, lwTotal)), false, null, false, `This week-to-date vs the same partial span last week, blended ${metricDesc} ${scopeDesc}.`],
-    ['Top Gaining Brand', topGainer ? esc(topGainer.brand) : '–', true, topGainer ? () => { S.f.brand = cmpRowActive('brand', topGainer.brand) ? 'All' : topGainer.brand; syncFilterUI(); render(); } : null, !!topGainer && cmpRowActive('brand', topGainer.brand), topGainer ? `${moverText(topGainer)} Click to filter the page to this brand (click again to clear).` : `No brand with a real base was up on the same day last week (${metricDesc}, ${scopeDesc}).`],
-    ['Top Declining Brand', topDecliner ? esc(topDecliner.brand) : '–', true, topDecliner ? () => { S.f.brand = cmpRowActive('brand', topDecliner.brand) ? 'All' : topDecliner.brand; syncFilterUI(); render(); } : null, !!topDecliner && cmpRowActive('brand', topDecliner.brand), topDecliner ? `${moverText(topDecliner)} Click to filter the page to this brand (click again to clear).` : `No brand with a real base was down on the same day last week (${metricDesc}, ${scopeDesc}).`]
+    ['Top Gaining Brand', topGainer ? `${esc(topGainer.brand)} · +${fmt(topGainer.delta)}` : '–', true, topGainer ? () => { S.f.brand = cmpRowActive('brand', topGainer.brand) ? 'All' : topGainer.brand; syncFilterUI(); render(); } : null, !!topGainer && cmpRowActive('brand', topGainer.brand), topGainer ? `${moverText(topGainer)} Click to filter the page to this brand (click again to clear).` : `No brand with a real base was up on the same day last week (${metricDesc}, ${scopeDesc}).`],
+    ['Top Declining Brand', topDecliner ? `${esc(topDecliner.brand)} · −${fmt(Math.abs(topDecliner.delta))}` : '–', true, topDecliner ? () => { S.f.brand = cmpRowActive('brand', topDecliner.brand) ? 'All' : topDecliner.brand; syncFilterUI(); render(); } : null, !!topDecliner && cmpRowActive('brand', topDecliner.brand), topDecliner ? `${moverText(topDecliner)} Click to filter the page to this brand (click again to clear).` : `No brand with a real base was down on the same day last week (${metricDesc}, ${scopeDesc}).`]
   ]);
 
   renderChannelDeltaTable();
@@ -4316,7 +4354,8 @@ function channelAchievementTable(valueByCh, mt, elapsed, totalDays, commissionRa
     const rag = t.sales > 0 ? (planning ? FHGrowth.projectedRag(achieved, +t.sales) : a.rag) : 'none';
     return { k, t, a, achieved, rag, isActive: active === k };
   }).filter(r => r.t.sales > 0 || r.achieved > 0);
-  rows.sort((x, y) => (x.a.pct ?? Infinity) - (y.a.pct ?? Infinity));
+  // Furthest behind target first; without targets, largest sales first.
+  rows.sort((x, y) => ((x.a.pct ?? Infinity) - (y.a.pct ?? Infinity)) || (y.achieved - x.achieved));
   if (!rows.length) return '<tbody><tr><td class="muted small">No channel sales or targets for this month yet.</td></tr></tbody>';
   const head = planning ? 'Projected' : 'Achieved';
   return `<thead><tr><th>Channel</th><th class="num">Target</th><th class="num">${head}</th><th class="num">%</th><th class="num">Gap</th><th class="num">Need / day</th><th class="num">Commission</th><th>Status</th></tr></thead><tbody>${
@@ -4476,19 +4515,28 @@ function renderTargets() {
   const pctTxt = hasTarget && ach.pct != null ? pc(ach.pct, 1) : '–';
 
   const scopeNote = $('#tgtScopeNote');
-  if (scopeNote) scopeNote.textContent = planning
-    ? `Planning ${monthLabel(mKey)}: the month has not started, so figures are projected from the last 30 days. Brand and location filters do not change targets.`
-    : `Showing ${tgt.scope === 'Company' ? 'company' : 'channel'} target: ${tgt.scope}. Brand and location filters do not change targets.` + (!asOf ? ' No orders yet for this month.' : '');
+  if (scopeNote) {
+    scopeNote.textContent = planning
+      ? `Planning ${monthLabel(mKey)}: the month has not started, so figures are projected from the last 30 days. Brand and location filters do not change targets.`
+      : `Showing ${tgt.scope === 'Company' ? 'company' : 'channel'} target: ${tgt.scope}. Brand and location filters do not change targets.` + (!asOf ? ' No orders yet for this month.' : '');
+    // No target yet: say so, with a way to set one.
+    if (!hasTarget) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'btn-yellow tgt-set-btn'; b.textContent = `Set the ${monthLabel(mKey)} target`;
+      b.onclick = () => { const el = document.getElementById('tgtSetup'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+      scopeNote.append(' No target is set for this month yet. ', b);
+    }
+  }
 
   const goSetup = () => { const el = document.getElementById('tgtSetup'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   const noop = () => {};
-  const targetCell = ['Net Sales Target', hasTarget ? money(tgt.sales) : '–', false, goSetup, false, 'Monthly Net Sales target for the current selection. Click to edit targets in Target Setup.', 'nav'];
+  const targetCell = ['Net Sales Target', hasTarget ? money(tgt.sales) : '<span class="tgt-set">Set target →</span>', false, goSetup, false, hasTarget ? 'Monthly Net Sales target for the current selection. Click to edit targets in Target Setup.' : 'No target set for this month. Click to set one in Target Setup.', 'nav'];
   const kpiList = planning ? [
     targetCell,
     ['Projected Net Sales', money(achievedSel), false, noop, false, 'Last 30 days of Net Sales per day, multiplied by the days in the month, for the current selection.', ''],
     ['Projected % of Target', pctTxt, false, noop, false, 'Projected Net Sales / Net Sales target.', ''],
     ['Gap to Target', gapTxt, false, noop, false, 'Target minus projected Net Sales. Negative means the projection already beats target.', ''],
-    ['Target / Day vs Run-rate / Day', hasTarget ? `${money(tgt.sales / totalDays)} / ${money(achievedSel / totalDays)}` : money(achievedSel / totalDays), true, noop, false, 'Net Sales per day the target needs, against the last-30-day run-rate per day.', ''],
+    ['Target / Day vs Run-rate / Day', `${hasTarget ? money(tgt.sales / totalDays) : '–'} / ${money(achievedSel / totalDays)}`, true, noop, false, 'Net Sales per day the target needs, against the last-30-day run-rate per day.', ''],
     ['Projected Orders', ordAch.target ? `${cnt(ordersSel)} / ${cnt(ordAch.target)}` : cnt(ordersSel), false, noop, false, 'Projected non-cancelled orders for the month against the orders target.', ''],
     ['Status', ragChip(rag), false, noop, false, 'Projection vs target: On track at 98% or more, At risk 90% to 98%, Off track below 90%.', '']
   ] : [
@@ -4496,7 +4544,7 @@ function renderTargets() {
     ['Achieved MTD', money(achievedSel), false, noop, false, 'Net Sales for the selected month to date, excluding cancelled orders.', ''],
     ['Achievement %', pctTxt, false, noop, false, 'Achieved Net Sales / Net Sales target.', ''],
     ['Gap to Target', gapTxt, false, noop, false, 'Target minus achieved. Negative means the target is already beaten.', ''],
-    ['Need / Day vs Current / Day', hasTarget && ach.remainingDays ? `${money(ach.requiredDaily)} / ${money(ach.currentDaily)}` : money(ach.currentDaily), true, noop, false, 'Net Sales per day still needed to hit target (from today, today included), against the average of the complete days so far.', ''],
+    ['Need / Day vs Current / Day', `${hasTarget && ach.remainingDays ? money(ach.requiredDaily) : '–'} / ${money(ach.currentDaily)}`, true, noop, false, 'Net Sales per day still needed to hit target (from today, today included), against the average of the complete days so far.', ''],
     ['Projected Month-End', money(ach.projected) + (hasTarget ? `<div class="muted small">(${pc(ach.projected / tgt.sales, 0)} of target)</div>` : ''), false, noop, false, 'Same weekday-seasonal projection as Order Details: this month\'s complete days, weekday-adjusted, carried over the rest of today and the remaining days.', ''],
     ['Orders vs Target', ordAch.target ? `${cnt(live.length)} / ${cnt(ordAch.target)}` : cnt(live.length), false, noop, false, 'Non-cancelled orders this month against the orders target.', ''],
     ['Status', ragChip(rag), false, noop, false, 'Pace on complete days: achieved through yesterday against the target pro-rated to yesterday (today counts once it is over). On track at 98% or more, At risk 90% to 98%, Off track below 90%.', '']
@@ -4534,13 +4582,13 @@ function renderTargets() {
     lineChart('c-tgtpace', dayKeys.map(k => k.slice(8)), [
       { name: 'Target path', data: targetPath, color: BLUE },
       { name: 'Projected (last-30-day run-rate)', data: projected, color: Y }
-    ], { fmt: money, smooth: false });
+    ].filter(x => hasTarget || x.name !== 'Target path'), { fmt: money, smooth: false });
   } else {
     lineChart('c-tgtpace', dayKeys.map(k => k.slice(8)), [
       { name: 'Actual', data: actual, color: Y },
       { name: 'Target path', data: targetPath, color: BLUE },
       { name: 'Projected', data: projected, color: '#9a9a9a' }
-    ], { fmt: money, smooth: false });
+    ].filter(x => hasTarget || x.name !== 'Target path'), { fmt: money, smooth: false });
   }
 
   const commissionRates = {};
