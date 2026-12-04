@@ -162,16 +162,30 @@ async function syncPayouts({ zget, io, bankAccounts, force = false, log = () => 
   const accounts = (bankAccounts || []).filter(a => a.account_type === 'bank');
   const transfers = [];
   const lastActivity = {};
-  for (const [channel, re] of PAYOUT_ACCOUNTS) {
-    const acc = accounts.find(a => re.test(a.account_name || ''));
+  // Each day's sales as the bookkeeper recorded them ("customer payment" into
+  // the aggregator's account, or the day's take-away cash into Cash A/c): the
+  // declared side of the Accounts & Sales reconciliation. Summed per day.
+  const declared = new Map();
+  const addDeclared = (date, tender, amount) => {
+    const k = date + '|' + tender;
+    const d = declared.get(k) || { date, tender, amount: 0, n: 0 };
+    d.amount += +amount || 0; d.n++;
+    declared.set(k, d);
+  };
+  const cashAcc = accounts.find(a => /^cash a\/?c/i.test((a.account_name || '').trim()));
+  const sources = PAYOUT_ACCOUNTS.map(([channel, re]) => [channel, accounts.find(a => re.test(a.account_name || ''))])
+    .concat(cashAcc ? [['Cash', cashAcc]] : []);
+  for (const [channel, acc] of sources) {
     if (!acc) continue;
     for (let page = 1; page <= 5; page++) {
       const j = await zget('/banktransactions', { account_id: acc.account_id, per_page: 200, page, sort_column: 'date', sort_order: 'A' });
       const rows = j.banktransactions || [];
       rows.forEach(t => {
-        if (t.date && (!lastActivity[channel] || t.date > lastActivity[channel])) lastActivity[channel] = t.date;
+        if (!t.date) return;
+        if (!lastActivity[channel] || t.date > lastActivity[channel]) lastActivity[channel] = t.date;
+        if (t.transaction_type === 'customer_payment' && t.debit_or_credit === 'debit') addDeclared(t.date, channel, t.amount);
         // Money leaving the aggregator account for another bank account is the payout.
-        if (t.transaction_type === 'transfer_fund' && t.debit_or_credit === 'credit') {
+        if (channel !== 'Cash' && t.transaction_type === 'transfer_fund' && t.debit_or_credit === 'credit') {
           transfers.push({ id: String(t.transaction_id || t.imported_transaction_id || `${channel}-${t.date}-${t.amount}`), channel, date: t.date, amount: Math.round((+t.amount || 0) * 100) / 100, to: t.offset_account_name || '', account: acc.account_name });
         }
       });
@@ -179,10 +193,12 @@ async function syncPayouts({ zget, io, bankAccounts, force = false, log = () => 
     }
   }
   transfers.sort((a, b) => a.date.localeCompare(b.date) || a.channel.localeCompare(b.channel));
-  const out = { transfers, lastActivity, checkedAt: Date.now() };
+  const daily = [...declared.values()].map(d => ({ date: d.date, tender: d.tender, amount: Math.round(d.amount * 100) / 100, n: d.n }))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.tender.localeCompare(b.tender));
+  const out = { transfers, declared: daily, lastActivity, checkedAt: Date.now() };
   await io.writeDoc(PAYOUTS_KEY, out);
-  log(`[Zoho payouts] ${transfers.length} transfers; last activity ${JSON.stringify(lastActivity)}`);
-  return { transfers: transfers.length };
+  log(`[Zoho payouts] ${transfers.length} transfers, ${daily.length} daily sales records; last activity ${JSON.stringify(lastActivity)}`);
+  return { transfers: transfers.length, declared: daily.length };
 }
 
 module.exports = { plAccounts, syncBillLines, syncPayouts, slimBill, STATE_KEY, PAYOUTS_KEY, monthDocKey, PER_RUN, PER_DAY };

@@ -4128,7 +4128,7 @@ function acctDataChecks(z) {
   const act = FE.zoho.payouts && FE.zoho.payouts.lastActivity;
   if (act) {
     const old = Object.entries(act).filter(([, d]) => d < addDays(feToday(), -14));
-    if (old.length) out.push(`Aggregator accounts not booked in Zoho since ${old.map(([c, d]) => `${c} ${shortDay(d)}`).join(', ')}: their payouts are missing after that.`);
+    if (old.length) out.push(`Sales accounts not booked in Zoho since ${old.map(([c, d]) => `${c === 'Cash' ? 'Cash A/c' : c} ${shortDay(d)}`).join(', ')}: their daily sales and payouts are missing after that.`);
   }
   const st = FE.zoho.state;
   if (st && st.pending) out.push(`Reading bill lines from Zoho: ${cnt(st.total - st.pending)} of ${cnt(st.total)} bills so far; purchases fill in over the next syncs.`);
@@ -6393,11 +6393,18 @@ function feEnsureMonths(months) {
   return false;
 }
 const feZohoPayouts = () => (FE.zoho.payouts ? FHEntries.zohoPayoutRows(FE.zoho.payouts) : []);
+// Daily sales booked in Zoho as declared reconciliation lines; a typed line
+// for the same day, branch and tender replaces Zoho's.
+function feZohoRecon() {
+  if (!FE.zoho.payouts) return [];
+  const typed = new Set(Object.values(FE.docs.acct).flatMap(d => (d && d.recon) || []).map(r => `${r.date}|${r.location}|${r.tender}`));
+  return FHEntries.zohoReconRows(FE.zoho.payouts).filter(r => !typed.has(`${r.date}|${r.location}|${r.tender}`));
+}
 function feRows(book, section, { from, to, loc } = {}) {
   const dk = FHEntries.SECTIONS[book][section].dateKey;
   const kitchen = loc == null ? S.f.location : loc;
   const out = [];
-  const docs = book === 'proc' ? Object.values(feProcDocs()) : Object.values(FE.docs[book]).concat(section === 'payouts' ? [{ payouts: feZohoPayouts() }] : []);
+  const docs = book === 'proc' ? Object.values(feProcDocs()) : Object.values(FE.docs[book]).concat(section === 'payouts' ? [{ payouts: feZohoPayouts() }] : section === 'recon' ? [{ recon: feZohoRecon() }] : []);
   docs.forEach(d => ((d && d[section]) || []).forEach(r => {
     const day = String(r[dk] || '');
     if ((from && day < from) || (to && day > to)) return;
@@ -6615,7 +6622,8 @@ function feStatus(page, books, ready) {
   // Zoho's aggregator accounts may not be booked up to date.
   const act = FE.zoho.payouts && FE.zoho.payouts.lastActivity;
   const lastPay = act && Object.values(act).sort().pop();
-  const payNote = page === 'acctsales' && lastPay && lastPay < to ? ` <span class="fe-warn">Zoho has aggregator payouts up to ${shortDay(lastPay)} only, so later sales show as not yet collected.</span>` : '';
+  const lastRecon = FHEntries.zohoReconLastDay(FE.zoho.payouts);
+  const payNote = page === 'acctsales' && lastPay && lastPay < to ? ` <span class="fe-warn">Zoho's bookkeeping stops on ${shortDay(lastPay)}: daily sales (the declared side of reconciliation${lastRecon ? `, booked up to ${shortDay(lastRecon)}` : ''}) and aggregator payouts after that are not in Zoho, so later days show as not reconciled and not yet collected. Type those days under Entries → Reconciliation, or book them in Zoho.</span>` : '';
   const st = FE.zoho.state;
   const billNote = page === 'procsales' && st && st.pending ? ` <span class="fe-warn">Reading Zoho bills: ${cnt(st.total - st.pending)} of ${cnt(st.total)} so far (newest first); older months fill in over the next syncs.</span>` : '';
   el.innerHTML = msg + (ready ? payNote + billNote : '');
@@ -6830,7 +6838,7 @@ function renderAcctSales() {
   kpis('kpi-acctsales', [
     ['Recon Variance', r.lines.length ? sign(r.variance) : '–', false, () => feDrillRecon(r.lines.filter(l => Math.abs(l.variance) >= 0.01), 'Reconciliation differences', `Declared − system for every line that does not match (absolute total ${money(r.absVariance)}).`), false, `Declared − system, over the ${r.lines.length} day/branch/tender lines entered (customer-paid, VAT-inclusive). Negative = short, positive = excess. Click for the lines that differ.`, 'drill'],
     ['Cash Short/Excess', r.cashVariance == null ? '–' : sign(r.cashVariance), false, () => feDrillRecon(r.lines.filter(l => l.tender === 'Cash'), 'Cash: declared vs system', 'Every cash line, biggest difference first.'), false, 'Cash declared − cash orders in the system (own channels, payment CASH), on the days cash was declared. Click for each day.', 'drill'],
-    ['Days Reconciled', f.branchDays ? `${r.daysReconciled} / ${f.branchDays}` : '–', false, () => feDrillUnreconciled(f), false, 'Branch-days with at least one declared line, out of branch-days that traded in the range. Click for the days still missing.', 'drill'],
+    ['Days Reconciled', f.branchDays ? `${r.daysReconciled} / ${f.branchDays}` : '–', false, () => feDrillUnreconciled(f), false, `Branch-days with at least one declared line (typed, or daily sales booked in Zoho${FHEntries.zohoReconLastDay(FE.zoho.payouts) ? ` up to ${shortDay(FHEntries.zohoReconLastDay(FE.zoho.payouts))}` : ''}), out of branch-days that traded in the range. Click for the days still missing.`, 'drill'],
     ['Expense % of Net Sales', !f.byTender && f.net && f.expTotal ? pc(f.expTotal / f.net, 1) : '–', false, () => feDrillProfit(fAll), false, f.byTender ? noTender : f.net ? `Expenses${f.sel.category ? ' (' + f.sel.category + ' only)' : ''} (entered, ex-VAT, plus monthly payroll) ÷ Net Sales from orders. Click for the breakdown.` : 'No sales in the range.', 'drill'],
     ['Total Expenses', f.byTender ? '–' : money(f.expTotal), false, () => feTab('acct', 'expenses', true), false, f.byTender ? noTender : `Expenses for the range, ex-VAT: ${money(f.enteredExp)} entered${S.f.location === 'All' ? ' (including Group / head-office rows)' : ''} + ${money(f.payrollTotal)} monthly payroll.`, 'nav'],
     ['Payroll', !f.byTender && f.payrollTotal ? money(f.payrollTotal) : '–', false, () => feDrillPayroll(f), false, f.payrollTotal ? `Monthly payroll from Targets & payroll (AED ${feAmt(FHEntries.payrollFor(FE.settings, f.to.slice(0, 7)))} a month now), for the days of the range up to today, split by each kitchen's share of that month's Net Sales. A month with Salaries & Staff entries uses those instead. Click for each month.` : 'No payroll for this range: none set for these months, or Salaries & Staff entries are used instead.', 'drill'],
@@ -6838,7 +6846,7 @@ function renderAcctSales() {
     ['Aggregator Outstanding', f.recv.expected ? money(f.recv.outstanding) : '–', false, () => feDrillReceivables(f, false), false, 'Expected aggregator payouts for sales in the range (customer-paid − commission − 5% VAT on commission) minus payouts entered for periods ending in the range. An estimate: statements also carry refunds and adjustments. Click for the sales no payout covers.', 'drill'],
     ['Collection %', f.recv.collection == null ? '–' : pc(f.recv.collection, 1), false, feScroll('fe-recv'), false, 'Payouts received ÷ expected payouts for the range.', 'nav'],
     ['Overdue Payouts', f.recv.expected ? money(f.recv.overdue) : '–', false, () => feDrillReceivables(f, true), false, `Expected payouts for sales more than ${FHEntries.PAYOUT_DUE_DAYS} days old that no entered payout period covers. Click for each aggregator.`, 'drill'],
-    ['Operating Profit', f.opProfit == null ? '–' : money(f.opProfit) + (f.cg.estimated ? ' <small class="kv-note">est.</small>' : ''), false, () => feDrillProfit(f.partial ? fAll : f), false, f.partial ? `Profit needs every cost, so it is not shown for one ${f.sel.tender ? 'tender' : 'expense category'}. Clear the selection to see it.` : `Net Sales ${money(f.net)} − commission ${money(f.commission)} − cost of goods ${money(f.goods)} (Procurement page, ${f.cg.basis} basis${f.cg.estimated ? `; ${money(f.cg.estimated)} estimated at ${pc(FE.settings.foodCostTarget, 0)} of sales where no purchases are entered` : ''}) − expenses ${money(f.expTotal)} (payroll included). Click for the breakdown.`, 'drill'],
+    ['Operating Profit', f.opProfit == null ? '–' : money(f.opProfit) + (f.cg.estimated ? ' <small class="kv-note">est.</small>' : ''), false, () => feDrillProfit(f.partial ? fAll : f), false, f.partial ? `Profit needs every cost, so it is not shown for one ${f.sel.tender ? 'tender' : 'expense category'}. Clear the selection to see it.` : `Net Sales ${money(f.net)} − commission ${money(f.commission)} − cost of goods ${money(f.goods)} (Procurement page, ${f.cg.basis} basis${f.cg.estimated ? `; ${money(f.cg.estimated)} estimated at ${pc(FE.settings.foodCostTarget, 0)} of sales where no purchases are entered` : ''}) − expenses ${money(f.expTotal)} (payroll included).${(() => { const hq = sum(f.exp.filter(x => x.location === 'Group'), x => x.amount || 0); return hq && S.f.location === 'All' ? ` The MC | JD figures below leave out head-office (Group) costs of ${money(hq)}, which count only in the company total, so they do not add up to it.` : ''; })()} Click for the breakdown.`, 'drill'],
     ['Net Sales', money(f.net), false, null, false, f.sel.tender ? `Net Sales (ex-VAT) of ${f.sel.tender} orders.` : 'Net Sales (ex-VAT) from orders, whole kitchen, all brands and channels.']
   ]);
 
@@ -6846,7 +6854,8 @@ function renderAcctSales() {
   const byDay = {};
   fAll.recon.lines.forEach(l => { const d = byDay[l.date] || (byDay[l.date] = { d: 0, s: 0 }); d.d += l.declared; d.s += l.system; });
   const days = Object.keys(byDay).sort();
-  if (!days.length) mk('c-fe-recon', { __empty: true, __emptyText: `Nothing declared for ${shortDay(f.from)} – ${shortDay(f.to)}. Add the day's cash, card and aggregator figures under Entries → Reconciliation.` });
+  const zLast = FHEntries.zohoReconLastDay(FE.zoho.payouts);
+  if (!days.length) mk('c-fe-recon', { __empty: true, __emptyText: `Nothing declared for ${shortDay(f.from)} – ${shortDay(f.to)}${zLast && f.from > zLast ? `: Zoho has daily sales booked only up to ${shortDay(zLast)}` : ''}. Add the day's cash, card and aggregator figures under Entries → Reconciliation.` });
   else mk('c-fe-recon', {
     type: 'bar',
     data: { labels: days.map(shortDay), datasets: [

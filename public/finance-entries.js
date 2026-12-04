@@ -727,6 +727,17 @@
     });
     return out;
   }
+  // Daily sales booked in Zoho (zoho-finance syncPayouts `declared`): the
+  // declared side of the reconciliation, read-only. Motor City only: Jaddaf
+  // opened on UrbanPiper after Zoho's daily bookings stopped.
+  function zohoReconRows(doc) {
+    return ((doc && doc.declared) || []).filter(d => TENDERS.includes(d.tender) && d.amount > 0).map(d => ({
+      id: `zr-${d.date}-${d.tender}`, source: 'zoho', readOnly: true, date: d.date, location: 'Motor City', tender: d.tender,
+      declared: round2(d.amount), note: `Booked in Zoho${d.n > 1 ? ` (${d.n} entries)` : ''}`
+    }));
+  }
+  // The last day Zoho has daily sales booked for.
+  const zohoReconLastDay = doc => ((doc && doc.declared) || []).reduce((m, d) => (d.date > m ? d.date : m), '');
   const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * DAY).toISOString().slice(0, 10);
 
   // ---------- settings: food-cost target and monthly payroll ----------
@@ -788,7 +799,7 @@
   }
 
   return {
-    zohoLineCategory, zohoBillToPurchases, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows,
+    zohoLineCategory, zohoBillToPurchases, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows, zohoReconRows, zohoReconLastDay,
     SETTINGS_KEY, ESTIMATE_CAT, defaultSettings, validateSettings, cleanSettings, payrollFor, payrollCost,
     BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,
     PAYOUT_DUE_DAYS, PRICE_RISE, MAX_POST_ROWS, INDEX_KEY,

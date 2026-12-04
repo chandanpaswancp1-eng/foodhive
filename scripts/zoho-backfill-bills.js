@@ -8,6 +8,7 @@
  *   node scripts/zoho-backfill-bills.js            local files (data/zoho_finance/, what node server.js reads)
  *   node scripts/zoho-backfill-bills.js --prod     the live database (DATABASE_URL), same documents the Vercel sync writes
  *   --max N                                        stop after N bill reads this run
+ *   --payouts-only                                 only refresh payouts and daily sales (no bill reads)
  *
  * Reads Zoho only (GET); writes only the zoho_* finance documents. */
 const fs = require('fs');
@@ -66,6 +67,11 @@ async function main() {
   }
   const banks = (await zget('/bankaccounts', {})).bankaccounts || [];
   let readThisRun = 0;
+  // --payouts-only: refresh payouts and daily sales without reading bills.
+  if (args.includes('--payouts-only')) {
+    await ZF.syncPayouts({ zget, io, bankAccounts: banks, force: true, log: m => console.log(m) });
+    return;
+  }
   for (;;) {
     const r = await ZF.syncBillLines({ zget, io, allBills, perRun: Math.min(40, MAX - readThisRun), log: m => console.log(m) });
     readThisRun += r.fetched;

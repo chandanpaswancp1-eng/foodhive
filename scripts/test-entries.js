@@ -329,6 +329,28 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.strictEqual(mem['zoho_payouts.json'].lastActivity.Careem, '2026-10-07');
     assert.ok((await ZF.syncPayouts({ zget, io, bankAccounts: [] })).skipped); // within 6 hours
   });
+  await t('zoho sync: daily sales booked per tender become declared reconciliation lines', async () => {
+    const mem = {}; const io = { readDoc: async k => mem[k] || null, writeDoc: async (k, d) => { mem[k] = d; } };
+    const tx = {
+      c: [{ date: '2026-10-02', transaction_type: 'customer_payment', debit_or_credit: 'debit', amount: 811.5 },
+        { date: '2026-10-02', transaction_type: 'customer_payment', debit_or_credit: 'debit', amount: 88.5 },
+        { date: '2026-10-03', transaction_type: 'transfer_fund', debit_or_credit: 'credit', amount: 900 }],
+      k: [{ date: '2026-09-30', transaction_type: 'customer_payment', debit_or_credit: 'debit', amount: 121 }],
+      p: [{ date: '2026-10-01', transaction_type: 'vendor_payment', debit_or_credit: 'credit', amount: 50 }]
+    };
+    const zget = async (p, q) => ({ banktransactions: tx[q.account_id] || [], page_context: { has_more_page: false } });
+    await ZF.syncPayouts({ zget, io, force: true, bankAccounts: [
+      { account_id: 'c', account_name: 'Careem Deliveries A/c', account_type: 'bank' },
+      { account_id: 'k', account_name: 'Cash A/c', account_type: 'bank' },
+      { account_id: 'p', account_name: 'Petty Cash', account_type: 'bank' }] });
+    const doc = mem['zoho_payouts.json'];
+    assert.deepStrictEqual(doc.declared.map(d => [d.date, d.tender, d.amount, d.n]), [['2026-09-30', 'Cash', 121, 1], ['2026-10-02', 'Careem', 900, 2]]);
+    assert.strictEqual(doc.transfers.length, 1); // Cash A/c and Petty Cash are not payouts
+    const rows = E.zohoReconRows(doc);
+    assert.deepStrictEqual(rows.map(r => [r.date, r.tender, r.declared, r.location, r.readOnly]), [['2026-09-30', 'Cash', 121, 'Motor City', true], ['2026-10-02', 'Careem', 900, 'Motor City', true]]);
+    rows.forEach(r => assert.strictEqual(E.cleanRow('acct', 'recon', r).error, undefined));
+    assert.strictEqual(E.zohoReconLastDay(doc), '2026-10-02');
+  });
   await t('zoho: P&L accounts by section, nested groups flattened', () => {
     const tree = [{ name: 'Gross Profit', account_transactions: [{ name: 'Cost of Goods Sold', total: 63117.78, account_transactions: [{ name: 'Cost of Goods Sold', total: 57274.18 }, { name: 'Packaging Materials', total: 5761.1 }] }] },
       { name: 'Operating Profit', account_transactions: [{ name: 'Operating Expense', total: 3953.43, account_transactions: [{ name: 'Freelance Fee', total: 3000 }, { name: 'Utilities-Al Jaddaf', total: 1063.43 }, { name: 'Purchase Discounts', total: -110 }] }] }];
