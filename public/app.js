@@ -8171,7 +8171,7 @@ function renderHr() {
     bar.innerHTML = hrBarHtml(null);
     hrWireBar();
     $('#kpi-hr').innerHTML = '';
-    ['hr-checks', 'hr-roster', 'hr-pay'].forEach(id => { const t = $('#' + id); if (t) t.innerHTML = `<tbody><tr><td class="fe-empty">No salary sheet uploaded yet. Use “Upload salary sheet” above.</td></tr></tbody>`; });
+    ['hr-checks', 'hr-roster', 'hr-pay', 'hr-sal'].forEach(id => { const t = $('#' + id); if (t) t.innerHTML = `<tbody><tr><td class="fe-empty">No salary sheet uploaded yet. Use “Upload salary sheet” above.</td></tr></tbody>`; });
     ['c-hr-pay', 'c-hr-role', 'c-hr-team'].forEach(id => mk(id, { __empty: true, __emptyText: 'Upload the salary sheet to see this.' }));
     return;
   }
@@ -8190,6 +8190,7 @@ function renderHr() {
   const totals = FHHR.monthlyTotals(rs);
   const payPct = net[m] && !HR.sel ? totals[m] / net[m] : null;
   const dctx = { m, months, staff: rs.staff, active: rs.staff.filter(p => FHHR.activeIn(p, m)), today, totals, net };
+  renderHrSalary(rs);
   const dr = k => hrDrill(k, dctx);
   const asOfTxt = hrDate(s.asOf);
   kpis('kpi-hr', [
@@ -8560,6 +8561,29 @@ function haCsv(m, res) {
 // Months with marks, up to this month: the ones the #hr checks look at.
 const haMarkedMonths = () => { const now = haMonthNow(); const ms = new Set(); Object.values((HA.doc && HA.doc.days) || {}).forEach(x => Object.keys(x).forEach(k => { if (k.slice(0, 7) <= now) ms.add(k.slice(0, 7)); })); return [...ms].sort(); };
 
+// Payroll page (#hr): each salary for a month after the absence amount
+// (rules in FHHR.monthSalary; absences from the Attendance & Salary page).
+function renderHrSalary(rs) {
+  const t = $('#hr-sal'), sel = $('#hrSalMonth');
+  if (!t || !sel) return;
+  if (!HA.doc) { t.innerHTML = `<tbody><tr><td class="fe-empty">${HA.error ? esc(HA.error) : 'Loading attendance…'}</td></tr></tbody>`; haLoad(); return; }
+  const months = haMonths();
+  if (!HA.payMonth || !months.includes(HA.payMonth)) HA.payMonth = months.includes(haMonthNow()) ? haMonthNow() : months[months.length - 1];
+  const m = HA.payMonth, end = FHHR.monthEnd(m);
+  sel.innerHTML = months.map(x => `<option value="${x}"${x === m ? ' selected' : ''}>${FHHR.monthLabel(x)}</option>`).join('');
+  sel.onchange = () => { HA.payMonth = sel.value; render(); };
+  $('#hr-sal-title').textContent = `Salary after Absences · ${FHHR.monthLabel(m)}`;
+  const res = rs.staff.filter(p => p.joiningDate && p.joiningDate <= end).sort((a, b) => FHHR.fullName(a).localeCompare(FHHR.fullName(b)))
+    .map(p => ({ p, r: FHHR.monthSalary(p, m, haDays(p.id)) }));
+  const sum = f => res.reduce((a, x) => a + (f(x) || 0), 0);
+  const d = (v, k) => (v ? (Number.isInteger(v) ? v : v.toFixed(1)) : '');
+  t.innerHTML = res.length ? `<thead><tr><th>Employee</th><th class="num">Package</th><th class="num">Days</th><th class="num">Absent</th><th class="num">Half day</th><th class="num">Unpaid leave</th><th class="num">Annual leave</th><th class="num">Sick F/H/U</th><th class="num">Unpaid days</th><th class="num">Daily rate</th><th class="num">Absent amount</th><th class="num">Salary payable</th><th class="num">Paid on sheet</th><th class="num">Difference</th></tr></thead><tbody>${
+    res.map(({ p, r: x }) => `<tr class="fe-click" data-key="${esc(p.id)}"><td><b>${esc(FHHR.fullName(p))}</b> <span class="muted small">${esc(p.id)}</span></td><td class="num">${feAmt(p.total)}</td><td class="num">${x.onRoll < x.dim ? `${x.onRoll}/${x.dim}` : x.dim}</td><td class="num">${d(x.days.A)}</td><td class="num">${d(x.days.H)}</td><td class="num">${d(x.days.U)}</td><td class="num">${d(x.days.L)}</td><td class="num">${x.days.S ? `${x.days.sickFull}/${x.days.sickHalf}/${x.days.sickUnpaid}` : ''}</td><td class="num">${d(x.unpaid)}</td><td class="num">${feAmt(x.daily)}</td><td class="num">${x.deduction ? `<b class="fe-bad">−${feAmt(x.deduction)}</b>` : ''}</td><td class="num"><b>${feAmt(x.salary)}</b></td><td class="num">${x.paidOnSheet == null ? '<span class="muted">–</span>' : feAmt(x.paidOnSheet)}</td><td class="num">${x.diff == null || Math.abs(x.diff) <= 1 ? '' : `<span class="fe-bad">${x.diff > 0 ? '+' : ''}${feAmt(x.diff)}</span>`}</td></tr>`).join('')
+  }<tr class="fe-total"><td>Total (${res.length})</td><td class="num">${feAmt(sum(x => x.p.total))}</td><td></td><td class="num">${d(sum(x => x.r.days.A))}</td><td class="num">${d(sum(x => x.r.days.H))}</td><td class="num">${d(sum(x => x.r.days.U))}</td><td class="num">${d(sum(x => x.r.days.L))}</td><td></td><td class="num">${d(sum(x => x.r.unpaid))}</td><td></td><td class="num">${sum(x => x.r.deduction) ? `−${feAmt(sum(x => x.r.deduction))}` : '0.00'}</td><td class="num">${feAmt(sum(x => x.r.salary))}</td><td class="num">${feAmt(sum(x => x.r.paidOnSheet))}</td><td></td></tr></tbody>`
+    : '<tbody><tr><td class="fe-empty">Nobody on the roster for this month.</td></tr></tbody>';
+  if (!t._wired) { t._wired = true; t.addEventListener('click', e => { const tr = e.target.closest('tr[data-key]'); if (tr) { HA.month = HA.payMonth; haDrill(tr.dataset.key); } }); }
+  $('#hrSalCsv').onclick = () => haCsv(m, res);
+}
 // ---------- HR Review deck (#hrdeck, nav Reports) ----------
 // The same slides as the PowerPoint (FHHRDeck in public/hr-deck.js builds the
 // figures and words for both). Behind the HR PIN, like #hr: unlocking one
