@@ -21,7 +21,7 @@ async function handle({ method, query, body }, io) {
       const [st, pay] = await Promise.all([io.readZoho('zoho_bills_state.json'), io.readZoho('zoho_payouts.json')]);
       const s = st || {};
       // monthStamps / payoutsAt let open pages refetch only what changed.
-      return { status: 200, json: { total: s.total || 0, pending: s.pending == null ? null : s.pending, lastRun: s.lastRun || 0, callsToday: s.calls || 0, lastError: s.lastError || null, monthStamps: s.monthStamps || {}, payoutsAt: (pay && pay.checkedAt) || 0 } };
+      return { status: 200, json: { total: s.total || 0, pending: s.pending == null ? null : s.pending, lastRun: s.lastRun || 0, callsToday: s.calls || 0, lastError: s.lastError || null, monthStamps: s.monthStamps || {}, firstMonth: Object.values(s.bills || {}).map(b => b.month).filter(Boolean).sort()[0] || null, payoutsAt: (pay && pay.checkedAt) || 0 } };
     }
     if (query.zoho === 'proc') {
       const zf = query.from, zt = query.to || query.from;

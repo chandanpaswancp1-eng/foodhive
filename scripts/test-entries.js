@@ -351,6 +351,71 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     rows.forEach(r => assert.strictEqual(E.cleanRow('acct', 'recon', r).error, undefined));
     assert.strictEqual(E.zohoReconLastDay(doc), '2026-10-02');
   });
+  await t('items: strict name matching across suppliers', () => {
+    const k = E.itemKey;
+    assert.strictEqual(k('CHICKEN WINGS'), k('Chicken Wings'));
+    assert.strictEqual(k('CHICKEN NUGGETS 400GM'), k('CHICKEN NUGGETS'));
+    assert.strictEqual(k('Tomatoes'), k('TOMATO'));
+    assert.strictEqual(k('Chick Peas'), k('CHICK PEA'));
+    assert.strictEqual(k('French Sub Roll 110g (x20)'), k('FRENCH SUB ROLL'));
+    assert.notStrictEqual(k('Cherry Tomato'), k('Tomato'));
+    assert.notStrictEqual(k('Kashkaval Cheese'), k('Akkawi Cheese'));
+    assert.strictEqual(k('MAXI ROLL 2ply 1X6'), 'maxi roll ply');
+    assert.strictEqual(k('Glass'), 'glass');
+    ['COGS', 'Packaging', 'Cost of Goods Sold', '(no description)', 'Packaging Materials'].forEach(n => assert.ok(E.isGenericLine({ item: n }), n));
+    assert.ok(!E.isGenericLine({ item: 'Packaging Box 750ml' }));
+  });
+  await t('items: catalogue per unit and supplier, price history, all time vs range', () => {
+    const p = (date, supplier, item, qty, unit, unitCost, inv = '') => ({ date, supplier, item, qty, unit, unitCost, invoiceNo: inv, category: 'Meat & Poultry', location: 'Motor City' });
+    const rows = [
+      p('2026-10-01', 'Meat Co', 'CHICKEN NUGGETS', 10, 'kg', 20),
+      p('2026-10-15', 'Meat Co', 'Chicken Nuggets', 10, 'KG', 22),
+      p('2026-11-02', 'Diamond', 'Chicken Nuggets', 5, 'kg', 21),
+      p('2026-11-03', 'Diamond', 'CHICKEN NUGGETS 400GM', 40, 'unit', 9),
+      p('2026-11-20', 'Meat Co', 'CHICKEN NUGGETS', 10, 'kg', 23),
+      p('2026-11-21', 'X', 'COGS', 1, 'unit', 500)
+    ];
+    const c = E.itemCatalog(rows, '2026-11-01', '2026-11-30');
+    assert.strictEqual(c.items.length, 1);
+    assert.deepStrictEqual([c.generic.lines, c.generic.spendAll, c.generic.spendRange], [1, 500, 500]);
+    const it = c.items[0];
+    assert.strictEqual(it.supplierCount, 2);
+    const kg = it.units.find(u => u.unit === 'kg'), un = it.units.find(u => u.unit === 'unit · 400g');
+    // Units are never mixed.
+    assert.deepStrictEqual([kg.qtyAll, kg.qtyRange, kg.spendAll, kg.spendRange], [35, 15, 200 + 220 + 105 + 230, 105 + 230]);
+    assert.deepStrictEqual([un.qtyAll, un.spendAll], [40, 360]);
+    // First vs latest per unit, across suppliers.
+    assert.deepStrictEqual([kg.first.price, kg.latest.price], [20, 23]);
+    close(kg.change, 0.15);
+    // Cheapest vs dearest: each supplier's latest price in the unit.
+    assert.deepStrictEqual([kg.cheapest.supplier, kg.cheapest.price, kg.dearest.supplier, kg.dearest.price], ['Diamond', 21, 'Meat Co', 23]);
+    assert.deepStrictEqual([un.cheapest.supplier, un.dearest.supplier], ['Diamond', 'Diamond']);
+    // Supplier rows per unit.
+    const mc = it.suppliers.find(s => s.supplier === 'Meat Co');
+    assert.deepStrictEqual([mc.buys, mc.qtyAll, mc.min, mc.max, mc.first.price, mc.latest.price], [3, 30, 20, 23, 20, 23]);
+    close(mc.avg, 650 / 30);
+    // History: change vs the same supplier's previous buy in the same unit only.
+    const h = it.history; // newest first
+    assert.strictEqual(h[0].supplier, 'Meat Co'); close(h[0].change, (23 - 22) / 22);
+    const dUnit = h.find(r => r.supplier === 'Diamond' && r.unit === 'unit · 400g'); assert.strictEqual(dUnit.change, null);
+    const dKg = h.find(r => r.supplier === 'Diamond' && r.unit === 'kg'); assert.strictEqual(dKg.change, null); // first Diamond kg buy
+    assert.strictEqual(it.names.length, 3);
+  });
+  await t('items: different pack sizes are never priced against each other', () => {
+    assert.strictEqual(E.packOf('VACUUM BAG 20*30'), '20x30');
+    assert.strictEqual(E.packOf('AFRIN OLIVE OIL 5LITER'), E.packOf('AFRIN OLIVE OIL 5 L'));
+    assert.strictEqual(E.packOf('CLEAR SOUFFLE CUP 2 OZ'), '2oz');
+    assert.strictEqual(E.packOf('CHICKEN WINGS'), '');
+    const p = (date, item, unitCost) => ({ date, supplier: 'S', item, qty: 100, unit: 'pcs', unitCost, category: 'Packaging', location: 'Motor City' });
+    const c = E.itemCatalog([p('2026-11-01', 'VACUUM BAG 20*30', 0.2), p('2026-11-05', 'VACUUM BAG 40*50', 0.5), p('2026-11-09', 'VACUUM BAG 20*30', 0.22)]);
+    const it = c.items[0];
+    assert.strictEqual(c.items.length, 1);
+    assert.deepStrictEqual(it.units.map(u => u.unit).sort(), ['pcs · 20x30', 'pcs · 40x50']);
+    const small = it.units.find(u => u.unit === 'pcs · 20x30');
+    close(small.change, 0.1); // 0.20 -> 0.22, not 0.20 -> 0.50
+    const h = it.history.find(r => r.unit === 'pcs · 40x50');
+    assert.strictEqual(h.change, null);
+  });
   await t('zoho: P&L accounts by section, nested groups flattened', () => {
     const tree = [{ name: 'Gross Profit', account_transactions: [{ name: 'Cost of Goods Sold', total: 63117.78, account_transactions: [{ name: 'Cost of Goods Sold', total: 57274.18 }, { name: 'Packaging Materials', total: 5761.1 }] }] },
       { name: 'Operating Profit', account_transactions: [{ name: 'Operating Expense', total: 3953.43, account_transactions: [{ name: 'Freelance Fee', total: 3000 }, { name: 'Utilities-Al Jaddaf', total: 1063.43 }, { name: 'Purchase Discounts', total: -110 }] }] }];
