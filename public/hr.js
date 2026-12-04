@@ -1,0 +1,333 @@
+/* HR: staff, pay and compliance from the monthly staff salary sheet
+   ("FOODHIVE STAFF SALARY FTM <MON><YEAR>.xlsx"). Shared by the browser (the
+   HR page, #hr), the server (/api/hr on Vercel and in server.js) and
+   scripts/hr-deck.js, like finance-entries.js.
+
+   Privacy: the sheet carries bank IBANs, passport and Emirates ID numbers,
+   MOL numbers and mobile numbers. parseWorkbook keeps none of them: each
+   becomes { onFile, last4 }, enough for HR to see what is missing (no IBAN
+   means no WPS payment) without the number. The browser parses the file, so
+   full numbers never leave the computer; the server keeps only whitelisted
+   fields (cleanRoster) and refuses anything shaped like an IBAN, passport or
+   Emirates ID (validateRoster). The stored roster is read and written only
+   with the HR PIN (api/hr.js).
+
+   Rules, as the sheet's own pay shows them:
+   - A joiner's first month is pro-rata on a 30-day month: package × days ÷ 30,
+     days counted from the joining day to the month's end, on either the
+     calendar month (Aug: 31 − 17 + 1 = 15) or a 30-day month (Oct: 30 − 26 + 1
+     = 5). Both are accepted; anything else is listed as a check.
+   - Standard split of the package: 40% basic, 30% housing, 20% travel,
+     10% other.
+   - UAE estimates (labelled as estimates): end-of-service gratuity accrues
+     21 days' basic a year (basic ÷ 30 × 21 × years), payable after one year;
+     annual leave accrues 30 days a year, paid on basic + housing, assuming
+     none taken; probation ends 6 months after joining. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.FHHR = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  const DAY = 86400000;
+  const DOC_KEY = 'hr_roster.json';
+  const PAYROLL_KEY = 'hr_payroll.json';
+  const MAX_STAFF = 500;
+  const SPLIT = { basic: 0.4, housing: 0.3, travel: 0.2, other: 0.1 };
+  const TEAMS = ['Motor City', 'Jaddaf', 'Central Kitchen', 'Head Office'];
+  const DOCS = ['iban', 'passport', 'eid', 'mol', 'companyMol', 'mobile'];
+  const DOC_LABEL = { iban: 'Bank IBAN', passport: 'Passport', eid: 'Emirates ID', mol: 'MOL number', companyMol: 'Company MOL ID', mobile: 'Mobile' };
+  const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  const round2 = n => Math.round((+n || 0) * 100) / 100;
+  const norm = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const clean = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  const isDate = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const isMonth = v => typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
+  const daysInMonth = m => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).getUTCDate();
+  const monthEnd = m => `${m}-${String(daysInMonth(m)).padStart(2, '0')}`;
+  const dayDiff = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / DAY);
+  const addMonthsToDate = (d, n) => {
+    const t = new Date(d + 'T00:00:00Z');
+    const y = t.getUTCFullYear(), m = t.getUTCMonth() + n, day = t.getUTCDate();
+    const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    return new Date(Date.UTC(y, m, Math.min(day, last))).toISOString().slice(0, 10);
+  };
+
+  // A spreadsheet date: an Excel serial, a Date, or text (YYYY-MM-DD or D/M/YYYY).
+  function toDate(v) {
+    if (v == null || v === '') return null;
+    if (typeof v === 'number' && isFinite(v) && v > 20000 && v < 80000) return new Date(Date.UTC(1899, 11, 30) + Math.round(v) * DAY).toISOString().slice(0, 10);
+    // A Date read in any time zone: the nearest midnight is the day meant.
+    if (v instanceof Date && !isNaN(v)) return new Date(Math.round(v.getTime() / DAY) * DAY).toISOString().slice(0, 10);
+    const s = clean(v);
+    let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+    if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(s);
+    if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    return null;
+  }
+  const num = v => {
+    if (v == null || v === '') return null;
+    const n = typeof v === 'number' ? v : parseFloat(String(v).replace(/[^0-9.-]/g, ''));
+    return isFinite(n) ? round2(n) : null;
+  };
+  // An identity document: only whether it is on file and its last 4 characters.
+  function docFlag(v) {
+    const s = clean(v).replace(/^iban\s*:?\s*/i, '');
+    if (!s || /^(n\/?a|na|nil|none|-|0)$/i.test(s)) return { onFile: false, last4: '' };
+    const alnum = s.replace(/[^a-z0-9]/gi, '');
+    return { onFile: alnum.length >= 4, last4: alnum.slice(-4).toUpperCase() };
+  }
+
+  const FIELD = {
+    'first name': 'firstName', 'last name': 'lastName', 'employee id': 'id', 'emp id': 'id', 'designation': 'role', 'position': 'role',
+    'joining date': 'joiningDate', 'date of joining': 'joiningDate', 'nationality': 'nationality',
+    'basic salary': 'basic', 'basic': 'basic', 'housing allowance': 'housing', 'travel allowance': 'travel', 'transport allowance': 'travel',
+    'other allowances': 'other', 'other allowance': 'other', 'total': 'total', 'total salary': 'total', 'visa status': 'visaStatus',
+    'company mol id': 'companyMol', 'mol number': 'mol', 'mol no': 'mol', 'bank account no': 'iban', 'iban': 'iban',
+    'passport no': 'passport', 'passport number': 'passport', 'eid no': 'eid', 'emirates id': 'eid', 'mobile no': 'mobile', 'mobile': 'mobile'
+  };
+  // "Salary FTM Nov-2026" -> '2026-11'
+  function payMonth(h) {
+    const m = /salary\s*(?:ftm)?\s*([a-z]{3})[a-z]*[\s-]*(\d{4})/i.exec(clean(h));
+    if (!m) return null;
+    const i = MONTHS.indexOf(m[1].toLowerCase());
+    return i < 0 ? null : `${m[2]}-${String(i + 1).padStart(2, '0')}`;
+  }
+
+  // The staff sheet: the one whose header row names Employee ID and First Name.
+  function findHeader(rows) {
+    for (let i = 0; i < Math.min(rows.length, 15); i++) {
+      const h = (rows[i] || []).map(norm);
+      if (h.includes('employee id') && (h.includes('first name') || h.includes('name'))) return i;
+    }
+    return -1;
+  }
+
+  // Team sheet: columns headed DMC / Al Jaddaf Team / CK Team, each followed
+  // by a Stations column. Station "CK" is the central kitchen, "HO" head office.
+  const TEAM_HEAD = [[/^dmc$|motor ?city/, 'Motor City'], [/jaddaf/, 'Jaddaf'], [/^ck( team)?$|central kitchen/, 'Central Kitchen'], [/^ho$|head office/, 'Head Office']];
+  function readTeams(rows) {
+    const out = [];
+    let hr = -1, cols = [];
+    for (let i = 0; i < Math.min(rows.length, 10) && hr < 0; i++) {
+      const found = [];
+      (rows[i] || []).forEach((c, j) => { const n = norm(c); const t = TEAM_HEAD.find(([re]) => re.test(n)); if (t) found.push({ col: j, team: t[1] }); });
+      if (found.length >= 2) { hr = i; cols = found; }
+    }
+    if (hr < 0) return out;
+    const header = rows[hr] || [];
+    for (let i = hr + 1; i < rows.length; i++) {
+      const r = rows[i] || [];
+      cols.forEach((c, k) => {
+        const name = clean(r[c.col]);
+        if (!name || /^\d+$/.test(name)) return;
+        const hasStation = norm(header[c.col + 1]) === 'stations' || norm(header[c.col + 1]) === 'station';
+        const station = hasStation ? clean(r[c.col + 1]) : '';
+        // Free text after the last team's columns (e.g. "Ask Amar", "confirm ... visa").
+        const after = k === cols.length - 1 ? r.slice(c.col + 1).map(clean).filter(Boolean).join('; ') : '';
+        const team = /^ck$/i.test(station) ? 'Central Kitchen' : /^ho$/i.test(station) ? 'Head Office' : c.team;
+        out.push({ name, team, station: /^(ck|ho)$/i.test(station) ? '' : station, note: after.slice(0, 200) });
+      });
+    }
+    return out;
+  }
+
+  // sheets: [{ name, rows: [[cell, ...], ...] }] (SheetJS header:1 rows).
+  // Returns { staff, months, unmatched, sheetTotals, warnings } with no
+  // identity numbers in it.
+  function parseWorkbook(sheets, { fileName = '' } = {}) {
+    const warnings = [];
+    let staffSheet = null, h = -1;
+    for (const s of sheets || []) { const i = findHeader(s.rows || []); if (i >= 0) { staffSheet = s; h = i; break; } }
+    if (!staffSheet) return { error: 'No staff sheet found: a sheet needs a header row with "Employee ID" and "First Name".' };
+    const header = staffSheet.rows[h] || [];
+    const map = header.map(c => FIELD[norm(c)] || (payMonth(c) ? 'pay:' + payMonth(c) : null));
+    const months = [...new Set(map.filter(k => k && k.startsWith('pay:')).map(k => k.slice(4)))].sort();
+    if (!map.includes('id') || !map.includes('total')) return { error: 'The staff sheet needs "Employee ID" and "Total" columns.' };
+    const staff = [];
+    let sheetTotals = null;
+    for (const r of staffSheet.rows.slice(h + 1)) {
+      const raw = {};
+      map.forEach((k, j) => { if (k && raw[k] === undefined) raw[k] = r[j]; });
+      const id = clean(raw.id), first = clean(raw.firstName), last = clean(raw.lastName);
+      if (!id && !first && !last) {
+        // The sheet's own total row (no name): keep its totals to cross-check.
+        if (num(raw.total)) {
+          sheetTotals = { package: num(raw.total), paid: {} };
+          months.forEach(m => { sheetTotals.paid[m] = num(raw['pay:' + m]); });
+        }
+        continue;
+      }
+      const p = {
+        id: id.slice(0, 20), firstName: first.slice(0, 60), lastName: last.slice(0, 80), role: clean(raw.role).slice(0, 60),
+        joiningDate: toDate(raw.joiningDate), nationality: clean(raw.nationality).slice(0, 40), visaStatus: clean(raw.visaStatus).slice(0, 40),
+        basic: num(raw.basic) || 0, housing: num(raw.housing) || 0, travel: num(raw.travel) || 0, other: num(raw.other) || 0, total: num(raw.total) || 0,
+        paid: {}, docs: {}, team: '', station: ''
+      };
+      months.forEach(m => { const v = num(raw['pay:' + m]); p.paid[m] = v; });
+      DOCS.forEach(d => { p.docs[d] = docFlag(raw[d]); });
+      if (!p.joiningDate) warnings.push(`${p.id || first}: joining date not readable`);
+      staff.push(p);
+    }
+    // Teams: match each listed first name to one employee (exact first name,
+    // else a unique name that starts with it, e.g. "Gopi" -> Gopinathan).
+    const unmatched = [];
+    for (const s of sheets || []) {
+      if (s === staffSheet) continue;
+      for (const t of readTeams(s.rows || [])) {
+        const n = norm(t.name);
+        let hits = staff.filter(p => norm(p.firstName) === n);
+        if (!hits.length && n.length >= 3) hits = staff.filter(p => norm(p.firstName).startsWith(n));
+        if (hits.length === 1) {
+          const p = hits[0];
+          // The first listing sets the team; a later one only fills a missing station.
+          if (!p.team) { p.team = t.team; p.station = t.station; } else if (!p.station && t.station) p.station = t.station;
+        } else if (!unmatched.some(u => norm(u.name) === n)) unmatched.push({ name: t.name.slice(0, 40), team: t.team, station: t.station, note: t.note, reason: hits.length ? 'More than one employee has this first name' : 'Not on the salary sheet' });
+      }
+    }
+    return { staff, months, unmatched, sheetTotals, warnings, fileName: clean(fileName).slice(0, 120) };
+  }
+
+  // ---------- figures ----------
+  const fullName = p => clean(`${p.firstName} ${p.lastName}`);
+  const activeIn = (p, m) => !!p.joiningDate && p.joiningDate <= monthEnd(m);
+  function monthlyTotals(roster) {
+    const out = {};
+    (roster.months || []).forEach(m => { out[m] = round2((roster.staff || []).reduce((s, p) => s + (+p.paid[m] || 0), 0)); });
+    return out;
+  }
+  // What a month's pay should be: full package, nothing before joining, or
+  // pro-rata in the joining month (both day counts the sheet uses).
+  function expectedPay(p, m) {
+    if (!p.joiningDate || p.joiningDate > monthEnd(m)) return { kind: 'before', amounts: [0] };
+    if (p.joiningDate < m + '-01') return { kind: 'full', amounts: [p.total] };
+    const day = +p.joiningDate.slice(8, 10);
+    const cal = daysInMonth(m) - day + 1, thirty = Math.max(0, 30 - day + 1);
+    return { kind: 'joiner', days: [cal, thirty], amounts: [...new Set([round2(p.total * Math.min(cal, 30) / 30), round2(p.total * thirty / 30)])] };
+  }
+  const serviceDays = (p, asOf) => (p.joiningDate && p.joiningDate <= asOf ? dayDiff(p.joiningDate, asOf) + 1 : 0);
+  // Estimates as of a day (see the header for the rules).
+  const gratuity = (p, asOf) => round2(p.basic / 30 * 21 * serviceDays(p, asOf) / 365);
+  const leaveDays = (p, asOf) => Math.round(30 * serviceDays(p, asOf) / 365 * 10) / 10;
+  const leaveValue = (p, asOf) => round2((p.basic + p.housing) / 30 * leaveDays(p, asOf));
+  const probationEnd = p => (p.joiningDate ? addMonthsToDate(p.joiningDate, 6) : null);
+
+  // Every check, each { severity: 'error'|'warn'|'info', area, who, id, issue, action }.
+  function checks(roster, { asOf } = {}) {
+    const out = [];
+    const add = (severity, area, p, issue, action) => out.push({ severity, area, who: p ? fullName(p) : '', id: p ? p.id : '', issue, action });
+    const months = roster.months || [];
+    for (const p of roster.staff || []) {
+      // Pay against the package and the joining date.
+      for (const m of months) {
+        const paid = p.paid[m];
+        const e = expectedPay(p, m);
+        const label = monthLabel(m);
+        if (e.kind === 'before') { if (paid > 0) add('error', 'Pay', p, `Paid ${fmt(paid)} for ${label}, before joining on ${p.joiningDate}.`, 'Check the month: it may belong to another employee or month.'); continue; }
+        if (paid == null) { add('error', 'Pay', p, `No pay recorded for ${label} (joined ${p.joiningDate}; expected ${fmt(e.amounts[0])}).`, 'Confirm whether it was paid; fill the sheet.'); continue; }
+        if (!e.amounts.some(a => Math.abs(a - paid) <= 1)) {
+          const diff = round2(paid - e.amounts[0]);
+          add(diff > 0 ? 'warn' : 'error', 'Pay', p, `${label}: paid ${fmt(paid)}, expected ${e.amounts.map(fmt).join(' or ')}${e.kind === 'joiner' ? ' (joining month, pro-rata)' : ''}: ${diff > 0 ? '+' : ''}${fmt(diff)}.`, diff > 0 ? 'Record the reason (overtime, arrears, bonus) or correct it.' : 'Check for unpaid days or deductions and record the reason.');
+        }
+      }
+      // Package adds up and follows the standard split.
+      const parts = round2(p.basic + p.housing + p.travel + p.other);
+      if (Math.abs(parts - p.total) > 1) add('error', 'Salary', p, `Components add up to ${fmt(parts)}, but the total is ${fmt(p.total)}.`, 'Correct the breakdown in the contract record.');
+      else if (p.total && Object.keys(SPLIT).some(k => Math.abs(p[k] - p.total * SPLIT[k]) > 1)) add('info', 'Salary', p, `Non-standard split: basic ${pct(p.basic / p.total)}, housing ${pct(p.housing / p.total)}, travel ${pct(p.travel / p.total)}, other ${pct(p.other / p.total)} (standard 40/30/20/10).`, 'Fine if the contract says so; basic drives gratuity and leave pay.');
+      // Documents.
+      if (!p.docs.iban.onFile) add('error', 'WPS', p, 'No bank IBAN on file.', 'Collect the IBAN: salary cannot go through WPS without it.');
+      if (!p.docs.eid.onFile) add('warn', 'Documents', p, 'No Emirates ID number.', 'Follow up the Emirates ID application.');
+      if (!p.docs.mol.onFile) add('warn', 'Documents', p, 'No MOL (work permit) number.', 'Complete the MOHRE work permit.');
+      if (!p.docs.passport.onFile) add('warn', 'Documents', p, 'No passport number.', 'Collect a passport copy.');
+      if (p.visaStatus && !/^done$/i.test(p.visaStatus)) add('warn', 'Visa', p, `Visa status: ${p.visaStatus}.`, 'Track to completion; working without a visa risks MOHRE fines.');
+      if (!p.team) add('info', 'Teams', p, 'Not on the team / station sheet.', 'Assign a branch and station.');
+    }
+    for (const u of roster.unmatched || []) add('warn', 'Teams', null, `${u.name} (${u.team}${u.station ? ', ' + u.station : ''}) is on the team sheet but ${u.reason === 'Not on the salary sheet' ? 'not on the salary sheet' : 'matches more than one employee'}${u.note ? ` — note: ${u.note}` : ''}.`, 'Add to payroll with a visa, or remove from the rota.');
+    if (roster.sheetTotals) {
+      const t = monthlyTotals(roster);
+      const pk = round2((roster.staff || []).reduce((s, p) => s + p.total, 0));
+      if (roster.sheetTotals.package != null && Math.abs(roster.sheetTotals.package - pk) > 1) add('error', 'Sheet', null, `The sheet's total package is ${fmt(roster.sheetTotals.package)}, but its rows add up to ${fmt(pk)}.`, 'Fix the total row formula.');
+      months.forEach(m => { const s = roster.sheetTotals.paid[m]; if (s != null && Math.abs(s - t[m]) > 1) add('error', 'Sheet', null, `The sheet's ${monthLabel(m)} total is ${fmt(s)}, but its rows add up to ${fmt(t[m])}.`, 'Fix the total row formula.'); });
+    }
+    if (asOf) for (const p of roster.staff || []) {
+      const pe = probationEnd(p);
+      if (pe && pe >= asOf && dayDiff(asOf, pe) <= 30) add('info', 'Probation', p, `Probation ends ${pe}.`, 'Review and confirm, extend or end before that day.');
+    }
+    const rank = { error: 0, warn: 1, info: 2 };
+    return out.sort((a, b) => rank[a.severity] - rank[b.severity] || a.area.localeCompare(b.area) || a.who.localeCompare(b.who));
+  }
+
+  // Headline figures for a month, as of asOf (default: the month's end).
+  function summary(roster, month, { asOf, team } = {}) {
+    const end = monthEnd(month);
+    const at = asOf && asOf < end ? asOf : end;
+    const staff = (roster.staff || []).filter(p => !team || team === 'All' || p.team === team || (Array.isArray(team) && team.includes(p.team)));
+    const active = staff.filter(p => activeIn(p, month));
+    const joiners = active.filter(p => p.joiningDate >= month + '-01');
+    const pk = round2(active.reduce((s, p) => s + p.total, 0));
+    const paid = round2(staff.reduce((s, p) => s + (+(p.paid[month]) || 0), 0));
+    const tenure = active.length ? active.reduce((s, p) => s + serviceDays(p, at), 0) / active.length / 30.4375 : 0;
+    const count = f => active.filter(f).length;
+    return {
+      month, asOf: at, headcount: active.length, joiners: joiners.length, joinerNames: joiners.map(fullName),
+      package: pk, paid, hasPay: (roster.months || []).includes(month), avgPackage: active.length ? round2(pk / active.length) : 0,
+      basicShare: pk ? active.reduce((s, p) => s + p.basic, 0) / pk : null, avgTenureMonths: Math.round(tenure * 10) / 10,
+      gratuity: round2(active.reduce((s, p) => s + gratuity(p, at), 0)), leaveValue: round2(active.reduce((s, p) => s + leaveValue(p, at), 0)),
+      noIban: count(p => !p.docs.iban.onFile), noEid: count(p => !p.docs.eid.onFile), noMol: count(p => !p.docs.mol.onFile),
+      visaPending: count(p => p.visaStatus && !/^done$/i.test(p.visaStatus)),
+      probationSoon: count(p => { const pe = probationEnd(p); return pe && pe >= at && dayDiff(at, pe) <= 30; }),
+      inProbation: count(p => { const pe = probationEnd(p); return pe && pe > at; })
+    };
+  }
+
+  // ---------- storage checks (server) ----------
+  const STAFF_KEYS = ['id', 'firstName', 'lastName', 'role', 'joiningDate', 'nationality', 'visaStatus', 'basic', 'housing', 'travel', 'other', 'total', 'paid', 'docs', 'team', 'station'];
+  // Numbers that must never be stored: IBANs, Emirates IDs, passport-like
+  // codes and long digit runs (account, MOL, phone numbers).
+  const LEAK = [/\bAE\d{2}\s?\d{3}/i, /784[-\s]?\d{4}[-\s]?\d{7}/, /\d{9,}/, /\b[A-Z]{1,2}\d{6,8}[A-Z]?\b/];
+  function leaks(s) { return LEAK.some(re => re.test(String(s))); }
+  function cleanRoster(doc) {
+    const months = ((doc && doc.months) || []).filter(isMonth).sort().slice(-36);
+    const str = (v, n) => clean(v).slice(0, n);
+    const staff = ((doc && doc.staff) || []).slice(0, MAX_STAFF).map(p => {
+      const o = {};
+      o.id = str(p.id, 20); o.firstName = str(p.firstName, 60); o.lastName = str(p.lastName, 80); o.role = str(p.role, 60);
+      o.joiningDate = isDate(p.joiningDate) ? p.joiningDate : null; o.nationality = str(p.nationality, 40); o.visaStatus = str(p.visaStatus, 40);
+      ['basic', 'housing', 'travel', 'other', 'total'].forEach(k => { o[k] = num(p[k]) || 0; });
+      o.paid = {}; months.forEach(m => { const v = p.paid ? num(p.paid[m]) : null; o.paid[m] = v; });
+      o.docs = {}; DOCS.forEach(d => { const f = (p.docs && p.docs[d]) || {}; o.docs[d] = { onFile: !!f.onFile, last4: String(f.last4 || '').replace(/[^A-Z0-9]/gi, '').slice(-4).toUpperCase() }; });
+      o.team = TEAMS.includes(p.team) ? p.team : ''; o.station = str(p.station, 40);
+      return o;
+    });
+    const unmatched = ((doc && doc.unmatched) || []).slice(0, 100).map(u => ({ name: str(u.name, 40), team: TEAMS.includes(u.team) ? u.team : '', station: str(u.station, 40), note: str(u.note, 200), reason: str(u.reason, 60) }));
+    const st = doc && doc.sheetTotals;
+    const sheetTotals = st ? { package: num(st.package), paid: Object.fromEntries(months.map(m => [m, st.paid ? num(st.paid[m]) : null])) } : null;
+    return { version: 1, fileName: str(doc && doc.fileName, 120), months, staff, unmatched, sheetTotals };
+  }
+  // null when fine, else the reason it is refused.
+  function validateRoster(doc) {
+    if (!doc || typeof doc !== 'object' || !Array.isArray(doc.staff)) return 'Expected { staff: [...] }';
+    if (!doc.staff.length) return 'No staff in the upload';
+    if (doc.staff.length > MAX_STAFF) return `At most ${MAX_STAFF} staff`;
+    for (const p of doc.staff) {
+      if (!p || typeof p !== 'object') return 'Every staff entry must be an object';
+      const extra = Object.keys(p).filter(k => !STAFF_KEYS.includes(k));
+      if (extra.length) return `Field${extra.length > 1 ? 's' : ''} not allowed: ${extra.join(', ')} (identity numbers are never stored)`;
+      for (const k of ['id', 'firstName', 'lastName', 'role', 'nationality', 'visaStatus', 'station']) if (p[k] != null && leaks(p[k]) && k !== 'id') return `${k} of ${p.id || '?'} looks like an identity or account number`;
+      if (p.docs) for (const d of Object.keys(p.docs)) { if (!DOCS.includes(d)) return `Unknown document ${d}`; const f = p.docs[d] || {}; if (String(f.last4 || '').length > 4) return 'Only the last 4 characters of a document may be stored'; }
+    }
+    for (const u of doc.unmatched || []) if (leaks(u.name) || leaks(u.note)) return 'A team-sheet note looks like an identity or account number';
+    return null;
+  }
+
+  // ---------- small helpers ----------
+  function fmt(n) { return n == null ? '–' : Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function pct(x) { return x == null || !isFinite(x) ? '–' : (x * 100).toFixed(1) + '%'; }
+  function monthLabel(m) { return MONTHS[+m.slice(5, 7) - 1].replace(/^./, c => c.toUpperCase()) + ' ' + m.slice(0, 4); }
+
+  return {
+    DOC_KEY, PAYROLL_KEY, SPLIT, TEAMS, DOCS, DOC_LABEL, MAX_STAFF,
+    parseWorkbook, docFlag, toDate, payMonth, monthlyTotals, expectedPay, checks, summary,
+    serviceDays, gratuity, leaveDays, leaveValue, probationEnd, fullName, activeIn, monthEnd, monthLabel,
+    cleanRoster, validateRoster, leaks, isMonth
+  };
+});

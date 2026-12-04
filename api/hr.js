@@ -1,0 +1,71 @@
+const crypto = require('crypto');
+const FHHR = require('../public/hr.js');
+
+// HR page data (public/hr.js). Every request needs the HR PIN in the
+// X-HR-Pin header, checked against env HR_PIN (at least 6 characters):
+//   GET                -> { roster }   the stored staff roster (no identity numbers)
+//   POST { roster }    -> { ok }       replaces it; monthly pay totals (no names)
+//                                      go to hr_payroll.json, which the finance
+//                                      pages use as actual payroll
+// The browser parses the salary sheet and sends only the cleaned roster;
+// cleanRoster/validateRoster here drop or refuse anything else. Wrong PINs
+// are throttled per address. server.js reuses handle() with its data/ files.
+const MAX_FAILS = 5, LOCK_MS = 15 * 60 * 1000;
+const fails = new Map(); // ip -> { n, until }
+
+function pinOk(given, want) {
+  const a = crypto.createHash('sha256').update(String(given || '')).digest();
+  const b = crypto.createHash('sha256').update(String(want)).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+async function handle({ method, headers = {}, body, ip = '' }, io, env = process.env) {
+  const want = env.HR_PIN;
+  if (!want || String(want).length < 6) return { status: 503, json: { ok: false, error: 'The HR PIN is not set on the server (env HR_PIN, at least 6 characters).' } };
+  const f = fails.get(ip);
+  if (f && f.until > Date.now()) return { status: 429, json: { ok: false, error: 'Too many wrong PINs. Try again in 15 minutes.' } };
+  if (!pinOk(headers['x-hr-pin'], want)) {
+    const now = Date.now();
+    const r = f && now - f.first < LOCK_MS ? f : { n: 0, first: now, until: 0 };
+    r.n++;
+    if (r.n >= MAX_FAILS) r.until = now + LOCK_MS;
+    fails.set(ip, r);
+    return { status: 401, json: { ok: false, error: 'Wrong HR PIN' } };
+  }
+  fails.delete(ip);
+  if (method === 'GET') return { status: 200, json: { ok: true, roster: await io.readDoc(FHHR.DOC_KEY) } };
+  if (method !== 'POST') return { status: 405, allow: 'GET, POST', json: { ok: false, error: 'Method not allowed' } };
+  const err = FHHR.validateRoster(body && body.roster);
+  if (err) return { status: 400, json: { ok: false, error: err } };
+  const roster = Object.assign(FHHR.cleanRoster(body.roster), { uploadedAt: Date.now() });
+  await io.writeDoc(FHHR.DOC_KEY, roster);
+  await io.writeDoc(FHHR.PAYROLL_KEY, { months: FHHR.monthlyTotals(roster), updatedAt: roster.uploadedAt, fileName: roster.fileName });
+  return { status: 200, json: { ok: true, staff: roster.staff.length, months: roster.months, uploadedAt: roster.uploadedAt } };
+}
+
+async function readJsonBody(req) {
+  if (req.body && typeof req.body === 'object') return req.body;
+  if (typeof req.body === 'string') return JSON.parse(req.body);
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+}
+
+module.exports = async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const store = require('./_lib/store');
+  const io = { readDoc: k => store.readDoc(k, null), writeDoc: (k, d) => store.writeDoc(k, d) };
+  try {
+    let body = null;
+    if (req.method === 'POST') {
+      try { body = await readJsonBody(req); } catch (_) { res.status(400).json({ ok: false, error: 'Body is not valid JSON' }); return; }
+    }
+    const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || (req.socket && req.socket.remoteAddress) || '';
+    const out = await handle({ method: req.method, headers: req.headers, body, ip }, io);
+    if (out.allow) res.setHeader('Allow', out.allow);
+    res.status(out.status).json(out.json);
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+};
+module.exports.handle = handle;

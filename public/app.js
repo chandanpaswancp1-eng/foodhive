@@ -424,6 +424,7 @@ const FILTERS = {
   targets: [['channel', 'Channel'], ['location', 'Branch']],
   exec: [['location', 'Branch']],
   weekly: [['location', 'Branch']],
+  hr: [['location', 'Branch']],
   accounting: [['dates', 'Received At']],
   acctsales: [['dates', 'Received At'], ['location', 'Branch']],
   procsales: [['dates', 'Received At'], ['location', 'Branch']]
@@ -971,6 +972,7 @@ const ACCOUNTING_GROUPS = [
 // first; in a cluster, the rate comparable across periods before the counts;
 // supporting detail and "top X" tiles last.
 const KPI_CLUSTERS = {
+  hr: [['People', ['Headcount', 'New Joiners', 'Avg Tenure']], ['Payroll', ['Payroll % of Net Sales', 'Paid in Month', 'Monthly Package', 'Avg Package']], ['Compliance', ['Missing IBAN (WPS)', 'Visa Pending', 'Missing Emirates ID', 'Missing MOL']], ['Liabilities (estimates)', ['Gratuity Accrued', 'Leave Accrued', 'In Probation']]],
   sales: [['Revenue', ['Gross Sales', 'Net Sales', 'AOV']], ['Volume', ['Total Orders', 'Avg Orders / Day']], ['Outlook', ['Projected Month-End', 'Month-End Total', 'Top Performing Brand']], ['Discounts', ['Discount %', 'Total Discount']]],
   cancel: [['Cancellations', ['Cancel Rate %', 'Total Cancelled Orders', 'Cancelled Orders Amount', 'Cancelled AOV']], ['Money returned', ['Refund Amount', 'Reverted by Aggregator']]],
   prep: [['End to end (min)', ['Receiving → Dispatched', 'Received → Delivered']], ['Kitchen stages (min)', ['Acc → Started', 'Started → Prepared', 'Prepared → STD', 'STD → Dispatched']], ['Outlets', ['Best vs Worst Brand Location']]],
@@ -6788,7 +6790,7 @@ function feDrillPrices(f) {
 function feDrillPayroll(f) {
   const rows = f.payroll.slice().sort((a, b) => a.month.localeCompare(b.month) || a.location.localeCompare(b.location));
   feModal('Payroll', 'Monthly payroll × days of the month in the range (up to today) ÷ days in the month × the kitchen\'s share of that month\'s Net Sales. A month with Salaries & Staff entries uses those instead. Change it under ⚙ Targets & payroll.', feTable([
-    { label: 'Month', val: r => r.month }, { label: 'Branch', val: r => r.location }, { label: 'Monthly payroll', num: true, val: r => (r.t ? '' : feAmt(r.monthly)) },
+    { label: 'Month', val: r => r.month }, { label: 'Branch', val: r => r.location }, { label: 'Monthly payroll', num: true, val: r => (r.t ? '' : feAmt(r.monthly)) }, { label: 'From', val: r => (r.t ? '' : FE.settings.payrollActual && FE.settings.payrollActual[r.month] != null ? 'HR salary sheet (paid)' : 'Targets & payroll') },
     { label: 'Days', num: true, val: r => (r.t ? '' : `${r.days} / ${r.dim}`) }, { label: 'Sales share', num: true, val: r => (r.t ? '' : pc(r.share, 1)) }, { label: 'Cost', num: true, html: r => `<b>${feAmt(r.amount)}</b>` }
   ], rows, { total: { t: 1, month: 'Total', location: '', amount: sum(rows, r => r.amount) } }));
 }
@@ -6841,7 +6843,7 @@ function renderAcctSales() {
     ['Days Reconciled', f.branchDays ? `${r.daysReconciled} / ${f.branchDays}` : '–', false, () => feDrillUnreconciled(f), false, `Branch-days with at least one declared line (typed, or daily sales booked in Zoho${FHEntries.zohoReconLastDay(FE.zoho.payouts) ? ` up to ${shortDay(FHEntries.zohoReconLastDay(FE.zoho.payouts))}` : ''}), out of branch-days that traded in the range. Click for the days still missing.`, 'drill'],
     ['Expense % of Net Sales', !f.byTender && f.net && f.expTotal ? pc(f.expTotal / f.net, 1) : '–', false, () => feDrillProfit(fAll), false, f.byTender ? noTender : f.net ? `Expenses${f.sel.category ? ' (' + f.sel.category + ' only)' : ''} (entered, ex-VAT, plus monthly payroll) ÷ Net Sales from orders. Click for the breakdown.` : 'No sales in the range.', 'drill'],
     ['Total Expenses', f.byTender ? '–' : money(f.expTotal), false, () => feTab('acct', 'expenses', true), false, f.byTender ? noTender : `Expenses for the range, ex-VAT: ${money(f.enteredExp)} entered${S.f.location === 'All' ? ' (including Group / head-office rows)' : ''} + ${money(f.payrollTotal)} monthly payroll.`, 'nav'],
-    ['Payroll', !f.byTender && f.payrollTotal ? money(f.payrollTotal) : '–', false, () => feDrillPayroll(f), false, f.payrollTotal ? `Monthly payroll from Targets & payroll (AED ${feAmt(FHEntries.payrollFor(FE.settings, f.to.slice(0, 7)))} a month now), for the days of the range up to today, split by each kitchen's share of that month's Net Sales. A month with Salaries & Staff entries uses those instead. Click for each month.` : 'No payroll for this range: none set for these months, or Salaries & Staff entries are used instead.', 'drill'],
+    ['Payroll', !f.byTender && f.payrollTotal ? money(f.payrollTotal) : '–', false, () => feDrillPayroll(f), false, f.payrollTotal ? `Monthly payroll: actual pay from the HR salary sheet for the months it covers${FE.settings.payrollActual ? ' (' + Object.keys(FE.settings.payrollActual).sort().map(FHHR.monthLabel).join(', ') + ')' : ''}, otherwise from Targets & payroll; AED ${feAmt(FHEntries.payrollFor(FE.settings, f.to.slice(0, 7)))} for ${FHHR.monthLabel(f.to.slice(0, 7))}. Counted for the days of the range up to today, split by each kitchen's share of that month's Net Sales. A month with Salaries & Staff entries uses those instead. Click for each month.` : 'No payroll for this range: none set for these months, or Salaries & Staff entries are used instead.', 'drill'],
     ['Top Expense Category', !f.byTender && topCat ? `${esc(topCat[0])} · ${money(topCat[1])}` : '–', true, topCat ? () => feSelect('acctsales', 'category', topCat[0]) : null, !!(topCat && sel.category === topCat[0]), topCat ? `Click to show only ${topCat[0]} in the expense table (click again to clear).` : ''],
     ['Aggregator Outstanding', f.recv.expected ? money(f.recv.outstanding) : '–', false, () => feDrillReceivables(f, false), false, 'Expected aggregator payouts for sales in the range (customer-paid − commission − 5% VAT on commission) minus payouts entered for periods ending in the range. An estimate: statements also carry refunds and adjustments. Click for the sales no payout covers.', 'drill'],
     ['Collection %', f.recv.collection == null ? '–' : pc(f.recv.collection, 1), false, feScroll('fe-recv'), false, 'Payouts received ÷ expected payouts for the range.', 'nav'],
@@ -7336,7 +7338,7 @@ function feOpenSettings() {
         const r = await fetch('/api/entries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: st }) });
         const j = await r.json().catch(() => ({}));
         if (!r.ok || !j.ok) throw new Error(j.error || 'HTTP ' + r.status);
-        FE.settings = j.settings;
+        FE.settings = Object.assign({}, j.settings, FE.settings.payrollActual ? { payrollActual: FE.settings.payrollActual, payrollActualAt: FE.settings.payrollActualAt } : {});
         render();
         $('#kpiModal').hidden = true;
       } catch (er) {
@@ -7488,7 +7490,208 @@ function feEbitdaLabor() {
   return { value: payroll + salaries, payroll, salaries };
 }
 
-const RENDER = { sources: renderSources, sales: renderSales, cancel: renderCancel, prep: renderPrep, ratings: renderRatings, items: renderItemsPage, delayed: renderDelayed, commission: renderCommission, ebitda: renderEbitda, targets: renderTargets, comparison: renderComparison, accounting: renderAccounting, acctsales: renderAcctSales, procsales: renderProcSales, export: renderExport, exec: renderExec, weekly: renderWeekly };
+// ---------- HR (#hr): staff, pay and compliance from the salary sheet ----------
+// Rules in public/hr.js (FHHR). The data is read and written only with the
+// HR PIN (api/hr.js); the PIN is kept for this browser session only. The
+// salary sheet is parsed here, in the browser, and only the cleaned roster
+// is sent: bank, passport, Emirates ID, MOL and mobile numbers never leave
+// the computer (each becomes "on file" + its last 4 characters).
+const HR = { roster: null, state: 'locked', error: '', month: null, loading: false };
+const hrPin = () => { try { return sessionStorage.getItem('fh_hr_pin') || ''; } catch (_) { return ''; } };
+const hrSetPin = p => { try { if (p) sessionStorage.setItem('fh_hr_pin', p); else sessionStorage.removeItem('fh_hr_pin'); } catch (_) {} };
+async function hrFetch(method, body) {
+  const r = await fetch('/api/hr', { method, cache: 'no-store', headers: Object.assign({ 'X-HR-Pin': hrPin() }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  return { status: r.status, j };
+}
+async function hrLoad() {
+  if (HR.loading) return;
+  HR.loading = true;
+  try {
+    const { status, j } = await hrFetch('GET');
+    if (status === 200) { HR.roster = j.roster || null; HR.state = 'open'; HR.error = ''; }
+    else { HR.state = status === 503 ? 'unset' : 'locked'; HR.error = j.error || 'HTTP ' + status; if (status === 401) hrSetPin(''); }
+  } catch (e) { HR.error = e.message; }
+  HR.loading = false;
+  if (S.page === 'hr') render();
+}
+const hrInTeam = p => eq(p.team, S.f.location);
+function hrScoped() {
+  const r = HR.roster;
+  if (!r) return null;
+  const all = (S.f.location || 'All') === 'All';
+  return Object.assign({}, r, { staff: r.staff.filter(hrInTeam), unmatched: (r.unmatched || []).filter(u => eq(u.team, S.f.location)), sheetTotals: all ? r.sheetTotals : null });
+}
+// Net Sales per month for the same branches (cancelled orders left out).
+// A month the order history only partly covers (it starts 17 Aug 2026) has
+// no figure: a full month's pay against half a month's sales read 559%.
+function hrNetByMonth() {
+  const out = {};
+  let first = '9999';
+  S.orders.forEach(o => { if (o.cancelled || !eq(o.location, S.f.location)) return; const d = dkey(o.receivedAt); if (d < first) first = d; const m = d.slice(0, 7); out[m] = (out[m] || 0) + (o.netSales || 0); });
+  if (first.slice(8) > '02' && out[first.slice(0, 7)] != null) delete out[first.slice(0, 7)];
+  return out;
+}
+const hrDoc = f => (f && f.onFile ? `<span class="fe-ok" title="On file">✓</span> <span class="muted small">••${esc(f.last4)}</span>` : '<span class="fe-bad">✗ missing</span>');
+const hrDate = d => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '–');
+
+function renderHr() {
+  const lock = $('#hr-lock'), body = $('#hr-body');
+  if (!lock || !body) return;
+  if (HR.state !== 'open') {
+    if (hrPin() && HR.state === 'locked' && !HR.loading && !HR.error) { hrLoad(); }
+    body.hidden = true; lock.hidden = false;
+    lock.innerHTML = HR.state === 'unset'
+      ? `<h3>HR</h3><p>The HR PIN is not set on the server yet. In Vercel → Project → Settings → Environment Variables, add <b>HR_PIN</b> (at least 6 characters) and redeploy.</p>`
+      : `<h3>HR · staff and payroll</h3><p class="muted small">Staff names and salaries. Enter the HR PIN to open; it is kept only until this browser tab closes.</p>
+        <form id="hrPinForm" class="hr-pin"><input type="password" id="hrPinIn" inputmode="numeric" autocomplete="off" placeholder="HR PIN" aria-label="HR PIN" required minlength="6"><button type="submit" class="btn-yellow">Open</button></form>
+        ${HR.error ? `<p class="fe-bad small">${esc(HR.error)}</p>` : ''}`;
+    const f = $('#hrPinForm');
+    if (f) f.onsubmit = e => { e.preventDefault(); hrSetPin($('#hrPinIn').value.trim()); HR.error = ''; lock.querySelector('button').disabled = true; hrLoad(); };
+    return;
+  }
+  lock.hidden = true; body.hidden = false;
+  const r = hrScoped();
+  const bar = $('#hr-bar');
+  if (!r || !r.staff) {
+    bar.innerHTML = hrBarHtml(null);
+    hrWireBar();
+    $('#kpi-hr').innerHTML = '';
+    ['hr-checks', 'hr-roster', 'hr-pay'].forEach(id => { const t = $('#' + id); if (t) t.innerHTML = `<tbody><tr><td class="fe-empty">No salary sheet uploaded yet. Use “Upload salary sheet” above.</td></tr></tbody>`; });
+    ['c-hr-pay', 'c-hr-role', 'c-hr-team'].forEach(id => mk(id, { __empty: true, __emptyText: 'Upload the salary sheet to see this.' }));
+    return;
+  }
+  const months = r.months || [];
+  if (!HR.month || !months.includes(HR.month)) HR.month = months[months.length - 1];
+  const m = HR.month;
+  bar.innerHTML = hrBarHtml(r);
+  hrWireBar();
+  const today = dkey(Date.now());
+  const s = FHHR.summary(r, m, { asOf: today });
+  const net = hrNetByMonth();
+  const totals = FHHR.monthlyTotals(r);
+  const payPct = net[m] ? totals[m] / net[m] : null;
+  const asOfTxt = hrDate(s.asOf);
+  kpis('kpi-hr', [
+    ['Headcount', cnt(s.headcount), false, null, false, `Staff who had joined by the end of ${FHHR.monthLabel(m)}${(S.f.location || 'All') !== 'All' ? ' in the selected branch' : ''}.`],
+    ['New Joiners', cnt(s.joiners), false, null, false, s.joinerNames.length ? 'Joined this month: ' + s.joinerNames.join(', ') : 'Nobody joined this month.'],
+    ['Avg Tenure', s.avgTenureMonths.toFixed(1) + ' mo', false, null, false, `Average service as of ${asOfTxt}.`],
+    ['Paid in Month', money(s.paid), false, null, false, `Salaries paid for ${FHHR.monthLabel(m)} as recorded on the sheet (joiners pro-rata). The finance pages use this as payroll for the month.`],
+    ['Monthly Package', money(s.package), false, null, false, 'Sum of full monthly packages (basic + housing + travel + other) of staff on board.'],
+    ['Payroll % of Net Sales', payPct != null ? pc(payPct, 1) : '–', false, null, false, payPct != null ? `${money(totals[m])} paid ÷ ${money(net[m])} Net Sales in ${FHHR.monthLabel(m)}${(S.f.location || 'All') !== 'All' ? ' (branch staff and branch sales only; central kitchen and head office are left out)' : ''}.` : 'No full month of sales for this month (order history starts 17 Aug 2026).'],
+    ['Avg Package', money(s.avgPackage), false, null, false, `Basic is ${s.basicShare != null ? pc(s.basicShare, 1) : '–'} of packages; basic drives gratuity and leave pay.`],
+    ['Missing IBAN (WPS)', cnt(s.noIban), false, s.noIban ? hrScrollChecks : null, false, 'Staff with no bank IBAN on the sheet: their salary cannot be paid through WPS.', s.noIban ? 'drill' : undefined],
+    ['Visa Pending', cnt(s.visaPending), false, s.visaPending ? hrScrollChecks : null, false, 'Visa status other than "Done".', s.visaPending ? 'drill' : undefined],
+    ['Missing Emirates ID', cnt(s.noEid), false, null, false, 'No Emirates ID number on the sheet.'],
+    ['Missing MOL', cnt(s.noMol), false, null, false, 'No MOL (work permit) number on the sheet.'],
+    ['Gratuity Accrued', money(s.gratuity), false, null, false, `Estimate as of ${asOfTxt}: basic ÷ 30 × 21 days × years of service, for each person (UAE rule for the first 5 years). Payable after one year of service; shown as the provision building up.`],
+    ['Leave Accrued', money(s.leaveValue), false, null, false, `Estimate as of ${asOfTxt}: 30 days a year of service, paid on basic + housing ÷ 30, assuming no leave taken yet.`],
+    ['In Probation', cnt(s.inProbation), false, null, false, `Staff within 6 months of joining as of ${asOfTxt}; ${s.probationSoon} end${s.probationSoon === 1 ? 's' : ''} within 30 days.`]
+  ]);
+
+  // Paid vs package by month, with payroll % of Net Sales.
+  const pkgBy = months.map(mm => r.staff.filter(p => FHHR.activeIn(p, mm)).reduce((a, p) => a + p.total, 0));
+  mk('c-hr-pay', {
+    type: 'bar',
+    data: { labels: months.map(FHHR.monthLabel), datasets: [
+      { type: 'bar', label: 'Paid', data: months.map(mm => totals[mm]), backgroundColor: months.map(mm => (mm === m ? K : Y)), order: 2, datalabels: lbl(money, { align: 'end', anchor: 'end' }) },
+      { type: 'line', label: 'Full package', data: pkgBy, borderColor: GREY, backgroundColor: GREY, borderDash: [5, 4], pointRadius: 3, order: 1, datalabels: { display: false } },
+      { type: 'line', label: 'Payroll % of Net Sales', data: months.map(mm => (net[mm] ? totals[mm] / net[mm] * 100 : null)), borderColor: BLUE, backgroundColor: BLUE, pointRadius: 3, yAxisID: 'y1', order: 0, datalabels: { display: true, color: BLUE, align: 'top', font: { size: 10, weight: 700 }, formatter: v => (v == null ? '' : v.toFixed(1) + '%') } }
+    ] },
+    options: baseOpts({
+      plugins: { legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 10 } } }, tooltip: Object.assign({}, pbiTooltip, { callbacks: { label: c => (c.dataset.yAxisID === 'y1' ? `${c.dataset.label}: ${c.raw == null ? '–' : c.raw.toFixed(1) + '%'}` : `${c.dataset.label}: ${feAmt(c.raw)}`) } }) },
+      scales: { x: { ...gridless }, y: { beginAtZero: true, ticks: { callback: money, maxTicksLimit: 5 }, grid: { color: '#eee' } }, y1: { position: 'right', beginAtZero: true, grid: { display: false }, ticks: { callback: v => v + '%', maxTicksLimit: 5 } } },
+      onClick: (e, els) => { const el = els && els[0]; if (el) setTimeout(() => { HR.month = months[el.index]; render(); }, 0); }
+    })
+  });
+  const active = r.staff.filter(p => FHHR.activeIn(p, m));
+  const byRole = {}, byTeam = {};
+  active.forEach(p => { byRole[p.role || '(no role)'] = (byRole[p.role || '(no role)'] || 0) + 1; byTeam[p.team || 'Not on team sheet'] = (byTeam[p.team || 'Not on team sheet'] || 0) + 1; });
+  hbar('c-hr-role', Object.entries(byRole).map(([k, v]) => ({ k, v })).sort((a, b) => b.v - a.v), { fmt: v => String(v), name: 'Staff' });
+  donut('c-hr-team', Object.entries(byTeam).map(([k, v]) => ({ k, v })).sort((a, b) => b.v - a.v), { fmt: v => String(v) });
+
+  // Checks.
+  const ch = FHHR.checks(r, { asOf: today });
+  const sev = { error: ['fe-bad', 'Fix'], warn: ['fe-warn', 'Follow up'], info: ['muted', 'Note'] };
+  $('#hr-checks').innerHTML = `<thead><tr><th>Priority</th><th>Area</th><th>Employee</th><th>Issue</th><th>Action</th></tr></thead><tbody>${
+    ch.length ? ch.map(c => `<tr><td><span class="hr-sev hr-sev-${c.severity}">${sev[c.severity][1]}</span></td><td>${esc(c.area)}</td><td>${esc(c.who || '–')}${c.id ? ` <span class="muted small">${esc(c.id)}</span>` : ''}</td><td class="hr-wrap">${esc(c.issue)}</td><td class="hr-wrap muted">${esc(c.action)}</td></tr>`).join('')
+      : '<tr><td colspan="5" class="fe-empty">Nothing to fix.</td></tr>'}</tbody>`;
+  $('#hr-checks-count').textContent = `${ch.filter(c => c.severity === 'error').length} to fix · ${ch.filter(c => c.severity === 'warn').length} to follow up · ${ch.filter(c => c.severity === 'info').length} notes`;
+
+  // Roster.
+  const staff = r.staff.slice().sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+  $('#hr-roster').innerHTML = `<thead><tr><th>ID</th><th>Name</th><th>Role</th><th>Team</th><th>Station</th><th>Joined</th><th class="num">Service</th><th>Nationality</th><th class="num">Basic</th><th class="num">Housing</th><th class="num">Travel</th><th class="num">Other</th><th class="num">Package</th><th>Visa</th><th>IBAN</th><th>Emirates ID</th><th>MOL</th><th>Passport</th><th>Probation ends</th><th class="num">Gratuity est.</th></tr></thead><tbody>${
+    staff.map(p => { const sd = FHHR.serviceDays(p, today), pe = FHHR.probationEnd(p); return `<tr${FHHR.activeIn(p, m) ? '' : ' class="fe-it-out" title="Joined after this month"'}><td>${esc(p.id)}</td><td>${esc(FHHR.fullName(p))}</td><td>${esc(p.role)}</td><td>${esc(p.team || '–')}</td><td>${esc(p.station || '–')}</td><td>${hrDate(p.joiningDate)}</td><td class="num">${sd ? (sd / 30.4375).toFixed(1) + ' mo' : '–'}</td><td>${esc(p.nationality)}</td><td class="num">${feAmt(p.basic)}</td><td class="num">${feAmt(p.housing)}</td><td class="num">${feAmt(p.travel)}</td><td class="num">${feAmt(p.other)}</td><td class="num"><b>${feAmt(p.total)}</b></td><td>${/^done$/i.test(p.visaStatus) ? '<span class="fe-ok">Done</span>' : `<span class="fe-warn">${esc(p.visaStatus || '–')}</span>`}</td><td>${hrDoc(p.docs.iban)}</td><td>${hrDoc(p.docs.eid)}</td><td>${hrDoc(p.docs.mol)}</td><td>${hrDoc(p.docs.passport)}</td><td${pe && pe > today ? '' : ' class="muted"'}>${pe ? hrDate(pe) + (pe <= today ? ' (passed)' : '') : '–'}</td><td class="num">${feAmt(FHHR.gratuity(p, today))}</td></tr>`; }).join('')
+  }<tr class="fe-total"><td></td><td>Total (${staff.length})</td><td colspan="6"></td><td class="num">${feAmt(sum(staff, p => p.basic))}</td><td class="num">${feAmt(sum(staff, p => p.housing))}</td><td class="num">${feAmt(sum(staff, p => p.travel))}</td><td class="num">${feAmt(sum(staff, p => p.other))}</td><td class="num">${feAmt(sum(staff, p => p.total))}</td><td colspan="6"></td><td class="num">${feAmt(sum(staff, p => FHHR.gratuity(p, today)))}</td></tr></tbody>`;
+
+  // Pay by month against what was expected.
+  $('#hr-pay').innerHTML = `<thead><tr><th>ID</th><th>Name</th><th>Joined</th><th class="num">Package</th>${months.map(mm => `<th class="num${mm === m ? ' fe-sorted' : ''}">${FHHR.monthLabel(mm)}</th>`).join('')}<th class="num">Total paid</th></tr></thead><tbody>${
+    staff.map(p => `<tr><td>${esc(p.id)}</td><td>${esc(FHHR.fullName(p))}</td><td>${hrDate(p.joiningDate)}</td><td class="num">${feAmt(p.total)}</td>${months.map(mm => {
+      const v = p.paid[mm], e = FHHR.expectedPay(p, mm);
+      const ok = e.kind === 'before' ? !(v > 0) : v != null && e.amounts.some(a => Math.abs(a - v) <= 1);
+      const tip = e.kind === 'before' ? 'Before joining: nothing expected' : e.kind === 'joiner' ? `Joining month, pro-rata: ${e.amounts.map(feAmt).join(' or ')}` : `Full month: ${feAmt(e.amounts[0])}`;
+      const txt = v == null ? (e.kind === 'before' ? '<span class="muted">–</span>' : 'not recorded') : feAmt(v);
+      return `<td class="num${ok ? '' : ' hr-bad'}${e.kind === 'joiner' && ok ? ' hr-joiner' : ''}" title="${esc(tip)}">${txt}</td>`;
+    }).join('')}<td class="num"><b>${feAmt(months.reduce((a, mm) => a + (+p.paid[mm] || 0), 0))}</b></td></tr>`).join('')
+  }<tr class="fe-total"><td></td><td>Total</td><td></td><td class="num">${feAmt(sum(staff, p => p.total))}</td>${months.map(mm => `<td class="num">${feAmt(totals[mm])}</td>`).join('')}<td class="num">${feAmt(months.reduce((a, mm) => a + totals[mm], 0))}</td></tr></tbody>`;
+}
+const hrScrollChecks = () => { const el = $('#hr-checks-panel'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+function hrBarHtml(r) {
+  const full = HR.roster;
+  const months = (full && full.months) || [];
+  return `<label class="hr-month">Month <select id="hrMonth">${months.map(mm => `<option value="${mm}"${mm === HR.month ? ' selected' : ''}>${FHHR.monthLabel(mm)}</option>`).join('')}</select></label>
+    <label class="btn-yellow hr-up">Upload salary sheet<input type="file" id="hrFile" accept=".xlsx,.xls" hidden></label>
+    <span class="muted small">${full && full.uploadedAt ? `From ${esc(full.fileName || 'the salary sheet')}, uploaded ${new Date(full.uploadedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}. ${cnt(full.staff.length)} staff, ${months.length} month${months.length === 1 ? '' : 's'}.` : 'No sheet uploaded yet.'} Bank, passport, Emirates ID, MOL and mobile numbers are never stored: only whether each is on file.</span>
+    <button type="button" class="fe-btn ghost hr-lockbtn" id="hrLockBtn">Lock</button>`;
+}
+function hrWireBar() {
+  const sel = $('#hrMonth');
+  if (sel) sel.onchange = () => { HR.month = sel.value; render(); };
+  const lockBtn = $('#hrLockBtn');
+  if (lockBtn) lockBtn.onclick = () => { hrSetPin(''); HR.roster = null; HR.state = 'locked'; HR.error = ''; destroyAllCharts(); render(); };
+  const f = $('#hrFile');
+  if (f) f.onchange = async () => {
+    const file = f.files && f.files[0];
+    f.value = '';
+    if (!file) return;
+    try {
+      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+      const sheets = wb.SheetNames.map(n => ({ name: n, rows: XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null }) }));
+      const parsed = FHHR.parseWorkbook(sheets, { fileName: file.name });
+      if (parsed.error) { feModal('Salary sheet', '', `<p class="fe-bad">${esc(parsed.error)}</p>`); return; }
+      hrPreview(FHHR.cleanRoster(parsed), parsed.warnings || []);
+    } catch (e) { feModal('Salary sheet', '', `<p class="fe-bad">Could not read the file: ${esc(e.message)}</p>`); }
+  };
+}
+// What the upload will store, before saving.
+function hrPreview(doc, warnings) {
+  const t = FHHR.monthlyTotals(doc);
+  const pk = doc.staff.reduce((a, p) => a + p.total, 0);
+  const st = doc.sheetTotals;
+  const rows = doc.months.map(mm => `<tr><td>${FHHR.monthLabel(mm)}</td><td class="num">${feAmt(t[mm])}</td><td class="num">${st && st.paid[mm] != null ? feAmt(st.paid[mm]) : '–'}</td><td>${st && st.paid[mm] != null ? (Math.abs(st.paid[mm] - t[mm]) <= 1 ? '<span class="fe-ok">matches</span>' : '<span class="fe-bad">differs</span>') : ''}</td></tr>`).join('');
+  const prev = HR.roster;
+  feModal('Upload salary sheet', doc.fileName, `<div class="hr-prev">
+    <p><b>${doc.staff.length}</b> staff · package ${feAmt(pk)}${st && st.package != null ? ` (sheet total ${feAmt(st.package)} ${Math.abs(st.package - pk) <= 1 ? '<span class="fe-ok">matches</span>' : '<span class="fe-bad">differs</span>'})` : ''} · ${doc.unmatched.length} name${doc.unmatched.length === 1 ? '' : 's'} on the team sheet not on payroll.</p>
+    <table class="fe-table"><thead><tr><th>Month</th><th class="num">Rows add up to</th><th class="num">Sheet total</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="small"><b>Stored:</b> employee ID, name, role, team and station, joining date, nationality, salary breakdown, visa status and pay by month.<br><b>Not stored:</b> bank IBAN, passport, Emirates ID, MOL and mobile numbers. Only whether each is on file and its last 4 characters are kept.</p>
+    <p class="small muted">Monthly pay totals (no names) become the payroll on Accounts & Sales, EBITDA and Accounting for ${doc.months.map(FHHR.monthLabel).join(', ')}.${prev && prev.staff ? ' This replaces the sheet uploaded before.' : ''}</p>
+    ${warnings.length ? `<p class="fe-warn small">${warnings.map(esc).join('<br>')}</p>` : ''}
+    <div class="fe-form-foot"><span class="fe-msg" id="hrUpMsg" role="status"></span><button type="button" class="btn-yellow" id="hrUpSave">Save for HR</button></div></div>`);
+  $('#hrUpSave').onclick = async () => {
+    const b = $('#hrUpSave'), msg = $('#hrUpMsg');
+    b.disabled = true; msg.textContent = 'Saving…';
+    const { status, j } = await hrFetch('POST', { roster: doc }).catch(e => ({ status: 0, j: { error: e.message } }));
+    if (status !== 200) { msg.textContent = j.error || 'Could not save (HTTP ' + status + ')'; msg.className = 'fe-msg fe-bad'; b.disabled = false; if (status === 401) { HR.state = 'locked'; hrSetPin(''); } return; }
+    msg.textContent = 'Saved.'; msg.className = 'fe-msg fe-ok';
+    HR.month = null;
+    // The finance pages pick up the new monthly payroll.
+    if (typeof feSettingsReq !== 'undefined') { feSettingsReq = null; feLoadSettings(); }
+    await hrLoad();
+    setTimeout(() => { $('#kpiModal').hidden = true; }, 600);
+  };
+}
+
+const RENDER = { hr: renderHr, sources: renderSources, sales: renderSales, cancel: renderCancel, prep: renderPrep, ratings: renderRatings, items: renderItemsPage, delayed: renderDelayed, commission: renderCommission, ebitda: renderEbitda, targets: renderTargets, comparison: renderComparison, accounting: renderAccounting, acctsales: renderAcctSales, procsales: renderProcSales, export: renderExport, exec: renderExec, weekly: renderWeekly };
 function render() { ensureLineItems(); RENDER[S.page](); }
 
 function show(page) {

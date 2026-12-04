@@ -13,7 +13,14 @@ const MAX_MONTHS = 13;
 async function handle({ method, query, body }, io) {
   if (method === 'GET') {
     if (query.index) return { status: 200, json: (await io.readIndex()) || FHEntries.emptyIndex() };
-    if (query.settings) return { status: 200, json: (await io.readSettings()) || FHEntries.defaultSettings() };
+    if (query.settings) {
+      // Actual monthly pay from the HR salary sheet (totals only, no names)
+      // replaces the flat payroll for the months it covers.
+      const [st, hr] = await Promise.all([io.readSettings(), io.readHrPayroll ? io.readHrPayroll() : null]);
+      const out = Object.assign({}, st || FHEntries.defaultSettings());
+      if (hr && hr.months) { out.payrollActual = hr.months; out.payrollActualAt = hr.updatedAt || 0; }
+      return { status: 200, json: out };
+    }
     // Zoho Books data for the finance pages (written by the Zoho sync,
     // api/_lib/zoho-finance.js): bill lines by month, payouts, progress.
     if (query.zoho === 'payouts') return { status: 200, json: (await io.readZoho('zoho_payouts.json')) || { transfers: [], checkedAt: 0, lastActivity: {} } };
@@ -81,6 +88,7 @@ module.exports = async (req, res) => {
     writeIndex: doc => store.writeEntriesIndex(doc),
     readZoho: k => store.readDoc(k, null),
     readSettings: () => store.readDoc(FHEntries.SETTINGS_KEY, null),
+    readHrPayroll: () => store.readDoc('hr_payroll.json', null),
     writeSettings: doc => store.writeDoc(FHEntries.SETTINGS_KEY, doc),
     withLock: (name, fn) => store.withLock(name, fn)
   };

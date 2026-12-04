@@ -38,6 +38,8 @@ data/order_items.backfill.json
 data/up_wh.json
 data/up_events/
 data/entries/
+data/hr/
+*SALARY*.xlsx
 data/zoho_finance/
 .neon
 
