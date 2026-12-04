@@ -1,10 +1,12 @@
 const crypto = require('crypto');
 const FHHR = require('../public/hr.js');
+const HRDocs = require('./_lib/hr-docs');
 
 // HR page data (public/hr.js). Every request needs the HR PIN in the
 // X-HR-Pin header, checked against env HR_PIN (at least 6 characters):
 //   GET                -> { roster }   the stored staff roster (no identity numbers)
 //   POST { removeUnmatched | restoreUnmatched: [names] } -> moves team-sheet names off / back on the list
+//   ?docs= / POST { docs } -> staff documents (photos, scans): api/_lib/hr-docs.js
 //   POST { roster }    -> { ok }       replaces it; monthly pay totals (no names)
 //                                      go to hr_payroll.json, which the finance
 //                                      pages use as actual payroll
@@ -20,7 +22,7 @@ function pinOk(given, want) {
   return crypto.timingSafeEqual(a, b);
 }
 
-async function handle({ method, headers = {}, body, ip = '' }, io, env = process.env) {
+async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, env = process.env) {
   const want = env.HR_PIN;
   if (!want || String(want).length < 6) return { status: 503, json: { ok: false, error: 'The HR PIN is not set on the server (env HR_PIN, at least 6 characters).' } };
   const f = fails.get(ip);
@@ -34,6 +36,7 @@ async function handle({ method, headers = {}, body, ip = '' }, io, env = process
     return { status: 401, json: { ok: false, error: 'Wrong HR PIN' } };
   }
   fails.delete(ip);
+  if ((method === 'GET' && query.docs) || (method === 'POST' && body && body.docs)) return HRDocs.handleDocs({ method, query, body }, io);
   if (method === 'GET') return { status: 200, json: { ok: true, roster: await io.readDoc(FHHR.DOC_KEY) } };
   if (method !== 'POST') return { status: 405, allow: 'GET, POST', json: { ok: false, error: 'Method not allowed' } };
   // Remove team-sheet names that are not on payroll (or put them back).
@@ -70,15 +73,23 @@ async function readJsonBody(req) {
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const store = require('./_lib/store');
-  const io = { readDoc: k => store.readDoc(k, null), writeDoc: (k, d) => store.writeDoc(k, d) };
+  const io = Object.assign({ readDoc: k => store.readDoc(k, null), writeDoc: (k, d) => store.writeDoc(k, d), withLock: (n, fn) => store.withLock('hr_' + n, fn) }, HRDocs.blobFiles);
   try {
     let body = null;
     if (req.method === 'POST') {
       try { body = await readJsonBody(req); } catch (_) { res.status(400).json({ ok: false, error: 'Body is not valid JSON' }); return; }
     }
     const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || (req.socket && req.socket.remoteAddress) || '';
-    const out = await handle({ method: req.method, headers: req.headers, body, ip }, io);
+    const out = await handle({ method: req.method, headers: req.headers, body, query: req.query || {}, ip }, io);
     if (out.allow) res.setHeader('Allow', out.allow);
+    if (out.file) {
+      res.setHeader('Content-Type', out.file.mime);
+      res.setHeader('Content-Disposition', `inline; filename="${out.file.name.replace(/"/g, '')}"`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; plugin-types application/pdf");
+      res.status(200).end(out.file.buffer);
+      return;
+    }
     res.status(out.status).json(out.json);
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });

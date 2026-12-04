@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FOOD HIVE · Operations &amp; Sales Dashboard</title>
 <link rel="icon" href="assets/favicon.png">
-<link rel="stylesheet" href="style.css?v=3.56">
+<link rel="stylesheet" href="style.css?v=3.57">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 <!-- xlsx-js-style: a drop-in SheetJS fork (same XLSX.* API used for CSV/XLSX import)
@@ -56,6 +56,7 @@
       </div>
       <div class="nav-sec" data-sec="hr"><button type="button" class="nav-sec-h">HR</button>
       <a data-page="hr" href="#hr"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Ccircle cx='24' cy='19' r='6' fill='none' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Cpath d='M13 35c1.5-6 6-9 11-9s9.5 3 11 9' fill='none' stroke='%231d1d1d' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E" alt=""><span>Staff &amp; Payroll</span></a>
+      <a data-page="hrdocs" href="#hrdocs"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Crect x='13' y='15' width='22' height='18' rx='2' fill='none' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Ccircle cx='19.5' cy='22' r='3' fill='none' stroke='%231d1d1d' stroke-width='2'/%3E%3Cpath d='M15.5 30c.8-2.4 2.2-3.4 4-3.4s3.2 1 4 3.4M27 21h5M27 25h5M27 29h3' fill='none' stroke='%231d1d1d' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" alt=""><span>Staff Documents</span></a>
       </div>
       <div class="nav-sec" data-sec="reports"><button type="button" class="nav-sec-h">Reports</button>
       <a data-page="exec" href="#exec"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Crect x='12' y='14' width='24' height='16' rx='1.5' fill='none' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Cline x1='24' y1='30' x2='24' y2='35' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Cline x1='18' y1='35' x2='30' y2='35' stroke='%231d1d1d' stroke-width='2.4' stroke-linecap='round'/%3E%3Crect x='16' y='22' width='3' height='5' fill='%231d1d1d'/%3E%3Crect x='21' y='19' width='3' height='8' fill='%231d1d1d'/%3E%3Crect x='26' y='17' width='3' height='10' fill='%231d1d1d'/%3E%3C/svg%3E" alt=""><span>Executive Summary</span></a>
@@ -569,6 +570,17 @@
       </div>
     </section>
 
+    <!-- PAGE : Staff Documents (PIN-protected; app.js renderHrDocs, rules in hr.js) -->
+    <section class="page" id="page-hrdocs">
+      <header class="filters" id="filters-hrdocs"></header>
+      <div class="panel hr-lock" id="hx-lock" hidden></div>
+      <div id="hx-body" hidden>
+        <div class="kpis" id="kpi-hrdocs"></div>
+        <div class="hr-bar hx-bar" id="hx-bar"></div>
+        <div id="hx-view"></div>
+      </div>
+    </section>
+
     <section class="page" id="page-sources">
       <div class="kpis" id="kpi-sources"></div>
       <div class="src-grid" id="sourcesGrid"></div>
@@ -693,14 +705,14 @@
 
 <script src="normalize.js?v=3.15"></script>
 <script src="commission.js?v=3.13"></script>
-<script src="sources.js?v=1.7"></script>
+<script src="sources.js?v=1.8"></script>
 <script src="ratings.js?v=1.0"></script>
 <script src="atlas.js?v=1.6"></script>
 <script src="growth.js?v=1.6"></script>
 <script src="ops-review.js?v=1.1"></script>
 <script src="finance-entries.js?v=1.9"></script>
-<script src="hr.js?v=1.0"></script>
-<script src="hr-deck.js?v=1.0"></script>
-<script src="app.js?v=4.25"></script>
+<script src="hr.js?v=1.1"></script>
+<script src="hr-deck.js?v=1.1"></script>
+<script src="app.js?v=4.26"></script>
 </body>
 </html>
