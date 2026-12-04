@@ -15,7 +15,11 @@
  * public/finance-entries.js (zohoLineToPurchase, zohoAccountCategory). */
 
 const PER_RUN = 40;
-const PER_DAY = 400;
+// Bill-detail calls per Dubai day (raised from 400 on 4 Dec 2026 at the
+// user's request). Zoho's own limit is per organisation per day and also
+// covers the regular Accounting sync (~13 calls a run); a 429 from Zoho
+// stops the reading for the run, so the sync is never starved silently.
+const PER_DAY = 1000;
 const PAYOUT_EVERY_MS = 6 * 3600 * 1000;
 const STATE_KEY = 'zoho_bills_state.json';
 const PAYOUTS_KEY = 'zoho_payouts.json';
