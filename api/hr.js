@@ -37,8 +37,27 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
   }
   fails.delete(ip);
   if ((method === 'GET' && query.docs) || (method === 'POST' && body && body.docs)) return HRDocs.handleDocs({ method, query, body }, io);
-  if (method === 'GET') return { status: 200, json: { ok: true, roster: await io.readDoc(FHHR.DOC_KEY) } };
+  if (method === 'GET') return { status: 200, json: { ok: true, roster: FHHR.applyScans(await io.readDoc(FHHR.DOC_KEY)) } };
   if (method !== 'POST') return { status: 405, allow: 'GET, POST', json: { ok: false, error: 'Method not allowed' } };
+  // Roster changes HR confirmed from a document scan (Staff Documents).
+  if (body && body.scanUpdate) {
+    const u = body.scanUpdate;
+    const err = FHHR.validateScanUpdate(u);
+    if (err) return { status: 400, json: { ok: false, error: err } };
+    const ix = await io.readDoc(FHHR.DOCS_KEY);
+    const doc = ix && (ix.docs || []).find(d => d.id === u.docId);
+    if (!doc || doc.staffId !== u.staffId) return { status: 400, json: { ok: false, error: 'That document is not filed for this person' } };
+    let out = null;
+    await io.withLock('hr_roster', async () => {
+      const cur = await io.readDoc(FHHR.DOC_KEY);
+      if (!cur || !cur.staff || !cur.staff.some(p => p.id === u.staffId)) { out = { status: 404, json: { ok: false, error: 'Not on the roster' } }; return; }
+      const roster = Object.assign(FHHR.cleanRoster(Object.assign({}, cur, { fromScans: FHHR.addScan(cur.fromScans, u, Date.now()) })), { uploadedAt: cur.uploadedAt, changedAt: Date.now() });
+      await io.writeDoc(FHHR.DOC_KEY, roster);
+      const p = FHHR.applyScans(roster).staff.find(x => x.id === u.staffId);
+      out = { status: 200, json: { ok: true, person: p } };
+    });
+    return out;
+  }
   // Remove team-sheet names that are not on payroll (or put them back).
   if (body && (Array.isArray(body.removeUnmatched) || Array.isArray(body.restoreUnmatched))) {
     const cur = await io.readDoc(FHHR.DOC_KEY);
@@ -56,7 +75,7 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
   if (err) return { status: 400, json: { ok: false, error: err } };
   // Names HR removed earlier stay removed in the new upload.
   const prev = await io.readDoc(FHHR.DOC_KEY);
-  const roster = Object.assign(FHHR.cleanRoster(Object.assign({}, body.roster, { removedUnmatched: (prev && prev.removedUnmatched) || [] })), { uploadedAt: Date.now() });
+  const roster = Object.assign(FHHR.cleanRoster(Object.assign({}, body.roster, { removedUnmatched: (prev && prev.removedUnmatched) || [], fromScans: (prev && prev.fromScans) || {} })), { uploadedAt: Date.now() });
   await io.writeDoc(FHHR.DOC_KEY, roster);
   await io.writeDoc(FHHR.PAYROLL_KEY, { months: FHHR.monthlyTotals(roster), updatedAt: roster.uploadedAt, fileName: roster.fileName });
   return { status: 200, json: { ok: true, staff: roster.staff.length, months: roster.months, uploadedAt: roster.uploadedAt } };

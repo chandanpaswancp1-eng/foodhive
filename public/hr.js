@@ -309,7 +309,8 @@
     const unmatched = ((doc && doc.unmatched) || []).slice(0, 100).map(cu).filter(u => !gone.has(u.name.toLowerCase()));
     const st = doc && doc.sheetTotals;
     const sheetTotals = st ? { package: num(st.package), paid: Object.fromEntries(months.map(m => [m, st.paid ? num(st.paid[m]) : null])) } : null;
-    return { version: 1, fileName: str(doc && doc.fileName, 120), months, staff, unmatched, removedUnmatched, sheetTotals };
+    const fromScans = cleanScans(doc && doc.fromScans, new Set(staff.map(p => p.id)));
+    return { version: 1, fileName: str(doc && doc.fileName, 120), months, staff, unmatched, removedUnmatched, sheetTotals, fromScans };
   }
   // null when fine, else the reason it is refused.
   function validateRoster(doc) {
@@ -327,6 +328,93 @@
     return null;
   }
 
+
+
+  // ---------- roster changes read from document scans ----------
+  // HR confirms them on Staff Documents (the reading runs in the browser,
+  // public/hr-ocr.js). Stored apart from the sheet's values, as
+  // fromScans[staffId] = { visaStatus, nationality, docs: { passport|eid|mol } },
+  // each { …, docId, at }, so a new salary sheet keeps them and deleting the
+  // document they came from brings the sheet's value back.
+  const SCAN_DOCS = ['passport', 'eid', 'mol'];
+  const isId = v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(v);
+  function cleanScans(fs, ids) {
+    const out = {};
+    Object.entries(fs || {}).forEach(([id, f]) => {
+      if (ids && !ids.has(id)) return;
+      if (!f || typeof f !== 'object') return;
+      const o = {};
+      const stamp = x => ({ docId: isId(x.docId) ? x.docId : '', at: +x.at || 0 });
+      if (f.visaStatus && f.visaStatus.value === 'Done') o.visaStatus = Object.assign({ value: 'Done' }, stamp(f.visaStatus));
+      if (f.nationality && typeof f.nationality.value === 'string' && f.nationality.value.trim() && !leaks(f.nationality.value)) o.nationality = Object.assign({ value: clean(f.nationality.value).slice(0, 40) }, stamp(f.nationality));
+      if (f.docs) SCAN_DOCS.forEach(k => { const d = f.docs[k]; if (d && d.onFile) { o.docs = o.docs || {}; o.docs[k] = Object.assign({ onFile: true, last4: String(d.last4 || '').replace(/[^A-Z0-9]/gi, '').slice(-4).toUpperCase() }, stamp(d)); } });
+      if (Object.keys(o).length) out[id] = o;
+    });
+    return out;
+  }
+  // null when fine, else why the change is refused.
+  function validateScanUpdate(u) {
+    if (!u || typeof u !== 'object') return 'Expected the changes';
+    const extra = Object.keys(u).filter(k => !['staffId', 'docId', 'visaStatus', 'nationality', 'docs'].includes(k));
+    if (extra.length) return 'Not allowed: ' + extra.join(', ');
+    if (!isId(u.staffId) || !isId(u.docId)) return 'Missing employee or document';
+    if (u.visaStatus != null && u.visaStatus !== 'Done') return 'Visa status can only be set to Done from a scan';
+    if (u.nationality != null && (typeof u.nationality !== 'string' || u.nationality.length > 40 || leaks(u.nationality))) return 'Nationality must be a short name';
+    if (u.docs != null) {
+      if (typeof u.docs !== 'object') return 'Bad documents';
+      for (const [k, d] of Object.entries(u.docs)) {
+        if (!SCAN_DOCS.includes(k)) return `Unknown document ${k}`;
+        if (!d || d.onFile !== true) return 'A document can only be marked on file';
+        if (d.last4 != null && !/^[A-Za-z0-9]{0,4}$/.test(String(d.last4))) return 'Only the last 4 characters of a document number may be kept';
+      }
+    }
+    if (u.visaStatus == null && u.nationality == null && !(u.docs && Object.keys(u.docs).length)) return 'Nothing to change';
+    return null;
+  }
+  // fromScans with one confirmed update merged in.
+  function addScan(fromScans, u, at) {
+    const out = JSON.parse(JSON.stringify(fromScans || {}));
+    const o = out[u.staffId] = out[u.staffId] || {};
+    const stamp = { docId: u.docId, at };
+    if (u.visaStatus) o.visaStatus = Object.assign({ value: 'Done' }, stamp);
+    if (u.nationality) o.nationality = Object.assign({ value: u.nationality }, stamp);
+    if (u.docs) Object.entries(u.docs).forEach(([k, d]) => { o.docs = o.docs || {}; o.docs[k] = Object.assign({ onFile: true, last4: String(d.last4 || '').toUpperCase() }, stamp); });
+    return out;
+  }
+  // fromScans without anything that came from this document.
+  function dropScan(fromScans, docId) {
+    const out = {};
+    Object.entries(fromScans || {}).forEach(([id, f]) => {
+      const o = {};
+      if (f.visaStatus && f.visaStatus.docId !== docId) o.visaStatus = f.visaStatus;
+      if (f.nationality && f.nationality.docId !== docId) o.nationality = f.nationality;
+      if (f.docs) Object.entries(f.docs).forEach(([k, d]) => { if (d.docId !== docId) { o.docs = o.docs || {}; o.docs[k] = d; } });
+      if (Object.keys(o).length) out[id] = o;
+    });
+    return out;
+  }
+  // The roster as pages see it: the sheet's values with confirmed scan
+  // changes on top; p.scan lists what came from a scan and when.
+  function applyScans(roster) {
+    if (!roster || !roster.staff || !roster.fromScans) return roster;
+    const staff = roster.staff.map(p => {
+      const f = roster.fromScans[p.id];
+      if (!f) return p;
+      const q = Object.assign({}, p, { docs: Object.assign({}, p.docs) });
+      const scan = [];
+      if (f.visaStatus && !/^done$/i.test(p.visaStatus || '')) { scan.push({ field: 'Visa status', from: p.visaStatus || '–', to: 'Done', at: f.visaStatus.at, docId: f.visaStatus.docId }); q.visaStatus = 'Done'; }
+      if (f.nationality && f.nationality.value !== p.nationality) { scan.push({ field: 'Nationality', from: p.nationality || '–', to: f.nationality.value, at: f.nationality.at, docId: f.nationality.docId }); q.nationality = f.nationality.value; }
+      if (f.docs) Object.entries(f.docs).forEach(([k, d]) => {
+        const had = p.docs && p.docs[k];
+        if (had && had.onFile && (!d.last4 || had.last4 === d.last4)) return;
+        scan.push({ field: DOC_LABEL[k], from: had && had.onFile ? '••' + had.last4 : 'missing', to: '••' + (d.last4 || '????'), at: d.at, docId: d.docId });
+        q.docs[k] = { onFile: true, last4: d.last4 || (had && had.last4) || '' };
+      });
+      if (scan.length) q.scan = scan;
+      return q;
+    });
+    return Object.assign({}, roster, { staff });
+  }
 
   // ---------- staff documents (scans and photos; api/_lib/hr-docs.js) ----------
   // Files are kept privately and served only with the HR PIN. The index holds
@@ -427,6 +515,7 @@
     parseWorkbook, docFlag, toDate, payMonth, monthlyTotals, expectedPay, checks, summary,
     serviceDays, gratuity, leaveDays, leaveValue, probationEnd, fullName, activeIn, monthEnd, monthLabel,
     cleanRoster, validateRoster, leaks, isMonth,
+    SCAN_DOCS, cleanScans, validateScanUpdate, addScan, dropScan, applyScans,
     DOCS_KEY, DOC_TYPES, DOC_TYPE, DOC_STATUS, docStatus, docSummary, docNeeded, daysLeft, validateDocMeta
   };
 });

@@ -1856,3 +1856,13 @@ nav a:focus-visible, .nav-sec-h:focus-visible, .tg:focus-visible, .pp-btn:focus-
 .hx-prof-docs { flex: 1; display: flex; flex-direction: column; gap: 6px; }
 .hx-mini { padding: 1px 8px; font-size: 11px; }
 @media (max-width: 900px) { .hx-viewer { grid-template-columns: 1fr; } .hx-stage { min-height: 40vh; } .hx-prof-top { flex-direction: column; } }
+
+/* Reading a document on the device (hx upload / Read again) */
+.hx-ocr-row td { padding-top: 0; border-top: 0; }
+.hx-ocr { font-size: 11px; background: #f1f8e9; border-left: 3px solid #7cb342; border-radius: 6px; padding: 6px 9px; display: flex; flex-direction: column; gap: 4px; }
+.hx-ocr-warn { background: #fff8e1; border-left-color: #f59e0b; }
+.hx-ocr-bar { display: inline-block; width: 120px; height: 6px; background: #e0e0e0; border-radius: 3px; overflow: hidden; vertical-align: middle; margin-right: 6px; }
+.hx-ocr-bar i { display: block; height: 100%; background: #FDCB3C; transition: width .2s; }
+.hx-prop { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding-top: 4px; border-top: 1px dashed #c5e1a5; }
+.hx-prop label { display: inline-flex; gap: 5px; align-items: center; font-size: 11px; }
+.hx-auto { background: #fffbea !important; border-color: #FDCB3C !important; }
