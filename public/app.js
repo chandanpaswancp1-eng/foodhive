@@ -1268,7 +1268,7 @@ function openKpiModal(title, subtitle) {
   $('#kpiModalTitle').textContent = title;
   $('#kpiModalSubtitle').textContent = subtitle || '';
   const modal = $('#kpiModal');
-  if (modal) modal.hidden = false;
+  if (modal) { modal.classList.remove('fe-wide'); modal.hidden = false; }
 }
 
 function openCommissionDrillModal() {
@@ -6973,23 +6973,160 @@ function renderProcSales() {
   if (pt) {
     const list = fAll.prices.filter(p => Math.abs(p.change) >= 0.005).slice(0, 60);
     pt.innerHTML = `<thead><tr><th>Item</th><th>Supplier</th><th class="num">Before</th><th class="num">Latest</th><th class="num">Change</th></tr></thead><tbody>${
-      list.length ? list.map(p => `<tr class="fe-click${sel.item === p.item ? ' fe-on' : ''}" data-k="${esc(p.item)}" title="Show only ${esc(p.item)} purchases"><td>${esc(p.item)} <span class="muted small">/${esc(p.unit)}</span></td><td>${esc(p.supplier)}</td><td class="num" title="${esc(p.prevDate)}">${feAmt(p.prevCost)}</td><td class="num" title="${esc(p.lastDate)}">${feAmt(p.lastCost)}</td><td class="num ${p.change > 1 ? 'fe-warn' : p.change > FHEntries.PRICE_RISE ? 'fe-bad' : p.change < 0 ? 'fe-ok' : ''}"${p.change > 1 ? ' title="Over +100%: probably a different pack size under the same name. Check the unit on the bill."' : ''}>${(p.change > 0 ? '+' : '') + pc(p.change, 1)}${p.change > 1 ? ' <small>check pack size</small>' : ''}</td></tr>`).join('')
+      list.length ? list.map(p => `<tr class="fe-click${sel.item === p.item ? ' fe-on' : ''}" data-k="${esc(p.item)}" title="Open ${esc(p.item)}: every supplier, quantity and price"><td>${esc(p.item)} <span class="muted small">/${esc(p.unit)}</span></td><td>${esc(p.supplier)}</td><td class="num" title="${esc(p.prevDate)}">${feAmt(p.prevCost)}</td><td class="num" title="${esc(p.lastDate)}">${feAmt(p.lastCost)}</td><td class="num ${p.change > 1 ? 'fe-warn' : p.change > FHEntries.PRICE_RISE ? 'fe-bad' : p.change < 0 ? 'fe-ok' : ''}"${p.change > 1 ? ' title="Over +100%: probably a different pack size under the same name. Check the unit on the bill."' : ''}>${(p.change > 0 ? '+' : '') + pc(p.change, 1)}${p.change > 1 ? ' <small>check pack size</small>' : ''}</td></tr>`).join('')
         : '<tr><td colspan="5" class="fe-empty">No price changes: needs the same item bought at least twice.</td></tr>'
     }</tbody>`;
-    $$('tr.fe-click', pt).forEach(tr => { tr.onclick = () => feSelect('procsales', 'item', tr.dataset.k); });
+    $$('tr.fe-click', pt).forEach(tr => { tr.onclick = () => feDrillItem(tr.dataset.k); });
   }
   kitchenCompareTable('kc-procsales', 'procsales');
+  feRenderItems();
 
   const pRows = cgAll.purchases.filter(p => (!sel.day || p.date === sel.day) && (!sel.category || p.category === sel.category) && (!sel.supplier || p.supplier === sel.supplier) && (!sel.item || p.item === sel.item));
-  feSection('proc', 'purchases', pRows, [{ label: 'Line total', val: p => feAmt(cgAll.lineTotal(p)), sum: p => cgAll.lineTotal(p) }], { onRow: p => feSelect('procsales', 'supplier', p.supplier), rowTitle: 'Click to show only this supplier' });
+  feSection('proc', 'purchases', pRows, [{ label: 'Line total', val: p => feAmt(cgAll.lineTotal(p)), sum: p => cgAll.lineTotal(p) }], { onRow: p => feSelect('procsales', 'supplier', p.supplier), rowTitle: 'Click a row to show only its supplier, or an item name for its full detail', cells: { item: r => `<td><a href="#" class="fe-ilink" data-item="${esc(r.item)}" title="Open ${esc(r.item)}: every supplier, quantity and price">${esc(r.item)}</a></td>` } });
   // Counts dated in the range, plus the month before's (the opening stock).
   const stock = feRows('proc', 'stock', { from: FHEntries.addMonths(from.slice(0, 7), -1) + '-01', to }).filter(s => !sel.category || s.category === sel.category);
   feSection('proc', 'stock', stock, [], { onRow: s => feSelect('procsales', 'category', s.category), rowTitle: 'Click to show only this category' });
 }
 
+// ---------- items bought: one item across suppliers, all time ----------
+// Rules in FHEntries.itemCatalog: strict name matching, units never mixed,
+// price changes per supplier and unit. "All time" needs every month from the
+// first Zoho bill, loaded only on this page and never read twice.
+function feAllProcMonths() {
+  const st = FE.zoho.state || {};
+  const known = [st.firstMonth].concat(Object.keys(st.monthStamps || {}), Object.keys((FE.index && FE.index.proc && FE.index.proc.months) || {}));
+  const first = known.filter(m => FHEntries.isMonth(m) && m <= feMonthNow()).sort()[0] || feMonthNow();
+  return FHEntries.monthsBetween(first, feMonthNow());
+}
+function feAllProcReady() {
+  feLoadIndex();
+  if (!FE.zoho.state || !FE.index) return false; // both arrive with the page's first loads
+  const ms = feAllProcMonths();
+  feLoadZoho(ms);
+  const need = ms.filter(m => !(m in FE.docs.proc) && !FE.pending.has('proc' + m));
+  if (need.length && Date.now() - FE.failedAt > 30000) feFetch('proc', need).then(() => { if (S.page === 'procsales') render(); }, () => {});
+  return ms.every(m => m in FE.docs.proc && m in FE.zoho.proc);
+}
+let feItemsKey = '', feItemsCat = null;
+function feItemCatalog() {
+  const [from, to] = feRange();
+  const kitchen = S.f.location;
+  const key = [FE.ver, Object.keys(FE.docs.proc).length, Object.keys(FE.zoho.proc).length, from, to, JSON.stringify(kitchen)].join('|');
+  if (key === feItemsKey && feItemsCat) return feItemsCat;
+  const rows = Object.values(feProcDocs()).flatMap(d => d.purchases || [])
+    .filter(r => (r.location === 'Group' ? kitchen === 'All' : eq(r.location, kitchen)));
+  feItemsKey = key;
+  feItemsCat = FHEntries.itemCatalog(rows, from, to);
+  feItemsCat.months = feAllProcMonths();
+  return feItemsCat;
+}
+const feQty = n => (n == null ? '' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 3 }));
+// Unit prices under AED 1 (cups, lids) keep 3 decimals so small changes show.
+const fePrice = n => (n == null || !isFinite(n) ? '–' : n < 1 ? n.toFixed(3) : feAmt(n));
+const feQtyUnits = (units, k) => units.filter(u => u[k] > 0).map(u => `${feQty(u[k])} ${esc(u.unit)}`).join(' · ') || '–';
+// A price change: up is red, down green; over +100% is usually a different
+// pack size under the same name (same rule as the Price Changes table).
+function feChg(c, { plain } = {}) {
+  if (c == null || !isFinite(c)) return '<span class="muted">–</span>';
+  if (Math.abs(c) < 0.0005) return '<span class="muted">no change</span>';
+  const txt = `${c > 0 ? '▲ +' : '▼ '}${pc(c, 1)}`;
+  if (plain) return txt;
+  return c > 1 ? `<span class="fe-warn" title="Over +100%: probably a different pack size under the same name. Check the unit on the bill.">${txt} · check pack size</span>`
+    : `<span class="${c > FHEntries.PRICE_RISE ? 'fe-bad' : c < 0 ? 'fe-ok' : ''}">${txt}</span>`;
+}
+FE.itemSort = { k: 'spendAll', dir: -1 };
+document.addEventListener('input', e => { if (e.target && e.target.id === 'fe-item-q') feRenderItems(); });
+function feRenderItems() {
+  const tb = $('#fe-items'), note = $('#fe-items-note');
+  if (!tb) return;
+  const ready = feAllProcReady();
+  if (!ready) {
+    note.textContent = 'Loading every purchase since the first Zoho bill…';
+    tb.innerHTML = '';
+    return;
+  }
+  const cat = feItemCatalog();
+  const [from, to] = feRange();
+  const q = (($('#fe-item-q') || {}).value || '').trim().toLowerCase();
+  let list = cat.items;
+  if (q) list = list.filter(it => it.name.toLowerCase().includes(q) || it.names.some(n => n.name.toLowerCase().includes(q)) || it.suppliers.some(s => s.supplier.toLowerCase().includes(q)) || String(it.category).toLowerCase().includes(q));
+  const main = it => it.units[0];
+  const sorters = {
+    name: it => it.name.toLowerCase(), category: it => String(it.category), supplierCount: it => it.supplierCount,
+    qtyRange: it => main(it).qtyRange, qtyAll: it => main(it).qtyAll, spendRange: it => it.spendRange, spendAll: it => it.spendAll,
+    latest: it => main(it).latest.price, change: it => (main(it).change == null ? -Infinity : main(it).change)
+  };
+  const { k, dir } = FE.itemSort;
+  const val = sorters[k] || sorters.spendAll;
+  list = list.slice().sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * dir || b.spendAll - a.spendAll; });
+  const m0 = cat.months[0];
+  note.innerHTML = `${cnt(cat.items.length)} items bought since ${feMonthLabel(m0)}${q ? `, ${cnt(list.length)} matching` : ''}. <b>Click an item</b> for every supplier, the quantity bought and each price change. "Selected dates" is ${shortDay(from)} – ${shortDay(to)}; "all time" is every purchase since ${feMonthLabel(m0)}. The same item from different suppliers is matched by name (pack sizes, case and plurals ignored); quantities and prices are kept per unit and never mixed. Prices are per unit, ex-VAT.${cat.generic.lines ? ` ${cnt(cat.generic.lines)} bill lines with no item name ("COGS", "Packaging"), ${money(cat.generic.spendAll)} all time, are in the totals but not listed.` : ''}`;
+  const th = (key, label, num) => `<th class="fe-sort${num ? ' num' : ''}${k === key ? ' fe-sorted' : ''}" data-s="${key}" title="Sort">${label}${k === key ? (dir < 0 ? ' ▾' : ' ▴') : ''}</th>`;
+  const shown = list.slice(0, 1000);
+  tb.innerHTML = `<thead><tr>${th('name', 'Item')}${th('category', 'Category')}${th('supplierCount', 'Suppliers', 1)}${th('qtyRange', 'Qty · selected dates', 1)}${th('qtyAll', 'Qty · all time', 1)}${th('spendAll', 'Spend · all time', 1)}${th('latest', 'Latest price', 1)}${th('change', 'First → latest', 1)}<th>Cheapest now</th></tr></thead><tbody>${
+    shown.length ? shown.map(it => {
+      const u = main(it);
+      const multiUnit = it.units.length > 1 ? ` <span class="muted small" title="Bought in ${it.units.length} units or pack sizes, priced separately; this column shows ${esc(u.unit)}. Click for all of them.">+${it.units.length - 1} more</span>` : '';
+      const cheap = u.cheapest && u.suppliersNow > 1 ? `${esc(u.cheapest.supplier)} · ${fePrice(u.cheapest.price)}` : '<span class="muted">one supplier</span>';
+      return `<tr class="fe-click" data-key="${esc(it.key)}" title="Open ${esc(it.name)}"><td>${esc(it.name)}${it.names.length > 1 ? ` <span class="muted small" title="${esc(it.names.map(n => n.name).join(' / '))}">(${it.names.length} names)</span>` : ''}</td><td>${esc(it.category || '')}</td><td class="num">${it.supplierCount}</td><td class="num">${feQtyUnits(it.units, 'qtyRange')}</td><td class="num">${feQtyUnits(it.units, 'qtyAll')}</td><td class="num">${feAmt(it.spendAll)}</td><td class="num">${fePrice(u.latest.price)} <span class="muted small">/${esc(u.unit)}</span>${multiUnit}</td><td class="num">${feChg(u.change)}</td><td>${cheap}</td></tr>`;
+    }).join('') : `<tr><td colspan="9" class="fe-empty">${q ? 'No item or supplier matches the search.' : 'No purchases with an item name yet.'}</td></tr>`
+  }</tbody>`;
+  if (list.length > shown.length) note.innerHTML += ` Showing the first ${shown.length}; search to find the rest.`;
+  $$('th.fe-sort', tb).forEach(h => { h.onclick = () => { const s = h.dataset.s; FE.itemSort = { k: s, dir: FE.itemSort.k === s ? -FE.itemSort.dir : (s === 'name' || s === 'category' ? 1 : -1) }; feRenderItems(); }; });
+  $$('tbody tr.fe-click', tb).forEach(tr => { tr.onclick = () => feDrillItem(tr.dataset.key); });
+}
+const feMonthLabel = m => { const d = new Date(m + '-01T00:00:00Z'); return d.toLocaleString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }); };
+// The item's full detail, in one click.
+function feDrillItem(keyOrName) {
+  if (!feAllProcReady()) {
+    feModal('Loading item…', '', '<p class="muted">Loading every purchase since the first Zoho bill. This opens by itself in a moment.</p>');
+    const t0 = Date.now();
+    const wait = () => { if (feAllProcReady()) feDrillItem(keyOrName); else if (Date.now() - t0 < 30000 && !$('#kpiModal').hidden) setTimeout(wait, 400); };
+    setTimeout(wait, 400);
+    return;
+  }
+  const cat = feItemCatalog();
+  const key = FHEntries.itemKey(keyOrName);
+  const it = cat.items.find(x => x.key === keyOrName) || cat.items.find(x => x.key === key);
+  if (!it) { feModal('Item', '', `<p class="muted">No purchases of "${esc(keyOrName)}" with an item name${S.f.location !== 'All' ? ' for this Branch' : ''}.</p>`); return; }
+  const [from, to] = feRange();
+  const m0 = feMonthLabel(cat.months[0]);
+  const card = (label, value, sub) => `<div class="fe-it-card"><div class="kh">${label}</div><div class="fe-it-v">${value}</div>${sub ? `<div class="muted small">${sub}</div>` : ''}</div>`;
+  const unitBlocks = it.units.map(u => {
+    const gap = u.cheapest && u.dearest && u.suppliersNow > 1 ? u.dearest.price - u.cheapest.price : null;
+    return `<div class="fe-it-unit">${it.units.length > 1 ? `<div class="fe-it-uh">Per ${esc(u.unit)}</div>` : ''}<div class="fe-it-cards">
+      ${card('Qty · selected dates', `${feQty(u.qtyRange)} ${esc(u.unit)}`, `${money(u.spendRange)} spent, ${shortDay(from)} – ${shortDay(to)}`)}
+      ${card('Qty · all time', `${feQty(u.qtyAll)} ${esc(u.unit)}`, `${money(u.spendAll)} spent since ${m0}`)}
+      ${card('First price', `${fePrice(u.first.price)}`, `${shortDay(u.first.date)} · ${esc(u.first.supplier)}`)}
+      ${card('Latest price', `${fePrice(u.latest.price)}`, `${shortDay(u.latest.date)} · ${esc(u.latest.supplier)}`)}
+      ${card('First → latest', feChg(u.change), u.change != null && Math.abs(u.change) >= 0.0005 ? `${u.latest.price >= u.first.price ? '+' : ''}${fePrice(u.latest.price - u.first.price)} per ${esc(u.unit)}` : '')}
+      ${card('Cheapest vs dearest now', gap != null ? `${esc(u.cheapest.supplier)} · ${fePrice(u.cheapest.price)}` : '<span class="muted">one supplier</span>', gap != null ? `${esc(u.dearest.supplier)} ${fePrice(u.dearest.price)}: ${fePrice(gap)} more per ${esc(u.unit)} (${pc(gap / u.cheapest.price, 1)})` : (u.cheapest ? `${esc(u.cheapest.supplier)} only` : ''))}
+    </div></div>`;
+  }).join('');
+  // The cheapest supplier now in each unit is tinted green (only with a choice of suppliers).
+  const isBest = s => { const u = it.units.find(x => x.unit === s.unit); return !!(u && u.suppliersNow > 1 && u.cheapest && u.cheapest.supplier === s.supplier); };
+  const supRows = it.suppliers.map(s => `<tr${isBest(s) ? ' class="fe-it-best" title="Cheapest now for this unit"' : ''}><td>${esc(s.supplier)}</td><td>${esc(s.unit)}</td><td class="num">${s.buys}</td><td class="num">${feQty(s.qtyRange)}</td><td class="num">${feQty(s.qtyAll)}</td><td class="num">${feAmt(s.spendAll)}</td><td class="num">${fePrice(s.avg)}</td><td class="num">${fePrice(s.min)}</td><td class="num">${fePrice(s.max)}</td><td class="num">${fePrice(s.first.price)} <span class="muted small">${shortDay(s.first.date)}</span></td><td class="num">${fePrice(s.latest.price)} <span class="muted small">${shortDay(s.latest.date)}</span></td><td class="num">${feChg(s.change)}</td></tr>`).join('');
+  const histRows = it.history.map(h => `<tr${h.inRange ? '' : ' class="fe-it-out"'}><td>${shortDay(h.date)}</td><td>${esc(h.supplier)}</td><td>${esc(h.invoiceNo)}</td><td>${esc(h.item)}</td><td class="num">${feQty(h.qty)} ${esc(h.unit)}</td><td class="num">${fePrice(h.price)}</td><td class="num">${feAmt(h.spend)}</td><td class="num">${h.prevPrice == null ? '<span class="muted">first buy</span>' : `${fePrice(h.prevPrice)} → ${fePrice(h.price)}`}</td><td class="num">${h.prevPrice == null ? '' : feChg(h.change)}</td><td>${h.location ? esc(h.location) : ''}</td></tr>`).join('');
+  const names = it.names.map(n => `<li><b>${esc(n.name)}</b> <span class="muted">— ${n.suppliers.map(esc).join(', ')}</span></li>`).join('');
+  const html = `<div class="fe-item">
+    <p class="muted small">${esc(it.category || '')} · ${it.supplierCount} supplier${it.supplierCount === 1 ? '' : 's'} · ${cnt(it.buys)} purchase${it.buys === 1 ? '' : 's'} since ${m0} (${cnt(it.buysRange)} in the selected dates)${S.f.location !== 'All' ? ` · Branch: ${esc([].concat(S.f.location).join(', '))}` : ''}. Prices per unit, ex-VAT (line total ÷ qty).${it.units.length > 1 ? ' Bought in more than one unit, so each unit is shown on its own; they are never added together.' : ''}</p>
+    ${unitBlocks}
+    <h4 class="fe-it-h">Suppliers</h4>
+    <div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Supplier</th><th>Unit</th><th class="num">Buys</th><th class="num">Qty · dates</th><th class="num">Qty · all time</th><th class="num">Spend · all time</th><th class="num">Avg price</th><th class="num">Lowest</th><th class="num">Highest</th><th class="num">First price</th><th class="num">Latest price</th><th class="num">Change</th></tr></thead><tbody>${supRows}</tbody></table></div>
+    <h4 class="fe-it-h">Price history <span class="muted small">(newest first; each change is against the same supplier's previous buy in the same unit; greyed rows are outside the selected dates)</span></h4>
+    <div class="tbl-wrap fe-it-hist"><table class="fe-table"><thead><tr><th>Date</th><th>Supplier</th><th>Invoice</th><th>Name on bill</th><th class="num">Qty</th><th class="num">Unit price</th><th class="num">Line total</th><th class="num">Before → after</th><th class="num">Change</th><th>Branch</th></tr></thead><tbody>${histRows}</tbody></table></div>
+    <h4 class="fe-it-h">Names matched as this item</h4>
+    <ul class="fe-it-names">${names}</ul>
+  </div>`;
+  feModal(it.name, 'Item detail: every supplier, quantity and price', html);
+  $('#kpiModal').classList.add('fe-wide');
+  const body = $('#kpiModalBody');
+  if (body) body.scrollTop = 0;
+}
+
 // ---------- entry tables, form and upload ----------
 const FE_LIMIT = 300;
-function feSection(book, section, rows, extra = [], { onRow, rowTitle } = {}) {
+function feSection(book, section, rows, extra = [], { onRow, rowTitle, cells = {} } = {}) {
   const el = $(`#fe-sec-${book}-${section}`);
   if (!el) return;
   const spec = FHEntries.SECTIONS[book][section];
@@ -6997,7 +7134,7 @@ function feSection(book, section, rows, extra = [], { onRow, rowTitle } = {}) {
   const sorted = rows.slice().sort((a, b) => String(b[dk]).localeCompare(String(a[dk])) || (b.updatedAt || 0) - (a.updatedAt || 0));
   const shown = sorted.slice(0, FE_LIMIT);
   const head = l => l.replace(/ \(AED\)/, '').replace(/ ex-VAT/, '');
-  const cell = (fd, r) => (fd.type === 'num' ? `<td class="num">${feAmt(r[fd.key])}</td>` : `<td>${esc(r[fd.key] == null ? '' : r[fd.key])}</td>`);
+  const cell = (fd, r) => (cells[fd.key] ? cells[fd.key](r) : fd.type === 'num' ? `<td class="num">${feAmt(r[fd.key])}</td>` : `<td>${esc(r[fd.key] == null ? '' : r[fd.key])}</td>`);
   const total = spec.fields.filter(fd => fd.type === 'num' && fd.key !== 'qty' && fd.key !== 'unitCost');
   const page = book === 'acct' ? 'acctsales' : 'procsales';
   const narrowed = Object.keys(FE.sel[page]).length > 0;
@@ -7016,6 +7153,7 @@ function feSection(book, section, rows, extra = [], { onRow, rowTitle } = {}) {
         : `<tr><td colspan="${spec.fields.length + extra.length + 1}" class="fe-empty">${narrowed ? 'Nothing matches the selection. Clear it above the tiles.' : 'Nothing entered for this range yet. Use + Add, or Upload / paste from Excel.'}</td></tr>`}</tbody>
     </table>${rows.length > FE_LIMIT ? `<p class="muted small fe-more">Showing the latest ${FE_LIMIT} of ${cnt(rows.length)}. Export CSV for all of them.</p>` : ''}</div>`;
   const byId = new Map(rows.map(r => [r.id, r]));
+  $$('.fe-ilink', el).forEach(a => { a.onclick = e => { e.preventDefault(); e.stopPropagation(); feDrillItem(a.dataset.item); }; });
   if (onRow) $$('tbody tr.fe-click', el).forEach(tr => { tr.onclick = e => { if (e.target.closest('.fe-act')) return; const r = byId.get(tr.dataset.id); if (r) onRow(r); }; });
   $$('.fe-btn', el).forEach(b => {
     b.onclick = () => {

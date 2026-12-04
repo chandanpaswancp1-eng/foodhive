@@ -604,6 +604,128 @@
     };
   }
 
+  // ---------- items: the same product across suppliers ----------
+  // Zoho keeps each supplier's product as its own item, so "the same item" is
+  // matched by name, strictly: only case, punctuation, brackets, pack sizes and
+  // counts ("400GM", "5KG", "x20", "1X6") and plural endings are ignored.
+  // Similar names are never merged ("Cherry Tomato" stays apart from "Tomato").
+  function itemKey(name) {
+    return String(name || '').toLowerCase()
+      .replace(/\(.*?\)/g, ' ')
+      .replace(/\b\d+(\.\d+)?\s*(kgs?|grms?|gms?|gr|g|ltrs?|lt|liters?|litres?|l|ml|oz|pcs|pc|pkts?|x|cm|mm|inch)\b/g, ' ')
+      .replace(/\b\d+\s*x\s*\d+\b|\bx\s*\d+\b|\b\d+(\.\d+)?\b/g, ' ')
+      .replace(/[^a-z ]+/g, ' ')
+      .split(/\s+/).filter(Boolean)
+      .map(w => (w.length > 3 ? w.replace(/oes$/, 'o').replace(/([^s])es$/, '$1').replace(/([^s])s$/, '$1') : w))
+      .join(' ');
+  }
+  // Lump-sum lines with no real item name ("COGS", "Packaging", "Cost of
+  // Goods Sold", no description): kept in every total, never an item.
+  const GENERIC_KEYS = new Set(['', 'cog', 'cogs', 'packaging', 'packaging material', 'cost of good sold', 'cost of goods sold', 'no description', 'food', 'item', 'item', 'purchase', 'material']);
+  const isGenericLine = row => GENERIC_KEYS.has(itemKey(row && row.item)) || /^\(no description\)$/i.test(String(row && row.item || '').trim());
+  const unitKey = u => String(u || 'unit').trim().toLowerCase() || 'unit';
+  // The pack size written in a name ("400GM", "5 LITER", "20*30", "(x20)"),
+  // normalised: "400g", "5l", "20x30", "x20"; '' when the name has none.
+  // Matching ignores it, but prices and quantities are kept per unit AND pack
+  // size, so a 20x30 bag is never priced against a 40x50 one, nor a 400 g
+  // pack against an unsized one.
+  const SIZE_UNIT = { kg: 'kg', kgs: 'kg', g: 'g', gm: 'g', gms: 'g', gr: 'g', grm: 'g', grms: 'g', l: 'l', lt: 'l', ltr: 'l', ltrs: 'l', liter: 'l', liters: 'l', litre: 'l', litres: 'l', ml: 'ml', oz: 'oz', cm: 'cm', mm: 'mm', inch: 'in' };
+  function packOf(name) {
+    const s = String(name || '').toLowerCase();
+    const re = /(\d+(?:\.\d+)?\s*(?:[*x\u00d7]\s*\d+(?:\.\d+)?)+)|(\d+(?:\.\d+)?)\s*(kgs?|grms?|gms?|gr|g|ltrs?|lt|liters?|litres?|l|ml|oz|cm|mm|inch)\b|\bx\s*(\d+)\b/g;
+    const out = [];
+    let m;
+    while ((m = re.exec(s))) {
+      if (m[1]) out.push(m[1].replace(/\s+/g, '').replace(/[*\u00d7]/g, 'x'));
+      else if (m[3]) out.push(+m[2] + SIZE_UNIT[m[3]]);
+      else if (m[4]) out.push('x' + m[4]);
+    }
+    return out.join(' ');
+  }
+  const unitPack = p => { const pk = packOf(p.item); return unitKey(p.unit) + (pk ? ' \u00b7 ' + pk : ''); };
+  // Every item bought, with all-time figures and those for [from, to].
+  // Quantities and prices are kept per unit and never mixed across units; a
+  // price change compares consecutive buys from the same supplier in the
+  // same unit. Unit price = line total ÷ qty (ex-VAT).
+  function itemCatalog(purchases, from, to) {
+    const inR = d => (!from || d >= from) && (!to || d <= to);
+    const lineTotal = p => round2((p.qty || 0) * (p.unitCost || 0));
+    const groups = new Map();
+    const generic = { lines: 0, spendAll: 0, spendRange: 0 };
+    const sorted = (purchases || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)) || (a.createdAt || 0) - (b.createdAt || 0) || String(a.id).localeCompare(String(b.id)));
+    for (const p of sorted) {
+      if (!(p.qty > 0) || !(p.unitCost >= 0)) continue;
+      const spend = lineTotal(p);
+      if (isGenericLine(p)) { generic.lines++; generic.spendAll += spend; if (inR(p.date)) generic.spendRange += spend; continue; }
+      const k = itemKey(p.item);
+      if (!groups.has(k)) groups.set(k, { key: k, rows: [] });
+      groups.get(k).rows.push({ date: p.date, supplier: p.supplier || '(no supplier)', invoiceNo: p.invoiceNo || '', item: p.item, unit: unitPack(p), qty: p.qty, price: p.unitCost, spend, category: p.category, location: p.location, source: p.source || 'typed', inRange: inR(p.date) });
+    }
+    const most = arr => { const c = new Map(); arr.forEach(v => c.set(v, (c.get(v) || 0) + 1)); return [...c.entries()].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])))[0][0]; };
+    const items = [...groups.values()].map(g => {
+      const rows = g.rows;
+      // History with the change vs the same supplier's previous buy in the same unit.
+      const lastBy = new Map();
+      const history = rows.map(r => {
+        const sk = r.supplier + '|' + r.unit;
+        const prev = lastBy.get(sk);
+        lastBy.set(sk, r);
+        return Object.assign({}, r, { prevPrice: prev ? prev.price : null, prevDate: prev ? prev.date : null, change: prev && prev.price ? (r.price - prev.price) / prev.price : null });
+      });
+      const units = {};
+      rows.forEach(r => {
+        const u = units[r.unit] || (units[r.unit] = { unit: r.unit, qtyAll: 0, spendAll: 0, qtyRange: 0, spendRange: 0, first: null, latest: null, bySupplier: new Map() });
+        u.qtyAll += r.qty; u.spendAll += r.spend;
+        if (r.inRange) { u.qtyRange += r.qty; u.spendRange += r.spend; }
+        if (!u.first) u.first = r;
+        u.latest = r;
+        u.bySupplier.set(r.supplier, r); // latest buy per supplier (rows are in date order)
+      });
+      Object.values(units).forEach(u => {
+        const latestBySup = [...u.bySupplier.values()].sort((a, b) => a.price - b.price || a.supplier.localeCompare(b.supplier));
+        u.cheapest = latestBySup[0] ? { supplier: latestBySup[0].supplier, price: latestBySup[0].price, date: latestBySup[0].date } : null;
+        const d = latestBySup[latestBySup.length - 1];
+        u.dearest = d ? { supplier: d.supplier, price: d.price, date: d.date } : null;
+        u.suppliersNow = latestBySup.length;
+        u.change = u.first && u.first.price ? (u.latest.price - u.first.price) / u.first.price : null;
+        u.first = { date: u.first.date, price: u.first.price, supplier: u.first.supplier };
+        u.latest = { date: u.latest.date, price: u.latest.price, supplier: u.latest.supplier };
+        ['qtyAll', 'spendAll', 'qtyRange', 'spendRange'].forEach(k => { u[k] = round2(u[k]); });
+        delete u.bySupplier;
+      });
+      // Per supplier and unit.
+      const sup = new Map();
+      rows.forEach(r => {
+        const sk = r.supplier + '|' + r.unit;
+        const s = sup.get(sk) || { supplier: r.supplier, unit: r.unit, buys: 0, qtyAll: 0, qtyRange: 0, spendAll: 0, spendRange: 0, min: Infinity, max: -Infinity, first: null, latest: null };
+        s.buys++; s.qtyAll += r.qty; s.spendAll += r.spend;
+        if (r.inRange) { s.qtyRange += r.qty; s.spendRange += r.spend; }
+        s.min = Math.min(s.min, r.price); s.max = Math.max(s.max, r.price);
+        if (!s.first) s.first = { date: r.date, price: r.price };
+        s.latest = { date: r.date, price: r.price };
+        sup.set(sk, s);
+      });
+      const suppliers = [...sup.values()].map(s => Object.assign(s, {
+        qtyAll: round2(s.qtyAll), qtyRange: round2(s.qtyRange), spendAll: round2(s.spendAll), spendRange: round2(s.spendRange),
+        avg: s.qtyAll ? s.spendAll / s.qtyAll : null, change: s.first.price ? (s.latest.price - s.first.price) / s.first.price : null
+      })).sort((a, b) => b.spendAll - a.spendAll);
+      const nameSup = new Map();
+      rows.forEach(r => { if (!nameSup.has(r.item)) nameSup.set(r.item, new Set()); nameSup.get(r.item).add(r.supplier); });
+      const unitList = Object.values(units).sort((a, b) => b.spendAll - a.spendAll);
+      return {
+        key: g.key, name: most(rows.map(r => r.item)), category: most(rows.map(r => r.category)),
+        names: [...nameSup.entries()].map(([name, s]) => ({ name, suppliers: [...s].sort() })),
+        suppliers, supplierCount: new Set(rows.map(r => r.supplier)).size,
+        units: unitList, mainUnit: unitList[0] ? unitList[0].unit : null,
+        spendAll: round2(rows.reduce((t, r) => t + r.spend, 0)), spendRange: round2(rows.filter(r => r.inRange).reduce((t, r) => t + r.spend, 0)),
+        buys: rows.length, buysRange: rows.filter(r => r.inRange).length,
+        history: history.reverse()
+      };
+    }).sort((a, b) => b.spendAll - a.spendAll || a.name.localeCompare(b.name));
+    generic.spendAll = round2(generic.spendAll); generic.spendRange = round2(generic.spendRange);
+    return { items, generic };
+  }
+
   // Price change per supplier and item over the window: the latest unit cost
   // in the window against the price at its start (the last buy before the
   // window, or else the first buy in it). Needs two buys.
@@ -806,6 +928,6 @@
     isMonth, isDate, docKey, monthOf, addMonths, monthsBetween, daysInMonth,
     emptyDoc, emptyIndex, cleanRow, validate, merge, touchIndex, rowCount, newId,
     parseTable, parseDate, parseNum, matchOption, mapHeaders, rowsFromTable, templateCsv, dupKey,
-    tenderOf, paidOf, systemByTender, reconcile, expectedPayout, receivables, cogs, priceChanges
+    tenderOf, paidOf, systemByTender, reconcile, expectedPayout, receivables, cogs, priceChanges, itemKey, isGenericLine, itemCatalog, packOf
   };
 });
