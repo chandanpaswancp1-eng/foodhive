@@ -7500,8 +7500,19 @@ function feEbitdaLabor() {
 // is sent: bank, passport, Emirates ID, MOL and mobile numbers never leave
 // the computer (each becomes "on file" + its last 4 characters).
 const HR = { roster: null, state: 'locked', error: '', month: null, loading: false };
-const hrPin = () => { try { return sessionStorage.getItem('fh_hr_pin') || ''; } catch (_) { return ''; } };
-const hrSetPin = p => { try { if (p) sessionStorage.setItem('fh_hr_pin', p); else sessionStorage.removeItem('fh_hr_pin'); } catch (_) {} };
+// The HR PIN is remembered on this browser for 30 days, or until Lock.
+const HR_PIN_KEY = 'fh_hr_pin_v2', HR_PIN_DAYS = 30;
+const hrPin = () => {
+  try {
+    const old = sessionStorage.getItem('fh_hr_pin');
+    if (old) { sessionStorage.removeItem('fh_hr_pin'); hrSetPin(old); }
+    const v = JSON.parse(localStorage.getItem(HR_PIN_KEY) || 'null');
+    if (v && v.pin && v.until > Date.now()) return v.pin;
+    if (v) localStorage.removeItem(HR_PIN_KEY);
+  } catch (_) { /* storage blocked */ }
+  return '';
+};
+const hrSetPin = p => { try { if (p) localStorage.setItem(HR_PIN_KEY, JSON.stringify({ pin: p, until: Date.now() + HR_PIN_DAYS * 86400000 })); else { localStorage.removeItem(HR_PIN_KEY); sessionStorage.removeItem('fh_hr_pin'); } } catch (_) {} };
 async function hrFetch(method, body) {
   const r = await fetch('/api/hr', { method, cache: 'no-store', headers: Object.assign({ 'X-HR-Pin': hrPin() }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
@@ -7612,6 +7623,7 @@ function hrPerson(id) {
     <div class="hx-prof-top">${hxAvatar(p, ds && ds.photo, 'hx-av-lg')}<div class="hx-prof-docs"><div class="hr-h">Documents ${ds ? `<span class="muted small">${ds.docs.length} file${ds.docs.length === 1 ? '' : 's'}</span>` : '<span class="muted small">loading…</span>'} <button type="button" class="fe-btn ghost hx-mini" id="hxProfAdd">+ Add</button> <a class="small" href="#hrdocs" id="hxProfAll">All staff documents</a></div>
       ${ds ? `<div class="hx-chips">${FHHR.DOC_TYPES.filter(t => t.key !== 'other' || ds.cells.other.doc).map(t => { const c = ds.cells[t.key]; return `<button type="button" class="hx-cell hx-st-${FHHR.DOC_STATUS[c.status].tone}" data-cell="${esc(p.id)}|${t.key}" title="${esc(FHHR.DOC_STATUS[c.status].label + (c.doc && c.doc.expiry ? ' · ' + c.doc.expiry : ''))}">${esc(t.label)}</button>`; }).join('')}</div>
       <div class="hx-strip">${ds.docs.map(hxThumb).join('') || '<span class="muted small">No scans uploaded yet.</span>'}</div>` : ''}</div></div>
+    ${p.scan ? `<div class="hx-ocr">From document scans: ${p.scan.map(x => `${esc(x.field)} ${esc(x.from)} → <b>${esc(x.to)}</b> <span class="muted small">(${hrDate(dkey(x.at))})</span>`).join(' · ')}</div>` : ''}
     <div class="hr-facts">
       ${fact('Role', esc(p.role || '–'))}${fact('Team', esc(p.team || 'Not on team sheet') + (p.station ? ` · ${esc(p.station)}` : ''))}
       ${fact('Joined', hrDate(p.joiningDate))}${fact('Service', `${(FHHR.serviceDays(p, today) / 30.4375).toFixed(1)} months`)}
@@ -7869,8 +7881,9 @@ async function hxView(id) {
         <label>Issued <input type="date" name="issued" value="${esc(d.issued || '')}"></label>
         <label>Expiry <input type="date" name="expiry" value="${esc(d.expiry || '')}"></label>
         <label>Label <input type="text" name="label" maxlength="80" value="${esc(d.label || '')}" placeholder="e.g. renewed copy"></label>
-        <div class="hx-row"><button type="submit" class="btn-yellow">Save</button><span class="small" id="hxMsg"></span></div>
+        <div class="hx-row"><button type="submit" class="btn-yellow">Save</button><button type="button" class="fe-btn ghost" id="hxReread" title="Read the document on this device and fill in the form">Read again</button><span class="small" id="hxMsg"></span></div>
       </form>
+      <div id="hxRereadOut"></div>
       <div class="muted small">${esc(d.fileName)} · ${(d.size / 1024).toFixed(0)} KB · uploaded ${hrDate(dkey(d.uploadedAt))}</div>
       <div class="hx-row"><a class="fe-btn ghost" id="hxDl" download="${esc(d.fileName)}" href="#">⤓ Download</a><button type="button" class="fe-btn ghost hx-del" id="hxDel">Delete</button></div>
       <div class="hx-strip">${mine.map(x => `<button type="button" class="hx-th${x === d ? ' hx-on' : ''}" data-doc="${esc(x.id)}">${hxIsPdf(x) ? '<span class="hx-pdf">PDF</span>' : `<img data-hx="${esc(x.id)}" alt="">`}<span class="hx-th-l">${esc(FHHR.DOC_TYPE[x.type].label)}</span></button>`).join('')}</div>
@@ -7884,6 +7897,7 @@ async function hxView(id) {
   if (i < mine.length - 1) $('#hxNext').onclick = () => hxView(mine[i + 1].id);
   $('#hxProfile').onclick = () => hrPerson(d.staffId);
   $('#hxAddFor').onclick = () => hxUpload({ staffId: d.staffId });
+  $('#hxReread').onclick = () => hxReadAgain(d);
   const kd = e => { if ($('#kpiModal').hidden || !$('#hxStage')) { document.removeEventListener('keydown', kd); return; } if (e.target.closest('input,select,textarea')) return; if (e.key === 'ArrowLeft' && i > 0) { document.removeEventListener('keydown', kd); hxView(mine[i - 1].id); } if (e.key === 'ArrowRight' && i < mine.length - 1) { document.removeEventListener('keydown', kd); hxView(mine[i + 1].id); } };
   document.addEventListener('keydown', kd);
   $('#hxEdit').onsubmit = async e => {
@@ -7942,61 +7956,189 @@ function hxGuessType(name) {
 function hxUpload({ staffId = '', type = '' }) {
   const staff = (HR.roster.staff || []).slice().sort((a, b) => FHHR.fullName(a).localeCompare(FHHR.fullName(b)));
   const files = [];
-  feModal('Add documents', 'JPG, PNG or PDF; pictures are resized before upload. Files are kept privately and opened only with the HR PIN.', `<div class="hx-up">
-    <label>Employee <select id="hxUpWho"><option value="">Pick a person…</option>${staff.map(p => `<option value="${esc(p.id)}"${p.id === staffId ? ' selected' : ''}>${esc(FHHR.fullName(p))} (${esc(p.id)})</option>`).join('')}</select></label>
+  const today = hxToday();
+  feModal('Add documents', 'Each file is read on this device as soon as it is added: type, dates and the person fill in for you to check. Files are kept privately and opened only with the HR PIN.', `<div class="hx-up">
+    <label>Employee <select id="hxUpWho"><option value="">Pick a person, or add a file to recognise them…</option>${staff.map(p => `<option value="${esc(p.id)}"${p.id === staffId ? ' selected' : ''}>${esc(FHHR.fullName(p))} (${esc(p.id)})</option>`).join('')}</select></label>
     <label class="hx-drop" id="hxDrop" tabindex="0"><input type="file" id="hxUpFile" accept="image/*,application/pdf" multiple hidden><b>Drop files here</b> or click to choose (on a phone you can take a photo)</label>
-    <table class="fe-table hx-up-t" id="hxUpList"><thead><tr><th>File</th><th>Type</th><th>Issued</th><th>Expiry</th><th>Label</th><th></th></tr></thead><tbody><tr><td colspan="6" class="fe-empty">No files chosen yet.</td></tr></tbody></table>
-    <div class="hx-row"><button type="button" class="btn-yellow" id="hxUpGo" disabled>Upload</button><span class="small" id="hxUpMsg"></span></div>
+    <table class="fe-table hx-up-t" id="hxUpList"><thead><tr><th>File</th><th>Type</th><th>Issued</th><th>Expiry</th><th>Label</th><th></th></tr></thead><tbody></tbody></table>
+    <div class="hx-row"><button type="button" class="btn-yellow" id="hxUpGo" disabled>Save</button><span class="small" id="hxUpMsg"></span></div>
   </div>`);
-  const list = $('#hxUpList tbody'), go = $('#hxUpGo'), msg = $('#hxUpMsg');
+  const list = $('#hxUpList tbody'), go = $('#hxUpGo'), msg = $('#hxUpMsg'), whoSel = $('#hxUpWho');
+  const who = () => whoSel.value;
+  const person = () => HR.roster.staff.find(p => p.id === who());
+  // Roster changes this reading supports, for the chosen person.
+  const proposals = f => {
+    const r = f.read, p = person();
+    if (!r || !p || f.state === 'done') return [];
+    const out = [];
+    const sure = r.confidence >= 0.6 && (r.checksOk !== false);
+    const live = f.expiry && f.expiry > today;
+    if ((f.type === 'visa' || f.type === 'eid') && live && !/^done$/i.test(p.visaStatus || '')) out.push({ key: 'visa', label: `Visa status: ${p.visaStatus || '–'} → Done`, set: { visaStatus: 'Done' }, on: sure });
+    const mark = (k, last4) => {
+      const had = p.docs && p.docs[k];
+      if (had && had.onFile && (!last4 || had.last4 === last4)) return;
+      out.push({ key: k, label: `${FHHR.DOC_LABEL[k]}: ${had && had.onFile ? '••' + had.last4 : 'missing'} → on file${last4 ? ' ••' + last4 : ''}`, set: { docs: { [k]: { onFile: true, last4: last4 || '' } } }, on: sure && !(had && had.onFile && last4 && had.last4 !== last4) });
+    };
+    if (f.type === 'passport') mark('passport', r.mrz && r.mrz.kind === 'passport' ? r.last4 : '');
+    if (f.type === 'eid') mark('eid', r.mrz && r.mrz.kind === 'eid' ? r.last4 : '');
+    if (f.type === 'labour') mark('mol', '');
+    if (r.nationality && FHOcr.nationalityName(r.nationality) && !FHOcr.sameNationality(p.nationality || '', r.nationality)) {
+      const name = FHOcr.nationalityName(r.nationality);
+      out.push({ key: 'nat', label: `Nationality: ${p.nationality || '–'} → ${name}`, set: { nationality: name }, on: !p.nationality && sure });
+    }
+    return out.map(x => Object.assign(x, { on: f.picks && x.key in f.picks ? f.picks[x.key] : x.on }));
+  };
+  const readLine = f => {
+    if (f.reading != null) return `<div class="hx-ocr"><span class="hx-ocr-bar"><i id="hxp-${f.n}" style="width:${Math.round(f.reading * 100)}%"></i></span> Reading the document on this device…</div>`;
+    if (f.readErr) return `<div class="hx-ocr hx-ocr-warn">Could not read it (${esc(f.readErr)}): fill in the details.</div>`;
+    const r = f.read; if (!r) return '';
+    const bits = [];
+    bits.push(`<b>${esc(FHHR.DOC_TYPE[r.type] ? FHHR.DOC_TYPE[r.type].label : r.type)}</b> ${Math.round(r.confidence * 100)}%`);
+    if (r.name) bits.push('Name: ' + esc(r.name));
+    if (r.person) { const p = HR.roster.staff.find(x => x.id === r.person.id); if (p) bits.push('Looks like <b>' + esc(FHHR.fullName(p)) + '</b>'); }
+    if (r.nationality) bits.push('Nationality: ' + esc(FHOcr.nationalityName(r.nationality) || r.nationality));
+    if (r.expiry) bits.push('Expiry ' + hrDate(r.expiry));
+    if (r.checksOk != null) bits.push(r.checksOk ? '<span class="fe-ok">check digits ✓</span>' : '<span class="fe-bad">check digits ✗ — compare with the document</span>');
+    const warn = r.person && who() && r.person.id !== who() ? `<div class="fe-bad small">The name on it looks like ${esc(FHHR.fullName(HR.roster.staff.find(x => x.id === r.person.id)))}, not the person picked above.</div>` : '';
+    const low = r.confidence < 0.6 || r.checksOk === false;
+    const props = proposals(f);
+    return `<div class="hx-ocr${low ? ' hx-ocr-warn' : ''}">Read from the scan: ${bits.join(' · ')}${low ? ' · <b>please check</b>' : ''}${warn}
+      ${props.length ? `<div class="hx-prop"><b>Also update the roster</b> ${props.map(x => `<label><input type="checkbox" data-pick="${x.key}"${x.on ? ' checked' : ''}> ${esc(x.label)}</label>`).join('')}</div>` : ''}</div>`;
+  };
+  const auto = (f, k) => (f.auto && f.auto[k] && !(f.touched && f.touched[k]) ? ' hx-auto" title="Read from the scan' : '');
   const draw = () => {
     list.innerHTML = files.length ? files.map((f, i) => `<tr data-i="${i}"><td class="hr-wrap">${esc(f.file.name)} <span class="muted small">${(f.file.size / 1024).toFixed(0)} KB</span>${f.state ? `<div class="small ${f.state === 'done' ? 'fe-ok' : f.state === 'busy' ? 'muted' : 'fe-bad'}">${esc(f.note || '')}</div>` : ''}</td>
-      <td><select data-k="type"><option value="">Pick…</option>${FHHR.DOC_TYPES.map(t => `<option value="${t.key}"${f.type === t.key ? ' selected' : ''}>${esc(t.label)}</option>`).join('')}</select></td>
-      <td><input type="date" data-k="issued" value="${esc(f.issued || '')}"></td>
-      <td><input type="date" data-k="expiry" value="${esc(f.expiry || '')}"${f.type && !FHHR.DOC_TYPE[f.type].expiry ? ' disabled title="Not needed for this type"' : ''}></td>
+      <td><select data-k="type" class="${auto(f, 'type')}"><option value="">Pick…</option>${FHHR.DOC_TYPES.map(t => `<option value="${t.key}"${f.type === t.key ? ' selected' : ''}>${esc(t.label)}</option>`).join('')}</select></td>
+      <td><input type="date" data-k="issued" value="${esc(f.issued || '')}" class="${auto(f, 'issued')}"></td>
+      <td><input type="date" data-k="expiry" value="${esc(f.expiry || '')}" class="${auto(f, 'expiry')}"${f.type && !FHHR.DOC_TYPE[f.type].expiry ? ' disabled title="Not needed for this type"' : ''}></td>
       <td><input type="text" data-k="label" maxlength="80" value="${esc(f.label || '')}"></td>
-      <td><button type="button" class="fe-btn ghost" data-rm="${i}" aria-label="Remove ${esc(f.file.name)}">✕</button></td></tr>`).join('') : '<tr><td colspan="6" class="fe-empty">No files chosen yet.</td></tr>';
-    go.disabled = !files.some(f => f.state !== 'done');
+      <td><button type="button" class="fe-btn ghost" data-rm="${i}" aria-label="Remove ${esc(f.file.name)}">✕</button></td></tr>
+      <tr class="hx-ocr-row" data-i="${i}"><td colspan="6">${readLine(f)}</td></tr>`).join('') : '<tr><td colspan="6" class="fe-empty">No files chosen yet.</td></tr>';
+    go.disabled = !files.some(f => f.state !== 'done') || files.some(f => f.reading != null);
+    go.textContent = files.some(f => f.reading != null) ? 'Reading…' : 'Save';
   };
-  const add = fl => { [...fl].forEach(file => files.push({ file, type: type || hxGuessType(file.name), issued: '', expiry: '', label: '' })); type = ''; draw(); };
+  // Read files one at a time (one OCR engine), as soon as they are added.
+  let queue = Promise.resolve(), n = 0;
+  const readFile = f => {
+    f.reading = 0;
+    queue = queue.then(async () => {
+      if (!files.includes(f)) return;
+      try {
+        const r = await FHOcr.read(f.file, { staff: HR.roster.staff, asOf: today, onProgress: p => { f.reading = p; const bar = document.getElementById('hxp-' + f.n); if (bar) bar.style.width = Math.round(p * 100) + '%'; } });
+        f.read = r; f.auto = {};
+        const t = f.touched || {};
+        if (!t.type && (r.confidence >= 0.5 || !f.type)) { f.type = r.type; f.auto.type = true; }
+        if (!t.issued && r.issued) { f.issued = r.issued; f.auto.issued = true; }
+        if (!t.expiry && r.expiry && FHHR.DOC_TYPE[f.type] && FHHR.DOC_TYPE[f.type].expiry) { f.expiry = r.expiry; f.auto.expiry = true; }
+        if (!who() && r.person) whoSel.value = r.person.id;
+      } catch (e) { f.readErr = e.message; }
+      f.reading = null;
+      if (list.isConnected) draw();
+    });
+  };
+  const add = fl => {
+    [...fl].forEach(file => { const f = { n: ++n, file, type: type || hxGuessType(file.name), issued: '', expiry: '', label: '', touched: type ? { type: true } : {} }; files.push(f); readFile(f); });
+    type = ''; draw();
+  };
   const inp = $('#hxUpFile'), drop = $('#hxDrop');
   inp.onchange = () => { add(inp.files); inp.value = ''; };
   drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inp.click(); } };
   drop.ondragover = e => { e.preventDefault(); drop.classList.add('hx-over'); };
   drop.ondragleave = () => drop.classList.remove('hx-over');
   drop.ondrop = e => { e.preventDefault(); drop.classList.remove('hx-over'); add(e.dataTransfer.files); };
-  list.addEventListener('input', e => { const tr = e.target.closest('tr[data-i]'); if (!tr || !e.target.dataset.k) return; files[+tr.dataset.i][e.target.dataset.k] = e.target.value; if (e.target.dataset.k === 'type') draw(); });
+  whoSel.onchange = () => draw();
+  list.addEventListener('input', e => {
+    const tr = e.target.closest('tr[data-i]'); if (!tr) return;
+    const f = files[+tr.dataset.i];
+    if (e.target.dataset.pick) { f.picks = Object.assign({}, f.picks, { [e.target.dataset.pick]: e.target.checked }); return; }
+    if (!e.target.dataset.k) return;
+    f[e.target.dataset.k] = e.target.value; f.touched[e.target.dataset.k] = true;
+    if (e.target.dataset.k === 'type' || e.target.dataset.k === 'expiry') draw();
+  });
   list.addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b) { files.splice(+b.dataset.rm, 1); draw(); } });
   go.onclick = async () => {
-    const who = $('#hxUpWho').value;
-    if (!who) { msg.className = 'small fe-bad'; msg.textContent = 'Pick the employee first.'; return; }
+    const sid = who();
+    if (!sid) { msg.className = 'small fe-bad'; msg.textContent = 'Pick the employee first.'; return; }
     const todo = files.filter(f => f.state !== 'done');
     for (const f of todo) {
       if (!f.type) { msg.className = 'small fe-bad'; msg.textContent = `Pick a type for ${f.file.name}.`; return; }
       const err = FHHR.validateDocMeta({ type: f.type, issued: f.issued || null, expiry: f.expiry || null, label: f.label });
       if (err) { msg.className = 'small fe-bad'; msg.textContent = `${f.file.name}: ${err}`; return; }
     }
-    go.disabled = true; msg.className = 'small muted'; msg.textContent = 'Uploading…';
-    let ok = 0;
+    go.disabled = true; msg.className = 'small muted'; msg.textContent = 'Saving…';
+    let ok = 0, changed = 0;
     for (const f of todo) {
+      const picks = proposals(f).filter(x => x.on);
       f.state = 'busy'; f.note = 'Uploading…'; draw(); go.disabled = true;
       try {
         const isPdf = f.file.type === 'application/pdf' || /\.pdf$/i.test(f.file.name);
         if (isPdf && f.file.size > HX_MAX) throw new Error(`${(f.file.size / 1048576).toFixed(1)} MB: the limit is 3 MB. Scan at a lower resolution or split it.`);
         const data = isPdf ? await hxRead(f.file) : await hxShrink(f.file, f.type === 'photo' ? 800 : 1600);
-        const { status, j } = await hxApi('POST', '', { docs: 'upload', staffId: who, type: f.type, issued: f.issued || null, expiry: FHHR.DOC_TYPE[f.type].expiry ? f.expiry || null : null, label: f.label, fileName: isPdf ? f.file.name : f.file.name.replace(/\.[^.]+$/, '') + '.jpg', data });
+        const { status, j } = await hxApi('POST', '', { docs: 'upload', staffId: sid, type: f.type, issued: f.issued || null, expiry: FHHR.DOC_TYPE[f.type].expiry ? f.expiry || null : null, label: f.label, fileName: isPdf ? f.file.name : f.file.name.replace(/\.[^.]+$/, '') + '.jpg', data });
         if (status !== 200) throw new Error(j.error || 'HTTP ' + status);
-        if (j.replaced) HX.docs.filter(x => x.staffId === who && x.type === 'photo').forEach(x => hxForget(x.id));
-        HX.docs = HX.docs.filter(x => !(j.replaced && x.staffId === who && x.type === 'photo')).concat(j.doc);
+        if (j.replaced) HX.docs.filter(x => x.staffId === sid && x.type === 'photo').forEach(x => hxForget(x.id));
+        HX.docs = HX.docs.filter(x => !(j.replaced && x.staffId === sid && x.type === 'photo')).concat(j.doc);
         f.state = 'done'; f.note = 'Saved'; ok++;
+        if (picks.length) {
+          const upd = Object.assign({ staffId: sid, docId: j.doc.id }, ...picks.map(x => x.set));
+          if (picks.filter(x => x.set.docs).length > 1) upd.docs = Object.assign({}, ...picks.filter(x => x.set.docs).map(x => x.set.docs));
+          const res = await hxApi('POST', '', { scanUpdate: upd });
+          if (res.status === 200) { hxPatchPerson(res.j.person); changed += picks.length; f.note = `Saved; roster updated (${picks.map(x => x.label.split(':')[0]).join(', ')})`; }
+          else f.note = 'Saved, but the roster was not updated: ' + (res.j.error || res.status);
+        }
       } catch (e) { f.state = 'fail'; f.note = e.message; }
       draw();
     }
     msg.className = 'small ' + (ok === todo.length ? 'fe-ok' : 'fe-bad');
-    msg.textContent = ok === todo.length ? `${ok} saved.` : `${ok} of ${todo.length} saved; see the errors above.`;
+    msg.textContent = (ok === todo.length ? `${ok} saved.` : `${ok} of ${todo.length} saved; see the errors above.`) + (changed ? ` ${changed} roster change${changed === 1 ? '' : 's'} applied.` : '');
     render();
   };
+  draw();
   if (staffId && type) setTimeout(() => inp.click(), 0);
+}
+// A person's roster entry after a confirmed scan change (server's merged copy).
+function hxPatchPerson(p) {
+  if (!p || !HR.roster) return;
+  HR.roster = Object.assign({}, HR.roster, { staff: HR.roster.staff.map(x => (x.id === p.id ? p : x)) });
+}
+// "Read again" for a stored document: fills the viewer's form for review and
+// offers the same roster changes.
+async function hxReadAgain(d) {
+  const btn = $('#hxReread'), box = $('#hxRereadOut');
+  if (!btn || !box) return;
+  btn.disabled = true; btn.textContent = 'Reading…';
+  try {
+    const u = await hxUrl(d.id);
+    const blob = await (await fetch(u)).blob();
+    const r = await FHOcr.read(new File([blob], d.fileName, { type: d.mime }), { staff: HR.roster.staff, asOf: hxToday(), onProgress: p => { btn.textContent = `Reading… ${Math.round(p * 100)}%`; } });
+    const ed = $('#hxEdit');
+    if (!ed) return;
+    const fill = (k, v) => { if (v && ed[k] && ed[k].value !== v) { ed[k].value = v; ed[k].classList.add('hx-auto'); } };
+    if (r.confidence >= 0.5) fill('type', r.type);
+    fill('issued', r.issued);
+    if (FHHR.DOC_TYPE[ed.type.value].expiry) fill('expiry', r.expiry);
+    const p = HR.roster.staff.find(x => x.id === d.staffId);
+    const props = [];
+    const t = ed.type.value, live = ed.expiry.value && ed.expiry.value > hxToday();
+    if ((t === 'visa' || t === 'eid') && live && p && !/^done$/i.test(p.visaStatus || '')) props.push({ label: `Visa status → Done`, set: { visaStatus: 'Done' } });
+    const k = t === 'passport' ? 'passport' : t === 'eid' ? 'eid' : t === 'labour' ? 'mol' : null;
+    const last4 = r.mrz && ((k === 'passport' && r.mrz.kind === 'passport') || (k === 'eid' && r.mrz.kind === 'eid')) ? r.last4 : '';
+    if (k && p && !(p.docs[k] && p.docs[k].onFile && (!last4 || p.docs[k].last4 === last4))) props.push({ label: `${FHHR.DOC_LABEL[k]} → on file${last4 ? ' ••' + last4 : ''}`, set: { docs: { [k]: { onFile: true, last4 } } } });
+    if (r.nationality && p && FHOcr.nationalityName(r.nationality) && !FHOcr.sameNationality(p.nationality || '', r.nationality)) props.push({ label: `Nationality → ${FHOcr.nationalityName(r.nationality)}`, set: { nationality: FHOcr.nationalityName(r.nationality) }, off: !!p.nationality });
+    box.innerHTML = `<div class="hx-ocr${r.confidence < 0.6 || r.checksOk === false ? ' hx-ocr-warn' : ''}">Read: <b>${esc(FHHR.DOC_TYPE[r.type].label)}</b> ${Math.round(r.confidence * 100)}%${r.expiry ? ' · expiry ' + hrDate(r.expiry) : ''}${r.checksOk != null ? (r.checksOk ? ' · <span class="fe-ok">check digits ✓</span>' : ' · <span class="fe-bad">check digits ✗</span>') : ''}${r.person && r.person.id !== d.staffId ? ' · <span class="fe-bad">the name looks like someone else</span>' : ''}. Changed fields are tinted: press Save to keep them.
+      ${props.length ? `<div class="hx-prop"><b>Roster</b> ${props.map((x, i) => `<label><input type="checkbox" data-rp="${i}"${x.off ? '' : ' checked'}> ${esc(x.label)}</label>`).join('')}<button type="button" class="fe-btn ghost hx-mini" id="hxApplyRoster">Apply to roster</button></div>` : ''}</div>`;
+    const ap = $('#hxApplyRoster');
+    if (ap) ap.onclick = async () => {
+      const picks = props.filter((x, i) => box.querySelector(`[data-rp="${i}"]`).checked);
+      if (!picks.length) return;
+      ap.disabled = true; ap.textContent = 'Applying…';
+      const upd = Object.assign({ staffId: d.staffId, docId: d.id }, ...picks.map(x => x.set));
+      const docs = picks.filter(x => x.set.docs); if (docs.length > 1) upd.docs = Object.assign({}, ...docs.map(x => x.set.docs));
+      const res = await hxApi('POST', '', { scanUpdate: upd });
+      if (res.status === 200) { hxPatchPerson(res.j.person); ap.textContent = 'Applied ✓'; render(); } else { ap.disabled = false; ap.textContent = 'Failed: ' + (res.j.error || res.status); }
+    };
+  } catch (e) { box.innerHTML = `<div class="hx-ocr hx-ocr-warn">Could not read it: ${esc(e.message)}</div>`; }
+  if (btn.isConnected) { btn.disabled = false; btn.textContent = 'Read again'; }
 }
 // The HR PIN panel, shared by #hr and #hrdeck (one PIN per browser tab).
 function hrLockInto(lock) {
@@ -8004,7 +8146,7 @@ function hrLockInto(lock) {
   lock.hidden = false;
   lock.innerHTML = HR.state === 'unset'
     ? `<h3>HR</h3><p>The HR PIN is not set on the server yet. In Vercel → Project → Settings → Environment Variables, add <b>HR_PIN</b> (at least 6 characters) and redeploy.</p>`
-    : `<h3>HR · staff and payroll</h3><p class="muted small">Staff names and salaries. Enter the HR PIN to open; it is kept only until this browser tab closes.</p>
+    : `<h3>HR · staff and payroll</h3><p class="muted small">Staff names and salaries. Enter the HR PIN to open. This browser remembers it for 30 days; press Lock on a shared computer.</p>
       <form class="hr-pin"><input type="password" inputmode="numeric" autocomplete="off" placeholder="HR PIN" aria-label="HR PIN" required minlength="6"><button type="submit" class="btn-yellow">Open</button></form>
       ${HR.error ? `<p class="fe-bad small">${esc(HR.error)}</p>` : ''}`;
   const f = lock.querySelector('.hr-pin');
@@ -8134,7 +8276,7 @@ function hrWireBar() {
   const clr = $('#hrSelClear');
   if (clr) clr.onclick = () => { HR.sel = null; render(); };
   const lockBtn = $('#hrLockBtn');
-  if (lockBtn) lockBtn.onclick = () => { hrSetPin(''); HR.roster = null; HR.state = 'locked'; HR.error = ''; destroyAllCharts(); render(); };
+  if (lockBtn) lockBtn.onclick = () => { hrSetPin(''); HR.roster = null; HR.state = 'locked'; HR.error = ''; HX.docs = null; [...HX.urls.keys()].forEach(hxForget); destroyAllCharts(); render(); };
   const f = $('#hrFile');
   if (f) f.onchange = async () => {
     const file = f.files && f.files[0];

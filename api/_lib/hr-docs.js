@@ -102,7 +102,17 @@ async function handleDocs({ method, query = {}, body }, io) {
       await io.writeDoc(FHHR.DOCS_KEY, { docs: ix.docs.map(x => (x === d ? updated : x)), updatedAt: Date.now() });
     });
     if (fail) return { status: fail.status, json: { ok: false, error: fail.error } };
-    if (gone) { await io.delFile(gone).catch(() => {}); return { status: 200, json: { ok: true, deleted: id } }; }
+    if (gone) {
+      await io.delFile(gone).catch(() => {});
+      // Roster changes confirmed from this document go with it.
+      await io.withLock('hr_roster', async () => {
+        const cur = await io.readDoc(FHHR.DOC_KEY);
+        if (!cur || !cur.fromScans) return;
+        const next = FHHR.dropScan(cur.fromScans, id);
+        if (JSON.stringify(next) !== JSON.stringify(cur.fromScans)) await io.writeDoc(FHHR.DOC_KEY, Object.assign({}, cur, { fromScans: next, changedAt: Date.now() }));
+      });
+      return { status: 200, json: { ok: true, deleted: id } };
+    }
     return { status: 200, json: { ok: true, doc: publicDoc(updated) } };
   }
   return { status: 400, json: { ok: false, error: 'Unknown documents action' } };

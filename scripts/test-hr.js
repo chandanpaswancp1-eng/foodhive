@@ -6,6 +6,7 @@ const HR = require('../public/hr.js');
 const E = require('../public/finance-entries.js');
 const { handle } = require('../api/hr.js');
 const Deck = require('../public/hr-deck.js');
+const O = require('../public/hr-ocr.js');
 
 let pass = 0, fail = 0;
 async function t(name, fn) {
@@ -198,6 +199,66 @@ const book = () => [
     assert.ok(!Object.keys(files).some(k => k.includes(p1.json.doc.id)));
     const del = await handle({ method: 'POST', headers: h, body: { docs: 'delete', id: a.json.doc.id }, ip: 'd' }, io, env);
     assert.deepStrictEqual([del.status, mem[HR.DOCS_KEY].docs.length, Object.keys(files).length, lockDepth], [200, 1, 1, 0]);
+  });
+  await t('scan reading: MRZ (passport, ID card), OCR mix-ups, check digits, dates, type, person', () => {
+    const p = O.parseMrz('REPUBLIC OF UTOPIA\nP<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<\nL898902C36UTO7408122F1204159ZE184226B<<<<<10');
+    assert.deepStrictEqual([p.kind, p.surname, p.given, p.nationality, p.birth, p.expiry, p.docLast4, p.checksOk], ['passport', 'ERIKSSON', 'ANNA MARIA', 'UTO', '1974-08-12', '2012-04-15', '02C3', true]);
+    const fixed = O.parseMrz('P<UTOERIKSS0N<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<\nL898902C36UT07408I22F12O4159ZE184226B<<<<<10');
+    assert.deepStrictEqual([fixed.surname, fixed.nationality, fixed.expiry, fixed.checksOk], ['ERIKSSON', 'UTO', '2012-04-15', true]);
+    assert.deepStrictEqual(['given', 'surname'].map(k => O.parseMrz('P<LBRKROMAH<<MOHAMMED<K<KLLLLLLLLLLLLLLLLLLL\nZ1234567<0LBR8803151M3006209<<<<<<<<<<<<<<<6')[k]), ['MOHAMMED', 'KROMAH']);
+    assert.strictEqual(O.parseMrz('P<UTOSMITH<<MARK<<<<<<<<<<<<<<<<<<<<<<<<<<<<\nL898902C36UTO7408122F1204159ZE184226B<<<<<10').given, 'MARK');
+    assert.strictEqual(O.interpret('ENTRY PERMIT\nName: Ravi Kumar\nExpiry Date: 01/01/2028', { staff: [{ id: 'A', firstName: 'Ravi', lastName: 'Kumar' }], asOf: '2026-12-04' }).person.id, 'A');
+    const bad = O.parseMrz('P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<\nL898902C36UTO7408122F1204158ZE184226B<<<<<10');
+    assert.strictEqual(bad.checksOk, false, 'a wrong expiry check digit is flagged');
+    // Synthetic UAE-style ID card: the 784 number is in the optional field.
+    const doc = '123456789', opt = '784199012345671';
+    const l1 = ('ILARE' + doc + O.check(doc) + opt).padEnd(30, '<');
+    const l2 = ('900101' + O.check('900101') + 'M' + '280315' + O.check('280315') + 'IND').padEnd(29, '<') + '0';
+    const id = O.parseMrz(`${l1}\n${l2}\nKUMAR<<RAVI<<<<<<<<<<<<<<<<<<<`);
+    assert.deepStrictEqual([id.kind, id.nationality, id.expiry, id.docLast4, id.surname, id.given], ['eid', 'IND', '2028-03-15', '5671', 'KUMAR', 'RAVI']);
+    const asOf = '2026-12-04';
+    assert.deepStrictEqual(O.findDates('Date of Birth: 12/08/1990\nDate of Issue: 10/01/2025\nDate of Expiry: 09 Jan 2027', asOf).expiry, '2027-01-09');
+    assert.deepStrictEqual([O.findDates('Issue Date 2025/03/01 Expiry Date 2027/02/28', asOf).issued, O.findDates('Expiry Date 2027/02/28 Issue Date 2025/03/01', asOf).issued], ['2025-03-01', '2025-03-01']);
+    assert.deepStrictEqual(O.findDates('Valid until\n15-06-2027\nborn 01.02.1988', asOf), { issued: null, expiry: '2027-06-15', all: ['1988-02-01', '2027-06-15'] });
+    assert.strictEqual(O.findDates('Mar 5, 2028', asOf).expiry, '2028-03-05');
+    assert.deepStrictEqual(['ENTRY PERMIT\nResidence', 'Ministry of Human Resources\nWork Permit', 'Health Insurance Card\nMember ID', 'EMPLOYMENT CONTRACT\nBasic salary', 'ab'].map(x => O.classify(x, null).type), ['visa', 'labour', 'insurance', 'contract', 'photo']);
+    assert.strictEqual(O.classify('', p).type, 'passport');
+    const staff = [{ id: 'A', firstName: 'Ravi', lastName: 'Kumar' }, { id: 'B', firstName: 'Ravi', lastName: 'Shankar' }, { id: 'C', firstName: 'Anna', lastName: 'Eriksson' }];
+    assert.deepStrictEqual([O.matchPerson(staff, 'KUMAR RAVI'), O.matchPerson(staff, 'RAVI'), O.matchPerson(staff, 'ANNA MARIA ERIKSON')].map(m => m && m.id), ['A', null, 'C']);
+    const r = O.interpret(`${l1}\n${l2}\nKUMAR<<RAVI<<<<<<<<<<<<<<<<<<<`, { staff, asOf });
+    assert.deepStrictEqual([r.type, r.person.id, r.expiry, r.nationality, r.last4], ['eid', 'A', '2028-03-15', 'IND', '5671']);
+    assert.ok(O.sameNationality('Indian', 'IND') && O.sameNationality('india', 'IND') && !O.sameNationality('Nepali', 'IND'));
+  });
+  await t('API: roster changes from scans need a filed document, survive a new sheet, go with the document', async () => {
+    const mem = {}, files = {};
+    const io = {
+      readDoc: async k => (mem[k] ? JSON.parse(JSON.stringify(mem[k])) : null), writeDoc: async (k, d) => { mem[k] = d; },
+      putFile: async (pathname, buf) => { files[pathname] = buf; return { pathname }; }, getFile: async d => files[d.pathname] || null, delFile: async d => { delete files[d.pathname]; },
+      withLock: async (n, fn) => fn()
+    };
+    const env = { HR_PIN: '482913' }, h = { 'x-hr-pin': '482913' };
+    const call = body => handle({ method: 'POST', headers: h, body, ip: 's' }, io, env);
+    const sheet = HR.cleanRoster(HR.parseWorkbook(book()));
+    await call({ roster: sheet });
+    const pdf = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(40, 2)]).toString('base64');
+    const up = await call({ docs: 'upload', staffId: 'T-3', type: 'eid', expiry: '2028-03-15', fileName: 'eid.pdf', data: pdf });
+    const docId = up.json.doc.id;
+    assert.strictEqual((await call({ scanUpdate: { staffId: 'T-1', docId, visaStatus: 'Done' } })).status, 400, 'document filed for someone else');
+    assert.strictEqual((await call({ scanUpdate: { staffId: 'T-3', docId, visaStatus: 'Cancelled' } })).status, 400);
+    assert.strictEqual((await call({ scanUpdate: { staffId: 'T-3', docId, docs: { eid: { onFile: true, last4: '784199012345671' } } } })).status, 400, 'full numbers refused');
+    assert.strictEqual((await call({ scanUpdate: { staffId: 'T-3', docId, iban: 'x' } })).status, 400);
+    const ok = await call({ scanUpdate: { staffId: 'T-3', docId, visaStatus: 'Done', nationality: 'Indian', docs: { eid: { onFile: true, last4: '5671' } } } });
+    assert.deepStrictEqual([ok.status, ok.json.person.visaStatus, ok.json.person.docs.eid.last4, ok.json.person.scan.length], [200, 'Done', '5671', 3]);
+    const get = async () => (await handle({ method: 'GET', headers: h, ip: 's' }, io, env)).json.roster.staff.find(p => p.id === 'T-3');
+    let g = await get();
+    assert.deepStrictEqual([g.visaStatus, g.docs.eid.onFile, mem[HR.DOC_KEY].staff.find(p => p.id === 'T-3').visaStatus], ['Done', true, 'Under Process'], 'sheet value kept underneath');
+    assert.ok(!HR.checks(HR.applyScans(mem[HR.DOC_KEY])).some(c => c.id === 'T-3' && (c.area === 'Visa' || /Emirates ID/.test(c.issue))));
+    await call({ roster: sheet }); // the same sheet again
+    g = await get();
+    assert.strictEqual(g.visaStatus, 'Done', 'a new salary sheet keeps scan changes');
+    await call({ docs: 'delete', id: docId });
+    g = await get();
+    assert.deepStrictEqual([g.visaStatus, g.docs.eid.onFile, g.scan], ['Under Process', false, undefined], 'deleting the document undoes its changes');
   });
   console.log(`\n${pass} passed${fail ? `, ${fail} FAILED` : ''}`);
   process.exit(fail ? 1 : 0);
