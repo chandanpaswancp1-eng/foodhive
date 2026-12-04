@@ -7706,17 +7706,18 @@ async function hxLoad(force) {
 const hxDoc = id => (HX.docs || []).find(d => d.id === id);
 const hxIsPdf = d => d && d.mime === 'application/pdf';
 // The file as an object URL (fetched once per tab).
-function hxUrl(id) {
-  if (HX.urls.has(id)) return Promise.resolve(HX.urls.get(id));
-  if (HX.pending.has(id)) return HX.pending.get(id);
-  const job = fetch('/api/hr?docs=file&id=' + encodeURIComponent(id), { cache: 'no-store', headers: { 'X-HR-Pin': hrPin() } })
+function hxUrl(id, original) {
+  const key = original ? id + ':orig' : id;
+  if (HX.urls.has(key)) return Promise.resolve(HX.urls.get(key));
+  if (HX.pending.has(key)) return HX.pending.get(key);
+  const job = fetch('/api/hr?docs=file&id=' + encodeURIComponent(id) + (original ? '&original=1' : ''), { cache: 'no-store', headers: { 'X-HR-Pin': hrPin() } })
     .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
-    .then(b => { const u = URL.createObjectURL(b); HX.urls.set(id, u); HX.pending.delete(id); return u; })
-    .catch(e => { HX.pending.delete(id); throw e; });
-  HX.pending.set(id, job);
+    .then(b => { const u = URL.createObjectURL(b); HX.urls.set(key, u); HX.pending.delete(key); return u; })
+    .catch(e => { HX.pending.delete(key); throw e; });
+  HX.pending.set(key, job);
   return job;
 }
-function hxForget(id) { const u = HX.urls.get(id); if (u) URL.revokeObjectURL(u); HX.urls.delete(id); }
+function hxForget(id) { [id, id + ':orig'].forEach(k => { const u = HX.urls.get(k); if (u) URL.revokeObjectURL(u); HX.urls.delete(k); }); }
 // Lazy pictures: <img data-hx="docId"> load when they scroll into view.
 let hxObs = null;
 function hxWireThumbs(root) {
@@ -7886,6 +7887,7 @@ async function hxView(id) {
         <label>Expiry <input type="date" name="expiry" value="${esc(d.expiry || '')}"></label>
         <label>Label <input type="text" name="label" maxlength="80" value="${esc(d.label || '')}" placeholder="e.g. renewed copy"></label>
         <div class="hx-row"><button type="submit" class="btn-yellow">Save</button><button type="button" class="fe-btn ghost" id="hxReread" title="Read the document on this device and fill in the form">Read again</button><span class="small" id="hxMsg"></span></div>
+        ${hxIsPdf(d) ? '' : `<div class="hx-row">${d.hasOriginal ? `<span class="hx-seg" role="group" aria-label="Show"><button type="button" class="fe-btn ghost hx-mini hx-on" data-show="crop">Cropped</button><button type="button" class="fe-btn ghost hx-mini" data-show="orig">Original</button></span>` : ''}<button type="button" class="fe-btn ghost hx-mini" id="hxRecrop">${d.hasOriginal ? 'Crop again' : 'Auto-crop'}</button><span class="small" id="hxCropMsg"></span></div>`}
       </form>
       <div id="hxRereadOut"></div>
       <div class="muted small">${esc(d.fileName)} · ${(d.size / 1024).toFixed(0)} KB · uploaded ${hrDate(dkey(d.uploadedAt))}</div>
@@ -7902,6 +7904,33 @@ async function hxView(id) {
   $('#hxProfile').onclick = () => hrPerson(d.staffId);
   $('#hxAddFor').onclick = () => hxUpload({ staffId: d.staffId });
   $('#hxReread').onclick = () => hxReadAgain(d);
+  const show = async orig => {
+    $$('[data-show]', body).forEach(b => b.classList.toggle('hx-on', (b.dataset.show === 'orig') === orig));
+    try { const u = await hxUrl(d.id, orig); const img = $('#hxStage img'); if (img) img.src = u; const dl = $('#hxDl'); if (dl) { dl.href = u; dl.download = orig ? d.fileName.replace(/(\.[^.]+)?$/, '-original$1') : d.fileName; } } catch (e) { $('#hxCropMsg').textContent = 'Could not load: ' + e.message; }
+  };
+  $$('[data-show]', body).forEach(b => { b.onclick = () => show(b.dataset.show === 'orig'); });
+  const rc = $('#hxRecrop');
+  if (rc) rc.onclick = async () => {
+    const msg = $('#hxCropMsg');
+    rc.disabled = true; msg.className = 'small muted'; msg.textContent = 'Cropping on this device…';
+    try {
+      const blob = await (await fetch(await hxUrl(d.id, d.hasOriginal))).blob();
+      const file = new File([blob], d.fileName, { type: blob.type });
+      const f = { file, type: d.type, n: 0 };
+      await hxAutoCrop(f);
+      if (!f.crop) throw new Error(f.cropErr || 'Could not crop');
+      msg.textContent = '';
+      let v = await hxCropEditor({ source: f.crop.source, kind: f.crop.kind, corners: f.crop.corners, box: f.crop.box });
+      while (v && v.rotate) { f.rot = ((f.rot || 0) + 1) % 4; await hxAutoCrop(f); v = await hxCropEditor({ source: f.crop.source, kind: f.crop.kind, corners: f.crop.corners, box: f.crop.box }); }
+      if (!v || v.original) { rc.disabled = false; return; }
+      const out = await FHCrop.apply(f.crop.source, f.crop.kind, v.shape);
+      msg.textContent = 'Saving…';
+      const { status, j } = await hxApi('POST', '', { docs: 'recrop', id: d.id, data: await hxBlobUrl(await FHCrop.toBlob(out.canvas, 0.9)) });
+      if (status !== 200) throw new Error(j.error || 'HTTP ' + status);
+      hxForget(d.id); HX.docs = HX.docs.map(x => (x.id === d.id ? j.doc : x));
+      render(); hxView(d.id);
+    } catch (e) { rc.disabled = false; msg.className = 'small fe-bad'; msg.textContent = e.message; }
+  };
   const kd = e => { if ($('#kpiModal').hidden || !$('#hxStage')) { document.removeEventListener('keydown', kd); return; } if (e.target.closest('input,select,textarea')) return; if (e.key === 'ArrowLeft' && i > 0) { document.removeEventListener('keydown', kd); hxView(mine[i - 1].id); } if (e.key === 'ArrowRight' && i < mine.length - 1) { document.removeEventListener('keydown', kd); hxView(mine[i + 1].id); } };
   document.addEventListener('keydown', kd);
   $('#hxEdit').onsubmit = async e => {
@@ -7957,11 +7986,104 @@ function hxGuessType(name) {
   const n = name.toLowerCase();
   return /photo|face|selfie|pic/.test(n) ? 'photo' : /passport|pp\b/.test(n) ? 'passport' : /emirates|\beid\b|\bid card/.test(n) ? 'eid' : /visa|residen/.test(n) ? 'visa' : /labour|labor|\bmol\b|work permit/.test(n) ? 'labour' : /insur|medical/.test(n) ? 'insurance' : /contract|offer|agreement/.test(n) ? 'contract' : '';
 }
+// ---- Auto-crop (public/hr-crop.js, FHCrop): documents straightened and
+// cleaned, staff photos cut to a 4:5 head-and-shoulders. Runs on the device.
+const hxCropKind = type => (type === 'photo' ? 'photo' : 'document');
+const hxThumb64 = (c, max = 140) => { const k = Math.min(1, max / Math.max(c.width, c.height)); const t = document.createElement('canvas'); t.width = Math.max(1, Math.round(c.width * k)); t.height = Math.max(1, Math.round(c.height * k)); t.getContext('2d').drawImage(c, 0, 0, t.width, t.height); return t.toDataURL('image/jpeg', 0.8); };
+const hxBlobUrl = b => new Promise((ok, fail) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = () => fail(fr.error); fr.readAsDataURL(b); });
+// The crop editor: four corners for a document, a 4:5 box for a photo.
+// Resolves { shape } (corners or box), { rotate: true }, { original: true } or null.
+function hxCropEditor({ source, kind, corners, box }) {
+  return new Promise(resolve => {
+    const ov = document.createElement('div');
+    ov.className = 'hx-crop-ov';
+    ov.innerHTML = `<div class="hx-crop-box" role="dialog" aria-label="Adjust the crop"><div class="hx-crop-h"><b>${kind === 'photo' ? 'Adjust the photo crop' : 'Adjust the document corners'}</b><span class="muted small">${kind === 'photo' ? 'Drag the box to move it, a corner to resize (4:5).' : 'Drag each corner onto the edge of the card or page.'}</span></div>
+      <canvas class="hx-crop-cv"></canvas>
+      <div class="hx-row"><button type="button" class="btn-yellow" data-a="ok">Apply crop</button><button type="button" class="fe-btn ghost" data-a="reset">Reset</button><button type="button" class="fe-btn ghost" data-a="rotate">Rotate 90°</button><button type="button" class="fe-btn ghost" data-a="original">Use original</button><button type="button" class="fe-btn ghost" data-a="cancel">Cancel</button></div></div>`;
+    document.body.appendChild(ov);
+    const cv = ov.querySelector('canvas'), g = cv.getContext('2d');
+    const k = Math.min(1, Math.min(window.innerWidth * 0.86, 1100) / source.width, (window.innerHeight * 0.68) / source.height);
+    cv.width = Math.round(source.width * k); cv.height = Math.round(source.height * k);
+    const W = source.width, H = source.height;
+    const start = () => (kind === 'photo' ? Object.assign({}, box || FHCrop.centreBox(W, H)) : (corners || [{ x: W * 0.05, y: H * 0.05 }, { x: W * 0.95, y: H * 0.05 }, { x: W * 0.95, y: H * 0.95 }, { x: W * 0.05, y: H * 0.95 }]).map(p => ({ x: p.x, y: p.y })));
+    let shape = start();
+    const pts = () => (kind === 'photo' ? [{ x: shape.x, y: shape.y }, { x: shape.x + shape.w, y: shape.y }, { x: shape.x + shape.w, y: shape.y + shape.h }, { x: shape.x, y: shape.y + shape.h }] : shape);
+    const draw = () => {
+      g.drawImage(source, 0, 0, cv.width, cv.height);
+      const q = pts().map(p => ({ x: p.x * k, y: p.y * k }));
+      g.save(); g.fillStyle = 'rgba(0,0,0,.45)'; g.beginPath(); g.rect(0, 0, cv.width, cv.height);
+      g.moveTo(q[0].x, q[0].y); for (let i = 3; i >= 0; i--) g.lineTo(q[i].x, q[i].y); g.closePath(); g.fill('evenodd'); g.restore();
+      g.strokeStyle = '#FDCB3C'; g.lineWidth = 2; g.beginPath(); q.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.stroke();
+      q.forEach(p => { g.fillStyle = '#FDCB3C'; g.strokeStyle = '#1d1d1d'; g.beginPath(); g.arc(p.x, p.y, 9, 0, 7); g.fill(); g.stroke(); });
+    };
+    let drag = null;
+    const at = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / k * (cv.width / r.width), y: (e.clientY - r.top) / k * (cv.height / r.height) }; };
+    const clampP = p => ({ x: Math.max(0, Math.min(W, p.x)), y: Math.max(0, Math.min(H, p.y)) });
+    cv.addEventListener('pointerdown', e => {
+      const p = at(e), q = pts();
+      const near = q.map((c, i) => [Math.hypot(c.x - p.x, c.y - p.y) * k, i]).sort((a, b) => a[0] - b[0])[0];
+      if (near[0] < 22) drag = { corner: near[1], from: p, shape0: JSON.parse(JSON.stringify(shape)) };
+      else if (kind === 'photo' && p.x > shape.x && p.x < shape.x + shape.w && p.y > shape.y && p.y < shape.y + shape.h) drag = { move: true, from: p, shape0: Object.assign({}, shape) };
+      if (drag) { cv.setPointerCapture(e.pointerId); e.preventDefault(); }
+    });
+    cv.addEventListener('pointermove', e => {
+      if (!drag) return;
+      const p = clampP(at(e));
+      if (kind !== 'photo') { shape[drag.corner] = p; draw(); return; }
+      const s0 = drag.shape0;
+      if (drag.move) { shape.x = Math.max(0, Math.min(W - s0.w, s0.x + p.x - drag.from.x)); shape.y = Math.max(0, Math.min(H - s0.h, s0.y + p.y - drag.from.y)); draw(); return; }
+      // Resize from a corner, the opposite corner fixed, keeping 4:5.
+      const opp = [{ x: s0.x + s0.w, y: s0.y + s0.h }, { x: s0.x, y: s0.y + s0.h }, { x: s0.x, y: s0.y }, { x: s0.x + s0.w, y: s0.y }][drag.corner];
+      let w = Math.max(60, Math.abs(p.x - opp.x)); let h = w / FHCrop.PHOTO;
+      if (Math.abs(p.y - opp.y) > h) { h = Math.max(75, Math.abs(p.y - opp.y)); w = h * FHCrop.PHOTO; }
+      let x = p.x < opp.x ? opp.x - w : opp.x, y = p.y < opp.y ? opp.y - h : opp.y;
+      if (x < 0 || y < 0 || x + w > W || y + h > H) return;
+      shape = { x, y, w, h }; draw();
+    });
+    cv.addEventListener('pointerup', () => { drag = null; });
+    const done = v => { ov.remove(); document.removeEventListener('keydown', esc); resolve(v); };
+    const esc = e => { if (e.key === 'Escape') done(null); };
+    document.addEventListener('keydown', esc);
+    ov.querySelector('.hx-row').addEventListener('click', e => {
+      const a = e.target.dataset && e.target.dataset.a; if (!a) return;
+      if (a === 'ok') { if (kind !== 'photo' && !FHCrop.isPlausibleQuad(FHCrop.orderCorners(shape), W, H) && FHCrop.quadArea(FHCrop.orderCorners(shape)) < W * H * 0.05) return; done({ shape: kind === 'photo' ? shape : FHCrop.orderCorners(shape) }); }
+      if (a === 'reset') { shape = start(); draw(); }
+      if (a === 'rotate') done({ rotate: true });
+      if (a === 'original') done({ original: true });
+      if (a === 'cancel') done(null);
+    });
+    draw();
+  });
+}
+// Run auto-crop for an upload row (f): sets f.crop, f.cropFile, thumbnails.
+async function hxAutoCrop(f) {
+  f.cropping = true;
+  try {
+    const r = await FHCrop.auto(f.file, hxCropKind(f.type), { rot: f.rot || 0 });
+    f.crop = r; f.useOriginal = false; f.cropErr = '';
+    f.cropFile = new File([await FHCrop.toBlob(r.canvas, 0.9)], f.file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+    f.thumbs = { before: hxThumb64(r.source), after: hxThumb64(r.canvas) };
+  } catch (e) { f.crop = null; f.cropFile = null; f.cropErr = e.message; }
+  f.cropping = false;
+}
+async function hxAdjustCrop(f, redraw) {
+  if (!f.crop) return;
+  const v = await hxCropEditor({ source: f.crop.source, kind: f.crop.kind, corners: f.crop.corners, box: f.crop.box });
+  if (!v) return;
+  if (v.original) { f.useOriginal = true; redraw(); return; }
+  if (v.rotate) { f.rot = ((f.rot || 0) + 1) % 4; await hxAutoCrop(f); redraw(); return hxAdjustCrop(f, redraw); }
+  const out = await FHCrop.apply(f.crop.source, f.crop.kind, v.shape);
+  if (f.crop.kind === 'photo') f.crop.box = v.shape; else f.crop.corners = v.shape;
+  f.crop.canvas = out.canvas; f.crop.note = 'Crop adjusted by hand'; f.crop.confidence = 1; f.useOriginal = false;
+  f.cropFile = new File([await FHCrop.toBlob(out.canvas, 0.9)], f.file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+  f.thumbs.after = hxThumb64(out.canvas);
+  redraw();
+}
 function hxUpload({ staffId = '', type = '' }) {
   const staff = (HR.roster.staff || []).slice().sort((a, b) => FHHR.fullName(a).localeCompare(FHHR.fullName(b)));
   const files = [];
   const today = hxToday();
-  feModal('Add documents', 'Each file is read on this device as soon as it is added: type, dates and the person fill in for you to check. Files are kept privately and opened only with the HR PIN.', `<div class="hx-up">
+  feModal('Add documents', 'Each picture is auto-cropped and read on this device as soon as it is added: type, dates and the person fill in for you to check. The crop is kept with the original as taken, privately, opened only with the HR PIN.', `<div class="hx-up">
     <label>Employee <select id="hxUpWho"><option value="">Pick a person, or add a file to recognise them…</option>${staff.map(p => `<option value="${esc(p.id)}"${p.id === staffId ? ' selected' : ''}>${esc(FHHR.fullName(p))} (${esc(p.id)})</option>`).join('')}</select></label>
     <label class="hx-drop" id="hxDrop" tabindex="0"><input type="file" id="hxUpFile" accept="image/*,application/pdf" multiple hidden><b>Drop files here</b> or click to choose (on a phone you can take a photo)</label>
     <table class="fe-table hx-up-t" id="hxUpList"><thead><tr><th>File</th><th>Type</th><th>Issued</th><th>Expiry</th><th>Label</th><th></th></tr></thead><tbody></tbody></table>
@@ -8009,17 +8131,27 @@ function hxUpload({ staffId = '', type = '' }) {
     return `<div class="hx-ocr${low ? ' hx-ocr-warn' : ''}">Read from the scan: ${bits.join(' · ')}${low ? ' · <b>please check</b>' : ''}${warn}
       ${props.length ? `<div class="hx-prop"><b>Also update the roster</b> ${props.map(x => `<label><input type="checkbox" data-pick="${x.key}"${x.on ? ' checked' : ''}> ${esc(x.label)}</label>`).join('')}</div>` : ''}</div>`;
   };
+  const cropCell = f => {
+    if (f.isPdf) return '';
+    if (f.cropping) return '<div class="hx-crop-st muted small">Cropping on this device…</div>';
+    if (f.cropErr) return `<div class="hx-crop-st small fe-warn">Not cropped (${esc(f.cropErr)}): kept as taken.</div>`;
+    if (!f.crop) return '';
+    const ok = f.crop.confidence > 0;
+    return `<div class="hx-crop-row"><img class="hx-crop-th" src="${f.thumbs.before}" alt="As taken"><span aria-hidden="true">→</span><img class="hx-crop-th${f.useOriginal ? ' hx-crop-off' : ''}" src="${f.useOriginal ? f.thumbs.before : f.thumbs.after}" alt="Saved picture"></div>
+      <div class="hx-crop-st small ${f.useOriginal ? 'muted' : ok ? 'fe-ok' : 'fe-warn'}">${f.useOriginal ? 'Original kept, not cropped' : (ok ? 'Auto-cropped ✓ ' : '') + esc(f.crop.note)}</div>
+      <div class="hx-row hx-crop-btns"><button type="button" class="fe-btn ghost hx-mini" data-adjust="${f.n}">Adjust crop</button>${f.useOriginal ? `<button type="button" class="fe-btn ghost hx-mini" data-usecrop="${f.n}">Use the crop</button>` : `<button type="button" class="fe-btn ghost hx-mini" data-useorig="${f.n}">Use original</button>`}</div>`;
+  };
   const auto = (f, k) => (f.auto && f.auto[k] && !(f.touched && f.touched[k]) ? ' hx-auto" title="Read from the scan' : '');
   const draw = () => {
-    list.innerHTML = files.length ? files.map((f, i) => `<tr data-i="${i}"><td class="hr-wrap">${esc(f.file.name)} <span class="muted small">${(f.file.size / 1024).toFixed(0)} KB</span>${f.state ? `<div class="small ${f.state === 'done' ? 'fe-ok' : f.state === 'busy' ? 'muted' : 'fe-bad'}">${esc(f.note || '')}</div>` : ''}</td>
+    list.innerHTML = files.length ? files.map((f, i) => `<tr data-i="${i}"><td class="hr-wrap">${cropCell(f)}${esc(f.file.name)} <span class="muted small">${(f.file.size / 1024).toFixed(0)} KB</span>${f.state ? `<div class="small ${f.state === 'done' ? 'fe-ok' : f.state === 'busy' ? 'muted' : 'fe-bad'}">${esc(f.note || '')}</div>` : ''}</td>
       <td><select data-k="type" class="${auto(f, 'type')}"><option value="">Pick…</option>${FHHR.DOC_TYPES.map(t => `<option value="${t.key}"${f.type === t.key ? ' selected' : ''}>${esc(t.label)}</option>`).join('')}</select></td>
       <td><input type="date" data-k="issued" value="${esc(f.issued || '')}" class="${auto(f, 'issued')}"></td>
       <td><input type="date" data-k="expiry" value="${esc(f.expiry || '')}" class="${auto(f, 'expiry')}"${f.type && !FHHR.DOC_TYPE[f.type].expiry ? ' disabled title="Not needed for this type"' : ''}></td>
       <td><input type="text" data-k="label" maxlength="80" value="${esc(f.label || '')}"></td>
       <td><button type="button" class="fe-btn ghost" data-rm="${i}" aria-label="Remove ${esc(f.file.name)}">✕</button></td></tr>
       <tr class="hx-ocr-row" data-i="${i}"><td colspan="6">${readLine(f)}</td></tr>`).join('') : '<tr><td colspan="6" class="fe-empty">No files chosen yet.</td></tr>';
-    go.disabled = !files.some(f => f.state !== 'done') || files.some(f => f.reading != null);
-    go.textContent = files.some(f => f.reading != null) ? 'Reading…' : 'Save';
+    go.disabled = !files.some(f => f.state !== 'done') || files.some(f => f.reading != null || f.cropping);
+    go.textContent = files.some(f => f.cropping) ? 'Cropping…' : files.some(f => f.reading != null) ? 'Reading…' : 'Save';
   };
   // Read files one at a time (one OCR engine), as soon as they are added.
   let queue = Promise.resolve(), n = 0;
@@ -8027,21 +8159,23 @@ function hxUpload({ staffId = '', type = '' }) {
     f.reading = 0;
     queue = queue.then(async () => {
       if (!files.includes(f)) return;
+      if (!f.isPdf) { draw(); await hxAutoCrop(f); if (list.isConnected) draw(); }
       try {
-        const r = await FHOcr.read(f.file, { staff: HR.roster.staff, asOf: today, onProgress: p => { f.reading = p; const bar = document.getElementById('hxp-' + f.n); if (bar) bar.style.width = Math.round(p * 100) + '%'; } });
+        const r = await FHOcr.read(f.cropFile || f.file, { staff: HR.roster.staff, asOf: today, onProgress: p => { f.reading = p; const bar = document.getElementById('hxp-' + f.n); if (bar) bar.style.width = Math.round(p * 100) + '%'; } });
         f.read = r; f.auto = {};
         const t = f.touched || {};
         if (!t.type && (r.confidence >= 0.5 || !f.type)) { f.type = r.type; f.auto.type = true; }
         if (!t.issued && r.issued) { f.issued = r.issued; f.auto.issued = true; }
         if (!t.expiry && r.expiry && FHHR.DOC_TYPE[f.type] && FHHR.DOC_TYPE[f.type].expiry) { f.expiry = r.expiry; f.auto.expiry = true; }
         if (!who() && r.person) whoSel.value = r.person.id;
+        if (f.crop && hxCropKind(f.type) !== f.crop.kind) await hxAutoCrop(f); // the reader says it is a photo, or the other way round
       } catch (e) { f.readErr = e.message; }
       f.reading = null;
       if (list.isConnected) draw();
     });
   };
   const add = fl => {
-    [...fl].forEach(file => { const f = { n: ++n, file, type: type || hxGuessType(file.name), issued: '', expiry: '', label: '', touched: type ? { type: true } : {} }; files.push(f); readFile(f); });
+    [...fl].forEach(file => { const f = { n: ++n, file, isPdf: file.type === 'application/pdf' || /\.pdf$/i.test(file.name), type: type || hxGuessType(file.name), issued: '', expiry: '', label: '', touched: type ? { type: true } : {} }; files.push(f); readFile(f); });
     type = ''; draw();
   };
   const inp = $('#hxUpFile'), drop = $('#hxDrop');
@@ -8057,9 +8191,17 @@ function hxUpload({ staffId = '', type = '' }) {
     if (e.target.dataset.pick) { f.picks = Object.assign({}, f.picks, { [e.target.dataset.pick]: e.target.checked }); return; }
     if (!e.target.dataset.k) return;
     f[e.target.dataset.k] = e.target.value; f.touched[e.target.dataset.k] = true;
+    if (e.target.dataset.k === 'type' && f.crop && !f.cropping && hxCropKind(f.type) !== f.crop.kind) { hxAutoCrop(f).then(draw); draw(); return; }
     if (e.target.dataset.k === 'type' || e.target.dataset.k === 'expiry') draw();
   });
-  list.addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b) { files.splice(+b.dataset.rm, 1); draw(); } });
+  list.addEventListener('click', e => {
+    const b = e.target.closest('[data-rm]'); if (b) { files.splice(+b.dataset.rm, 1); draw(); return; }
+    const byN = el => files.find(x => String(x.n) === el.dataset.adjust || String(x.n) === el.dataset.useorig || String(x.n) === el.dataset.usecrop);
+    const a = e.target.closest('[data-adjust],[data-useorig],[data-usecrop]'); if (!a) return;
+    const f = byN(a); if (!f) return;
+    if (a.dataset.adjust) hxAdjustCrop(f, draw);
+    else { f.useOriginal = !!a.dataset.useorig; draw(); }
+  });
   go.onclick = async () => {
     const sid = who();
     if (!sid) { msg.className = 'small fe-bad'; msg.textContent = 'Pick the employee first.'; return; }
@@ -8077,8 +8219,10 @@ function hxUpload({ staffId = '', type = '' }) {
       try {
         const isPdf = f.file.type === 'application/pdf' || /\.pdf$/i.test(f.file.name);
         if (isPdf && f.file.size > HX_MAX) throw new Error(`${(f.file.size / 1048576).toFixed(1)} MB: the limit is 3 MB. Scan at a lower resolution or split it.`);
-        const data = isPdf ? await hxRead(f.file) : await hxShrink(f.file, f.type === 'photo' ? 800 : 1600);
-        const { status, j } = await hxApi('POST', '', { docs: 'upload', staffId: sid, type: f.type, issued: f.issued || null, expiry: FHHR.DOC_TYPE[f.type].expiry ? f.expiry || null : null, label: f.label, fileName: isPdf ? f.file.name : f.file.name.replace(/\.[^.]+$/, '') + '.jpg', data });
+        const cropped = !isPdf && f.crop && f.cropFile && !f.useOriginal;
+        const data = isPdf ? await hxRead(f.file) : cropped ? await hxBlobUrl(f.cropFile) : await hxShrink(f.file, f.type === 'photo' ? 800 : 1600);
+        const original = cropped ? await hxShrink(f.file, 2400) : undefined;
+        const { status, j } = await hxApi('POST', '', { docs: 'upload', staffId: sid, type: f.type, issued: f.issued || null, expiry: FHHR.DOC_TYPE[f.type].expiry ? f.expiry || null : null, label: f.label, fileName: isPdf ? f.file.name : f.file.name.replace(/\.[^.]+$/, '') + '.jpg', data, original });
         if (status !== 200) throw new Error(j.error || 'HTTP ' + status);
         if (j.replaced) HX.docs.filter(x => x.staffId === sid && x.type === 'photo').forEach(x => hxForget(x.id));
         HX.docs = HX.docs.filter(x => !(j.replaced && x.staffId === sid && x.type === 'photo')).concat(j.doc);
