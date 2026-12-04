@@ -1042,7 +1042,12 @@ const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
 const HR_DIR = path.join(__dirname, 'data', 'hr');
 const hrFileIo = {
   readDoc: async k => { try { return JSON.parse(fs.readFileSync(path.join(HR_DIR, path.basename(k)), 'utf8')); } catch (_) { return null; } },
-  writeDoc: async (k, d) => { fs.mkdirSync(HR_DIR, { recursive: true }); fs.writeFileSync(path.join(HR_DIR, path.basename(k)), JSON.stringify(d)); }
+  writeDoc: async (k, d) => { fs.mkdirSync(HR_DIR, { recursive: true }); fs.writeFileSync(path.join(HR_DIR, path.basename(k)), JSON.stringify(d)); },
+  // Staff document files: data/hr/files/<staff>/<id>.<ext>, never production Blob.
+  putFile: async (pathname, buffer) => { const f = path.join(HR_DIR, 'files', pathname.replace(/^hr_docs\//, '')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, buffer); return { pathname }; },
+  getFile: async d => { try { return fs.readFileSync(path.join(HR_DIR, 'files', String(d.pathname).replace(/^hr_docs\//, '').replace(/\.\./g, ''))); } catch (_) { return null; } },
+  delFile: async d => { try { fs.unlinkSync(path.join(HR_DIR, 'files', String(d.pathname).replace(/^hr_docs\//, '').replace(/\.\./g, ''))); } catch (_) { /* already gone */ } },
+  withLock: (() => { let chain = Promise.resolve(); return (name, fn) => { const run = chain.then(fn, fn); chain = run.catch(() => {}); return run; }; })()
 };
 
 // Local store for finance entries (api/entries.js handle()).
@@ -1159,6 +1164,7 @@ http.createServer(async (req, res) => {
         aggRatings: { configured: true, lastSync: FHRatings.lastCapture(STORE.brandRatings), records: STORE.brandRatings ? FHRatings.cellCount(STORE.brandRatings) : null, note: STORE.brandRatings ? null : 'No ratings imported yet' },
         acctEntries: entriesSourceFacts('acct'),
         procEntries: entriesSourceFacts('proc'),
+        hrDocs: (() => { let ix = null; try { ix = JSON.parse(fs.readFileSync(path.join(HR_DIR, 'hr_docs.json'), 'utf8')); } catch (_) {} const n = ix && Array.isArray(ix.docs) ? ix.docs.length : 0; return { configured: true, lastSync: (ix && ix.updatedAt) || 0, records: n || null, note: n ? null : 'No documents uploaded yet' }; })(),
         zohoBills: (() => { let st = null; try { st = JSON.parse(fs.readFileSync(path.join(ZOHO_FIN_DIR, 'zoho_bills_state.json'), 'utf8')); } catch (_) {} if (!zohoConfigured) return { configured: false }; if (!st || !st.lastRun) return { configured: true, note: 'Starts with the next Zoho sync' }; const read = (st.total || 0) - (st.pending || 0); return { configured: true, lastSync: st.lastRun, records: read, note: st.pending ? `${read} of ${st.total} bills read; the rest follow over the next syncs` : null }; })(),
         zoho: { configured: zohoConfigured, lastSync: STORE.zoho && STORE.zoho.lastSync }
       });
@@ -1193,11 +1199,15 @@ http.createServer(async (req, res) => {
     if (u.pathname === '/api/hr') {
       let body = null;
       if (req.method === 'POST') {
-        try { body = JSON.parse(await readRequestBody(req, 4 * 1024 * 1024) || '{}'); } catch (_) { return sendGzip(req, res, 400, { ok: false, error: 'Body is not valid JSON' }); }
+        try { body = JSON.parse(await readRequestBody(req, 5 * 1024 * 1024) || '{}'); } catch (_) { return sendGzip(req, res, 400, { ok: false, error: 'Body is not valid JSON' }); }
       }
       try {
-        const out = await handleHr({ method: req.method, headers: req.headers, body, ip: req.socket.remoteAddress || '' }, hrFileIo);
+        const out = await handleHr({ method: req.method, headers: req.headers, body, query: Object.fromEntries(u.searchParams), ip: req.socket.remoteAddress || '' }, hrFileIo);
         res.setHeader('Cache-Control', 'no-store');
+        if (out.file) {
+          res.writeHead(200, { 'Content-Type': out.file.mime, 'Content-Disposition': `inline; filename="${out.file.name.replace(/"/g, '')}"`, 'X-Content-Type-Options': 'nosniff', 'Content-Length': out.file.buffer.length });
+          return res.end(out.file.buffer);
+        }
         return sendGzip(req, res, out.status, out.json);
       } catch (e) {
         return sendGzip(req, res, 500, { ok: false, error: e.message });

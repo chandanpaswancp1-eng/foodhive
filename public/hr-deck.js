@@ -20,7 +20,7 @@
   const countBy = (list, key) => { const o = {}; list.forEach(p => { const k = key(p); o[k] = (o[k] || 0) + 1; }); return Object.entries(o).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])); };
 
   // Everything the slides show, for one month and team selection.
-  function context(roster, { month, team = 'All', netByMonth = {}, firstSalesDay = null } = {}) {
+  function context(roster, { month, team = 'All', netByMonth = {}, firstSalesDay = null, docs: scans = null } = {}) {
     const all = !team || team === 'All' || (Array.isArray(team) && !team.length);
     const r = Object.assign({}, roster, {
       staff: (roster.staff || []).filter(p => inTeam(team, p.team)),
@@ -32,7 +32,7 @@
     const asOf = HR.monthEnd(M);
     const s = HR.summary(r, M, { asOf });
     const totals = HR.monthlyTotals(r);
-    const checks = HR.checks(r, { asOf });
+    const checks = HR.checks(r, { asOf, docs: scans });
     const active = r.staff.filter(p => HR.activeIn(p, M));
     // A month the order history only partly covers gets no payroll %.
     const partialMonth = firstSalesDay && firstSalesDay.slice(8) > '02' ? firstSalesDay.slice(0, 7) : null;
@@ -68,6 +68,8 @@
     if (pay.length) actions.push({ area: 'Payroll', action: `Resolve ${pay.length} pay error${pay.length === 1 ? '' : 's'}: ${pay.map(name).join(', ')}`, owner: 'HR + Accounts', by: 'Before next payroll', sev: 'error' });
     const wps = group(c => c.area === 'WPS');
     if (wps.length) actions.push({ area: 'WPS', action: `Collect IBANs: ${wps.map(name).join(', ')}`, owner: 'HR', by: 'This week', sev: 'error' });
+    const renew = group(c => c.area === 'Expiry');
+    if (renew.length) actions.push({ area: 'Renewals', action: `Renew expired or expiring documents: ${[...new Set(renew.map(name))].join(', ')}`, owner: 'PRO / HR', by: renew.some(c => c.severity === 'error') ? 'Now' : 'Within 30 days', sev: renew.some(c => c.severity === 'error') ? 'error' : 'warn' });
     const docs = group(c => c.area === 'Documents' || c.area === 'Visa');
     if (docs.length) actions.push({ area: 'Visa & permits', action: `Complete EID / MOL / visa: ${[...new Set(docs.map(name))].join(', ')}`, owner: 'PRO / HR', by: '2 weeks', sev: 'warn' });
     const over = group(c => c.area === 'Pay' && c.severity === 'warn');

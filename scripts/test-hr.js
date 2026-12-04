@@ -139,6 +139,66 @@ const book = () => [
     r = await handle({ method: 'POST', headers: h, body: { restoreUnmatched: ['Zed'] }, ip: 'c' }, io, env);
     assert.deepStrictEqual([r.status, mem[HR.DOC_KEY].unmatched.length, mem[HR.DOC_KEY].removedUnmatched.length], [200, 1, 0]);
   });
+  await t('documents: status by expiry, missing by need, checks', () => {
+    const r = HR.cleanRoster(HR.parseWorkbook(book()));
+    const asOf = '2026-12-04';
+    assert.deepStrictEqual(['2026-12-01', '2026-12-20', '2027-01-20', '2027-06-01', null].map(expiry => HR.docStatus({ type: 'passport', expiry }, asOf)), ['expired', 'soon30', 'soon60', 'valid', 'nodate']);
+    assert.strictEqual(HR.docStatus({ type: 'contract' }, asOf), 'valid');
+    const docs = [
+      { id: 'a', staffId: 'T-1', type: 'passport', expiry: '2026-11-30', uploadedAt: 1 },
+      { id: 'b', staffId: 'T-1', type: 'passport', expiry: '2031-11-30', uploadedAt: 2 }, // renewal beats the old copy
+      { id: 'c', staffId: 'T-1', type: 'eid', expiry: '2026-12-15', uploadedAt: 3 },
+      { id: 'd', staffId: 'T-1', type: 'photo', uploadedAt: 4 }
+    ];
+    const sm = HR.docSummary(r, docs, asOf);
+    const one = sm.people.find(x => x.p.id === 'T-1');
+    assert.deepStrictEqual([one.cells.passport.status, one.cells.passport.doc.id, one.cells.eid.status, one.cells.visa.status, one.photo.id], ['valid', 'b', 'soon30', 'missing', 'd']);
+    const three = sm.people.find(x => x.p.id === 'T-3'); // visa under process: visa documents not needed yet
+    assert.deepStrictEqual([three.cells.visa.status, three.cells.passport.status], ['na', 'missing']);
+    assert.strictEqual(sm.counts.photos, 1);
+    const ch = HR.checks(r, { asOf, docs });
+    assert.ok(ch.some(c => c.area === 'Expiry' && c.id === 'T-1' && /Emirates ID expires/.test(c.issue)));
+    assert.ok(!ch.some(c => c.area === 'Expiry' && /Passport expired/.test(c.issue)));
+    assert.ok(ch.some(c => c.area === 'Scans' && c.id === 'T-2'));
+    assert.ok(HR.validateDocMeta({ type: 'passport', label: 'N1234567 copy' }), 'a number in the label is refused');
+    assert.ok(HR.validateDocMeta({ type: 'passport', issued: '2027-01-01', expiry: '2026-01-01' }));
+    assert.strictEqual(HR.validateDocMeta({ type: 'visa', expiry: '2027-01-01', label: 'Renewed' }), null);
+  });
+  await t('API documents: PIN, type sniffing, size, upload/get/update/delete, photo replaces photo', async () => {
+    const mem = {}, files = {};
+    let lockDepth = 0;
+    const io = {
+      readDoc: async k => (mem[k] ? JSON.parse(JSON.stringify(mem[k])) : null), writeDoc: async (k, d) => { mem[k] = d; },
+      putFile: async (pathname, buf) => { files[pathname] = buf; return { pathname }; },
+      getFile: async d => files[d.pathname] || null, delFile: async d => { delete files[d.pathname]; },
+      withLock: async (n, fn) => { lockDepth++; try { return await fn(); } finally { lockDepth--; } }
+    };
+    const env = { HR_PIN: '482913' }, h = { 'x-hr-pin': '482913' };
+    await handle({ method: 'POST', headers: h, body: { roster: HR.cleanRoster(HR.parseWorkbook(book())) }, ip: 'd' }, io, env);
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 1)]);
+    const pdf = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(40, 2)]);
+    const up = (o, headers = h) => handle({ method: 'POST', headers, body: Object.assign({ docs: 'upload', staffId: 'T-1', fileName: 'x.png' }, o), ip: 'd' }, io, env);
+    assert.strictEqual((await up({ type: 'passport', data: pdf.toString('base64') }, { 'x-hr-pin': 'nope00' })).status, 401);
+    assert.strictEqual((await handle({ method: 'GET', headers: {}, query: { docs: 'file', id: 'x' }, ip: 'e' }, io, env)).status, 401);
+    assert.strictEqual((await up({ type: 'passport', data: Buffer.from('<html>hello world</html>').toString('base64') })).status, 415);
+    assert.strictEqual((await up({ type: 'photo', data: pdf.toString('base64') })).status, 415);
+    assert.strictEqual((await up({ type: 'passport', staffId: 'NOPE', data: pdf.toString('base64') })).status, 400);
+    assert.strictEqual((await up({ type: 'passport', data: Buffer.concat([pdf, Buffer.alloc(3.2 * 1048576)]).toString('base64') })).status, 413);
+    const a = await up({ type: 'passport', expiry: '2030-01-01', fileName: 'pass.pdf', data: pdf.toString('base64') });
+    assert.deepStrictEqual([a.status, a.json.doc.mime, 'pathname' in a.json.doc, 'url' in a.json.doc], [200, 'application/pdf', false, false]);
+    const list = await handle({ method: 'GET', headers: h, query: { docs: '1' }, ip: 'd' }, io, env);
+    assert.deepStrictEqual([list.json.docs.length, 'pathname' in list.json.docs[0]], [1, false]);
+    const f = await handle({ method: 'GET', headers: h, query: { docs: 'file', id: a.json.doc.id }, ip: 'd' }, io, env);
+    assert.ok(f.file.buffer.equals(pdf));
+    const u = await handle({ method: 'POST', headers: h, body: { docs: 'update', id: a.json.doc.id, expiry: '2031-02-02', label: 'Renewed' }, ip: 'd' }, io, env);
+    assert.deepStrictEqual([u.status, u.json.doc.expiry, u.json.doc.label, u.json.doc.type], [200, '2031-02-02', 'Renewed', 'passport']);
+    const p1 = await up({ type: 'photo', data: png.toString('base64') });
+    const p2 = await up({ type: 'photo', data: png.toString('base64') });
+    assert.deepStrictEqual([p2.json.replaced, mem[HR.DOCS_KEY].docs.filter(d => d.type === 'photo').map(d => d.id), Object.keys(files).length], [1, [p2.json.doc.id], 2]);
+    assert.ok(!Object.keys(files).some(k => k.includes(p1.json.doc.id)));
+    const del = await handle({ method: 'POST', headers: h, body: { docs: 'delete', id: a.json.doc.id }, ip: 'd' }, io, env);
+    assert.deepStrictEqual([del.status, mem[HR.DOCS_KEY].docs.length, Object.keys(files).length, lockDepth], [200, 1, 1, 0]);
+  });
   console.log(`\n${pass} passed${fail ? `, ${fail} FAILED` : ''}`);
   process.exit(fail ? 1 : 0);
 })();

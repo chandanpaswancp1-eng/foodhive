@@ -212,7 +212,7 @@
   const probationEnd = p => (p.joiningDate ? addMonthsToDate(p.joiningDate, 6) : null);
 
   // Every check, each { severity: 'error'|'warn'|'info', area, who, id, issue, action }.
-  function checks(roster, { asOf } = {}) {
+  function checks(roster, { asOf, docs } = {}) {
     const out = [];
     const add = (severity, area, p, issue, action) => out.push({ severity, area, who: p ? fullName(p) : '', id: p ? p.id : '', issue, action });
     const months = roster.months || [];
@@ -255,6 +255,7 @@
       const pe = probationEnd(p);
       if (pe && pe >= asOf && dayDiff(asOf, pe) <= 30) add('info', 'Probation', p, `Probation ends ${pe}.`, 'Review and confirm, extend or end before that day.');
     }
+    if (asOf && docs) docChecks(roster, docs, asOf, add);
     const rank = { error: 0, warn: 1, info: 2 };
     return out.sort((a, b) => rank[a.severity] - rank[b.severity] || a.area.localeCompare(b.area) || a.who.localeCompare(b.who));
   }
@@ -326,6 +327,96 @@
     return null;
   }
 
+
+  // ---------- staff documents (scans and photos; api/_lib/hr-docs.js) ----------
+  // Files are kept privately and served only with the HR PIN. The index holds
+  // what HR typed (type, issue and expiry dates, a short label); no document
+  // number is ever typed in or read out of a scan.
+  const DOCS_KEY = 'hr_docs.json';
+  // need: 'all' = everyone should have one; 'visa' = once the visa is done.
+  const DOC_TYPES = [
+    { key: 'photo', label: 'Photo', expiry: false, need: 'all' },
+    { key: 'passport', label: 'Passport', expiry: true, need: 'all', sheet: 'passport' },
+    { key: 'visa', label: 'Visa / Residence', expiry: true, need: 'visa' },
+    { key: 'eid', label: 'Emirates ID', expiry: true, need: 'visa', sheet: 'eid' },
+    { key: 'labour', label: 'Labour card / MOL', expiry: true, need: 'visa', sheet: 'mol' },
+    { key: 'insurance', label: 'Medical insurance', expiry: true, need: 'visa' },
+    { key: 'contract', label: 'Contract', expiry: false, need: 'all' },
+    { key: 'other', label: 'Other', expiry: false, need: null }
+  ];
+  const DOC_TYPE = Object.fromEntries(DOC_TYPES.map(t => [t.key, t]));
+  const DOC_STATUS = {
+    expired: { label: 'Expired', tone: 'bad', rank: 0 },
+    soon30: { label: 'Expires ≤ 30 days', tone: 'bad', rank: 1 },
+    soon60: { label: 'Expires ≤ 60 days', tone: 'warn', rank: 2 },
+    nodate: { label: 'No expiry date', tone: 'warn', rank: 3 },
+    missing: { label: 'Missing', tone: 'miss', rank: 4 },
+    valid: { label: 'Valid', tone: 'ok', rank: 5 },
+    na: { label: 'Not needed yet', tone: 'na', rank: 6 }
+  };
+  const visaDone = p => /^done$/i.test(p.visaStatus || '');
+  const docNeeded = (t, p) => (t.need === 'all' || (t.need === 'visa' && visaDone(p)));
+  function docStatus(d, asOf) {
+    const t = DOC_TYPE[d.type] || DOC_TYPE.other;
+    if (!d.expiry) return t.expiry ? 'nodate' : 'valid';
+    if (d.expiry < asOf) return 'expired';
+    const left = dayDiff(asOf, d.expiry);
+    return left <= 30 ? 'soon30' : left <= 60 ? 'soon60' : 'valid';
+  }
+  const daysLeft = (d, asOf) => (d.expiry ? (d.expiry < asOf ? -dayDiff(d.expiry, asOf) : dayDiff(asOf, d.expiry)) : null);
+  // Per person: every document by type (newest first) and one cell per type
+  // with its status; counts across everyone.
+  function docSummary(roster, docs, asOf) {
+    const byStaff = {};
+    (docs || []).forEach(d => { (byStaff[d.staffId] = byStaff[d.staffId] || []).push(d); });
+    const counts = { files: 0, people: 0, complete: 0, photos: 0 };
+    Object.keys(DOC_STATUS).forEach(k => { counts[k] = 0; });
+    const people = (roster.staff || []).map(p => {
+      const mine = (byStaff[p.id] || []).slice().sort((a, b) => (b.uploadedAt || 0) - (a.uploadedAt || 0));
+      const cells = {};
+      DOC_TYPES.forEach(t => {
+        const list = mine.filter(d => d.type === t.key);
+        // The document that counts: the one expiring last (a renewal beats the old copy).
+        const best = list.slice().sort((a, b) => String(b.expiry || '9999').localeCompare(String(a.expiry || '9999')))[0] || null;
+        const status = best ? docStatus(best, asOf) : docNeeded(t, p) ? 'missing' : 'na';
+        cells[t.key] = { type: t.key, status, doc: best, list, onSheet: t.sheet ? !!(p.docs && p.docs[t.sheet] && p.docs[t.sheet].onFile) : null, left: best ? daysLeft(best, asOf) : null };
+        if (t.key !== 'other' || best) counts[status] = (counts[status] || 0) + 1;
+      });
+      counts.files += mine.length;
+      if (mine.length) counts.people++;
+      if (cells.photo.doc) counts.photos++;
+      const worst = DOC_TYPES.map(t => cells[t.key].status).sort((a, b) => DOC_STATUS[a].rank - DOC_STATUS[b].rank)[0];
+      const complete = DOC_TYPES.every(t => !['missing', 'expired', 'nodate'].includes(cells[t.key].status));
+      if (complete) counts.complete++;
+      return { p, docs: mine, cells, worst, complete, photo: cells.photo.doc };
+    });
+    return { people, counts };
+  }
+  // Checks from the documents (added to checks() when given opts.docs).
+  function docChecks(roster, docs, asOf, add) {
+    const { people } = docSummary(roster, docs, asOf);
+    people.forEach(({ p, cells }) => {
+      const missing = [];
+      DOC_TYPES.forEach(t => {
+        const c = cells[t.key];
+        if (c.status === 'expired') add('error', 'Expiry', p, `${t.label} expired on ${c.doc.expiry}.`, 'Renew it now and upload the new copy.');
+        else if (c.status === 'soon30') add('warn', 'Expiry', p, `${t.label} expires on ${c.doc.expiry} (${c.left} days).`, 'Start the renewal now.');
+        else if (c.status === 'nodate') add('info', 'Scans', p, `${t.label} scan has no expiry date.`, 'Add the expiry date on Staff Documents.');
+        else if (c.status === 'missing') missing.push(t.label);
+      });
+      if (missing.length) add('info', 'Scans', p, `No scan of: ${missing.join(', ')}.`, 'Upload them on Staff Documents.');
+    });
+  }
+  // null when fine, else why the details are refused.
+  function validateDocMeta(m) {
+    if (!m || typeof m !== 'object') return 'Expected document details';
+    if (m.type != null && !DOC_TYPE[m.type]) return 'Unknown document type';
+    for (const k of ['expiry', 'issued']) if (m[k] != null && m[k] !== '' && !isDate(m[k])) return `${k} must be a date (YYYY-MM-DD)`;
+    if (m.issued && m.expiry && m.issued > m.expiry) return 'The issue date is after the expiry date';
+    if (m.label != null && (String(m.label).length > 80 || leaks(m.label))) return 'The label must be short and must not hold a document number';
+    return null;
+  }
+
   // ---------- small helpers ----------
   function fmt(n) { return n == null ? '–' : Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function pct(x) { return x == null || !isFinite(x) ? '–' : (x * 100).toFixed(1) + '%'; }
@@ -335,6 +426,7 @@
     DOC_KEY, PAYROLL_KEY, SPLIT, TEAMS, DOCS, DOC_LABEL, MAX_STAFF,
     parseWorkbook, docFlag, toDate, payMonth, monthlyTotals, expectedPay, checks, summary,
     serviceDays, gratuity, leaveDays, leaveValue, probationEnd, fullName, activeIn, monthEnd, monthLabel,
-    cleanRoster, validateRoster, leaks, isMonth
+    cleanRoster, validateRoster, leaks, isMonth,
+    DOCS_KEY, DOC_TYPES, DOC_TYPE, DOC_STATUS, docStatus, docSummary, docNeeded, daysLeft, validateDocMeta
   };
 });
