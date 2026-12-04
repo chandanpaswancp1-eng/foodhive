@@ -317,6 +317,71 @@ const book = () => [
     g = await handle({ method: 'GET', headers: h, query: { absence: '1' }, ip: 'a' }, io, env);
     assert.deepStrictEqual([g.json.months['2026-10'].days, g.json.months['2026-11'].days['T-1']], [{}, { '2026-11-03': 'L' }], 'clearing October leaves November');
   });
+  await t('auto-crop geometry: corners, outline checks, card/A4 sizes, face box', () => {
+    const C = require('../public/hr-crop.js');
+    const q = C.orderCorners([{ x: 90, y: 10 }, { x: 10, y: 80 }, { x: 5, y: 5 }, { x: 95, y: 85 }]);
+    assert.deepStrictEqual(q.map(p => [p.x, p.y]), [[5, 5], [90, 10], [95, 85], [10, 80]], 'tl, tr, br, bl');
+    assert.strictEqual(C.quadArea([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 5 }, { x: 0, y: 5 }]), 50);
+    const W = 1000, H = 800;
+    const rect = (x, y, w, h) => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
+    assert.ok(C.isPlausibleQuad(rect(100, 100, 600, 400), W, H), 'a card on a table');
+    assert.ok(!C.isPlausibleQuad(rect(100, 100, 100, 100), W, H), 'too small');
+    assert.ok(!C.isPlausibleQuad(rect(0, 0, 1000, 800), W, H), 'the picture border itself');
+    assert.ok(!C.isPlausibleQuad([{ x: 100, y: 100 }, { x: 700, y: 100 }, { x: 150, y: 150 }, { x: 100, y: 600 }], W, H), 'not convex');
+    let sz = C.targetSize(rect(0, 0, 856, 560));
+    assert.ok(sz.snap === 'card' && sz.w === 900 && Math.abs(sz.w / sz.h - 85.6 / 54) < 0.01, 'ID card snapped to 85.6 × 54');
+    sz = C.targetSize(rect(0, 0, 1100, 1530));
+    assert.deepStrictEqual([sz.snap, sz.h > sz.w, Math.round(sz.h / sz.w * 100) / 100], ['a4', true, 1.41], 'A4 portrait');
+    sz = C.targetSize(rect(0, 0, 3000, 1000));
+    assert.deepStrictEqual([sz.snap, sz.w], [null, 1600], 'other shapes kept, long side at most 1600');
+    const b = C.faceBox({ x: 400, y: 200, w: 200, h: 220 }, 1200, 1600);
+    assert.deepStrictEqual([b.w / b.h, b.w, b.x + b.w / 2], [0.8, 440, 500], '4:5 around the face');
+    const edge = C.faceBox({ x: 0, y: 0, w: 300, h: 300 }, 500, 500);
+    assert.ok(edge.x >= 0 && edge.y >= 0 && edge.x + edge.w <= 500 && edge.y + edge.h <= 500 && Math.abs(edge.w / edge.h - 0.8) < 0.01, 'kept inside the picture');
+    const c = C.centreBox(1000, 1000);
+    assert.deepStrictEqual([c.w, c.h, c.x, c.y], [800, 1000, 100, 0]);
+  });
+
+  await t('documents API: original kept with the crop, recrop, delete removes both', async () => {
+    const mem = {}, files = {};
+    const io = {
+      readDoc: async k => (mem[k] === undefined ? null : JSON.parse(JSON.stringify(mem[k]))), writeDoc: async (k, v) => { mem[k] = v; },
+      putFile: async (pathname, buf) => { files[pathname] = buf; return { pathname }; }, getFile: async d => files[d.pathname] || null, delFile: async d => { delete files[d.pathname]; },
+      withLock: async (n, fn) => fn()
+    };
+    const env = { HR_PIN: '482913' }, h = { 'x-hr-pin': '482913' };
+    const call = body => handle({ method: 'POST', headers: h, body, ip: 'crop' }, io, env);
+    const get = query => handle({ method: 'GET', headers: h, query, ip: 'crop' }, io, env);
+    await call({ roster: HR.cleanRoster(HR.parseWorkbook(book())) });
+    const jpg = n => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(40, n)]).toString('base64');
+    const pdf = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(40, 2)]).toString('base64');
+    assert.strictEqual((await call({ docs: 'upload', staffId: 'T-1', type: 'passport', fileName: 'p.jpg', data: jpg(1), original: pdf })).status, 415, 'an original must be a picture');
+    assert.strictEqual(Object.keys(files).length, 0, 'nothing left behind after a refusal');
+    const up = await call({ docs: 'upload', staffId: 'T-1', type: 'passport', expiry: '2030-01-01', fileName: 'p.jpg', data: jpg(1), original: jpg(9) });
+    const d = up.json.doc;
+    assert.deepStrictEqual([up.status, d.hasOriginal, 'pathname' in d, 'orig' in d, Object.keys(files).length], [200, true, false, false, 2], 'original stored, no storage path sent');
+    const ix = await get({ docs: '1' });
+    assert.ok(!JSON.stringify(ix.json).includes('hr_docs/'), 'index never shows paths');
+    assert.strictEqual((await get({ docs: 'file', id: d.id })).file.buffer[5], 1, 'the crop');
+    assert.strictEqual((await get({ docs: 'file', id: d.id, original: '1' })).file.buffer[5], 9, 'the original');
+    const rc = await call({ docs: 'recrop', id: d.id, data: jpg(3) });
+    assert.deepStrictEqual([rc.status, (await get({ docs: 'file', id: d.id })).file.buffer[5], (await get({ docs: 'file', id: d.id, original: '1' })).file.buffer[5], Object.keys(files).length], [200, 3, 9, 2], 'recrop replaces the crop, keeps the original');
+    // an older document with no original: its file becomes the original on the first crop
+    const old = (await call({ docs: 'upload', staffId: 'T-1', type: 'visa', expiry: '2029-01-01', fileName: 'v.jpg', data: jpg(5) })).json.doc;
+    assert.strictEqual(old.hasOriginal, false);
+    assert.strictEqual((await get({ docs: 'file', id: old.id, original: '1' })).status, 404);
+    await call({ docs: 'recrop', id: old.id, data: jpg(6) });
+    assert.deepStrictEqual([(await get({ docs: 'file', id: old.id })).file.buffer[5], (await get({ docs: 'file', id: old.id, original: '1' })).file.buffer[5]], [6, 5]);
+    // photos: a new photo removes both files of the old one
+    await call({ docs: 'upload', staffId: 'T-1', type: 'photo', fileName: 'a.jpg', data: jpg(7), original: jpg(8) });
+    const before = Object.keys(files).length;
+    await call({ docs: 'upload', staffId: 'T-1', type: 'photo', fileName: 'b.jpg', data: jpg(7), original: jpg(8) });
+    assert.strictEqual(Object.keys(files).length, before, 'old photo and its original gone');
+    // delete removes both files
+    await call({ docs: 'delete', id: d.id });
+    assert.ok(!Object.keys(files).some(k => k.includes(d.id)), 'both files deleted');
+    assert.strictEqual((await call({ docs: 'recrop', id: 'nope', data: jpg(1) })).status, 404);
+  });
   console.log(`\n${pass} passed${fail ? `, ${fail} FAILED` : ''}`);
   process.exit(fail ? 1 : 0);
 })();

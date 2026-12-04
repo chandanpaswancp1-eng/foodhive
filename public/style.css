@@ -1892,3 +1892,16 @@ nav a:focus-visible, .nav-sec-h:focus-visible, .tg:focus-visible, .pp-btn:focus-
 .ha-pay td, .ha-pay th { white-space: nowrap; }
 .ha-note { flex: 1; display: flex; gap: 6px; align-items: center; }
 .ha-note input { flex: 1; }
+
+/* Auto-crop (#hrdocs upload and viewer) */
+.hx-crop-row { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
+.hx-crop-th { max-width: 70px; max-height: 56px; border: 1px solid #d9dfe1; border-radius: 4px; background: #fff; object-fit: contain; }
+.hx-crop-off { opacity: .55; }
+.hx-crop-st { margin: 2px 0; }
+.hx-crop-btns { gap: 4px; margin: 2px 0 4px; }
+.hx-crop-ov { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 3000; display: flex; align-items: center; justify-content: center; }
+.hx-crop-box { background: #fff; border-radius: 10px; padding: 14px; max-width: 94vw; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+.hx-crop-h { display: flex; flex-direction: column; gap: 2px; }
+.hx-crop-cv { touch-action: none; cursor: crosshair; max-width: 100%; border-radius: 4px; align-self: center; }
+.hx-seg { display: inline-flex; gap: 0; }
+.hx-seg .hx-on { background: #1d1d1d; color: #fff; }
