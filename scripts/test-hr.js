@@ -5,6 +5,7 @@ const assert = require('assert');
 const HR = require('../public/hr.js');
 const E = require('../public/finance-entries.js');
 const { handle } = require('../api/hr.js');
+const Deck = require('../public/hr-deck.js');
 
 let pass = 0, fail = 0;
 async function t(name, fn) {
@@ -86,6 +87,25 @@ const book = () => [
     const st = Object.assign(E.defaultSettings(), { payrollActual: { '2026-08': 34016.67 } });
     assert.strictEqual(E.payrollFor(st, '2026-08'), 34016.67);
     assert.strictEqual(E.payrollFor(st, '2026-12'), 71700);
+  });
+  await t('deck: context figures, partial month, team filter, 11 PowerPoint slides', () => {
+    const doc = HR.cleanRoster(HR.parseWorkbook(book()));
+    const c = Deck.context(doc, { month: '2026-09', netByMonth: { '2026-08': 1000, '2026-09': 24680 }, firstSalesDay: '2026-08-17' });
+    assert.strictEqual(c.s.headcount, 4);
+    assert.strictEqual(c.payPct['2026-08'], null); // order history starts mid-month
+    close(c.payPct['2026-09'], 12340 / 24680);
+    assert.deepStrictEqual(c.joiners.map(j => [j.name, j.ok]), [['Beta Two', true], ['Gamma Three', true]]);
+    assert.ok(c.actions.some(a => a.area === 'WPS' && /Gamma Three/.test(a.action)));
+    assert.ok(c.actions.some(a => a.area === 'Payroll' && /Delta Four/.test(a.action)));
+    const j = Deck.context(doc, { month: '2026-09', team: ['Jaddaf'] });
+    assert.deepStrictEqual([j.s.headcount, j.all, j.r.sheetTotals], [1, false, null]);
+    // A stub PptxGenJS records what the deck adds.
+    let slides = 0;
+    const stubSlide = () => ({ addShape() {}, addText() {}, addChart() {}, addTable() {} });
+    const px = { ShapeType: { rect: 'rect', roundRect: 'roundRect', line: 'line' }, ChartType: { bar: 'bar', line: 'line', doughnut: 'doughnut' }, addSlide() { slides++; return stubSlide(); } };
+    assert.strictEqual(Deck.pptx(px, c), Deck.SLIDES);
+    assert.strictEqual(slides, 11);
+    assert.strictEqual(Deck.fileName(j), 'FoodHive-HR-Payroll-Sep-2026-Jaddaf.pptx');
   });
   await t('API: PIN required, wrong PIN refused, upload stores clean roster and totals', async () => {
     const mem = {};
