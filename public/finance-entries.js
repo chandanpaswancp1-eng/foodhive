@@ -907,8 +907,12 @@
     payroll: x.payroll.map(r => ({ from: r.from, monthly: round2(r.monthly) })).sort((a, b) => a.from.localeCompare(b.from)),
     updatedAt: now
   });
-  // Monthly payroll in force for a month (0 before the first row).
+  // Monthly payroll in force for a month (0 before the first row). A month
+  // the HR salary sheet covers uses what was actually paid
+  // (settings.payrollActual, from hr_payroll.json via /api/entries?settings=1).
   function payrollFor(settings, month) {
+    const act = settings && settings.payrollActual;
+    if (act && act[month] != null && isFinite(act[month])) return +act[month];
     let amt = 0;
     ((settings && settings.payroll) || []).slice().sort((a, b) => a.from.localeCompare(b.from)).forEach(r => { if (r.from <= month) amt = r.monthly; });
     return amt;

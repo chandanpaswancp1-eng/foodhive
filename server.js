@@ -17,6 +17,7 @@ const FHRatings = require('./public/ratings.js');
 const FHOpsReview = require('./public/ops-review.js');
 const FHEntries = require('./public/finance-entries.js');
 const { handle: handleEntries } = require('./api/entries.js');
+const { handle: handleHr } = require('./api/hr.js');
 const ZohoFinance = require('./api/_lib/zoho-finance.js');
 const { importCapture: importAtlasCapture } = require('./api/up-import.js');
 const { handleWebhook: handleUpWebhook } = require('./api/up-webhook.js');
@@ -1037,6 +1038,13 @@ setInterval(() => { syncZoho().catch(() => {}); }, SYNC_INTERVAL_MS);
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
 
 // Request body as text, capped at 2 MB (ratings captures are a few KB).
+// Local store for the HR page (api/hr.js handle()): data/hr/ (gitignored).
+const HR_DIR = path.join(__dirname, 'data', 'hr');
+const hrFileIo = {
+  readDoc: async k => { try { return JSON.parse(fs.readFileSync(path.join(HR_DIR, path.basename(k)), 'utf8')); } catch (_) { return null; } },
+  writeDoc: async (k, d) => { fs.mkdirSync(HR_DIR, { recursive: true }); fs.writeFileSync(path.join(HR_DIR, path.basename(k)), JSON.stringify(d)); }
+};
+
 // Local store for finance entries (api/entries.js handle()).
 const ENTRIES_DIR = path.join(__dirname, 'data', 'entries');
 let entriesChain = Promise.resolve();
@@ -1063,6 +1071,7 @@ const entriesFileIo = {
   writeIndex: async doc => writeEntriesFile(FHEntries.INDEX_KEY, doc),
   readZoho: k => zohoFinanceIo.readDoc(k),
   readSettings: async () => readEntriesFile(FHEntries.SETTINGS_KEY),
+  readHrPayroll: async () => hrFileIo.readDoc('hr_payroll.json'),
   writeSettings: async doc => writeEntriesFile(FHEntries.SETTINGS_KEY, doc),
   // One write at a time in this process.
   withLock: (name, fn) => { const run = entriesChain.then(fn, fn); entriesChain = run.catch(() => {}); return run; }
@@ -1178,6 +1187,21 @@ http.createServer(async (req, res) => {
       STORE.opsReview = FHOpsReview.merge(STORE.opsReview, body);
       fs.writeFileSync(path.join(__dirname, 'data', 'ops_review.json'), JSON.stringify(STORE.opsReview));
       return sendGzip(req, res, 200, { ok: true, doc: STORE.opsReview });
+    }
+
+    // HR page (PIN-protected): same handler as api/hr.js, files in data/hr/.
+    if (u.pathname === '/api/hr') {
+      let body = null;
+      if (req.method === 'POST') {
+        try { body = JSON.parse(await readRequestBody(req, 4 * 1024 * 1024) || '{}'); } catch (_) { return sendGzip(req, res, 400, { ok: false, error: 'Body is not valid JSON' }); }
+      }
+      try {
+        const out = await handleHr({ method: req.method, headers: req.headers, body, ip: req.socket.remoteAddress || '' }, hrFileIo);
+        res.setHeader('Cache-Control', 'no-store');
+        return sendGzip(req, res, out.status, out.json);
+      } catch (e) {
+        return sendGzip(req, res, 500, { ok: false, error: e.message });
+      }
     }
 
     // Accounts & Sales / Procurement & Sales entries: same handler as

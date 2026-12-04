@@ -1,0 +1,110 @@
+#!/usr/bin/env node
+/* Tests for public/hr.js (FHHR) and the HR API (api/hr.js handle()).
+   Synthetic people only; no real staff data. Run: node scripts/test-hr.js */
+const assert = require('assert');
+const HR = require('../public/hr.js');
+const E = require('../public/finance-entries.js');
+const { handle } = require('../api/hr.js');
+
+let pass = 0, fail = 0;
+async function t(name, fn) {
+  try { await fn(); pass++; console.log('ok  ', name); } catch (e) { fail++; console.log('FAIL', name, '\n    ', e.message); }
+}
+const close = (a, b, eps = 0.01) => assert.ok(Math.abs(a - b) <= eps, `${a} != ${b}`);
+
+const HEAD = ['Company MOL ID', 'MOL Number', 'Bank Account No.', 'First Name ', 'Last Name', 'Employee ID', 'Passport No.', 'EID No.', 'Designation ', 'Joining Date', 'Nationality ', 'Mobile no.', 'Basic Salary ', 'Housing Allowance', 'Travel Allowance', 'Other Allowances', 'Total ', 'Visa Status', 'Salary FTM Aug-2026', 'Salary FTM Sep-2026'];
+const serial = d => Math.round((Date.parse(d + 'T00:00:00Z') - Date.UTC(1899, 11, 30)) / 86400000);
+const row = (o) => [o.cmol ?? 1234567, o.mol ?? 31600000000001, o.iban ?? 'IBAN: AE000000000000000000001', o.first, o.last, o.id, o.pass ?? 'X1234567', o.eid ?? '784-1990-1234567-1', o.role || 'Commis Chef', serial(o.join), 'Testland', 971500000000, o.total * 0.4, o.total * 0.3, o.total * 0.2, o.total * 0.1, o.total, o.visa || 'Done', o.aug, o.sep];
+const book = () => [
+  { name: 'Staff', rows: [HEAD,
+    row({ first: 'Alpha', last: 'One', id: 'T-1', join: '2026-08-01', total: 3000, aug: 3000, sep: 3000 }),
+    row({ first: 'Beta', last: 'Two', id: 'T-2', join: '2026-08-17', total: 3200, aug: 1600, sep: 3200 }), // 15/30 of Aug
+    row({ first: 'Gamma', last: 'Three', id: 'T-3', join: '2026-09-23', total: 2400, aug: 4680, sep: 640, iban: '', eid: 'N/A', mol: null, visa: 'Under Process' }), // paid before joining
+    row({ first: 'Delta', last: 'Four', id: 'T-4', join: '2026-08-01', total: 5000, aug: null, sep: 5500 }), // Aug missing, Sep +500
+    [null, null, null, null, null, null, null, null, null, null, null, 9e13, null, null, null, null, 13600, null, 11880, 12340]
+  ] },
+  { name: 'Teams', rows: [[null, 'Sr No.', null, 'DMC', 'Stations', 'Al Jaddaf Team', 'Stations', null, 'CK Team'], [null, null, null, 'Alpha', 'Oven Base', 'Bet', 'Burger Station', null, 'Zed', 'Ask HR']] }
+];
+
+(async () => {
+  await t('parse: headers, pay months, total row kept aside, teams', () => {
+    const r = HR.parseWorkbook(book(), { fileName: 'x.xlsx' });
+    assert.ifError(r.error);
+    assert.deepStrictEqual(r.months, ['2026-08', '2026-09']);
+    assert.strictEqual(r.staff.length, 4);
+    const a = r.staff[0];
+    assert.deepStrictEqual([a.firstName, a.id, a.joiningDate, a.total, a.basic, a.paid['2026-08']], ['Alpha', 'T-1', '2026-08-01', 3000, 1200, 3000]);
+    assert.deepStrictEqual([a.team, a.station], ['Motor City', 'Oven Base']);
+    assert.deepStrictEqual([r.staff[1].team, r.staff[1].station], ['Jaddaf', 'Burger Station']); // "Bet" -> Beta (unique prefix)
+    assert.deepStrictEqual(r.unmatched.map(u => [u.name, u.team, u.note]), [['Zed', 'Central Kitchen', 'Ask HR']]);
+    assert.strictEqual(r.sheetTotals.package, 13600);
+    assert.strictEqual(r.staff[3].paid['2026-08'], null);
+  });
+  await t('privacy: identity numbers reduced to on-file + last 4, nothing leaks', () => {
+    const doc = HR.cleanRoster(HR.parseWorkbook(book()));
+    const s = JSON.stringify(doc);
+    assert.ok(!/AE\d{2}|784-|\d{9,}|X1234567/.test(s), 'an identity number was kept');
+    assert.deepStrictEqual(doc.staff[0].docs.iban, { onFile: true, last4: '0001' });
+    assert.deepStrictEqual([doc.staff[2].docs.iban.onFile, doc.staff[2].docs.eid.onFile], [false, false]);
+    assert.strictEqual(HR.validateRoster(doc), null);
+    const bad = JSON.parse(s); bad.staff[0].iban = 'AE070331234567890123456';
+    assert.ok(/not allowed/.test(HR.validateRoster(bad)));
+    const bad2 = JSON.parse(s); bad2.staff[0].station = '784-1990-1234567-1';
+    assert.ok(/identity/.test(HR.validateRoster(bad2)));
+  });
+  await t('checks: pro-rata, paid before joining, missing month, over package, documents, teams', () => {
+    const doc = HR.cleanRoster(HR.parseWorkbook(book()));
+    const c = HR.checks(doc);
+    const has = (who, re) => assert.ok(c.some(x => x.who.startsWith(who) && re.test(x.issue)), `${who} ${re}`);
+    assert.ok(!c.some(x => x.who.startsWith('Beta') && x.area === 'Pay'), 'pro-rata joiner flagged');
+    has('Gamma', /before joining/);
+    has('Gamma', /No bank IBAN/); has('Gamma', /Emirates ID/); has('Gamma', /Under Process/);
+    assert.ok(!c.some(x => x.who.startsWith('Gamma') && /Sep 2026: paid/.test(x.issue)), '8/30 pro-rata on a 30-day month');
+    has('Delta', /No pay recorded for Aug/); has('Delta', /\+500/);
+    assert.ok(c.some(x => x.area === 'Teams' && /Zed/.test(x.issue)));
+    assert.ok(c.some(x => x.area === 'Sheet' && /Aug 2026 total is 11,880.00/.test(x.issue))); // rows add to 9,280
+  });
+  await t('expected pay accepts both day counts the sheet uses', () => {
+    const p = { joiningDate: '2026-10-26', total: 2000 };
+    const e = HR.expectedPay(p, '2026-10');
+    assert.ok(e.amounts.some(a => Math.abs(a - 333.33) < 0.01)); // 30-day month: 5 days
+    assert.ok(e.amounts.some(a => Math.abs(a - 400) < 0.01)); // calendar: 6 days
+    assert.deepStrictEqual(HR.expectedPay(p, '2026-09').amounts, [0]);
+    assert.deepStrictEqual(HR.expectedPay(p, '2026-11').amounts, [2000]);
+  });
+  await t('summary, totals, gratuity and leave estimates', () => {
+    const doc = HR.cleanRoster(HR.parseWorkbook(book()));
+    assert.deepStrictEqual(HR.monthlyTotals(doc), { '2026-08': 9280, '2026-09': 12340 });
+    const s = HR.summary(doc, '2026-09');
+    assert.deepStrictEqual([s.headcount, s.joiners, s.package, s.paid, s.noIban, s.visaPending], [4, 1, 13600, 12340, 1, 1]);
+    // Alpha: basic 1200, 61 days to 30 Sep -> 1200/30*21*61/365
+    close(HR.gratuity(doc.staff[0], '2026-09-30'), 1200 / 30 * 21 * 61 / 365);
+    assert.strictEqual(HR.probationEnd(doc.staff[0]), '2027-02-01');
+    assert.strictEqual(HR.summary(doc, '2026-09', { team: 'Jaddaf' }).headcount, 1);
+  });
+  await t('finance: actual monthly pay replaces the flat payroll setting', () => {
+    const st = Object.assign(E.defaultSettings(), { payrollActual: { '2026-08': 34016.67 } });
+    assert.strictEqual(E.payrollFor(st, '2026-08'), 34016.67);
+    assert.strictEqual(E.payrollFor(st, '2026-12'), 71700);
+  });
+  await t('API: PIN required, wrong PIN refused, upload stores clean roster and totals', async () => {
+    const mem = {};
+    const io = { readDoc: async k => mem[k] || null, writeDoc: async (k, d) => { mem[k] = d; } };
+    const env = { HR_PIN: '482913' };
+    const doc = HR.cleanRoster(HR.parseWorkbook(book()));
+    assert.strictEqual((await handle({ method: 'GET', headers: {}, ip: 'a' }, io, env)).status, 401);
+    assert.strictEqual((await handle({ method: 'GET', headers: { 'x-hr-pin': '000000' }, ip: 'a' }, io, env)).status, 401);
+    assert.strictEqual((await handle({ method: 'GET', headers: { 'x-hr-pin': '482913' }, ip: 'a' }, io, {})).status, 503); // not set
+    let r = await handle({ method: 'POST', headers: { 'x-hr-pin': '482913' }, body: { roster: doc }, ip: 'a' }, io, env);
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    assert.deepStrictEqual(mem[HR.PAYROLL_KEY].months, { '2026-08': 9280, '2026-09': 12340 });
+    assert.ok(!JSON.stringify(mem[HR.DOC_KEY]).includes('AE0'));
+    r = await handle({ method: 'GET', headers: { 'x-hr-pin': '482913' }, ip: 'a' }, io, env);
+    assert.strictEqual(r.json.roster.staff.length, 4);
+    // Too many wrong tries from one address: locked out for a while.
+    for (let i = 0; i < 6; i++) await handle({ method: 'GET', headers: { 'x-hr-pin': '1' }, ip: 'b' }, io, env);
+    assert.strictEqual((await handle({ method: 'GET', headers: { 'x-hr-pin': '482913' }, ip: 'b' }, io, env)).status, 429);
+  });
+  console.log(`\n${pass} passed${fail ? `, ${fail} FAILED` : ''}`);
+  process.exit(fail ? 1 : 0);
+})();

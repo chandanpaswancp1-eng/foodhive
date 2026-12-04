@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FOOD HIVE · Operations &amp; Sales Dashboard</title>
 <link rel="icon" href="assets/favicon.png">
-<link rel="stylesheet" href="style.css?v=3.53">
+<link rel="stylesheet" href="style.css?v=3.54">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 <!-- xlsx-js-style: a drop-in SheetJS fork (same XLSX.* API used for CSV/XLSX import)
@@ -53,6 +53,9 @@
       <a data-page="accounting" href="#accounting"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Ctext x='24' y='32' font-family='Arial, sans-serif' font-size='23' font-weight='700' text-anchor='middle' fill='%231d1d1d'%3E%24%3C/text%3E%3C/svg%3E" alt=""><span>Accounting</span></a>
       <a data-page="acctsales" href="#acctsales"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Cpath d='M15 12h18v24l-3-2-3 2-3-2-3 2-3-2-3 2z' fill='none' stroke='%231d1d1d' stroke-width='2.3' stroke-linejoin='round'/%3E%3Cline x1='19' y1='19' x2='29' y2='19' stroke='%231d1d1d' stroke-width='2.2' stroke-linecap='round'/%3E%3Cline x1='19' y1='24' x2='29' y2='24' stroke='%231d1d1d' stroke-width='2.2' stroke-linecap='round'/%3E%3Cline x1='19' y1='29' x2='25' y2='29' stroke='%231d1d1d' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E" alt=""><span>Accounts &amp; Sales</span></a>
       <a data-page="procsales" href="#procsales"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Cpath d='M11 14h4l3 14h14l3-10H17' fill='none' stroke='%231d1d1d' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='20' cy='33' r='2.2' fill='%231d1d1d'/%3E%3Ccircle cx='30' cy='33' r='2.2' fill='%231d1d1d'/%3E%3C/svg%3E" alt=""><span>Procurement &amp; Sales</span></a>
+      </div>
+      <div class="nav-sec" data-sec="hr"><button type="button" class="nav-sec-h">HR</button>
+      <a data-page="hr" href="#hr"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Ccircle cx='24' cy='19' r='6' fill='none' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Cpath d='M13 35c1.5-6 6-9 11-9s9.5 3 11 9' fill='none' stroke='%231d1d1d' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E" alt=""><span>Staff &amp; Payroll</span></a>
       </div>
       <div class="nav-sec" data-sec="reports"><button type="button" class="nav-sec-h">Reports</button>
       <a data-page="exec" href="#exec"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Crect x='12' y='14' width='24' height='16' rx='1.5' fill='none' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Cline x1='24' y1='30' x2='24' y2='35' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Cline x1='18' y1='35' x2='30' y2='35' stroke='%231d1d1d' stroke-width='2.4' stroke-linecap='round'/%3E%3Crect x='16' y='22' width='3' height='5' fill='%231d1d1d'/%3E%3Crect x='21' y='19' width='3' height='8' fill='%231d1d1d'/%3E%3Crect x='26' y='17' width='3' height='10' fill='%231d1d1d'/%3E%3C/svg%3E" alt=""><span>Executive Summary</span></a>
@@ -539,6 +542,24 @@
       <div class="ex-deck" id="wkDeck"></div>
     </section>
 
+    <!-- PAGE : HR (PIN-protected; app.js renderHr, rules in hr.js) -->
+    <section class="page" id="page-hr">
+      <header class="filters" id="filters-hr"></header>
+      <div class="panel hr-lock" id="hr-lock"></div>
+      <div id="hr-body" hidden>
+        <div class="hr-bar" id="hr-bar"></div>
+        <div class="kpis" id="kpi-hr"></div>
+        <div class="grid fe-grid">
+          <div class="panel fe-full fe-chart"><div class="ph">Payroll by Month <span class="muted small">(paid vs full package; payroll % of Net Sales; click a month)</span></div><div class="pb"><canvas id="c-hr-pay"></canvas></div></div>
+          <div class="panel fe-half fe-chart"><div class="ph">Headcount by Role</div><div class="pb"><canvas id="c-hr-role"></canvas></div></div>
+          <div class="panel fe-half fe-chart"><div class="ph">Headcount by Team</div><div class="pb"><canvas id="c-hr-team"></canvas></div></div>
+          <div class="panel fe-full fe-tblp" id="hr-checks-panel"><div class="ph">HR Checks &amp; Actions <span class="muted small" id="hr-checks-count"></span></div><div class="tbl-wrap hr-tw"><table class="fe-table" id="hr-checks"></table></div></div>
+          <div class="panel fe-full fe-tblp"><div class="ph">Staff Roster <span class="muted small">(✓ on file with last 4 characters; numbers are not stored)</span></div><div class="tbl-wrap hr-tw"><table class="fe-table" id="hr-roster"></table></div></div>
+          <div class="panel fe-full fe-tblp"><div class="ph">Pay by Month <span class="muted small">(red: differs from the package or the pro-rata joining month; hover for what was expected)</span></div><div class="tbl-wrap hr-tw"><table class="fe-table" id="hr-pay"></table></div></div>
+        </div>
+      </div>
+    </section>
+
     <section class="page" id="page-sources">
       <div class="kpis" id="kpi-sources"></div>
       <div class="src-grid" id="sourcesGrid"></div>
@@ -668,7 +689,8 @@
 <script src="atlas.js?v=1.6"></script>
 <script src="growth.js?v=1.6"></script>
 <script src="ops-review.js?v=1.1"></script>
-<script src="finance-entries.js?v=1.8"></script>
-<script src="app.js?v=4.22"></script>
+<script src="finance-entries.js?v=1.9"></script>
+<script src="hr.js?v=1.0"></script>
+<script src="app.js?v=4.23"></script>
 </body>
 </html>
