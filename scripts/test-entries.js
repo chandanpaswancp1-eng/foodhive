@@ -170,6 +170,20 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     const nov = E.receivables(hist, [{ channel: 'Talabat', location: 'Motor City', periodFrom: '2026-11-28', periodTo: '2026-12-02', received: 400 }], dayOf, com, '2026-11-01', '2026-11-30', '2026-12-03');
     close(nov.received, 200); close(nov.outstanding, 0);
   });
+  await t('receivables: a late Zoho transfer pays the oldest sales; outstanding never negative', () => {
+    const com = () => 0;
+    const o = d => ({ receivedAt: at(d), location: 'Motor City', channel: 'Deliveroo', payment: 'PREPAID', receiptTotal: 100, discount: 0, netSales: 95, cancelled: false });
+    const hist = ['2026-09-24', '2026-09-25', '2026-09-26', '2026-10-01', '2026-10-02'].map(o);
+    // Paid on 2 Oct for the late-September week (the old rule put it all on 1-2 Oct: -100 outstanding).
+    const pay = [{ channel: 'Deliveroo', location: 'Motor City', periodFrom: '2026-10-01', periodTo: '2026-10-02', received: 300, fifo: true }];
+    const oct = E.receivables(hist, pay, dayOf, com, '2026-10-01', '2026-10-02', '2026-10-03');
+    close(oct.expected, 200); close(oct.received, 0); close(oct.outstanding, 200);
+    const sep = E.receivables(hist, pay, dayOf, com, '2026-09-01', '2026-09-30', '2026-10-03');
+    close(sep.received, 300); close(sep.outstanding, 0);
+    // Paid more than ever expected: the extra is reported, never a negative outstanding.
+    const over = E.receivables(hist, [{ ...pay[0], received: 650 }], dayOf, com, '2026-10-01', '2026-10-02', '2026-10-03');
+    close(over.received, 200); close(over.outstanding, 0); close(over.channels[0].extra, 150);
+  });
   await t('priceChanges compares with the price at the start of the window, per supplier', () => {
     const L = [P('2026-10-20', 'Motor City', 'Meat & Poultry', 1, 22, 'Chicken', 'Meat Co'), P('2026-11-16', 'Motor City', 'Meat & Poultry', 1, 24.5, 'Chicken', 'Meat Co'), P('2026-11-26', 'Motor City', 'Meat & Poultry', 1, 24.5, 'Chicken', 'Meat Co'), P('2026-11-10', 'Motor City', 'Meat & Poultry', 1, 30, 'Chicken', 'Other Co')];
     const nov = E.priceChanges(L, '2026-11-01', '2026-11-30');
