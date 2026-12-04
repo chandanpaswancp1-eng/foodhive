@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FOOD HIVE · Operations &amp; Sales Dashboard</title>
 <link rel="icon" href="assets/favicon.png">
-<link rel="stylesheet" href="style.css?v=3.58">
+<link rel="stylesheet" href="style.css?v=3.59">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 <!-- xlsx-js-style: a drop-in SheetJS fork (same XLSX.* API used for CSV/XLSX import)
@@ -57,6 +57,7 @@
       <div class="nav-sec" data-sec="hr"><button type="button" class="nav-sec-h">HR</button>
       <a data-page="hr" href="#hr"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Ccircle cx='24' cy='19' r='6' fill='none' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Cpath d='M13 35c1.5-6 6-9 11-9s9.5 3 11 9' fill='none' stroke='%231d1d1d' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E" alt=""><span>Staff &amp; Payroll</span></a>
       <a data-page="hrdocs" href="#hrdocs"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Crect x='13' y='15' width='22' height='18' rx='2' fill='none' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Ccircle cx='19.5' cy='22' r='3' fill='none' stroke='%231d1d1d' stroke-width='2'/%3E%3Cpath d='M15.5 30c.8-2.4 2.2-3.4 4-3.4s3.2 1 4 3.4M27 21h5M27 25h5M27 29h3' fill='none' stroke='%231d1d1d' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" alt=""><span>Staff Documents</span></a>
+      <a data-page="hrattend" href="#hrattend"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Crect x='12' y='14' width='24' height='21' rx='2' fill='none' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Cpath d='M12 20h24M18 11v6M30 11v6M17 25h3M23 25h3M29 25h3M17 30h3M23 30h3' stroke='%231d1d1d' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" alt=""><span>Attendance &amp; Salary</span></a>
       </div>
       <div class="nav-sec" data-sec="reports"><button type="button" class="nav-sec-h">Reports</button>
       <a data-page="exec" href="#exec"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Crect x='12' y='14' width='24' height='16' rx='1.5' fill='none' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Cline x1='24' y1='30' x2='24' y2='35' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Cline x1='18' y1='35' x2='30' y2='35' stroke='%231d1d1d' stroke-width='2.4' stroke-linecap='round'/%3E%3Crect x='16' y='22' width='3' height='5' fill='%231d1d1d'/%3E%3Crect x='21' y='19' width='3' height='8' fill='%231d1d1d'/%3E%3Crect x='26' y='17' width='3' height='10' fill='%231d1d1d'/%3E%3C/svg%3E" alt=""><span>Executive Summary</span></a>
@@ -581,6 +582,22 @@
       </div>
     </section>
 
+    <!-- PAGE : Attendance & Salary (PIN-protected; app.js renderHrAttend, rules in hr.js) -->
+    <section class="page" id="page-hrattend">
+      <header class="filters" id="filters-hrattend"></header>
+      <div class="panel hr-lock" id="ha-lock" hidden></div>
+      <div id="ha-body" hidden>
+        <div class="kpis" id="kpi-hrattend"></div>
+        <div class="hr-bar hx-bar ha-bar" id="ha-bar"></div>
+        <div id="ha-grid"></div>
+        <div class="panel" id="ha-pay-panel" hidden>
+          <div class="ph"><span id="ha-pay-title">Salary for the month</span> <button type="button" class="fe-btn ghost hx-mini" id="haCsv">⤓ CSV</button></div>
+          <div class="pb"><div class="tbl-wrap"><table class="fe-table ha-pay" id="ha-pay"></table></div>
+          <p class="muted small">Daily rate = package ÷ days in the month. Unpaid days = absent + unpaid leave + half days × 0.5 + unpaid sick + half-pay sick × 0.5. Annual leave and Off days are paid. Sick leave per service year: 15 days full pay, 30 half pay, then unpaid; unpaid during probation. The finance pages keep using what the salary sheet paid.</p></div>
+        </div>
+      </div>
+    </section>
+
     <section class="page" id="page-sources">
       <div class="kpis" id="kpi-sources"></div>
       <div class="src-grid" id="sourcesGrid"></div>
@@ -711,9 +728,9 @@
 <script src="growth.js?v=1.6"></script>
 <script src="ops-review.js?v=1.1"></script>
 <script src="finance-entries.js?v=1.9"></script>
-<script src="hr.js?v=1.2"></script>
+<script src="hr.js?v=1.3"></script>
 <script src="hr-deck.js?v=1.1"></script>
 <script src="hr-ocr.js?v=1.0"></script>
-<script src="app.js?v=4.27"></script>
+<script src="app.js?v=4.28"></script>
 </body>
 </html>

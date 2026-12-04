@@ -6,6 +6,7 @@ const HRDocs = require('./_lib/hr-docs');
 // X-HR-Pin header, checked against env HR_PIN (at least 6 characters):
 //   GET                -> { roster }   the stored staff roster (no identity numbers)
 //   POST { removeUnmatched | restoreUnmatched: [names] } -> moves team-sheet names off / back on the list
+//   ?absence=1 / POST { absence: { staffId, set: { date: code|null }, note } } -> attendance
 //   ?docs= / POST { docs } -> staff documents (photos, scans): api/_lib/hr-docs.js
 //   POST { roster }    -> { ok }       replaces it; monthly pay totals (no names)
 //                                      go to hr_payroll.json, which the finance
@@ -37,6 +38,26 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
   }
   fails.delete(ip);
   if ((method === 'GET' && query.docs) || (method === 'POST' && body && body.docs)) return HRDocs.handleDocs({ method, query, body }, io);
+  // Attendance: absences per person and day (Attendance & Salary page).
+  if (method === 'GET' && query.absence) {
+    const doc = await io.readDoc(FHHR.ABSENCE_KEY);
+    return { status: 200, json: { ok: true, absence: doc || { days: {}, notes: {} } } };
+  }
+  if (method === 'POST' && body && body.absence) {
+    const u = body.absence;
+    const roster = await io.readDoc(FHHR.DOC_KEY);
+    const p = roster && roster.staff && roster.staff.find(x => x.id === String(u.staffId || ''));
+    const today = new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 10);
+    const err = FHHR.validateAbsenceUpdate(u, p, today);
+    if (err) return { status: 400, json: { ok: false, error: err } };
+    let saved = null;
+    await io.withLock('hr_absence', async () => {
+      const next = Object.assign(FHHR.applyAbsence(await io.readDoc(FHHR.ABSENCE_KEY), p.id, u), { updatedAt: Date.now() });
+      await io.writeDoc(FHHR.ABSENCE_KEY, next);
+      saved = { days: next.days[p.id] || {}, notes: next.notes[p.id] || {}, updatedAt: next.updatedAt };
+    });
+    return { status: 200, json: Object.assign({ ok: true, staffId: p.id }, saved) };
+  }
   if (method === 'GET') return { status: 200, json: { ok: true, roster: FHHR.applyScans(await io.readDoc(FHHR.DOC_KEY)) } };
   if (method !== 'POST') return { status: 405, allow: 'GET, POST', json: { ok: false, error: 'Method not allowed' } };
   // Roster changes HR confirmed from a document scan (Staff Documents).
