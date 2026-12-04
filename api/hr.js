@@ -4,6 +4,7 @@ const FHHR = require('../public/hr.js');
 // HR page data (public/hr.js). Every request needs the HR PIN in the
 // X-HR-Pin header, checked against env HR_PIN (at least 6 characters):
 //   GET                -> { roster }   the stored staff roster (no identity numbers)
+//   POST { removeUnmatched | restoreUnmatched: [names] } -> moves team-sheet names off / back on the list
 //   POST { roster }    -> { ok }       replaces it; monthly pay totals (no names)
 //                                      go to hr_payroll.json, which the finance
 //                                      pages use as actual payroll
@@ -35,9 +36,24 @@ async function handle({ method, headers = {}, body, ip = '' }, io, env = process
   fails.delete(ip);
   if (method === 'GET') return { status: 200, json: { ok: true, roster: await io.readDoc(FHHR.DOC_KEY) } };
   if (method !== 'POST') return { status: 405, allow: 'GET, POST', json: { ok: false, error: 'Method not allowed' } };
+  // Remove team-sheet names that are not on payroll (or put them back).
+  if (body && (Array.isArray(body.removeUnmatched) || Array.isArray(body.restoreUnmatched))) {
+    const cur = await io.readDoc(FHHR.DOC_KEY);
+    if (!cur || !cur.staff) return { status: 404, json: { ok: false, error: 'No roster uploaded yet' } };
+    const names = new Set((body.removeUnmatched || body.restoreUnmatched).slice(0, 100).map(n => String(n).toLowerCase()));
+    const from = body.removeUnmatched ? 'unmatched' : 'removedUnmatched', to = body.removeUnmatched ? 'removedUnmatched' : 'unmatched';
+    const moving = (cur[from] || []).filter(u => names.has(String(u.name).toLowerCase()));
+    if (!moving.length) return { status: 400, json: { ok: false, error: 'None of those names are on the list' } };
+    const next = Object.assign({}, cur, { [from]: (cur[from] || []).filter(u => !names.has(String(u.name).toLowerCase())), [to]: (cur[to] || []).concat(moving) });
+    const roster = Object.assign(FHHR.cleanRoster(next), { uploadedAt: cur.uploadedAt, changedAt: Date.now() });
+    await io.writeDoc(FHHR.DOC_KEY, roster);
+    return { status: 200, json: { ok: true, moved: moving.map(u => u.name), unmatched: roster.unmatched.length, removed: roster.removedUnmatched.length } };
+  }
   const err = FHHR.validateRoster(body && body.roster);
   if (err) return { status: 400, json: { ok: false, error: err } };
-  const roster = Object.assign(FHHR.cleanRoster(body.roster), { uploadedAt: Date.now() });
+  // Names HR removed earlier stay removed in the new upload.
+  const prev = await io.readDoc(FHHR.DOC_KEY);
+  const roster = Object.assign(FHHR.cleanRoster(Object.assign({}, body.roster, { removedUnmatched: (prev && prev.removedUnmatched) || [] })), { uploadedAt: Date.now() });
   await io.writeDoc(FHHR.DOC_KEY, roster);
   await io.writeDoc(FHHR.PAYROLL_KEY, { months: FHHR.monthlyTotals(roster), updatedAt: roster.uploadedAt, fileName: roster.fileName });
   return { status: 200, json: { ok: true, staff: roster.staff.length, months: roster.months, uploadedAt: roster.uploadedAt } };

@@ -1774,3 +1774,22 @@ nav a:focus-visible, .nav-sec-h:focus-visible, .tg:focus-visible, .pp-btn:focus-
   body.hd-print .ex-wrap * { animation: none !important; transition: none !important; clip-path: none !important; }
 }
 .hd-2.hd-stacked { grid-template-columns: 1fr; }
+
+/* HR page clicks (hrDrill, hrPerson, HR.sel) */
+#page-hr .fe-table tr.fe-click { cursor: pointer; }
+#page-hr .fe-table tr.fe-click:hover td { background: #fff8e1; }
+.hr-chip { display: inline-flex; align-items: center; gap: 6px; background: #1d1d1d; color: #fff; border-radius: 14px; padding: 3px 4px 3px 12px; font-size: 12px; }
+.hr-chip b { color: #FDCB3C; }
+.hr-chip button { border: 0; background: #FDCB3C; color: #1d1d1d; width: 20px; height: 20px; border-radius: 50%; cursor: pointer; font-weight: 700; line-height: 1; }
+.hr-chip button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.hr-mw { max-height: 60vh; overflow: auto; }
+.hr-prof { display: flex; flex-direction: column; gap: 10px; }
+.hr-facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.hr-fact { background: #f6f7f8; border-left: 3px solid #FDCB3C; border-radius: 6px; padding: 7px 10px; display: flex; flex-direction: column; gap: 2px; }
+.hr-fact span { font-size: 11px; color: #666; }
+.hr-fact b { font-size: 13px; }
+.hr-prof-2 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.hr-h { font-weight: 700; font-size: 13px; margin: 6px 0 4px; }
+@media (max-width: 900px) { .hr-facts, .hr-prof-2 { grid-template-columns: 1fr 1fr; } }
+.fe-table .hr-rm { margin-left: 6px; padding: 1px 8px; font-size: 11px; }
+#hrRestore { background: none; border: 0; padding: 0; color: #1b2a9b; text-decoration: underline; cursor: pointer; font: inherit; }
