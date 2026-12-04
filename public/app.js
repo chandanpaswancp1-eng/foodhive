@@ -392,7 +392,7 @@ function base(page, skipDate, loc) {
       if (f.hour != null && f.hour !== 'All' && String(dubaiHour(o.receivedAt)) !== String(f.hour)) return false;
       return true;
     }
-    if (page === 'cancel') return eq(o.channel, f.channel) && eq(o.reason, f.reason) && (f.post === 'All' || (f.post === 'Yes') === o.postCancelled);
+    if (page === 'cancel') return eq(o.channel, f.channel) && eq(o.reason, f.reason) && eq(o.postCancelled ? 'Yes' : 'No', f.post);
     // Comparison page has no channel/brand dropdown of its own (they're the
     // tables' own row axes) -- f.channel is instead set by clicking a row in
     // the Channel/Date-wise tables (see renderChannelDeltaTable/
@@ -412,7 +412,8 @@ function base(page, skipDate, loc) {
 const FILTERS = {
   sales: [['dates', 'Received At'], ['channel', 'Channel'], ['brand', 'Brand'], ['location', 'Branch'], ['payment', 'Payment Method'], ['day', 'Day Name'], ['partner', 'Delivery Partner']],
   cancel: [['brand', 'Brand'], ['location', 'Branch'], ['reason', 'Reason'], ['channel', 'Channel'], ['post', 'Post Cancelled'], ['dates', 'Received At']],
-  prep: [['brand', 'Brand'], ['location', 'Branch']],
+  // Dates too: without them Prep Time silently showed whatever range another page last set.
+  prep: [['dates', 'Received At'], ['brand', 'Brand'], ['location', 'Branch']],
   ratings: [['location', 'Branch'], ['dates', 'Received At']],
   items: [['brand', 'Brand'], ['location', 'Branch'], ['dates', 'Received At']],
   delayed: [['brand', 'Brand'], ['location', 'Branch'], ['dates', 'Received At']],
@@ -672,7 +673,7 @@ function usualDefaultPeriod() {
 // ---------------- Brand/Channel multi-select filter ----------------
 // Every list filter is the same multi-select (one look across the filter bar);
 // a chart click still sets a single value, and eq() reads either.
-const MULTI_FILTER_KEYS = new Set(['brand', 'channel', 'location', 'payment', 'day', 'partner']);
+const MULTI_FILTER_KEYS = new Set(['brand', 'channel', 'location', 'payment', 'day', 'partner', 'reason', 'post']);
 
 function selectedValuesFor(key) {
   const f = S.f[key];
@@ -1493,7 +1494,7 @@ function renderSales() {
       renderSales();
     }, m === 'discPctGross', 'Click to view Discount as % of Gross Sales: Total Discount / Gross Sales (both VAT-inclusive)'],
 
-    ['Top Performing Brand', top ? esc(top.k) : '–', true, () => {
+    ['Top Performing Brand', top ? `${esc(top.k)} · ${money(top.sales)}` : '–', true, () => {
       if (!top) return;
       if (S.f.brand === top.k) {
         S.f.brand = 'All';
@@ -1879,7 +1880,10 @@ function renderCancel() {
   const post = groupBy(C, o => (o.postCancelled ? 'Yes' : 'No')).map(g => ({ k: g.k, v: val ? sum(g.rows, o => o.receiptTotal) : g.rows.length }));
   donut('c-cpost', post, { fmt: lbf, legend: 'bottom', colors: ['#555', Y], filterKey: 'post' });
 
-  $('#t-cbrand').textContent = `Orders Value | Total Orders by ${S.ui.cgroup === 'brand' ? 'Brand' : 'Cuisine'}`;
+  // Headers name what is plotted: the toggle's measure and its share of all cancellations.
+  const cHead = `${val ? 'Cancelled Orders Value' : 'Cancelled Orders'} | % of Cancellations`;
+  $$('#page-cancel .ph[data-cph]').forEach(h => { h.textContent = `${cHead} ${h.dataset.cph}`; });
+  $('#t-cbrand').textContent = `${cHead} by ${S.ui.cgroup === 'brand' ? 'Brand' : 'Cuisine'}`;
   hbar('c-cbrand', salesAgg(C, o => gk(o, S.ui.cgroup)).map(r => ({ k: r.k, v: mv(r) })).sort((a, b) => b.v - a.v).slice(0, 14), { fmt: lbf, filterKey: S.ui.cgroup === 'brand' ? 'brand' : 'cuisine' });
 
   // C is already filtered by base('cancel') which applies date + brand +
@@ -1925,7 +1929,7 @@ function renderCancel() {
       labels: tr.map(r => r.k.slice(5)),
       datasets: [
         { type: 'bar', label: val ? 'Orders Value' : 'Cancelled Orders', data: tr.map(mv), backgroundColor: cBarColors, yAxisID: 'y', order: 2, datalabels: tr.length > 32 ? { display: false } : lbl(lbf) },
-        { type: 'line', label: '%GT Cancelled Orders', data: tr.map(r => r.orders / tot * 100), borderColor: BLUE, backgroundColor: BLUE, borderWidth: 1.6, pointRadius: 2, cubicInterpolationMode: 'monotone', yAxisID: 'y1', order: 1, datalabels: tr.length > 32 ? { display: false } : pctLbl() }
+        { type: 'line', label: '%GT Cancelled Orders', data: tr.map(r => r.orders / tot * 100), borderColor: BLUE, backgroundColor: BLUE, borderWidth: 1.6, pointRadius: 2, cubicInterpolationMode: 'monotone', yAxisID: 'y1', order: 1, datalabels: tr.length > 12 ? { display: false } : pctLbl() }
       ]
     },
     options: cTrendOpts
@@ -2114,12 +2118,12 @@ function renderPrep() {
   const wrap = $('#prepCharts');
   if (wrap) {
     if (!wrap.children.length) {
-      const sel = [['acc', 'Accepted To Started_Min'], ['prep', 'Started To Prepared_Min'], ['std', 'Prepared To Sent To Dispatch_Min'], ['recDisp', 'Receiving To Dispatched_Min']];
+      const sel = [['acc', 'Accepted → Started (min)'], ['prep', 'Started → Prepared (min)'], ['std', 'Prepared → Sent to Dispatch (min)'], ['recDisp', 'Receiving → Dispatched (min)']];
       wrap.innerHTML = sel.map(([k, t]) => `<div class="panel"><div class="ph" data-t="Best ${t}"></div><div class="pb"><canvas id="c-pb-${k}"></canvas></div></div>`).join('') + sel.map(([k, t]) => `<div class="panel"><div class="ph dark" data-t="Worst ${t}"></div><div class="pb"><canvas id="c-pw-${k}"></canvas></div></div>`).join('');
       const kids = [...wrap.children]; wrap.innerHTML = '';
       [0, 4, 1, 5, 2, 6, 3, 7].forEach(i => wrap.appendChild(kids[i]));
     }
-    $$('.ph[data-t]', wrap).forEach(h => h.textContent = h.dataset.t.replace('_Min', `_Min by ${gname}`));
+    $$('.ph[data-t]', wrap).forEach(h => { h.textContent = `${h.dataset.t} by ${gname}`; });
     ['acc', 'prep', 'std', 'recDisp'].forEach(k => {
       const rows = grp.map(gr => ({ k: gr.k, v: avgOf(gr.rows, k), n: gr.rows.filter(x => x.v[k] != null).length })).filter(r => r.n);
       barsPlain('c-pb-' + k, rows.slice().sort((a, b) => a.v - b.v).slice(0, 10), { color: Y, filterKey: g === 'brand' ? 'brand' : 'cuisine' });
@@ -2140,8 +2144,12 @@ function renderPrep() {
     const rowFilterKey = g === 'brand' ? 'brand' : 'cuisine';
     t.innerHTML = `<thead><tr><th>${gname}</th>${STAGES.map(s => `<th style="${S.ui.activeStage === s[0] ? 'background:#FCD258;color:#000;font-weight:700' : ''}">${s[1].replace(' → ', ' →<br>')}</th>`).join('')}</tr></thead><tbody>${sortedGrp.map(gr => {
       const isRowActive = S.f[rowFilterKey] === gr.k;
-      return `<tr style="cursor:pointer;background:${isRowActive ? '#FFFDF2' : ''};outline:${isRowActive ? '2px solid #b38600' : ''}" onclick="(() => { S.f.${rowFilterKey} = (S.f.${rowFilterKey} === '${esc(gr.k)}' ? 'All' : '${esc(gr.k)}'); syncFilterUI(); render(); })()"><td><b>${esc(gr.k)}</b></td>${STAGES.map(([k]) => { const v = avgOf(gr.rows, k); return `<td style="${S.ui.activeStage === k ? 'background:rgba(253,203,60,0.2);font-weight:700' : ''}">${v ? v.toFixed(2) : ''}</td>`; }).join('')}</tr>`;
+      return `<tr data-key="${esc(gr.k)}" style="cursor:pointer;background:${isRowActive ? '#FFFDF2' : ''};outline:${isRowActive ? '2px solid #b38600' : ''}"><td><b>${esc(gr.k)}</b></td>${STAGES.map(([k]) => { const v = avgOf(gr.rows, k); return `<td style="${S.ui.activeStage === k ? 'background:rgba(253,203,60,0.2);font-weight:700' : ''}">${v ? v.toFixed(2) : ''}</td>`; }).join('')}</tr>`;
     }).join('')}</tbody>`;
+    // Wired here, not inline: an inline handler built from the name broke on an apostrophe.
+    $$('tbody tr[data-key]', t).forEach(tr => {
+      tr.onclick = () => { const k = tr.dataset.key; S.f[rowFilterKey] = S.f[rowFilterKey] === k ? 'All' : k; syncFilterUI(); render(); };
+    });
   }
 
   // Kitchens side by side (replaces the order count by location chart).
@@ -2479,13 +2487,13 @@ function renderItems86() {
       renderItems86();
     }, isAllActive, 'Click to reset all 86 filters to show full inventory stock-outs'],
     ['86 per 100 Orders', ordersInScope ? (n / ordersInScope * 100).toFixed(2) : '0', false, null, false, '86 events per 100 orders in the same date range, brand and kitchen: stock-outs relative to how busy the kitchen was.'],
-    ['Brand with Most 86 Items', topB ? esc(topB.k) : '–', true, () => {
+    ['Brand with Most 86 Items', topB ? `${esc(topB.k)} · ${cnt(topB.rows.length)}` : '–', true, () => {
       if (!topB) return;
       S.f.brand = (S.f.brand === topB.k ? 'All' : topB.k);
       syncFilterUI();
       render();
     }, isBrandActive, topB ? (isBrandActive ? `Currently showing Brand "${topB.k}" (click to reset)` : `Click to filter 86ed items for Brand "${topB.k}"`) : ''],
-    ['Location with Most 86 Items', topL ? esc(topL.k) : '–', true, () => {
+    ['Location with Most 86 Items', topL ? `${esc(topL.k)} · ${cnt(topL.rows.length)}` : '–', true, () => {
       if (!topL) return;
       setKitchen(S.f.location === topL.k ? 'All' : topL.k);
     }, isLocActive, topL ? (isLocActive ? `Currently showing Location "${topL.k}" (click to reset)` : `Click to filter 86ed items for Location "${topL.k}"`) : '']
@@ -2686,7 +2694,7 @@ function renderDelayed() {
       S.f.onlyDelayed = !S.f.onlyDelayed;
       renderDelayed();
     }, isOnlyDelayed, 'Share of orders delayed more than 10 minutes past their estimated prep time. Click to toggle the delayed-only view.'],
-    ['Avg Delay (min)', delayed.length ? (sum(delayed, x => x.delay - DELAY_LIMIT) / delayed.length).toFixed(1) : '0', false, null, false, 'For delayed orders: average minutes beyond the 10-minute allowance over the estimated prep time (15 min when the platform sends none). Motor City prep is Started → Prepared; Jaddaf (UrbanPiper) has no Started time, so its prep is Accepted → Ready and includes queue time.']
+    ['Avg Delay (min)', delayed.length ? (sum(delayed, x => x.delay - DELAY_LIMIT) / delayed.length).toFixed(1) : '–', false, null, false, 'For delayed orders: average minutes beyond the 10-minute allowance over the estimated prep time (15 min when the platform sends none). Motor City prep is Started → Prepared; Jaddaf (UrbanPiper) has no Started time, so its prep is Accepted → Ready and includes queue time.']
   ]);
 
   const O = isOnlyDelayed ? delayed : allOrders;
@@ -2710,7 +2718,9 @@ function renderDelayed() {
         datasets: [
           { type: 'bar', label: isOnlyDelayed ? 'Delayed Orders' : 'Completed Orders', data: rows.map(r => r.c), backgroundColor: isOnlyDelayed ? '#ee2a5c' : Y, yAxisID: 'y', order: 3, datalabels: lbl(v => v) },
           { type: 'bar', label: 'Delayed >10 Minutes', data: rows.map(r => r.d), backgroundColor: GREY, yAxisID: 'y', order: 2, datalabels: lbl(v => v) },
-          { type: 'line', label: '>10 Minutes %', data: rows.map(r => r.c ? r.d / r.c * 100 : 0), borderColor: K, backgroundColor: K, borderWidth: 1.6, pointRadius: 2, cubicInterpolationMode: 'monotone', yAxisID: 'y1', order: 1, datalabels: { display: rows.length < 20, align: 'top', backgroundColor: 'rgba(255,255,255,.85)', borderRadius: 3, padding: 1, font: { size: 10, weight: '600' }, color: K, formatter: v => v.toFixed(0) + '%' } }
+          // Straight segments: a curve between separate brands bulged into a
+          // false hump next to a single delayed brand.
+          { type: 'line', label: '>10 Minutes %', data: rows.map(r => r.c ? r.d / r.c * 100 : 0), borderColor: K, backgroundColor: K, borderWidth: 1.6, pointRadius: 2, tension: 0, yAxisID: 'y1', order: 1, datalabels: { display: rows.length < 20, align: 'top', backgroundColor: 'rgba(255,255,255,.85)', borderRadius: 3, padding: 1, font: { size: 10, weight: '600' }, color: K, formatter: v => v.toFixed(0) + '%' } }
         ]
       },
       options: opts
@@ -2763,8 +2773,14 @@ function renderDelayed() {
     const t = r.d <= 0 ? 0 : Math.min(1, r.d / maxPositive);
     const heat = r.d <= 0 ? '#eef7ee' : `hsl(4,85%,${Math.max(40, 94 - t * 40)}%)`;
     const isRowActive = curTargetKey === r.targetKey;
-    return `<tr style="cursor:pointer;background:${isRowActive ? '#FFFDF2' : (i % 2 ? '#111' : '#fff')};color:${isRowActive ? '#000' : (i % 2 ? '#fff' : '#111')};outline:${isRowActive ? '2px solid #b38600' : 'none'}" onclick="(() => { S.f['${filterField}'] = (S.f['${filterField}'] === '${esc(r.targetKey)}' ? 'All' : '${esc(r.targetKey)}'); syncFilterUI(); render(); })()"><td>${isRowActive ? '✓ ' : ''}${esc(r.name)}</td><td>${r.count}</td><td>${r.late}</td><td style="background:${heat};color:#111;font-weight:700">${r.d.toFixed(2)}</td></tr>`;
+    // No delayed order: no average delay ("–"), not 0.00.
+    return `<tr data-key="${esc(r.targetKey)}" style="cursor:pointer;background:${isRowActive ? '#FFFDF2' : (i % 2 ? '#111' : '#fff')};color:${isRowActive ? '#000' : (i % 2 ? '#fff' : '#111')};outline:${isRowActive ? '2px solid #b38600' : 'none'}"><td>${isRowActive ? '✓ ' : ''}${esc(r.name)}</td><td>${r.count}</td><td>${r.late}</td><td style="background:${r.late ? heat : '#f4f6f6'};color:#111;font-weight:700">${r.late ? r.d.toFixed(2) : '–'}</td></tr>`;
   }).join('')}</tbody>`;
+  // Clicks are wired here: the inline handler built JS from the brand name and
+  // broke on an apostrophe (D'leon Burger).
+  $$('#delayTable tbody tr[data-key]').forEach(tr => {
+    tr.onclick = () => { const k = tr.dataset.key; S.f[filterField] = S.f[filterField] === k ? 'All' : k; syncFilterUI(); render(); };
+  });
 }
 
 // ================= PAGE 7: COMMISSION =================
@@ -5518,7 +5534,16 @@ function exFinance(X) {
   if (!T.some(t => t.k === X.M)) return null;
   // Group level: Zoho has no branch, so income is both kitchens.
   const group = t => S.orders.filter(o => { const d = oDay(o); return !o.cancelled && d >= t.r[0] && d <= t.r[1]; });
-  const rows = T.map(t => { const O = group(t), inc = sum(O, o => o.netSales), comm = sum(O, o => FHCommission.commissionForOrder(o)), exp = byKey.get(t.k).expenses || 0; return { label: t.label, inc, comm, exp, np: inc - exp }; });
+  // The same profit as the dashboard (Accounting "Profit (all costs)",
+  // Accounts & Sales, EBITDA): it used to show Zoho's booked figure as "Net
+  // Profit" (Nov 2026: 215.24K, 76.2% margin, before commission, payroll and
+  // most cost of goods) against 71.78K on the dashboard.
+  const ready = feEnsureMonths(T.map(t => t.k));
+  const rows = T.map(t => {
+    const O = group(t), inc = sum(O, o => o.netSales), comm = sum(O, o => FHCommission.commissionForOrder(o)), zexp = byKey.get(t.k).expenses || 0;
+    const pf = acctFigures('All', { sel: false, from: t.r[0], to: t.r[1] });
+    return { label: t.label, inc, comm, zexp, costs: pf.goods + pf.expTotal, np: pf.opProfit, zohoNp: inc - zexp, est: pf.cg.estimated > 0 };
+  });
   const cur = rows[rows.length - 1], prv = rows.length > 1 ? rows[rows.length - 2] : null;
   const id = exCid(), id2 = exCid();
   const k = (l, v, pv, note) => `<div class="ex-kc"><div class="ex-kl">${l}</div><div class="ex-kv ${v < 0 ? 'ex-neg' : ''}">${aed(v)}</div><div class="ex-kp">${pv != null ? exChip(v, pv) : ''}</div>${note ? `<div class="ex-kn">${note}</div>` : ''}</div>`;
@@ -5527,16 +5552,16 @@ function exFinance(X) {
     body: `<div class="ex-fin"><div class="ex-krow ex-k4">
       ${k('Net Sales (Income)', cur.inc, prv && prv.inc)}
       ${k('Portal Commission', cur.comm, prv && prv.comm, `${pc(cur.comm / (cur.inc || 1), 1)} of net · estimated`)}
-      ${k('Zoho Expenses', cur.exp, prv && prv.exp, 'COGS + operating + non-operating')}
-      ${k('Net Profit', cur.np, prv && prv.np, `margin ${pc(cur.np / (cur.inc || 1), 1)} · before commission`)}
+      ${k('Costs (all)', cur.costs, prv && prv.costs, `cost of goods, expenses and payroll${cur.est ? ' · part estimated' : ''}`)}
+      ${k('Profit (all costs)', cur.np, prv && prv.np, `margin ${pc(cur.np / (cur.inc || 1), 1)} · Zoho booked ${aed(cur.zohoNp)}`)}
       </div>
-      <div class="ex-grid2">${exBox(id, 'Income vs Expenses by Month')}${exBox(id2, 'Net Profit by Month', 'before commission')}</div>
-      <div class="ex-fine">Group level (both kitchens, Branch filter not applied). Income is order Net Sales; expenses are Zoho Books' own figures. A month still in progress has part-month income against expenses booked so far.</div></div>`,
+      <div class="ex-grid2">${exBox(id, 'Income vs All Costs by Month')}${exBox(id2, 'Profit (all costs) by Month')}</div>
+      <div class="ex-fine">Group level (both kitchens, Branch filter not applied). Profit (all costs) = order Net Sales − commission − cost of goods (Zoho bills and Procurement entries, estimated at the food-cost target where none) − expenses (Zoho expense accounts, typed expenses, monthly payroll): the same figure as Accounting and EBITDA. "Zoho booked" is income less what Zoho has booked, which leaves out payroll when Zoho has none.${ready ? '' : ' Loading finance data…'}</div></div>`,
     draw: () => {
-      exChart(id, 'bar', rows.map(r => r.label), [{ label: 'Income', data: rows.map(r => r.inc), color: Y }, { label: 'Expenses', data: rows.map(r => r.exp), color: '#9aa3a7' }], money);
-      exChart(id2, 'line', rows.map(r => r.label), [{ label: 'Net Profit', data: rows.map(r => r.np), color: BLUE }], money);
+      exChart(id, 'bar', rows.map(r => r.label), [{ label: 'Income', data: rows.map(r => r.inc), color: Y }, { label: 'All costs', data: rows.map(r => r.costs + r.comm), color: '#9aa3a7' }], money);
+      exChart(id2, 'line', rows.map(r => r.label), [{ label: 'Profit (all costs)', data: rows.map(r => r.np), color: BLUE }], money);
     },
-    focus: cur.np < 0 ? [exB('Return to Profit', `expenses of ${aed(cur.exp)} exceeded income by ${aed(-cur.np)}.`)] : []
+    focus: cur.np < 0 ? [exB('Return to Profit', `costs and commission of ${aed(cur.costs + cur.comm)} exceeded income by ${aed(-cur.np)}.`)] : []
   };
 }
 
@@ -6266,7 +6291,7 @@ function feLoadZoho(months) {
       fetch('/api/entries?zoho=state', { cache: 'no-store' }).then(r => r.json())
     ]).then(([p, st]) => { FE.zoho.payouts = p || { transfers: [] }; FE.zoho.state = st; }).catch(() => { FE.zoho.payouts = { transfers: [] }; }).finally(() => FE.zoho.pending.delete('payouts')));
   }
-  if (jobs.length) Promise.all(jobs).then(() => { FE.ver++; if (FE_PAGES.concat(['accounting']).includes(S.page)) render(); });
+  if (jobs.length) Promise.all(jobs).then(() => { FE.ver++; if (FE_PAGES.concat(['accounting', 'exec']).includes(S.page)) render(); });
 }
 // Keeping open pages current. Data is fetched per month and kept, so without
 // this a page opened before a Zoho sync or someone else's entry kept the old
@@ -6345,6 +6370,27 @@ function feProcDocs() {
   });
   feMergedKey = key; feMerged = out;
   return out;
+}
+// Finance data for given months, for pages outside the finance group (the
+// Executive Summary's Financial Snapshot): true when loaded; otherwise starts
+// loading and redraws the page when it arrives.
+// Only missing entry months are fetched, one request set at a time, and the
+// redraw waits for the next tick. Zoho months load through feLoadZoho, which
+// redraws by itself. (A first version re-requested while Zoho was still
+// loading; the instantly-resolved request redrew and asked again in a
+// microtask loop that froze the page.)
+let feMonthsReq = null;
+function feEnsureMonths(months) {
+  feLoadSettings();
+  const procMonths = uniq(months.concat(months.map(m => FHEntries.addMonths(m, -1))));
+  feLoadZoho(procMonths);
+  const needAcct = months.filter(m => !(m in FE.docs.acct)), needProc = procMonths.filter(m => !(m in FE.docs.proc));
+  const zohoLoaded = procMonths.every(m => m in FE.zoho.proc);
+  if (!needAcct.length && !needProc.length) return zohoLoaded;
+  if (feMonthsReq || Date.now() - FE.failedAt < 30000) return false;
+  feMonthsReq = Promise.all([feFetch('acct', needAcct), feFetch('proc', needProc)])
+    .then(() => { feMonthsReq = null; if (S.page === 'exec') setTimeout(render, 0); }, () => { feMonthsReq = null; });
+  return false;
 }
 const feZohoPayouts = () => (FE.zoho.payouts ? FHEntries.zohoPayoutRows(FE.zoho.payouts) : []);
 function feRows(book, section, { from, to, loc } = {}) {
