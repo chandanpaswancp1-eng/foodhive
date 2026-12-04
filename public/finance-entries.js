@@ -425,42 +425,63 @@
     return paidOf(o) - c * (1 + VAT);
   }
   // Aggregator receivables for a window of sales days [from, to]. orders
-  // must be the kitchen's whole history (not only the window): a payout whose
-  // period crosses the window's edge is split by the expected payout of its
-  // sales inside and outside the window, so only the part paying for the
-  // window's sales counts as received.
+  // must be the kitchen's whole history (not only the window), because a
+  // payout is matched to the sales it pays for, wherever they fall:
+  //  - each sales day's expected payout (per channel and branch) can be paid
+  //    off once, never more, so a channel's outstanding never goes below zero;
+  //  - a payout with a stated period (typed from a statement) pays its own
+  //    period's sales first, oldest first, then any older unpaid sales;
+  //  - a Zoho transfer (fifo: true) has no real period, because aggregators
+  //    pay a week or more late: it pays the oldest unpaid sales up to its
+  //    date, as the money left the aggregator's clearing account.
+  //  - money beyond every expected payout up to its date (our commission
+  //    estimate is a little high, or a statement adjustment) is reported as
+  //    `extra`, not set against later sales.
+  // Received for the window = what payouts paid towards the window's sales.
+  // Overdue = expected for sales older than PAYOUT_DUE_DAYS that no payout
+  // has reached at all.
   function receivables(orders, payoutRows, dayOf, commissionFor, from, to, today) {
     const inWin = d => (!from || d >= from) && (!to || d <= to);
-    const agg = [];
+    const days = new Map(); // channel|location -> [{ d, e, paid }] by date
     for (const o of orders) {
       if (o.cancelled || !AGGREGATORS.includes(o.channel)) continue;
-      agg.push({ channel: o.channel, location: o.location, d: dayOf(o.receivedAt), e: expectedPayout(o, commissionFor) });
+      const k = o.channel + '|' + o.location;
+      if (!days.has(k)) days.set(k, new Map());
+      const m = days.get(k), d = dayOf(o.receivedAt);
+      const x = m.get(d) || { d, e: 0, paid: 0 };
+      x.e += expectedPayout(o, commissionFor);
+      m.set(d, x);
     }
-    const covers = (p, x) => p.channel === x.channel && p.location === x.location && x.d >= p.periodFrom && x.d <= p.periodTo;
+    const lists = new Map([...days.entries()].map(([k, m]) => [k, [...m.values()].sort((a, b) => a.d.localeCompare(b.d))]));
+    const extraBy = new Map();
+    const pays = (payoutRows || []).slice().sort((a, b) => String(a.periodTo).localeCompare(String(b.periodTo)) || String(a.receivedOn || '').localeCompare(String(b.receivedOn || '')));
+    for (const p of pays) {
+      let left = +p.received || 0;
+      const list = lists.get(p.channel + '|' + p.location) || [];
+      const take = ok => { for (const x of list) { if (left <= 0.005) break; if (!ok(x)) continue; const a = Math.min(left, x.e - x.paid); if (a > 0) { x.paid += a; left -= a; } } };
+      if (!p.fifo) take(x => x.d >= p.periodFrom && x.d <= p.periodTo);
+      take(x => x.d <= p.periodTo);
+      if (left > 0.005) extraBy.set(p.channel, (extraBy.get(p.channel) || 0) + left);
+    }
     const dueCut = today ? new Date(Date.parse(today + 'T00:00:00Z') - PAYOUT_DUE_DAYS * DAY).toISOString().slice(0, 10) : '';
     const byChannel = new Map();
-    const row = ch => byChannel.get(ch) || byChannel.set(ch, { channel: ch, expected: 0, received: 0, unsettled: 0, overdue: 0 }).get(ch);
+    const row = ch => byChannel.get(ch) || byChannel.set(ch, { channel: ch, expected: 0, received: 0, unsettled: 0, overdue: 0, extra: 0 }).get(ch);
     let expected = 0, overdue = 0, received = 0;
-    for (const x of agg) {
-      if (!inWin(x.d)) continue;
-      expected += x.e;
-      const c = row(x.channel);
-      c.expected += x.e;
-      if (!payoutRows.some(p => covers(p, x))) { c.unsettled += x.e; if (dueCut && x.d < dueCut) { c.overdue += x.e; overdue += x.e; } }
+    for (const [k, list] of lists) {
+      const ch = k.split('|')[0];
+      for (const x of list) {
+        if (!inWin(x.d)) continue;
+        const c = row(ch);
+        expected += x.e; c.expected += x.e;
+        received += x.paid; c.received += x.paid;
+        if (x.paid <= 0.005) { c.unsettled += x.e; if (dueCut && x.d < dueCut) { c.overdue += x.e; overdue += x.e; } }
+      }
     }
-    for (const p of payoutRows) {
-      if ((to && p.periodFrom > to) || (from && p.periodTo < from)) continue;
-      let all = 0, inside = 0;
-      for (const x of agg) if (covers(p, x)) { all += x.e; if (inWin(x.d)) inside += x.e; }
-      // No sales on record for the period: count it where its period ends.
-      const share = all > 0 ? inside / all : (inWin(p.periodTo) ? 1 : 0);
-      const r = (p.received || 0) * share;
-      received += r;
-      row(p.channel).received += r;
-    }
-    const channels = [...byChannel.values()].map(c => ({ channel: c.channel, expected: round2(c.expected), received: round2(c.received), outstanding: round2(c.expected - c.received), unsettled: round2(c.unsettled), overdue: round2(c.overdue) }))
+    // Extra money shows with the channel when the window reaches its payouts.
+    for (const p of pays) if (extraBy.has(p.channel) && inWin(p.periodTo)) { row(p.channel).extra = extraBy.get(p.channel); }
+    const channels = [...byChannel.values()].map(c => ({ channel: c.channel, expected: round2(c.expected), received: round2(c.received), outstanding: round2(Math.max(0, c.expected - c.received)), unsettled: round2(c.unsettled), overdue: round2(c.overdue), extra: round2(c.extra) }))
       .sort((a, b) => b.expected - a.expected);
-    return { expected: round2(expected), received: round2(received), outstanding: round2(expected - received), overdue: round2(overdue), collection: expected ? received / expected : null, channels };
+    return { expected: round2(expected), received: round2(received), outstanding: round2(Math.max(0, expected - received)), overdue: round2(overdue), collection: expected ? received / expected : null, channels };
   }
 
   // Cost of goods for [from, to], per branch and category. For a calendar
@@ -844,7 +865,7 @@
     ((doc && doc.transfers) || []).slice().sort((a, b) => a.date.localeCompare(b.date)).forEach(t => {
       const prev = last[t.channel];
       const periodFrom = prev ? addDays(prev, 1) : t.date;
-      out.push({ id: 'zp-' + t.id, source: 'zoho', readOnly: true, channel: t.channel, location: 'Motor City', periodFrom: periodFrom <= t.date ? periodFrom : t.date, periodTo: t.date, received: t.amount, receivedOn: t.date, ref: 'Zoho transfer to ' + (t.to || 'bank') });
+      out.push({ id: 'zp-' + t.id, source: 'zoho', readOnly: true, fifo: true, channel: t.channel, location: 'Motor City', periodFrom: periodFrom <= t.date ? periodFrom : t.date, periodTo: t.date, received: t.amount, receivedOn: t.date, ref: 'Zoho transfer to ' + (t.to || 'bank') });
       last[t.channel] = t.date;
     });
     return out;
