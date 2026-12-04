@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FOOD HIVE · Operations &amp; Sales Dashboard</title>
 <link rel="icon" href="assets/favicon.png">
-<link rel="stylesheet" href="style.css?v=3.54">
+<link rel="stylesheet" href="style.css?v=3.55">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 <!-- xlsx-js-style: a drop-in SheetJS fork (same XLSX.* API used for CSV/XLSX import)
@@ -60,6 +60,7 @@
       <div class="nav-sec" data-sec="reports"><button type="button" class="nav-sec-h">Reports</button>
       <a data-page="exec" href="#exec"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Crect x='12' y='14' width='24' height='16' rx='1.5' fill='none' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Cline x1='24' y1='30' x2='24' y2='35' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Cline x1='18' y1='35' x2='30' y2='35' stroke='%231d1d1d' stroke-width='2.4' stroke-linecap='round'/%3E%3Crect x='16' y='22' width='3' height='5' fill='%231d1d1d'/%3E%3Crect x='21' y='19' width='3' height='8' fill='%231d1d1d'/%3E%3Crect x='26' y='17' width='3' height='10' fill='%231d1d1d'/%3E%3C/svg%3E" alt=""><span>Executive Summary</span></a>
       <a data-page="weekly" href="#weekly"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Crect x='13' y='15' width='22' height='20' rx='2' fill='none' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Cline x1='13' y1='21' x2='35' y2='21' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Cline x1='18' y1='12' x2='18' y2='17' stroke='%231d1d1d' stroke-width='2.4' stroke-linecap='round'/%3E%3Cline x1='30' y1='12' x2='30' y2='17' stroke='%231d1d1d' stroke-width='2.4' stroke-linecap='round'/%3E%3Cpolyline points='18,28 22,31 30,25' fill='none' stroke='%231d1d1d' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" alt=""><span>Weekly Ops Metrics</span></a>
+      <a data-page="hrdeck" href="#hrdeck"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Crect x='12' y='14' width='24' height='16' rx='2' fill='none' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Cpath d='M24 30v5M19 35h10' stroke='%231d1d1d' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='24' cy='20' r='2.6' fill='none' stroke='%231d1d1d' stroke-width='2'/%3E%3Cpath d='M19.5 27c.8-2.2 2.5-3.2 4.5-3.2s3.7 1 4.5 3.2' fill='none' stroke='%231d1d1d' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" alt=""><span>HR Review</span></a>
       </div>
       <div class="nav-sec" data-sec="data"><button type="button" class="nav-sec-h">Data</button>
       <a data-page="sources" href="#sources"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Cellipse cx='24' cy='16' rx='10' ry='4' fill='none' stroke='%231d1d1d' stroke-width='2.3'/%3E%3Cpath d='M14 16v16c0 2.2 4.5 4 10 4s10-1.8 10-4V16' fill='none' stroke='%231d1d1d' stroke-width='2.3'/%3E%3Cpath d='M14 24c0 2.2 4.5 4 10 4s10-1.8 10-4' fill='none' stroke='%231d1d1d' stroke-width='2.3'/%3E%3C/svg%3E" alt=""><span>Data Sources</span></a>
@@ -542,6 +543,14 @@
       <div class="ex-deck" id="wkDeck"></div>
     </section>
 
+    <!-- HR REVIEW : HR & payroll deck (PIN-protected; app.js renderHrDeck, figures in hr-deck.js) -->
+    <section class="page" id="page-hrdeck">
+      <header class="filters" id="filters-hrdeck"></header>
+      <div class="panel hr-lock" id="hd-lock" hidden></div>
+      <div class="ex-bar" id="hdBar"></div>
+      <div class="ex-deck" id="hdDeck"></div>
+    </section>
+
     <!-- PAGE : HR (PIN-protected; app.js renderHr, rules in hr.js) -->
     <section class="page" id="page-hr">
       <header class="filters" id="filters-hr"></header>
@@ -691,6 +700,7 @@
 <script src="ops-review.js?v=1.1"></script>
 <script src="finance-entries.js?v=1.9"></script>
 <script src="hr.js?v=1.0"></script>
-<script src="app.js?v=4.23"></script>
+<script src="hr-deck.js?v=1.0"></script>
+<script src="app.js?v=4.24"></script>
 </body>
 </html>
