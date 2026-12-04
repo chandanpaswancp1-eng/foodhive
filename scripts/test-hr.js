@@ -125,6 +125,20 @@ const book = () => [
     for (let i = 0; i < 6; i++) await handle({ method: 'GET', headers: { 'x-hr-pin': '1' }, ip: 'b' }, io, env);
     assert.strictEqual((await handle({ method: 'GET', headers: { 'x-hr-pin': '482913' }, ip: 'b' }, io, env)).status, 429);
   });
+  await t('API: removed team-sheet names stay removed after a new upload; restore brings them back', async () => {
+    const mem = {};
+    const io = { readDoc: async k => mem[k] || null, writeDoc: async (k, d) => { mem[k] = d; } };
+    const env = { HR_PIN: '482913' }, h = { 'x-hr-pin': '482913' };
+    const doc = HR.cleanRoster(HR.parseWorkbook(book()));
+    await handle({ method: 'POST', headers: h, body: { roster: doc }, ip: 'c' }, io, env);
+    let r = await handle({ method: 'POST', headers: h, body: { removeUnmatched: ['zed'] }, ip: 'c' }, io, env);
+    assert.deepStrictEqual([r.status, r.json.moved, mem[HR.DOC_KEY].unmatched.length], [200, ['Zed'], 0]);
+    assert.ok(!HR.checks(mem[HR.DOC_KEY]).some(c => c.area === 'Teams' && /Zed/.test(c.issue)));
+    await handle({ method: 'POST', headers: h, body: { roster: doc }, ip: 'c' }, io, env); // same sheet again
+    assert.deepStrictEqual([mem[HR.DOC_KEY].unmatched.length, mem[HR.DOC_KEY].removedUnmatched[0].name], [0, 'Zed']);
+    r = await handle({ method: 'POST', headers: h, body: { restoreUnmatched: ['Zed'] }, ip: 'c' }, io, env);
+    assert.deepStrictEqual([r.status, mem[HR.DOC_KEY].unmatched.length, mem[HR.DOC_KEY].removedUnmatched.length], [200, 1, 0]);
+  });
   console.log(`\n${pass} passed${fail ? `, ${fail} FAILED` : ''}`);
   process.exit(fail ? 1 : 0);
 })();

@@ -7536,6 +7536,120 @@ function hrNetByMonth() {
 const hrDoc = f => (f && f.onFile ? `<span class="fe-ok" title="On file">✓</span> <span class="muted small">••${esc(f.last4)}</span>` : '<span class="fe-bad">✗ missing</span>');
 const hrDate = d => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '–');
 
+// ---- HR page clicks: role/team selection, tile breakdowns, employee profile ----
+// A role or team picked on a chart narrows tiles, checks and tables to those
+// staff (HR.sel); the charts keep showing everyone with the rest dimmed.
+const hrSelOk = p => !HR.sel || (HR.sel.kind === 'role' ? (p.role || '(no role)') === HR.sel.value : (p.team || 'Not on team sheet') === HR.sel.value);
+function hrSelect(kind, value) {
+  HR.sel = HR.sel && HR.sel.kind === kind && HR.sel.value === value ? null : { kind, value };
+  setTimeout(render, 0); // never inside Chart.js's own click handler
+}
+// Make a drawn chart clickable by label; dims the labels not picked.
+function hrChartClick(id, kind, rows, palette) {
+  const ch = charts[id]; if (!ch) return;
+  const picked = HR.sel && HR.sel.kind === kind ? HR.sel.value : null;
+  const ds = ch.data.datasets[0];
+  ds.backgroundColor = rows.map((r, i) => (picked && r.k !== picked ? '#e6e6e6' : palette ? palette[i % palette.length] : picked ? K : Y));
+  ch.options.onClick = (e, els) => { const el = els && els[0]; if (el) hrSelect(kind, rows[el.index].k); };
+  ch.options.onHover = (e, els) => { if (e.native && e.native.target) e.native.target.style.cursor = els && els.length ? 'pointer' : 'default'; };
+  ch.update('none');
+}
+// A people table in the modal; rows open the employee profile.
+function hrPeopleModal(title, sub, people, cols, foot) {
+  const html = `<div class="tbl-wrap hr-mw"><table class="fe-table"><thead><tr><th>Employee</th>${cols.map(c => `<th${c.num ? ' class="num"' : ''}>${c.label}</th>`).join('')}</tr></thead><tbody>${
+    people.length ? people.map((p, i) => `<tr class="fe-click" data-i="${i}" title="Open ${esc(FHHR.fullName(p))}"><td><b>${esc(FHHR.fullName(p))}</b> <span class="muted small">${esc(p.id)}</span></td>${cols.map(c => `<td${c.num ? ' class="num"' : ''}>${c.val(p)}</td>`).join('')}</tr>`).join('')
+      : `<tr><td colspan="${cols.length + 1}" class="fe-empty">Nobody.</td></tr>`}${foot ? `<tr class="fe-total"><td>Total</td>${cols.map(c => `<td${c.num ? ' class="num"' : ''}>${c.total ? c.total(people) : ''}</td>`).join('')}</tr>` : ''}</tbody></table></div>
+    <p class="muted small">Click a person for their profile.</p>`;
+  feModal(title, sub, html, p => hrPerson(p.id), people);
+}
+// Tile breakdowns.
+function hrDrill(kind, ctx) {
+  const { m, staff, active, today, totals, net } = ctx;
+  const ml = FHHR.monthLabel(m);
+  const doc = d => (p => hrDoc(p.docs[d]));
+  const pkgCols = [{ label: 'Role', val: p => esc(p.role) }, { label: 'Team', val: p => esc(p.team || '–') }, { label: 'Joined', val: p => hrDate(p.joiningDate) }, { label: 'Package', num: true, val: p => feAmt(p.total), total: L => feAmt(sum(L, p => p.total)) }];
+  const byName = L => L.slice().sort((a, b) => FHHR.fullName(a).localeCompare(FHHR.fullName(b)));
+  const paidCell = p => { const v = p.paid[m], e = FHHR.expectedPay(p, m); const ok = e.kind === 'before' ? !(v > 0) : v != null && e.amounts.some(a => Math.abs(a - v) <= 1); return `<span class="${ok ? '' : 'fe-bad'}">${v == null ? 'not recorded' : feAmt(v)}</span>`; };
+  const expCell = p => { const e = FHHR.expectedPay(p, m); return e.kind === 'before' ? '–' : e.amounts.map(feAmt).join(' or ') + (e.kind === 'joiner' ? ' <span class="muted small">pro-rata</span>' : ''); };
+  const D = {
+    headcount: () => hrPeopleModal('Headcount', `${active.length} staff on board at the end of ${ml}`, byName(active), pkgCols, true),
+    joiners: () => hrPeopleModal('New joiners', `Joined in ${ml}; joining-month pay is pro-rata`, active.filter(p => p.joiningDate >= m + '-01'), [{ label: 'Role', val: p => esc(p.role) }, { label: 'Joined', val: p => hrDate(p.joiningDate) }, { label: 'Package', num: true, val: p => feAmt(p.total) }, { label: 'Expected', num: true, val: expCell }, { label: 'Paid', num: true, val: paidCell }]),
+    tenure: () => hrPeopleModal('Service', `As of ${hrDate(today)}, longest first`, active.slice().sort((a, b) => a.joiningDate.localeCompare(b.joiningDate)), [{ label: 'Joined', val: p => hrDate(p.joiningDate) }, { label: 'Service', num: true, val: p => (FHHR.serviceDays(p, today) / 30.4375).toFixed(1) + ' mo' }, { label: 'Probation ends', val: p => hrDate(FHHR.probationEnd(p)) }]),
+    paid: () => hrPeopleModal(`Paid in ${ml}`, 'Each person against the package or the pro-rata joining month; red differs', byName(staff.filter(p => p.paid[m] != null || FHHR.activeIn(p, m))), [{ label: 'Package', num: true, val: p => feAmt(p.total), total: L => feAmt(sum(L, p => p.total)) }, { label: 'Expected', num: true, val: expCell }, { label: 'Paid', num: true, val: paidCell, total: L => feAmt(sum(L, p => +p.paid[m] || 0)) }], true),
+    package: () => hrPeopleModal('Monthly package', `Staff on board at the end of ${ml}, highest first`, active.slice().sort((a, b) => b.total - a.total), [{ label: 'Basic', num: true, val: p => feAmt(p.basic), total: L => feAmt(sum(L, p => p.basic)) }, { label: 'Housing', num: true, val: p => feAmt(p.housing), total: L => feAmt(sum(L, p => p.housing)) }, { label: 'Travel', num: true, val: p => feAmt(p.travel), total: L => feAmt(sum(L, p => p.travel)) }, { label: 'Other', num: true, val: p => feAmt(p.other), total: L => feAmt(sum(L, p => p.other)) }, { label: 'Package', num: true, val: p => `<b>${feAmt(p.total)}</b>`, total: L => feAmt(sum(L, p => p.total)) }], true),
+    pct: () => {
+      const months = ctx.months;
+      feModal('Payroll % of Net Sales', 'Pay recorded on the salary sheet against Net Sales of the same kitchens; click a month to show it', `<table class="fe-table"><thead><tr><th>Month</th><th class="num">Staff</th><th class="num">Paid</th><th class="num">Net Sales</th><th class="num">Payroll %</th></tr></thead><tbody>${months.map((mm, i) => `<tr class="fe-click" data-i="${i}"><td>${FHHR.monthLabel(mm)}${mm === m ? ' <span class="muted small">(shown)</span>' : ''}</td><td class="num">${staff.filter(p => FHHR.activeIn(p, mm)).length}</td><td class="num">${feAmt(totals[mm])}</td><td class="num">${net[mm] ? feAmt(net[mm]) : '–'}</td><td class="num">${net[mm] ? `<b class="${totals[mm] / net[mm] > 0.3 ? 'fe-bad' : ''}">${pc(totals[mm] / net[mm], 1)}</b>` : '<span class="muted">part month</span>'}</td></tr>`).join('')}</tbody></table><p class="muted small">Order history starts 17 Aug 2026, so a month it covers only in part has no %. Delivery kitchens usually run staff cost at 20–30% of net sales.</p>`, mm => { HR.month = mm; $('#kpiModal').hidden = true; render(); }, months);
+    },
+    iban: () => hrPeopleModal('Missing IBAN (WPS)', 'Salary cannot be paid through WPS without a bank IBAN', staff.filter(p => !p.docs.iban.onFile), [{ label: 'Joined', val: p => hrDate(p.joiningDate) }, { label: 'IBAN', val: doc('iban') }, { label: 'Visa', val: p => esc(p.visaStatus || '–') }]),
+    visa: () => hrPeopleModal('Visa pending', 'Visa status other than "Done"', staff.filter(p => p.visaStatus && !/^done$/i.test(p.visaStatus)), [{ label: 'Joined', val: p => hrDate(p.joiningDate) }, { label: 'Visa', val: p => `<span class="fe-warn">${esc(p.visaStatus)}</span>` }, { label: 'Emirates ID', val: doc('eid') }, { label: 'MOL', val: doc('mol') }]),
+    eid: () => hrPeopleModal('Missing Emirates ID', 'No Emirates ID number on the sheet', staff.filter(p => !p.docs.eid.onFile), [{ label: 'Joined', val: p => hrDate(p.joiningDate) }, { label: 'Visa', val: p => esc(p.visaStatus || '–') }, { label: 'Emirates ID', val: doc('eid') }]),
+    mol: () => hrPeopleModal('Missing MOL', 'No MOL (work permit) number on the sheet', staff.filter(p => !p.docs.mol.onFile), [{ label: 'Joined', val: p => hrDate(p.joiningDate) }, { label: 'Visa', val: p => esc(p.visaStatus || '–') }, { label: 'MOL', val: doc('mol') }]),
+    gratuity: () => hrPeopleModal('Gratuity accrued (estimate)', `Basic ÷ 30 × 21 days × years of service, as of ${hrDate(today)}`, active.slice().sort((a, b) => FHHR.gratuity(b, today) - FHHR.gratuity(a, today)), [{ label: 'Basic', num: true, val: p => feAmt(p.basic) }, { label: 'Service', num: true, val: p => FHHR.serviceDays(p, today) + ' days' }, { label: 'Gratuity', num: true, val: p => `<b>${feAmt(FHHR.gratuity(p, today))}</b>`, total: L => feAmt(sum(L, p => FHHR.gratuity(p, today))) }], true),
+    leave: () => hrPeopleModal('Leave accrued (estimate)', `30 days a year on basic + housing, none taken, as of ${hrDate(today)}`, active.slice().sort((a, b) => FHHR.leaveValue(b, today) - FHHR.leaveValue(a, today)), [{ label: 'Basic + housing', num: true, val: p => feAmt(p.basic + p.housing) }, { label: 'Days', num: true, val: p => FHHR.leaveDays(p, today).toFixed(1), total: L => sum(L, p => FHHR.leaveDays(p, today)).toFixed(1) }, { label: 'Value', num: true, val: p => `<b>${feAmt(FHHR.leaveValue(p, today))}</b>`, total: L => feAmt(sum(L, p => FHHR.leaveValue(p, today))) }], true),
+    probation: () => hrPeopleModal('In probation', `6 months from joining; soonest first, as of ${hrDate(today)}`, active.filter(p => (FHHR.probationEnd(p) || '') > today).sort((a, b) => FHHR.probationEnd(a).localeCompare(FHHR.probationEnd(b))), [{ label: 'Joined', val: p => hrDate(p.joiningDate) }, { label: 'Probation ends', val: p => hrDate(FHHR.probationEnd(p)) }, { label: 'Days left', num: true, val: p => { const d = Math.round((Date.parse(FHHR.probationEnd(p)) - Date.parse(today)) / 864e5); return `<span class="${d <= 30 ? 'fe-warn' : ''}">${d}</span>`; } }])
+  };
+  return D[kind];
+}
+// One employee: profile, pay by month against what was expected, documents,
+// estimates and every check about them.
+function hrPerson(id) {
+  const p = HR.roster && HR.roster.staff.find(x => x.id === id);
+  if (!p) return;
+  const today = dkey(Date.now());
+  const months = HR.roster.months || [];
+  const pe = FHHR.probationEnd(p);
+  const split = k => (p.total ? pc(p[k] / p.total, 0) : '–');
+  const std = p.total && !Object.keys(FHHR.SPLIT).some(k => Math.abs(p[k] - p.total * FHHR.SPLIT[k]) > 1);
+  const ch = FHHR.checks(Object.assign({}, HR.roster, { staff: [p], unmatched: [], sheetTotals: null }), { asOf: today });
+  const sev = { error: 'Fix', warn: 'Follow up', info: 'Note' };
+  const fact = (k, v) => `<div class="hr-fact"><span>${k}</span><b>${v}</b></div>`;
+  const html = `<div class="hr-prof">
+    <div class="hr-facts">
+      ${fact('Role', esc(p.role || '–'))}${fact('Team', esc(p.team || 'Not on team sheet') + (p.station ? ` · ${esc(p.station)}` : ''))}
+      ${fact('Joined', hrDate(p.joiningDate))}${fact('Service', `${(FHHR.serviceDays(p, today) / 30.4375).toFixed(1)} months`)}
+      ${fact('Nationality', esc(p.nationality || '–'))}${fact('Visa', /^done$/i.test(p.visaStatus) ? '<span class="fe-ok">Done</span>' : `<span class="fe-warn">${esc(p.visaStatus || '–')}</span>`)}
+      ${fact('Probation ends', pe ? hrDate(pe) + (pe <= today ? ' <span class="muted small">(passed)</span>' : '') : '–')}${fact('Package', `AED ${feAmt(p.total)} a month`)}
+    </div>
+    <div class="hr-prof-2">
+      <div><div class="hr-h">Salary breakdown ${std ? '<span class="muted small">standard 40/30/20/10</span>' : '<span class="fe-warn small">non-standard split</span>'}</div>
+        <table class="fe-table"><tbody>${['basic', 'housing', 'travel', 'other'].map(k => `<tr><td>${k[0].toUpperCase() + k.slice(1)}</td><td class="num">${feAmt(p[k])}</td><td class="num muted">${split(k)}</td></tr>`).join('')}<tr class="fe-total"><td>Total</td><td class="num">${feAmt(p.total)}</td><td></td></tr></tbody></table></div>
+      <div><div class="hr-h">Documents <span class="muted small">numbers are not stored</span></div>
+        <table class="fe-table"><tbody>${FHHR.DOCS.filter(d => d !== 'companyMol').map(d => `<tr><td>${esc(FHHR.DOC_LABEL[d] || d)}</td><td>${hrDoc(p.docs[d])}</td></tr>`).join('')}</tbody></table></div>
+      <div><div class="hr-h">Estimates as of ${hrDate(today)}</div>
+        <table class="fe-table"><tbody><tr><td>Gratuity accrued</td><td class="num">${feAmt(FHHR.gratuity(p, today))}</td></tr><tr><td>Leave accrued</td><td class="num">${FHHR.leaveDays(p, today).toFixed(1)} days · ${feAmt(FHHR.leaveValue(p, today))}</td></tr><tr><td>Paid to date</td><td class="num"><b>${feAmt(months.reduce((a, mm) => a + (+p.paid[mm] || 0), 0))}</b></td></tr></tbody></table></div>
+    </div>
+    <div class="hr-h">Pay by month</div>
+    <table class="fe-table"><thead><tr><th>Month</th><th class="num">Expected</th><th class="num">Paid</th><th class="num">Difference</th><th></th></tr></thead><tbody>${months.map(mm => {
+      const v = p.paid[mm], e = FHHR.expectedPay(p, mm);
+      const ok = e.kind === 'before' ? !(v > 0) : v != null && e.amounts.some(a => Math.abs(a - v) <= 1);
+      const diff = v == null ? null : v - (e.kind === 'before' ? 0 : e.amounts.reduce((b, a) => (Math.abs(a - v) < Math.abs(b - v) ? a : b), e.amounts[0]));
+      return `<tr><td>${FHHR.monthLabel(mm)}</td><td class="num">${e.kind === 'before' ? '<span class="muted">before joining</span>' : e.amounts.map(feAmt).join(' or ')}${e.kind === 'joiner' ? ' <span class="muted small">pro-rata</span>' : ''}</td><td class="num">${v == null ? (e.kind === 'before' ? '–' : '<span class="fe-bad">not recorded</span>') : feAmt(v)}</td><td class="num">${diff == null || Math.abs(diff) <= 1 ? '' : `<span class="fe-bad">${diff > 0 ? '+' : ''}${feAmt(diff)}</span>`}</td><td>${ok ? '<span class="fe-ok">✓</span>' : '<span class="fe-bad">check</span>'}</td></tr>`;
+    }).join('')}</tbody></table>
+    <div class="hr-h">Checks</div>
+    ${ch.length ? `<table class="fe-table"><tbody>${ch.map(c => `<tr><td><span class="hr-sev hr-sev-${c.severity}">${sev[c.severity]}</span></td><td class="hr-wrap">${esc(c.issue)}</td><td class="hr-wrap muted">${esc(c.action)}</td></tr>`).join('')}</tbody></table>` : '<p class="fe-ok">Nothing to fix.</p>'}
+  </div>`;
+  feModal(FHHR.fullName(p), `${p.id} · ${p.role || ''}`, html);
+  $('#kpiModal').classList.add('fe-wide');
+}
+// Table rows (roster, pay, checks) open the profile: one listener per table.
+function hrWireRows(id) {
+  const t = $('#' + id);
+  if (!t || t._hrWired) return;
+  t._hrWired = true;
+  t.addEventListener('click', e => {
+    const rm = e.target.closest('.hr-rm');
+    if (rm) { hrMoveUnmatched('removeUnmatched', [rm.dataset.name], rm); return; }
+    const tr = e.target.closest('tr[data-key]'); if (tr) hrPerson(tr.dataset.key);
+  });
+}
+// Take team-sheet names off the list, or put them back (api/hr.js).
+async function hrMoveUnmatched(op, names, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = op === 'removeUnmatched' ? 'Removing…' : 'Restoring…'; }
+  const { status, j } = await hrFetch('POST', { [op]: names }).catch(e => ({ status: 0, j: { error: e.message } }));
+  if (status !== 200) { if (btn) { btn.disabled = false; btn.textContent = 'Failed: ' + (j.error || status); } if (status === 401) { HR.state = 'locked'; hrSetPin(''); render(); } return; }
+  await hrLoad();
+}
 // The HR PIN panel, shared by #hr and #hrdeck (one PIN per browser tab).
 function hrLockInto(lock) {
   if (hrPin() && HR.state === 'locked' && !HR.loading && !HR.error) { hrLoad(); }
@@ -7570,39 +7684,45 @@ function renderHr() {
   const months = r.months || [];
   if (!HR.month || !months.includes(HR.month)) HR.month = months[months.length - 1];
   const m = HR.month;
+  // A role or team picked on a chart narrows everything but the two charts.
+  if (HR.sel && !r.staff.some(hrSelOk)) HR.sel = null;
+  const rAll = r;
+  const rs = HR.sel ? Object.assign({}, r, { staff: r.staff.filter(hrSelOk), unmatched: [], sheetTotals: null }) : r;
   bar.innerHTML = hrBarHtml(r);
   hrWireBar();
   const today = dkey(Date.now());
-  const s = FHHR.summary(r, m, { asOf: today });
+  const s = FHHR.summary(rs, m, { asOf: today });
   const net = hrNetByMonth();
-  const totals = FHHR.monthlyTotals(r);
-  const payPct = net[m] ? totals[m] / net[m] : null;
+  const totals = FHHR.monthlyTotals(rs);
+  const payPct = net[m] && !HR.sel ? totals[m] / net[m] : null;
+  const dctx = { m, months, staff: rs.staff, active: rs.staff.filter(p => FHHR.activeIn(p, m)), today, totals, net };
+  const dr = k => hrDrill(k, dctx);
   const asOfTxt = hrDate(s.asOf);
   kpis('kpi-hr', [
-    ['Headcount', cnt(s.headcount), false, null, false, `Staff who had joined by the end of ${FHHR.monthLabel(m)}${(S.f.location || 'All') !== 'All' ? ' in the selected branch' : ''}.`],
-    ['New Joiners', cnt(s.joiners), false, null, false, s.joinerNames.length ? 'Joined this month: ' + s.joinerNames.join(', ') : 'Nobody joined this month.'],
-    ['Avg Tenure', s.avgTenureMonths.toFixed(1) + ' mo', false, null, false, `Average service as of ${asOfTxt}.`],
-    ['Paid in Month', money(s.paid), false, null, false, `Salaries paid for ${FHHR.monthLabel(m)} as recorded on the sheet (joiners pro-rata). The finance pages use this as payroll for the month.`],
-    ['Monthly Package', money(s.package), false, null, false, 'Sum of full monthly packages (basic + housing + travel + other) of staff on board.'],
-    ['Payroll % of Net Sales', payPct != null ? pc(payPct, 1) : '–', false, null, false, payPct != null ? `${money(totals[m])} paid ÷ ${money(net[m])} Net Sales in ${FHHR.monthLabel(m)}${(S.f.location || 'All') !== 'All' ? ' (branch staff and branch sales only; central kitchen and head office are left out)' : ''}.` : 'No full month of sales for this month (order history starts 17 Aug 2026).'],
-    ['Avg Package', money(s.avgPackage), false, null, false, `Basic is ${s.basicShare != null ? pc(s.basicShare, 1) : '–'} of packages; basic drives gratuity and leave pay.`],
-    ['Missing IBAN (WPS)', cnt(s.noIban), false, s.noIban ? hrScrollChecks : null, false, 'Staff with no bank IBAN on the sheet: their salary cannot be paid through WPS.', s.noIban ? 'drill' : undefined],
-    ['Visa Pending', cnt(s.visaPending), false, s.visaPending ? hrScrollChecks : null, false, 'Visa status other than "Done".', s.visaPending ? 'drill' : undefined],
-    ['Missing Emirates ID', cnt(s.noEid), false, null, false, 'No Emirates ID number on the sheet.'],
-    ['Missing MOL', cnt(s.noMol), false, null, false, 'No MOL (work permit) number on the sheet.'],
-    ['Gratuity Accrued', money(s.gratuity), false, null, false, `Estimate as of ${asOfTxt}: basic ÷ 30 × 21 days × years of service, for each person (UAE rule for the first 5 years). Payable after one year of service; shown as the provision building up.`],
-    ['Leave Accrued', money(s.leaveValue), false, null, false, `Estimate as of ${asOfTxt}: 30 days a year of service, paid on basic + housing ÷ 30, assuming no leave taken yet.`],
-    ['In Probation', cnt(s.inProbation), false, null, false, `Staff within 6 months of joining as of ${asOfTxt}; ${s.probationSoon} end${s.probationSoon === 1 ? 's' : ''} within 30 days.`]
+    ['Headcount', cnt(s.headcount), false, dr('headcount'), false, `Staff who had joined by the end of ${FHHR.monthLabel(m)}${(S.f.location || 'All') !== 'All' ? ' in the selected branch' : ''}.`, 'drill'],
+    ['New Joiners', cnt(s.joiners), false, dr('joiners'), false, s.joinerNames.length ? 'Joined this month: ' + s.joinerNames.join(', ') : 'Nobody joined this month.', 'drill'],
+    ['Avg Tenure', s.avgTenureMonths.toFixed(1) + ' mo', false, dr('tenure'), false, `Average service as of ${asOfTxt}.`, 'drill'],
+    ['Paid in Month', money(s.paid), false, dr('paid'), false, `Salaries paid for ${FHHR.monthLabel(m)} as recorded on the sheet (joiners pro-rata). The finance pages use this as payroll for the month.`, 'drill'],
+    ['Monthly Package', money(s.package), false, dr('package'), false, 'Sum of full monthly packages (basic + housing + travel + other) of staff on board.', 'drill'],
+    ['Payroll % of Net Sales', payPct != null ? pc(payPct, 1) : '–', false, HR.sel ? null : dr('pct'), false, HR.sel ? 'Not split by role or team: clear the selection to see it.' : payPct != null ? `${money(totals[m])} paid ÷ ${money(net[m])} Net Sales in ${FHHR.monthLabel(m)}${(S.f.location || 'All') !== 'All' ? ' (branch staff and branch sales only; central kitchen and head office are left out)' : ''}.` : 'No full month of sales for this month (order history starts 17 Aug 2026).', 'drill'],
+    ['Avg Package', money(s.avgPackage), false, dr('package'), false, `Basic is ${s.basicShare != null ? pc(s.basicShare, 1) : '–'} of packages; basic drives gratuity and leave pay.`, 'drill'],
+    ['Missing IBAN (WPS)', cnt(s.noIban), false, dr('iban'), false, 'Staff with no bank IBAN on the sheet: their salary cannot be paid through WPS.', 'drill'],
+    ['Visa Pending', cnt(s.visaPending), false, dr('visa'), false, 'Visa status other than "Done".', 'drill'],
+    ['Missing Emirates ID', cnt(s.noEid), false, dr('eid'), false, 'No Emirates ID number on the sheet.', 'drill'],
+    ['Missing MOL', cnt(s.noMol), false, dr('mol'), false, 'No MOL (work permit) number on the sheet.', 'drill'],
+    ['Gratuity Accrued', money(s.gratuity), false, dr('gratuity'), false, `Estimate as of ${asOfTxt}: basic ÷ 30 × 21 days × years of service, for each person (UAE rule for the first 5 years). Payable after one year of service; shown as the provision building up.`, 'drill'],
+    ['Leave Accrued', money(s.leaveValue), false, dr('leave'), false, `Estimate as of ${asOfTxt}: 30 days a year of service, paid on basic + housing ÷ 30, assuming no leave taken yet.`, 'drill'],
+    ['In Probation', cnt(s.inProbation), false, dr('probation'), false, `Staff within 6 months of joining as of ${asOfTxt}; ${s.probationSoon} end${s.probationSoon === 1 ? 's' : ''} within 30 days.`, 'drill']
   ]);
 
   // Paid vs package by month, with payroll % of Net Sales.
-  const pkgBy = months.map(mm => r.staff.filter(p => FHHR.activeIn(p, mm)).reduce((a, p) => a + p.total, 0));
+  const pkgBy = months.map(mm => rs.staff.filter(p => FHHR.activeIn(p, mm)).reduce((a, p) => a + p.total, 0));
   mk('c-hr-pay', {
     type: 'bar',
     data: { labels: months.map(FHHR.monthLabel), datasets: [
       { type: 'bar', label: 'Paid', data: months.map(mm => totals[mm]), backgroundColor: months.map(mm => (mm === m ? K : Y)), order: 2, datalabels: lbl(money, { align: 'end', anchor: 'end' }) },
       { type: 'line', label: 'Full package', data: pkgBy, borderColor: GREY, backgroundColor: GREY, borderDash: [5, 4], pointRadius: 3, order: 1, datalabels: { display: false } },
-      { type: 'line', label: 'Payroll % of Net Sales', data: months.map(mm => (net[mm] ? totals[mm] / net[mm] * 100 : null)), borderColor: BLUE, backgroundColor: BLUE, pointRadius: 3, yAxisID: 'y1', order: 0, datalabels: { display: true, color: BLUE, align: 'top', font: { size: 10, weight: 700 }, formatter: v => (v == null ? '' : v.toFixed(1) + '%') } }
+      { type: 'line', label: 'Payroll % of Net Sales', hidden: !!HR.sel, data: months.map(mm => (net[mm] && !HR.sel ? totals[mm] / net[mm] * 100 : null)), borderColor: BLUE, backgroundColor: BLUE, pointRadius: 3, yAxisID: 'y1', order: 0, datalabels: { display: true, color: BLUE, align: 'top', font: { size: 10, weight: 700 }, formatter: v => (v == null ? '' : v.toFixed(1) + '%') } }
     ] },
     options: baseOpts({
       plugins: { legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 10 } } }, tooltip: Object.assign({}, pbiTooltip, { callbacks: { label: c => (c.dataset.yAxisID === 'y1' ? `${c.dataset.label}: ${c.raw == null ? '–' : c.raw.toFixed(1) + '%'}` : `${c.dataset.label}: ${feAmt(c.raw)}`) } }) },
@@ -7610,29 +7730,33 @@ function renderHr() {
       onClick: (e, els) => { const el = els && els[0]; if (el) setTimeout(() => { HR.month = months[el.index]; render(); }, 0); }
     })
   });
-  const active = r.staff.filter(p => FHHR.activeIn(p, m));
+  const active = rAll.staff.filter(p => FHHR.activeIn(p, m));
   const byRole = {}, byTeam = {};
   active.forEach(p => { byRole[p.role || '(no role)'] = (byRole[p.role || '(no role)'] || 0) + 1; byTeam[p.team || 'Not on team sheet'] = (byTeam[p.team || 'Not on team sheet'] || 0) + 1; });
-  hbar('c-hr-role', Object.entries(byRole).map(([k, v]) => ({ k, v })).sort((a, b) => b.v - a.v), { fmt: v => String(v), name: 'Staff' });
-  donut('c-hr-team', Object.entries(byTeam).map(([k, v]) => ({ k, v })).sort((a, b) => b.v - a.v), { fmt: v => String(v) });
+  const roleRows = Object.entries(byRole).map(([k, v]) => ({ k, v })).sort((a, b) => b.v - a.v);
+  const teamRows = Object.entries(byTeam).map(([k, v]) => ({ k, v })).sort((a, b) => b.v - a.v);
+  hbar('c-hr-role', roleRows, { fmt: v => String(v), name: 'Staff' });
+  donut('c-hr-team', teamRows, { fmt: v => String(v) });
+  hrChartClick('c-hr-role', 'role', roleRows);
+  hrChartClick('c-hr-team', 'team', teamRows, ['#FCD258', '#3a3a3a', '#1e88e5', '#ff7043', '#8e24aa', '#ec407a', '#26a69a', '#7cb342', '#795548', '#9e9e9e']);
 
   // Checks.
-  const ch = FHHR.checks(r, { asOf: today });
+  const ch = FHHR.checks(rs, { asOf: today });
   const sev = { error: ['fe-bad', 'Fix'], warn: ['fe-warn', 'Follow up'], info: ['muted', 'Note'] };
   $('#hr-checks').innerHTML = `<thead><tr><th>Priority</th><th>Area</th><th>Employee</th><th>Issue</th><th>Action</th></tr></thead><tbody>${
-    ch.length ? ch.map(c => `<tr><td><span class="hr-sev hr-sev-${c.severity}">${sev[c.severity][1]}</span></td><td>${esc(c.area)}</td><td>${esc(c.who || '–')}${c.id ? ` <span class="muted small">${esc(c.id)}</span>` : ''}</td><td class="hr-wrap">${esc(c.issue)}</td><td class="hr-wrap muted">${esc(c.action)}</td></tr>`).join('')
+    ch.length ? ch.map(c => `<tr${c.id ? ` class="fe-click" data-key="${esc(c.id)}" title="Open ${esc(c.who)}"` : ''}><td><span class="hr-sev hr-sev-${c.severity}">${sev[c.severity][1]}</span></td><td>${esc(c.area)}</td><td>${esc(c.who || '–')}${c.id ? ` <span class="muted small">${esc(c.id)}</span>` : ''}</td><td class="hr-wrap">${esc(c.issue)}</td><td class="hr-wrap muted">${esc(c.action)}${c.teamName ? ` <button type="button" class="fe-btn ghost hr-rm" data-name="${esc(c.teamName)}" title="Take ${esc(c.teamName)} off this list; stays off when the sheet is uploaded again">Remove</button>` : ''}</td></tr>`).join('')
       : '<tr><td colspan="5" class="fe-empty">Nothing to fix.</td></tr>'}</tbody>`;
   $('#hr-checks-count').textContent = `${ch.filter(c => c.severity === 'error').length} to fix · ${ch.filter(c => c.severity === 'warn').length} to follow up · ${ch.filter(c => c.severity === 'info').length} notes`;
 
   // Roster.
-  const staff = r.staff.slice().sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+  const staff = rs.staff.slice().sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
   $('#hr-roster').innerHTML = `<thead><tr><th>ID</th><th>Name</th><th>Role</th><th>Team</th><th>Station</th><th>Joined</th><th class="num">Service</th><th>Nationality</th><th class="num">Basic</th><th class="num">Housing</th><th class="num">Travel</th><th class="num">Other</th><th class="num">Package</th><th>Visa</th><th>IBAN</th><th>Emirates ID</th><th>MOL</th><th>Passport</th><th>Probation ends</th><th class="num">Gratuity est.</th></tr></thead><tbody>${
-    staff.map(p => { const sd = FHHR.serviceDays(p, today), pe = FHHR.probationEnd(p); return `<tr${FHHR.activeIn(p, m) ? '' : ' class="fe-it-out" title="Joined after this month"'}><td>${esc(p.id)}</td><td>${esc(FHHR.fullName(p))}</td><td>${esc(p.role)}</td><td>${esc(p.team || '–')}</td><td>${esc(p.station || '–')}</td><td>${hrDate(p.joiningDate)}</td><td class="num">${sd ? (sd / 30.4375).toFixed(1) + ' mo' : '–'}</td><td>${esc(p.nationality)}</td><td class="num">${feAmt(p.basic)}</td><td class="num">${feAmt(p.housing)}</td><td class="num">${feAmt(p.travel)}</td><td class="num">${feAmt(p.other)}</td><td class="num"><b>${feAmt(p.total)}</b></td><td>${/^done$/i.test(p.visaStatus) ? '<span class="fe-ok">Done</span>' : `<span class="fe-warn">${esc(p.visaStatus || '–')}</span>`}</td><td>${hrDoc(p.docs.iban)}</td><td>${hrDoc(p.docs.eid)}</td><td>${hrDoc(p.docs.mol)}</td><td>${hrDoc(p.docs.passport)}</td><td${pe && pe > today ? '' : ' class="muted"'}>${pe ? hrDate(pe) + (pe <= today ? ' (passed)' : '') : '–'}</td><td class="num">${feAmt(FHHR.gratuity(p, today))}</td></tr>`; }).join('')
+    staff.map(p => { const sd = FHHR.serviceDays(p, today), pe = FHHR.probationEnd(p); return `<tr data-key="${esc(p.id)}" class="fe-click${FHHR.activeIn(p, m) ? '' : ' fe-it-out'}" title="${FHHR.activeIn(p, m) ? 'Open ' + esc(FHHR.fullName(p)) : 'Joined after this month'}"><td>${esc(p.id)}</td><td>${esc(FHHR.fullName(p))}</td><td>${esc(p.role)}</td><td>${esc(p.team || '–')}</td><td>${esc(p.station || '–')}</td><td>${hrDate(p.joiningDate)}</td><td class="num">${sd ? (sd / 30.4375).toFixed(1) + ' mo' : '–'}</td><td>${esc(p.nationality)}</td><td class="num">${feAmt(p.basic)}</td><td class="num">${feAmt(p.housing)}</td><td class="num">${feAmt(p.travel)}</td><td class="num">${feAmt(p.other)}</td><td class="num"><b>${feAmt(p.total)}</b></td><td>${/^done$/i.test(p.visaStatus) ? '<span class="fe-ok">Done</span>' : `<span class="fe-warn">${esc(p.visaStatus || '–')}</span>`}</td><td>${hrDoc(p.docs.iban)}</td><td>${hrDoc(p.docs.eid)}</td><td>${hrDoc(p.docs.mol)}</td><td>${hrDoc(p.docs.passport)}</td><td${pe && pe > today ? '' : ' class="muted"'}>${pe ? hrDate(pe) + (pe <= today ? ' (passed)' : '') : '–'}</td><td class="num">${feAmt(FHHR.gratuity(p, today))}</td></tr>`; }).join('')
   }<tr class="fe-total"><td></td><td>Total (${staff.length})</td><td colspan="6"></td><td class="num">${feAmt(sum(staff, p => p.basic))}</td><td class="num">${feAmt(sum(staff, p => p.housing))}</td><td class="num">${feAmt(sum(staff, p => p.travel))}</td><td class="num">${feAmt(sum(staff, p => p.other))}</td><td class="num">${feAmt(sum(staff, p => p.total))}</td><td colspan="6"></td><td class="num">${feAmt(sum(staff, p => FHHR.gratuity(p, today)))}</td></tr></tbody>`;
 
   // Pay by month against what was expected.
   $('#hr-pay').innerHTML = `<thead><tr><th>ID</th><th>Name</th><th>Joined</th><th class="num">Package</th>${months.map(mm => `<th class="num${mm === m ? ' fe-sorted' : ''}">${FHHR.monthLabel(mm)}</th>`).join('')}<th class="num">Total paid</th></tr></thead><tbody>${
-    staff.map(p => `<tr><td>${esc(p.id)}</td><td>${esc(FHHR.fullName(p))}</td><td>${hrDate(p.joiningDate)}</td><td class="num">${feAmt(p.total)}</td>${months.map(mm => {
+    staff.map(p => `<tr class="fe-click" data-key="${esc(p.id)}"><td>${esc(p.id)}</td><td>${esc(FHHR.fullName(p))}</td><td>${hrDate(p.joiningDate)}</td><td class="num">${feAmt(p.total)}</td>${months.map(mm => {
       const v = p.paid[mm], e = FHHR.expectedPay(p, mm);
       const ok = e.kind === 'before' ? !(v > 0) : v != null && e.amounts.some(a => Math.abs(a - v) <= 1);
       const tip = e.kind === 'before' ? 'Before joining: nothing expected' : e.kind === 'joiner' ? `Joining month, pro-rata: ${e.amounts.map(feAmt).join(' or ')}` : `Full month: ${feAmt(e.amounts[0])}`;
@@ -7640,6 +7764,7 @@ function renderHr() {
       return `<td class="num${ok ? '' : ' hr-bad'}${e.kind === 'joiner' && ok ? ' hr-joiner' : ''}" title="${esc(tip)}">${txt}</td>`;
     }).join('')}<td class="num"><b>${feAmt(months.reduce((a, mm) => a + (+p.paid[mm] || 0), 0))}</b></td></tr>`).join('')
   }<tr class="fe-total"><td></td><td>Total</td><td></td><td class="num">${feAmt(sum(staff, p => p.total))}</td>${months.map(mm => `<td class="num">${feAmt(totals[mm])}</td>`).join('')}<td class="num">${feAmt(months.reduce((a, mm) => a + totals[mm], 0))}</td></tr></tbody>`;
+  ['hr-checks', 'hr-roster', 'hr-pay'].forEach(hrWireRows);
 }
 const hrScrollChecks = () => { const el = $('#hr-checks-panel'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
 function hrBarHtml(r) {
@@ -7648,11 +7773,17 @@ function hrBarHtml(r) {
   return `<label class="hr-month">Month <select id="hrMonth">${months.map(mm => `<option value="${mm}"${mm === HR.month ? ' selected' : ''}>${FHHR.monthLabel(mm)}</option>`).join('')}</select></label>
     <label class="btn-yellow hr-up">Upload salary sheet<input type="file" id="hrFile" accept=".xlsx,.xls" hidden></label>
     <span class="muted small">${full && full.uploadedAt ? `From ${esc(full.fileName || 'the salary sheet')}, uploaded ${new Date(full.uploadedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}. ${cnt(full.staff.length)} staff, ${months.length} month${months.length === 1 ? '' : 's'}.` : 'No sheet uploaded yet.'} Bank, passport, Emirates ID, MOL and mobile numbers are never stored: only whether each is on file.</span>
+    ${full && (full.removedUnmatched || []).length ? `<span class="muted small">${full.removedUnmatched.length} team-sheet name${full.removedUnmatched.length === 1 ? '' : 's'} removed (${esc(full.removedUnmatched.map(u => u.name).join(', '))}) · <button type="button" class="fe-link" id="hrRestore">Restore</button></span>` : ''}
+    ${HR.sel ? `<span class="hr-chip">${HR.sel.kind === 'role' ? 'Role' : 'Team'}: <b>${esc(HR.sel.value)}</b> <button type="button" id="hrSelClear" aria-label="Clear selection" title="Show everyone">✕</button></span>` : '<span class="muted small hr-hint">Click a tile, a role or team bar, or a person for details.</span>'}
     <button type="button" class="fe-btn ghost hr-lockbtn" id="hrLockBtn">Lock</button>`;
 }
 function hrWireBar() {
   const sel = $('#hrMonth');
   if (sel) sel.onchange = () => { HR.month = sel.value; render(); };
+  const rst = $('#hrRestore');
+  if (rst) rst.onclick = () => hrMoveUnmatched('restoreUnmatched', HR.roster.removedUnmatched.map(u => u.name), rst);
+  const clr = $('#hrSelClear');
+  if (clr) clr.onclick = () => { HR.sel = null; render(); };
   const lockBtn = $('#hrLockBtn');
   if (lockBtn) lockBtn.onclick = () => { hrSetPin(''); HR.roster = null; HR.state = 'locked'; HR.error = ''; destroyAllCharts(); render(); };
   const f = $('#hrFile');

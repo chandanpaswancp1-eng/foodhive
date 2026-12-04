@@ -241,7 +241,10 @@
       if (p.visaStatus && !/^done$/i.test(p.visaStatus)) add('warn', 'Visa', p, `Visa status: ${p.visaStatus}.`, 'Track to completion; working without a visa risks MOHRE fines.');
       if (!p.team) add('info', 'Teams', p, 'Not on the team / station sheet.', 'Assign a branch and station.');
     }
-    for (const u of roster.unmatched || []) add('warn', 'Teams', null, `${u.name} (${u.team}${u.station ? ', ' + u.station : ''}) is on the team sheet but ${u.reason === 'Not on the salary sheet' ? 'not on the salary sheet' : 'matches more than one employee'}${u.note ? ` — note: ${u.note}` : ''}.`, 'Add to payroll with a visa, or remove from the rota.');
+    for (const u of roster.unmatched || []) {
+    add('warn', 'Teams', null, `${u.name} (${u.team}${u.station ? ', ' + u.station : ''}) is on the team sheet but ${u.reason === 'Not on the salary sheet' ? 'not on the salary sheet' : 'matches more than one employee'}${u.note ? ` — note: ${u.note}` : ''}.`, 'Add to payroll with a visa, or remove from the rota.');
+      out[out.length - 1].teamName = u.name;
+    }
     if (roster.sheetTotals) {
       const t = monthlyTotals(roster);
       const pk = round2((roster.staff || []).reduce((s, p) => s + p.total, 0));
@@ -298,10 +301,14 @@
       o.team = TEAMS.includes(p.team) ? p.team : ''; o.station = str(p.station, 40);
       return o;
     });
-    const unmatched = ((doc && doc.unmatched) || []).slice(0, 100).map(u => ({ name: str(u.name, 40), team: TEAMS.includes(u.team) ? u.team : '', station: str(u.station, 40), note: str(u.note, 200), reason: str(u.reason, 60) }));
+    const cu = u => ({ name: str(u.name, 40), team: TEAMS.includes(u.team) ? u.team : '', station: str(u.station, 40), note: str(u.note, 200), reason: str(u.reason, 60) });
+    // Team-sheet names HR removed stay removed when the sheet is uploaded again.
+    const removedUnmatched = ((doc && doc.removedUnmatched) || []).slice(0, 100).map(cu);
+    const gone = new Set(removedUnmatched.map(u => u.name.toLowerCase()));
+    const unmatched = ((doc && doc.unmatched) || []).slice(0, 100).map(cu).filter(u => !gone.has(u.name.toLowerCase()));
     const st = doc && doc.sheetTotals;
     const sheetTotals = st ? { package: num(st.package), paid: Object.fromEntries(months.map(m => [m, st.paid ? num(st.paid[m]) : null])) } : null;
-    return { version: 1, fileName: str(doc && doc.fileName, 120), months, staff, unmatched, sheetTotals };
+    return { version: 1, fileName: str(doc && doc.fileName, 120), months, staff, unmatched, removedUnmatched, sheetTotals };
   }
   // null when fine, else the reason it is refused.
   function validateRoster(doc) {
@@ -315,7 +322,7 @@
       for (const k of ['id', 'firstName', 'lastName', 'role', 'nationality', 'visaStatus', 'station']) if (p[k] != null && leaks(p[k]) && k !== 'id') return `${k} of ${p.id || '?'} looks like an identity or account number`;
       if (p.docs) for (const d of Object.keys(p.docs)) { if (!DOCS.includes(d)) return `Unknown document ${d}`; const f = p.docs[d] || {}; if (String(f.last4 || '').length > 4) return 'Only the last 4 characters of a document may be stored'; }
     }
-    for (const u of doc.unmatched || []) if (leaks(u.name) || leaks(u.note)) return 'A team-sheet note looks like an identity or account number';
+    for (const u of (doc.unmatched || []).concat(doc.removedUnmatched || [])) if (leaks(u.name) || leaks(u.note)) return 'A team-sheet note looks like an identity or account number';
     return null;
   }
 
