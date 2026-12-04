@@ -260,6 +260,63 @@ const book = () => [
     g = await get();
     assert.deepStrictEqual([g.visaStatus, g.docs.eid.onFile, g.scan], ['Under Process', false, undefined], 'deleting the document undoes its changes');
   });
+  await t('attendance: month salary, sick bands, leave earned, checks', () => {
+    const p = { id: 'X', firstName: 'Test', lastName: 'Person', joiningDate: '2025-01-10', total: 3100, paid: { '2026-10': 3100 } };
+    const d = { '2026-10-01': 'A', '2026-10-02': 'H', '2026-10-03': 'U', '2026-10-04': 'L', '2026-10-05': 'O' };
+    let r = HR.monthSalary(p, '2026-10', d);
+    assert.deepStrictEqual([r.dim, r.daily, r.unpaid, r.deduction, r.salary, r.worked], [31, 100, 2.5, 250, 2850, 26.5], '31-day month: package ÷ 31');
+    r = HR.monthSalary(p, '2026-11', { '2026-11-01': 'A' });
+    assert.deepStrictEqual([r.dim, r.deduction], [30, 103.33], '30-day month: package ÷ 30');
+    // a joiner: days before joining ignored, base is the pro-rata, deduction capped at base
+    const j = { id: 'J', joiningDate: '2026-10-21', total: 3100, paid: {} };
+    const all = {}; HR.monthDays('2026-10').forEach(x => { all[x] = 'A'; });
+    r = HR.monthSalary(j, '2026-10', all);
+    assert.deepStrictEqual([r.onRoll, r.days.A, r.salary >= 0, r.deduction <= r.base], [11, 11, true, true]);
+    // sick: 15 full, 30 half, then unpaid per service year; unpaid in probation
+    const sick = {}; for (let i = 0; i < 50; i++) sick[new Date(Date.UTC(2026, 1, 1) + i * 864e5).toISOString().slice(0, 10)] = 'S';
+    const b = Object.values(HR.sickBands(p, sick));
+    assert.deepStrictEqual([b.filter(x => x === 'full').length, b.filter(x => x === 'half').length, b.filter(x => x === 'unpaid').length], [15, 30, 5]);
+    const yr = HR.sickBands(p, { '2025-12-01': 'S', '2026-01-15': 'S' });
+    assert.strictEqual(yr['2026-01-15'], 'full', 'a new service year starts the count again');
+    assert.strictEqual(HR.sickBands({ joiningDate: '2026-10-01' }, { '2026-11-02': 'S' })['2026-11-02'], 'unpaid', 'probation');
+    r = HR.monthSalary(p, '2026-02', Object.fromEntries(Object.entries(sick).filter(([k]) => k < '2026-03-01')));
+    assert.strictEqual(r.unpaid, 6.5, 'February: 28 sick days = 15 full + 13 half pay');
+    // leave earned at 5, 8 and 14 months
+    const L = { joiningDate: '2026-01-01' };
+    assert.deepStrictEqual([HR.leaveEarned(L, '2026-06-15'), HR.leaveEarned(L, '2026-09-01'), HR.leaveEarned(L, '2027-03-01') > 30], [0, 16, true]);
+    // checks
+    const roster = { staff: [Object.assign({}, p, { basic: 1240, housing: 930, travel: 620, other: 310, visaStatus: 'Done', team: 'Motor City', docs: Object.fromEntries(HR.DOCS.map(k => [k, { onFile: true, last4: '1234' }])) })], months: ['2026-10'] };
+    const ch = HR.checks(roster, { absence: { days: { X: Object.assign({ '2026-10-06': 'A', '2026-10-07': 'A' }, d) } }, absenceMonths: ['2026-10'] });
+    assert.ok(ch.some(c => c.area === 'Attendance' && /sheet paid/.test(c.issue)), 'sheet vs calculated');
+    assert.ok(ch.some(c => c.area === 'Attendance' && /3 days absent/.test(c.issue)), 'repeated absence');
+  });
+
+  await t('attendance API: PIN, validation, save and clear', async () => {
+    const mem = {};
+    const io = { readDoc: async k => (mem[k] === undefined ? null : JSON.parse(JSON.stringify(mem[k]))), writeDoc: async (k, v) => { mem[k] = v; }, withLock: async (n, fn) => fn() };
+    const env = { HR_PIN: '482913' }, h = { 'x-hr-pin': '482913' };
+    const call = body => handle({ method: 'POST', headers: h, body, ip: 'a' }, io, env);
+    await call({ roster: HR.cleanRoster(HR.parseWorkbook(book())) });
+    assert.strictEqual((await handle({ method: 'GET', headers: {}, query: { absence: '1' }, ip: 'att-nopin' }, io, env)).status, 401);
+    const bad = async (u, why) => assert.strictEqual((await call({ absence: u })).status, 400, why);
+    await bad({ month: '2026-10', staffId: 'T-1', set: { '2026-10-01': 'Z' } }, 'unknown code');
+    await bad({ month: '2026-10', staffId: 'NOPE', set: { '2026-10-01': 'A' } }, 'not on roster');
+    await bad({ month: '2026-09', staffId: 'T-3', set: { '2026-09-01': 'A' } }, 'before joining');
+    await bad({ month: '2099-01', staffId: 'T-1', set: { '2099-01-01': 'A' } }, 'too far ahead');
+    await bad({ staffId: 'T-1', set: { '2026-10-01': 'A' } }, 'no month');
+    await bad({ month: '2026-10', staffId: 'T-1', set: { '2026-10-31': 'A', '2026-11-01': 'A' } }, 'one month per record');
+    await bad({ month: '2026-10', staffId: 'T-1', set: {}, note: { month: '2026-10', text: '784-1990-1234567-1' } }, 'number-like note');
+    let r = await call({ absence: { month: '2026-10', staffId: 'T-1', set: { '2026-10-01': 'A', '2026-10-02': 'S' }, note: { month: '2026-10', text: 'sick note received' } } });
+    assert.deepStrictEqual([r.status, r.json.month, Object.keys(r.json.days).length, r.json.note], [200, '2026-10', 2, 'sick note received']);
+    await call({ absence: { month: '2026-11', staffId: 'T-1', set: { '2026-11-03': 'L' } } });
+    assert.deepStrictEqual([Object.keys(mem[HR.absenceKey('2026-10')].days['T-1']), Object.keys(mem[HR.absenceKey('2026-11')].days['T-1']), mem[HR.ABSENCE_INDEX].months], [['2026-10-01', '2026-10-02'], ['2026-11-03'], ['2026-10', '2026-11']], 'one record per month');
+    let g = await handle({ method: 'GET', headers: h, query: { absence: '1' }, ip: 'a' }, io, env);
+    const merged = HR.mergeAbsence(g.json.months);
+    assert.deepStrictEqual([Object.keys(merged.days['T-1']).length, merged.notes['T-1']['2026-10']], [3, 'sick note received']);
+    await call({ absence: { month: '2026-10', staffId: 'T-1', set: { '2026-10-01': null, '2026-10-02': null }, note: { month: '2026-10', text: '' } } });
+    g = await handle({ method: 'GET', headers: h, query: { absence: '1' }, ip: 'a' }, io, env);
+    assert.deepStrictEqual([g.json.months['2026-10'].days, g.json.months['2026-11'].days['T-1']], [{}, { '2026-11-03': 'L' }], 'clearing October leaves November');
+  });
   console.log(`\n${pass} passed${fail ? `, ${fail} FAILED` : ''}`);
   process.exit(fail ? 1 : 0);
 })();

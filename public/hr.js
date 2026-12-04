@@ -212,7 +212,7 @@
   const probationEnd = p => (p.joiningDate ? addMonthsToDate(p.joiningDate, 6) : null);
 
   // Every check, each { severity: 'error'|'warn'|'info', area, who, id, issue, action }.
-  function checks(roster, { asOf, docs } = {}) {
+  function checks(roster, { asOf, docs, absence, absenceMonths } = {}) {
     const out = [];
     const add = (severity, area, p, issue, action) => out.push({ severity, area, who: p ? fullName(p) : '', id: p ? p.id : '', issue, action });
     const months = roster.months || [];
@@ -256,6 +256,7 @@
       if (pe && pe >= asOf && dayDiff(asOf, pe) <= 30) add('info', 'Probation', p, `Probation ends ${pe}.`, 'Review and confirm, extend or end before that day.');
     }
     if (asOf && docs) docChecks(roster, docs, asOf, add);
+    if (absence) absenceChecks(roster, absence, absenceMonths || (roster.months || []).slice(-1), add);
     const rank = { error: 0, warn: 1, info: 2 };
     return out.sort((a, b) => rank[a.severity] - rank[b.severity] || a.area.localeCompare(b.area) || a.who.localeCompare(b.who));
   }
@@ -329,6 +330,148 @@
   }
 
 
+
+
+  // ---------- attendance: absences and the month's salary ----------
+  // One document per month, hr_absence_YYYY-MM.json = { month, days: { staffId:
+  // { 'YYYY-MM-DD': code } }, notes: { staffId: text }, updatedAt }, plus the
+  // list of months that have one (hr_absence_months.json). Pages work on the
+  // months merged (mergeAbsence): { days: { staffId: { date: code } },
+  // notes: { staffId: { 'YYYY-MM': text } } }. Deduction for an
+  // unpaid day = package ÷ days in that month. UAE defaults: annual leave is
+  // paid against its balance; sick leave per service year (from each joining
+  // anniversary) is 15 days full pay, 30 half pay, then unpaid, and unpaid
+  // during probation.
+  const ABSENCE_INDEX = 'hr_absence_months.json';
+  const absenceKey = m => `hr_absence_${m}.json`;
+  // Month documents ({ 'YYYY-MM': doc }) as one view for the rules.
+  function mergeAbsence(byMonth) {
+    const out = { days: {}, notes: {}, updatedAt: 0 };
+    Object.keys(byMonth || {}).sort().forEach(m => {
+      const d = byMonth[m] || {};
+      Object.entries(d.days || {}).forEach(([id, x]) => { out.days[id] = Object.assign(out.days[id] || {}, x); });
+      Object.entries(d.notes || {}).forEach(([id, t]) => { (out.notes[id] = out.notes[id] || {})[m] = t; });
+      out.updatedAt = Math.max(out.updatedAt, d.updatedAt || 0);
+    });
+    return out;
+  }
+  const ABSENCE = {
+    A: { label: 'Absent', long: 'Absent without leave', unpaid: 1 },
+    H: { label: 'Half day', long: 'Half day absent', unpaid: 0.5 },
+    U: { label: 'Unpaid leave', long: 'Unpaid leave', unpaid: 1 },
+    L: { label: 'Annual leave', long: 'Annual leave (paid)', unpaid: 0 },
+    S: { label: 'Sick', long: 'Sick leave', unpaid: null },
+    O: { label: 'Off', long: 'Day off / public holiday (paid)', unpaid: 0 }
+  };
+  const SICK_FULL = 15, SICK_HALF = 30;
+  const monthDays = m => Array.from({ length: daysInMonth(m) }, (_, i) => `${m}-${String(i + 1).padStart(2, '0')}`);
+  // Start of the service year a date falls in (the latest joining anniversary).
+  function serviceYearStart(p, date) {
+    let y = +date.slice(0, 4);
+    let start = `${y}${p.joiningDate.slice(4)}`;
+    if (p.joiningDate.slice(5) === '02-29') start = `${y}-02-28`;
+    if (start > date) { y--; start = `${y}${p.joiningDate.slice(4)}`; if (p.joiningDate.slice(5) === '02-29') start = `${y}-02-28`; }
+    return start < p.joiningDate ? p.joiningDate : start;
+  }
+  // Pay band of every sick day of a person: { date: 'full'|'half'|'unpaid' }.
+  function sickBands(p, days) {
+    const out = {};
+    const count = {};
+    const pe = probationEnd(p);
+    Object.keys(days || {}).filter(d => days[d] === 'S').sort().forEach(d => {
+      if (pe && d < pe) { out[d] = 'unpaid'; return; }
+      const y = serviceYearStart(p, d);
+      const n = (count[y] = (count[y] || 0) + 1);
+      out[d] = n <= SICK_FULL ? 'full' : n <= SICK_FULL + SICK_HALF ? 'half' : 'unpaid';
+    });
+    return out;
+  }
+  // Annual leave earned by a date: none before 6 months; 2 days a month up to
+  // a year; 30 days a year after that.
+  function leaveEarned(p, asOf) {
+    if (!p.joiningDate || p.joiningDate > asOf) return 0;
+    const months = (+asOf.slice(0, 4) - +p.joiningDate.slice(0, 4)) * 12 + (+asOf.slice(5, 7) - +p.joiningDate.slice(5, 7)) - (asOf.slice(8) < p.joiningDate.slice(8) ? 1 : 0);
+    if (months < 6) return 0;
+    if (months < 12) return 2 * months;
+    return Math.round(30 * serviceDays(p, asOf) / 365 * 10) / 10;
+  }
+  const leaveTaken = (days, upTo) => Object.keys(days || {}).filter(d => d <= upTo && days[d] === 'L').length;
+  // One person's salary for a month from their absences.
+  function monthSalary(p, m, days = {}) {
+    const e = expectedPay(p, m);
+    const base = e.kind === 'before' ? 0 : e.amounts[0];
+    const daily = round2(p.total / daysInMonth(m));
+    const bands = sickBands(p, days);
+    const c = { A: 0, H: 0, U: 0, L: 0, S: 0, O: 0, sickFull: 0, sickHalf: 0, sickUnpaid: 0 };
+    let onRoll = 0;
+    monthDays(m).forEach(d => {
+      if (!p.joiningDate || d < p.joiningDate) return;
+      onRoll++;
+      const code = days[d];
+      if (!code || !ABSENCE[code]) return;
+      c[code]++;
+      if (code === 'S') c['sick' + bands[d][0].toUpperCase() + bands[d].slice(1)]++;
+    });
+    const unpaid = c.A + c.U + 0.5 * c.H + c.sickUnpaid + 0.5 * c.sickHalf;
+    const deduction = Math.min(base, round2(p.total / daysInMonth(m) * unpaid));
+    const salary = round2(base - deduction);
+    const end = monthEnd(m);
+    const earned = leaveEarned(p, end), taken = leaveTaken(days, end);
+    const paidOnSheet = p.paid && p.paid[m] != null ? p.paid[m] : null;
+    return {
+      base, daily, dim: daysInMonth(m), onRoll, worked: onRoll - (c.A + c.U + c.L + c.S + c.O) - 0.5 * c.H,
+      days: c, unpaid, deduction, salary, paidOnSheet, diff: paidOnSheet == null ? null : round2(paidOnSheet - salary),
+      leave: { earned, taken, balance: round2(earned - taken), over: Math.max(0, round2(taken - earned)) },
+      marked: c.A + c.H + c.U + c.L + c.S + c.O > 0
+    };
+  }
+  // Checks from attendance for the given months.
+  function absenceChecks(roster, absence, months, add) {
+    const all = (absence && absence.days) || {};
+    (roster.staff || []).forEach(p => {
+      const days = all[p.id] || {};
+      (months || []).forEach(m => {
+        const r = monthSalary(p, m, days);
+        if (!r.marked) return;
+        const label = monthLabel(m);
+        if (r.paidOnSheet != null && Math.abs(r.diff) > 1) add('warn', 'Attendance', p, `${label}: the sheet paid ${fmt(r.paidOnSheet)}, attendance gives ${fmt(r.salary)} (${fmt(r.unpaid)} unpaid day${r.unpaid === 1 ? '' : 's'}): ${r.diff > 0 ? '+' : ''}${fmt(r.diff)}.`, 'Correct the salary sheet or the absences before paying.');
+        if (r.days.A >= 3) add('warn', 'Attendance', p, `${label}: ${r.days.A} days absent without leave.`, 'Follow up; a written warning is usual after repeated absence.');
+        if (r.leave.over > 0) add('warn', 'Attendance', p, `${label}: annual leave taken ${r.leave.taken} days, earned ${r.leave.earned}; over by ${r.leave.over}.`, 'Approve as advance leave or mark the extra days unpaid.');
+      });
+    });
+  }
+  // null when fine, else why the change is refused.
+  function validateAbsenceUpdate(u, p, today) {
+    if (!u || typeof u !== 'object') return 'Expected the changes';
+    if (!p) return 'Not on the roster';
+    if (!isMonth(u.month)) return 'Month must be YYYY-MM';
+    const set = u.set || {};
+    const dates = Object.keys(set);
+    if (!dates.length && !u.note) return 'Nothing to change';
+    if (dates.length > 62) return 'At most 62 days at a time';
+    const limit = new Date(Date.parse(today + 'T00:00:00Z') + 60 * DAY).toISOString().slice(0, 10);
+    for (const d of dates) {
+      if (!isDate(d)) return `Not a date: ${d}`;
+      if (d.slice(0, 7) !== u.month) return `${d} is not in ${u.month}: save each month on its own`;
+      if (p.joiningDate && d < p.joiningDate) return `${d} is before ${fullName(p)} joined`;
+      if (d > limit) return `${d} is more than 60 days ahead`;
+      if (set[d] !== null && !ABSENCE[set[d]]) return `Unknown code ${set[d]}`;
+    }
+    if (u.note) {
+      if (u.note.month !== u.month) return 'The note must be for the same month';
+      if (typeof u.note.text !== 'string' || u.note.text.length > 300 || leaks(u.note.text)) return 'The note must be short text without ID or account numbers';
+    }
+    return null;
+  }
+  // A month's absence document with one update applied.
+  function applyAbsence(doc, staffId, u) {
+    const out = { month: u.month, days: Object.assign({}, doc && doc.days), notes: Object.assign({}, doc && doc.notes) };
+    const mine = Object.assign({}, out.days[staffId]);
+    Object.entries(u.set || {}).forEach(([d, c]) => { if (c) mine[d] = c; else delete mine[d]; });
+    if (Object.keys(mine).length) out.days[staffId] = mine; else delete out.days[staffId];
+    if (u.note) { if (u.note.text.trim()) out.notes[staffId] = u.note.text.trim(); else delete out.notes[staffId]; }
+    return out;
+  }
 
   // ---------- roster changes read from document scans ----------
   // HR confirms them on Staff Documents (the reading runs in the browser,
@@ -515,6 +658,7 @@
     parseWorkbook, docFlag, toDate, payMonth, monthlyTotals, expectedPay, checks, summary,
     serviceDays, gratuity, leaveDays, leaveValue, probationEnd, fullName, activeIn, monthEnd, monthLabel,
     cleanRoster, validateRoster, leaks, isMonth,
+    ABSENCE_INDEX, absenceKey, mergeAbsence, ABSENCE, monthDays, sickBands, leaveEarned, monthSalary, validateAbsenceUpdate, applyAbsence, serviceYearStart,
     SCAN_DOCS, cleanScans, validateScanUpdate, addScan, dropScan, applyScans,
     DOCS_KEY, DOC_TYPES, DOC_TYPE, DOC_STATUS, docStatus, docSummary, docNeeded, daysLeft, validateDocMeta
   };

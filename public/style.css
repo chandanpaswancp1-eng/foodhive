@@ -1866,3 +1866,29 @@ nav a:focus-visible, .nav-sec-h:focus-visible, .tg:focus-visible, .pp-btn:focus-
 .hx-prop { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding-top: 4px; border-top: 1px dashed #c5e1a5; }
 .hx-prop label { display: inline-flex; gap: 5px; align-items: center; font-size: 11px; }
 .hx-auto { background: #fffbea !important; border-color: #FDCB3C !important; }
+
+/* Attendance & Salary (#hrattend) */
+.ha-pal { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 12px; color: #555; }
+.ha-pb { border: 1px solid #d9dfe1; background: #fff; border-radius: 6px; padding: 3px 7px; font-weight: 700; cursor: pointer; font-size: 12px; }
+.ha-pb small { font-weight: 400; color: #666; }
+.ha-pb.ha-on { outline: 2px solid #1d1d1d; outline-offset: 1px; }
+.ha-wrap { max-height: 70vh; overflow: auto; }
+.ha-grid { border-collapse: separate; border-spacing: 0; font-size: 11px; user-select: none; touch-action: none; }
+.ha-grid th, .ha-grid td { border-bottom: 1px solid #eef1f2; padding: 0; text-align: center; height: 26px; }
+.ha-grid thead th { position: sticky; top: 0; background: #fff; z-index: 2; font-weight: 600; min-width: 24px; padding: 2px 1px; }
+.ha-grid thead th span { display: block; font-size: 9px; color: #888; font-weight: 400; }
+.ha-grid .ha-name { position: sticky; left: 0; background: #fff; z-index: 1; text-align: left; white-space: nowrap; padding: 0 8px 0 4px; min-width: 170px; cursor: pointer; font-weight: 500; }
+.ha-grid thead .ha-name { z-index: 3; }
+.ha-grid td[data-d] { cursor: crosshair; width: 24px; }
+.ha-grid td[data-d]:hover { background: #fff6d6; }
+.ha-grid .ha-fri { background: #f6f7f8; }
+.ha-grid .ha-today { box-shadow: inset 0 0 0 2px #FDCB3C; }
+.ha-grid .ha-pre { background: repeating-linear-gradient(45deg, #f3f3f3, #f3f3f3 3px, #fafafa 3px, #fafafa 6px); }
+.ha-grid td.num, .ha-grid th.num { padding: 0 6px; text-align: right; }
+.ha-c { display: inline-block; width: 20px; line-height: 20px; border-radius: 4px; font-weight: 700; font-size: 11px; }
+.ha-A { background: #f8d7d7; color: #a11; } .ha-H { background: #fde6cf; color: #a55a00; } .ha-U { background: #e8dcf5; color: #5b2a94; }
+.ha-L { background: #d6ecdf; color: #1c6b3c; } .ha-S { background: #d7e6f8; color: #1b4f9b; } .ha-O { background: #eceff1; color: #555; }
+.ha-pb.ha-A, .ha-pb.ha-H, .ha-pb.ha-U, .ha-pb.ha-L, .ha-pb.ha-S, .ha-pb.ha-O { border-color: transparent; }
+.ha-pay td, .ha-pay th { white-space: nowrap; }
+.ha-note { flex: 1; display: flex; gap: 6px; align-items: center; }
+.ha-note input { flex: 1; }
