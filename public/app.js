@@ -7067,10 +7067,40 @@ function renderAcctSales() {
   feSection('acct', 'expenses', fAll.exp.filter(x => (!sel.day || x.date === sel.day) && (!sel.category || x.category === sel.category)).concat(payLines), [], { onRow: x => feSelect('acctsales', 'category', x.category), rowTitle: 'Click to show only this category' });
   const payRows = feRows('acct', 'payouts', { loc: S.f.location }).filter(p => p.periodTo >= fAll.from && p.periodTo <= fAll.to && (!sel.tender || p.channel === sel.tender) && (!sel.day || (sel.day >= p.periodFrom && sel.day <= p.periodTo)));
   const expectedFor = p => sum(S.orders.filter(o => !o.cancelled && o.channel === p.channel && o.location === p.location && dkey(o.receivedAt) >= p.periodFrom && dkey(o.receivedAt) <= p.periodTo), o => FHEntries.expectedPayout(o, FHCommission.platformCostForOrder));
-  feSection('acct', 'payouts', payRows, [
+  // One tab per aggregator inside Aggregator payouts (user, 5 Dec 2026):
+  // All, then each channel with its payouts in the range, plus that
+  // channel's receivables (contract payout terms) above its table.
+  const chans = FHEntries.AGGREGATORS;
+  if (FE.payCh && !chans.includes(FE.payCh)) FE.payCh = null;
+  const payShown = FE.payCh ? payRows.filter(p => p.channel === FE.payCh) : payRows;
+  feSection('acct', 'payouts', payShown, [
     { label: 'Expected', val: p => feAmt(expectedFor(p)) },
     { label: 'Difference', val: p => feVar(p.received - expectedFor(p)) }
   ], { onRow: p => feSelect('acctsales', 'tender', p.channel), rowTitle: 'Click to show only this aggregator' });
+  const psec = $('#fe-sec-acct-payouts');
+  if (psec) {
+    const n = ch => payRows.filter(p => p.channel === ch).length;
+    const bar = document.createElement('div');
+    bar.className = 'fe-subtabs';
+    bar.setAttribute('role', 'tablist');
+    bar.setAttribute('aria-label', 'Aggregator');
+    bar.innerHTML = [null].concat(chans).map(ch => `<button type="button" class="fe-subtab${(FE.payCh || null) === ch ? ' on' : ''}" role="tab" aria-selected="${(FE.payCh || null) === ch}" data-ch="${esc(ch || '')}">${esc(ch || 'All')} <span class="fe-tab-n">${cnt(ch ? n(ch) : payRows.length)}</span></button>`).join('');
+    psec.prepend(bar);
+    if (FE.payCh) {
+      const c = (fAll.recv.channels || []).find(x => x.channel === FE.payCh);
+      const t = FHCommission.PAYOUT_TERMS && FHCommission.PAYOUT_TERMS[FE.payCh];
+      const box = document.createElement('div');
+      box.className = 'fe-ch-sum small';
+      box.innerHTML = `<b>${esc(FE.payCh)}</b>${t ? ` · ${esc(t.label)}` : ''} · ${hrDate(fAll.from)} – ${hrDate(fAll.to)}: ` + (c ? [
+        `expected payout ${money(c.expectedAll)}`, `received ${money(sum(payShown, p => p.received || 0))}`,
+        c.outstanding ? `outstanding ${money(c.outstanding)}` : '', c.dueUnrecorded ? `<span class="fe-warn">due, not recorded ${money(c.dueUnrecorded)}</span>` : '',
+        c.notYetDue ? `not yet due ${money(c.notYetDue)}` : '', c.nextDue ? `next payout ${shortDay(c.nextDue.date)} · ${money(c.nextDue.amount)}` : '',
+        c.overdue ? `<span class="fe-bad">overdue ${money(c.overdue)}</span>` : ''
+      ].filter(Boolean).join(' · ') : 'no sales on this channel in the range.');
+      bar.after(box);
+    }
+    $$('.fe-subtab', bar).forEach(b => { b.onclick = () => { FE.payCh = b.dataset.ch || null; render(); }; });
+  }
 }
 
 function renderProcSales() {
