@@ -256,11 +256,12 @@
   // Union of 86 event lists, deduped on item + brand + location + type within
   // the same minute: a modifier shared by several modifier groups is logged
   // once per group a second apart, and is still one stock-out.
+  const itemEventKey = x => [x.item, x.brand, x.location, x.type, Math.floor(x.at / 60000)].join('|').toLowerCase();
   function mergeItemEvents(...lists) {
     const seen = new Map();
     for (const list of lists) for (const x of list || []) {
       if (!x || !x.at || x.brand === 'TEST BRAND') continue;
-      const k = [x.item, x.brand, x.location, x.type, Math.floor(x.at / 60000)].join('|').toLowerCase();
+      const k = itemEventKey(x);
       if (!seen.has(k)) seen.set(k, x);
     }
     return [...seen.values()].sort((a, b) => a.at - b.at);
@@ -309,5 +310,5 @@
     }).filter(x => x.orderId && x.at);
   }
 
-  return { normalizeOrders, normalizeItems, normalizeOrderItems, snapshotToItemEvents, mergeItemEvents, SNAPSHOT_SOURCE, isItemDataset, toDate, key, inferCuisine };
+  return { normalizeOrders, normalizeItems, normalizeOrderItems, snapshotToItemEvents, mergeItemEvents, itemEventKey, SNAPSHOT_SOURCE, isItemDataset, toDate, key, inferCuisine };
 });

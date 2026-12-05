@@ -141,6 +141,17 @@ function destroyAllCharts() {
 // of crash commit 7455703 fixed (see the Chart.defaults.animation comment
 // above). All chart-adjacent motion was removed for that reason; KPI tiles
 // (plain DOM, never touched by Chart.js) are the safe place for motion.
+// Default empty-chart text: says which dates came back empty, so an empty
+// panel reads as "nothing happened" rather than "the chart is broken".
+function emptyText() {
+  const f = S.f || {};
+  if (!f.from || !f.to) return 'Nothing to show for these filters';
+  const r = f.from === f.to ? shortDay(f.from) : `${shortDay(f.from)} – ${shortDay(f.to)}`;
+  const pg = (location.hash || '').slice(1);
+  if (pg === 'items') return `Nothing was switched off on ${r} with these filters. "Currently 86'd" shows what is off now.`;
+  if (pg === 'cancel') return `No cancellations on ${r} with these filters`;
+  return `Nothing for ${r} with these filters`;
+}
 function mk(id, cfg) {
   // Unregister as well as destroy: with no data (cfg.__empty) no new chart
   // replaces it, and callers like patchPct() that look a chart up in
@@ -151,7 +162,7 @@ function mk(id, cfg) {
   const el = document.getElementById(id); if (!el) return;
   const p = el.parentElement; $$('.empty', p).forEach(e => e.remove());
   if (cfg.__empty) {
-    const e = document.createElement('div'); e.className = 'empty'; e.textContent = cfg.__emptyText || 'No data for current filters'; p.appendChild(e);
+    const e = document.createElement('div'); e.className = 'empty'; e.textContent = cfg.__emptyText || emptyText(); p.appendChild(e);
     return;
   }
   charts[id] = new Chart(el, cfg);
@@ -210,6 +221,19 @@ function wrapLabel(s, width = 14, lines = 2) {
   }
   return out.map(l => trunc(l, width + 1));
 }
+// A % label (drawn under its point) is hidden where it would land on the
+// bar's own value label (drawn above the bar): with few points the line can
+// still run along the bar tops (Day of Week chart, 7 points).
+function pctClear(ctx) {
+  const show = lblShow(ctx);
+  if (!show) return false;
+  const ch = ctx.chart, i = ctx.dataIndex, sy = ch.scales.y, sy1 = ch.scales.y1;
+  if (!sy || !sy1) return show;
+  const bar = ch.data.datasets[0] && ch.data.datasets[0].data[i];
+  const yb = sy.getPixelForValue(+bar || 0) - 10;          // bar label centre
+  const yl = sy1.getPixelForValue(+ctx.dataset.data[i] || 0) + 13; // % label centre
+  return Math.abs(yb - yl) > 16 ? show : false;
+}
 function combo(id, rows, { vk = 'v', name = 'Value', pctName = '%GT', fmt = money, horizontal = false, color = Y, filterKey } = {}) {
   if (!rows.length) return mk(id, { __empty: true });
   const total = sum(rows, r => r[vk]) || 1;
@@ -232,7 +256,7 @@ function combo(id, rows, { vk = 'v', name = 'Value', pctName = '%GT', fmt = mone
     ds.push({
       type: 'line', label: pctName, data: rows.map(r => r[vk] / total * 100),
       borderColor: BLUE, backgroundColor: BLUE, borderWidth: 1.6, pointRadius: 2, cubicInterpolationMode: 'monotone', yAxisID: 'y1', order: 1,
-      datalabels: many || busy ? { display: false } : pctLbl()
+      datalabels: many || busy ? { display: false } : Object.assign(pctLbl(), { display: pctClear })
     });
     scales.y1 = { position: 'right', beginAtZero: true, grid: { display: false }, ticks: { callback: v => v + '%', maxTicksLimit: 5 } };
   }
@@ -957,7 +981,7 @@ const KPI_ORDER = {
   cancel: ['Cancelled Orders Amount', 'Total Cancelled Orders', 'Cancel Rate %', 'Cancelled AOV', 'Refund Amount', 'Reverted by Aggregator'],
   prep: ['Receiving → Dispatched', 'Acc → Started', 'Started → Prepared', 'Prepared → STD', 'STD → Dispatched', 'Received → Delivered', 'Best vs Worst Brand Location'],
   ratings: ['Total Ratings', 'Positive Ratings', 'Negative Ratings', 'Negative Ratings %', 'Polarity rate'],
-  items: ['86 Items', '86 per 100 Orders', 'Brand with Most 86 Items', 'Location with Most 86 Items'],
+  items: ["Currently 86'd", '86 Items', '86 per 100 Orders', 'Brand with Most 86 Items', 'Location with Most 86 Items'],
   delayed: ['Delayed Orders', 'Total Orders', 'Delayed %', 'Avg Delay (min)'],
   commission: ['Total Platform Cost', 'Net after Platform Costs', 'Blended Cost % of Net Sales', 'Commission', 'Keeta Delivery Subsidy', 'Careem Marketing Commitment', 'Fixed Platform Fees', 'Commission % of Gross Sales'],
   ebitda: ['Net Sales', 'EBITDA', 'EBITDA Margin %', 'COGS %', 'Prime Cost %', 'Portal Commission %', 'Controllable Profit %', 'Download P&L (PDF)']
@@ -982,7 +1006,7 @@ const KPI_CLUSTERS = {
   cancel: [['Cancellations', ['Cancel Rate %', 'Total Cancelled Orders', 'Cancelled Orders Amount', 'Cancelled AOV']], ['Money returned', ['Refund Amount', 'Reverted by Aggregator']]],
   prep: [['End to end (min)', ['Receiving → Dispatched', 'Received → Delivered']], ['Kitchen stages (min)', ['Acc → Started', 'Started → Prepared', 'Prepared → STD', 'STD → Dispatched']], ['Outlets', ['Best vs Worst Brand Location']]],
   ratings: [['Aggregator ratings', ['Lowest Aggregator Rating', 'Listings Below 4.0★']], ['Rates', ['Negative Ratings %', 'Polarity rate']], ['Ratings', ['Total Ratings', 'Negative Ratings', 'Positive Ratings']]],
-  items: [['Stock-outs', ['86 per 100 Orders', '86 Items']], ['Hotspots', ['Brand with Most 86 Items', 'Location with Most 86 Items']]],
+  items: [['Stock-outs', ["Currently 86'd", '86 per 100 Orders', '86 Items']], ['Hotspots', ['Brand with Most 86 Items', 'Location with Most 86 Items']]],
   delayed: [['Rates', ['Delayed %', 'Avg Delay (min)']], ['Delays', ['Delayed Orders', 'Total Orders']]],
   commission: [['Platform cost', ['Net after Platform Costs', 'Total Platform Cost', 'Blended Cost % of Net Sales']], ['Parts', ['Commission', 'Keeta Delivery Subsidy', 'Careem Marketing Commitment', 'Fixed Platform Fees']], ['Rates', ['Commission % of Gross Sales']], ['Top channel', ['Highest-Cost Channel']]],
   ebitda: [['Profit', ['EBITDA', 'EBITDA Margin %', 'Net Sales']], ['Cost ratios', ['Prime Cost %', 'COGS %', 'Portal Commission %', 'Controllable Profit %']], ['Report', ['Download P&L (PDF)']]],
@@ -1059,7 +1083,8 @@ const KITCHEN_CALC = {
     const f = S.f;
     const I = S.items.filter(x => dateOk(x.at) && eq(x.brand, f.brand) && eq(x.location, loc) && eq(x.cuisine, f.cuisine) && (f.item === 'All' || x.item === f.item) && (f.source === 'All' || x.source === f.source) && (f.type === 'All' || x.type === f.type));
     const orders = base('items', false, loc).filter(o => !o.cancelled).length;
-    return { '86 Items': { v: I.length, f: cnt, add: true }, '86 per 100 Orders': { v: orders ? I.length / orders * 100 : null, f: x => x.toFixed(2) } };
+    const nowL = itemsOffNow();
+    return { "Currently 86'd": { v: nowL ? nowL.filter(x => eq(x.location, loc)).length : null, f: cnt, add: true }, '86 Items': { v: I.length, f: cnt, add: true }, '86 per 100 Orders': { v: orders ? I.length / orders * 100 : null, f: x => x.toFixed(2) } };
   },
   delayed: loc => {
     const all = base('delayed', false, loc).filter(o => !o.cancelled).map(o => { const p = prepOf(o); const est = o.estPrep != null ? o.estPrep : EST_DEFAULT; return { p, delay: p == null ? null : p - est }; }).filter(x => x.p != null);
@@ -1665,7 +1690,7 @@ function renderSales() {
     const d0 = dates[0];
     mk('c-tod', {
       type: 'bar',
-      data: { labels: tods.map(t => `${t} · ${shortDay(d0)}`), datasets: [{ label: mname, data: tods.map(t => tmap[t + '|' + d0] || 0), backgroundColor: tods.map(t => cols[t]), datalabels: lbl(mf) }] },
+      data: { labels: tods.map(t => `${t} · ${shortDay(d0)}`), datasets: [{ label: mname, data: tods.map(t => tmap[t + '|' + d0] || 0), backgroundColor: Y, datalabels: lbl(mf) }] },
       options: baseOpts({ scales: { x: { ...gridless, ticks: { font: { size: 10 } } }, y: { beginAtZero: true, ticks: { callback: mf, maxTicksLimit: 5 }, grid: { color: '#eee' } } } })
     });
   } else {
@@ -1673,7 +1698,10 @@ function renderSales() {
   }
 
   const byHour = new Map(salesAgg(O, o => dubaiHour(o.receivedAt)).map(r => [r.k, r]));
-  const hr = Array.from({ length: 24 }, (_, h) => { const r = byHour.get(h); return { k: String(h), v: r ? metricOf(r, m) : 0, o: r ? r.orders : 0 }; });
+  // Today alone: hours not reached yet are left empty, not drawn as 0.
+  const nowKey = dkey(Date.now()), nowHour = dubaiHour(Date.now());
+  const future = h => S.f.from === nowKey && S.f.to === nowKey && h > nowHour;
+  const hr = Array.from({ length: 24 }, (_, h) => { const r = byHour.get(h); return { k: String(h), v: r ? metricOf(r, m) : (future(h) ? null : 0), o: r ? r.orders : 0 }; });
   // hr is always 24 slots long (even with zero orders), so combo()'s own
   // `!rows.length` empty check never fires here -- gate on n explicitly.
   if (n) { combo('c-hour', hr, { name: mname, pctName: '%GT Total Orders', filterKey: 'hour', fmt: mf }); patchPct('c-hour', hr.map(h => ({ orders: h.o })), n); }
@@ -1712,7 +1740,8 @@ function renderSales() {
 
 function patchPct(id, rows, totalOrders) {
   const c = charts[id]; if (!c || !c.data.datasets[1]) return;
-  c.data.datasets[1].data = rows.map(r => (totalOrders ? (r.orders / totalOrders) * 100 : 0));
+  // A bar left empty (an hour not reached yet) keeps an empty % point too.
+  c.data.datasets[1].data = rows.map((r, i) => (c.data.datasets[0].data[i] == null ? null : totalOrders ? (r.orders / totalOrders) * 100 : 0));
   c.update('none');
 }
 
@@ -2474,6 +2503,35 @@ function renderItemsPage() {
   if (sales) renderItemSales(); else renderItems86();
 }
 
+// Items switched off right now, whatever the date filter: Motor City's
+// events in the last GrubCENTER snapshot (S.itemsNow.keys) and Jaddaf's
+// switched-off items in the last Atlas catalogue capture (its day). Brand and
+// Branch filters apply. null = the server sent no snapshot yet.
+function itemsOffNow() {
+  const c = S.itemsNow;
+  if (!c) return null;
+  const keys = c.keys ? new Set(c.keys) : null;
+  const atlasDay = c.atlasAt ? dkey(c.atlasAt) : null;
+  const firstOff = new Map();
+  S.items.forEach(x => { const k = [x.item, x.brand, x.location].join('|'); if (!firstOff.has(k) || x.at < firstOff.get(k)) firstOff.set(k, x.at); });
+  return S.items.filter(x => (x.source === NZ.SNAPSHOT_SOURCE ? !!(keys && keys.has(NZ.itemEventKey(x))) : x.source === 'Atlas' && !!atlasDay && dkey(x.at) === atlasDay)
+    && eq(x.brand, S.f.brand) && eq(x.location, S.f.location))
+    .map(x => ({ ...x, since: x.source === 'Atlas' ? firstOff.get([x.item, x.brand, x.location].join('|')) : x.at }))
+    .sort((a, b) => a.since - b.since);
+}
+function openItemsNowModal() {
+  const L = itemsOffNow() || [];
+  const now = Date.now();
+  const dur = ms => { const h = Math.floor(ms / 3600e3); return h >= 48 ? `${Math.floor(h / 24)} days` : h >= 1 ? `${h} h` : `${Math.max(1, Math.round(ms / 60e3))} min`; };
+  const when = t => new Date(t + 4 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
+  const body = $('#kpiModalBody');
+  if (body) body.innerHTML = L.length ? `<div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Item</th><th>Brand</th><th>Kitchen</th><th>Off since</th><th class="num">Off for</th></tr></thead><tbody>${
+    L.map(x => `<tr><td><b>${esc(x.item)}</b>${x.type === 'Modifier' ? ' <span class="muted small">modifier</span>' : ''}</td><td>${esc(x.brand)}</td><td>${esc(x.location)}</td><td style="white-space:nowrap">${when(x.since)}${x.source === 'Atlas' ? ' <span class="muted small">(first seen)</span>' : ''}</td><td class="num" style="white-space:nowrap">${dur(now - x.since)}</td></tr>`).join('')
+  }</tbody></table></div>` : '<p class="muted">Nothing is switched off right now for these brands and kitchens.</p>';
+  openKpiModal("Currently 86'd", 'Items switched off right now (Motor City: last GrubCENTER snapshot; Jaddaf: last Atlas catalogue capture). The date filter does not apply.');
+  $('#kpiModal').classList.add('fe-wide');
+}
+
 function renderItems86() {
   const f = S.f;
   const I = S.items.filter(x => dateOk(x.at) && eq(x.brand, f.brand) && eq(x.location, f.location) && eq(x.cuisine, f.cuisine) && (f.item === 'All' || x.item === f.item) && (f.source === 'All' || x.source === f.source) && (f.type === 'All' || x.type === f.type));
@@ -2496,6 +2554,7 @@ function renderItems86() {
       syncFilterUI();
       renderItems86();
     }, isAllActive, 'Click to reset all 86 filters to show full inventory stock-outs'],
+    (() => { const L = itemsOffNow(); return ["Currently 86'd", L ? cnt(L.length) : '–', false, openItemsNowModal, false, "Items switched off right now, whatever the dates: Motor City from GrubCENTER's last availability snapshot, Jaddaf from the last Atlas catalogue capture. Click for the list with how long each has been off.", 'drill']; })(),
     ['86 per 100 Orders', ordersInScope ? (n / ordersInScope * 100).toFixed(2) : '0', false, null, false, '86 events per 100 orders in the same date range, brand and kitchen: stock-outs relative to how busy the kitchen was.'],
     ['Brand with Most 86 Items', topB ? `${esc(topB.k)} · ${cnt(topB.rows.length)}` : '–', true, () => {
       if (!topB) return;
@@ -9507,7 +9566,7 @@ async function loadLive(from, to) {
     const j = await ordRes.json();
     if (!ordRes.ok) throw new Error(j.error || 'Failed to fetch orders');
     let items = [];
-    try { items = (await availRes.json()).items || []; } catch (_) {}
+    try { const aj = await availRes.json(); items = aj.items || []; if (aj.current) S.itemsNow = aj.current; } catch (_) {}
     let oiJson = null;
     try { oiJson = await oiRes.json(); } catch (_) {}
     if (!j.orders.length) { log('GrubCENTER returned 0 orders for that range.'); }
@@ -10075,7 +10134,7 @@ async function fetchOrdersAndRender(opts = {}) {
   if (!ordData || !Array.isArray(ordData.orders) || !ordData.orders.length) return null;
 
   let items = S.items;
-  try { const j = await availRes.json(); if (Array.isArray(j.items) && j.items.length) items = j.items; } catch (_) {}
+  try { const j = await availRes.json(); if (Array.isArray(j.items) && j.items.length) items = j.items; if (j.current) S.itemsNow = j.current; } catch (_) {}
   let lineItems = S.lineItems;
   try { lineItems = mergeLineItemsByDay(S.lineItems, await oiRes.json()); } catch (_) {}
 

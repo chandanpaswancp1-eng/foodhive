@@ -1963,3 +1963,42 @@ nav a:focus-visible, .nav-sec-h:focus-visible, .tg:focus-visible, .pp-btn:focus-
 select.hr-edited, td.hr-edited { box-shadow: inset 3px 0 0 #1b2a9b; }
 
 @media (max-width: 900px) { .g-commission .a-commtbl, .g-commission .a-ratecard { height: auto !important; } }
+
+/* ================= LAYOUT POLISH (Dec 2026) =================
+   Filter bars: the date card sits on the left spanning two rows, the list
+   filters fill even columns beside it, left-aligned, so no page has a ragged
+   second row or an empty block left of the filters. KPI bands sit under the
+   filters on every page (Order Details already had that order). */
+.filters {
+  display: grid;
+  grid-template-columns: minmax(300px, 340px) repeat(auto-fill, minmax(150px, 1fr));
+  grid-auto-flow: row dense;
+  gap: 8px;
+  align-items: stretch;
+}
+.filters > .fbox { min-width: 0; max-width: none; }
+.filters > .fbox.dates { grid-column: 1; grid-row: 1 / span 2; min-width: 0; }
+.filters > .fbox:not(.dates) { display: flex; flex-direction: column; justify-content: center; }
+.filters:empty { display: none; }
+/* A grid, not a column flexbox: inside a column flexbox Chrome sized the
+   filter grid's height as if it had one column (255px for 137px of boxes). */
+.top-row-flex { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.top-row-flex .filters { order: -1; margin-bottom: 0; }
+.top-row-flex .kpis { margin-bottom: 0; }
+@media (max-width: 760px) {
+  .filters { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+  .filters > .fbox.dates { grid-column: 1 / -1; grid-row: 1; }
+}
+
+/* Tables: one line per cell, scroll sideways when the panel is narrow
+   (tbl-wrap already scrolls), the label column stays in view. Squeezed
+   tables wrapped "Total Cancelled Orders" onto three lines. */
+.kc-table th, .kc-table td { white-space: nowrap; }
+.kc-table th:first-child, .kc-table td:first-child { min-width: 150px; position: sticky; left: 0; background: #fff; z-index: 1; }
+.kc-table thead th:first-child { background: #fafbfb; z-index: 2; }
+.kc-table td:not(:first-child), .kc-table th:not(:first-child) { text-align: right; }
+.fe-table th { white-space: nowrap; }
+.fe-table td.num, .fe-table th.num { white-space: nowrap; }
+/* Full-width donut panel: keep donut, legend and total together instead of
+   spread across the whole row. */
+@media (min-width: 901px) { .a-disc .pb { max-width: 860px; margin: 0 auto; } }

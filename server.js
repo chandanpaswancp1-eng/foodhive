@@ -619,6 +619,7 @@ async function runSync(from, to, itemsFrom) {
       const fresh = N.mergeItemEvents(N.snapshotToItemEvents(rawItemsSnapshot));
       STORE.itemsArray = N.mergeItemEvents(STORE.itemsArray, fresh);
       STORE.itemsLastSync = Date.now();
+      STORE.itemsCurrent = [...new Set(fresh.map(N.itemEventKey))];
       persistJson('items_snapshot_events.json', STORE.itemsArray.filter(x => x.source === N.SNAPSHOT_SOURCE));
       console.log(`[GrubCENTER Sync Complete] ${fresh.length} items currently 86'd, ${STORE.itemsArray.length} 86 events in store`);
     }
@@ -1409,7 +1410,7 @@ http.createServer(async (req, res) => {
     }
 
     if (u.pathname === '/api/availability') {
-      return sendGzip(req, res, 200, { items: STORE.itemsArray.concat(STORE.upItems || []) });
+      return sendGzip(req, res, 200, { items: STORE.itemsArray.concat(STORE.upItems || []), current: { keys: STORE.itemsCurrent || null, at: STORE.itemsLastSync || 0, atlasAt: (STORE.upMeta && STORE.upMeta.catalogAt) || 0 } });
     }
 
     if (u.pathname === '/api/accounting') {
