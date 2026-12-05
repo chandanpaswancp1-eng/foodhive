@@ -491,6 +491,19 @@ const book = () => [
     assert.ok(!Object.keys(files).some(k => k.includes(d.id)), 'both files deleted');
     assert.strictEqual((await call({ docs: 'recrop', id: 'nope', data: jpg(1) })).status, 404);
   });
+  await t('document import: type from the file name, person from the folder', () => {
+    const { typeOf, personFor } = require('./hr-docs-import.js');
+    const ty = f => { const r = typeOf(f); return r.skip ? 'skip:' + r.skip : r.type + (r.label ? ':' + r.label : ''); };
+    assert.deepStrictEqual(['Asha Passport Cover.jpeg', 'ASHA - E Visa.pdf', 'Asha New Residency.pdf', 'Asha EID Back.jpeg', 'ASHA LABOR CARD.jpeg', 'Asha PP Cover.pdf', 'Offer Letter Asha.pdf', 'Asha Signed Offer.pdf', 'Asha Photo.jpeg', 'Certificate of Insurance - Asha.pdf', 'Asha Police Clearance.pdf', 'ASHA MEDICAL CERTIFICATE.pdf'].map(ty),
+      ['passport', 'visa', 'visa', 'eid', 'labour', 'passport', 'contract', 'contract', 'photo', 'insurance', 'other:Police clearance', 'other:Medical fitness']);
+    assert.deepStrictEqual(['Asha CV.pdf', 'Asha EID Old.jpeg', 'Asha Visa Cancellation.pdf', 'ASHA MOL CANCELATION.pdf', 'ASHA MB - UNSIGNED.pdf', 'Asha Resume.pdf'].map(ty),
+      ['skip:CV', 'skip:old copy', 'skip:cancellation', 'skip:cancellation', 'skip:unsigned', 'skip:CV']);
+    const staff = [{ id: 'S1', firstName: 'Asha', lastName: 'Kadthala' }, { id: 'S2', firstName: 'Ravi', lastName: 'Kumar Singh' }, { id: 'S3', firstName: 'Mohammed', lastName: 'Ali' }];
+    assert.strictEqual(personFor('ASHA KATDALA', staff).id, 'S1', 'a last name two letters off');
+    assert.strictEqual(personFor('RAVI KUMAR', staff).id, 'S2');
+    assert.strictEqual(personFor('MUHAMMED ISMAIL', staff), null, 'first names must match exactly');
+    assert.strictEqual(personFor('JAM MOHAMMAD', staff), null);
+  });
   console.log(`\n${pass} passed${fail ? `, ${fail} FAILED` : ''}`);
   process.exit(fail ? 1 : 0);
 })();
