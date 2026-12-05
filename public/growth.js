@@ -392,15 +392,15 @@
   }
 
   // ---------- channel requirements and campaigns ----------
-  // Contract facts from public/commission.js (RATE_CARD, verified 2026-10-11).
+  // Contract facts from public/commission.js (signed contracts re-read 5 Dec 2026).
   // Facts that cannot be tracked per order are listed under notApplied.
   const CHANNEL_REQUIREMENTS = {
-    'Talabat': { floorAED: 0, source: 'Letter of Agreement OQ-0010978599', notApplied: 'tPro AED 4/order at AED 30+ (loyalty flag not tracked); AED 262.50/month subscription' },
-    'Keeta 2.0': { floorAED: 6, source: 'Merchant Agreement AEWM-SE-E3-20028083', notApplied: 'AED 500/device one-time POS fee' },
-    'Deliveroo': { floorAED: 0, source: 'Service Pack cover sheet (tiers corrected 2026-10-11)', notApplied: 'AED 50/site/month platform fee from 1 Dec 2026', note: 'Commission 10% until 23 Oct 2026, 28% from 24 Oct 2026' },
+    'Talabat': { floorAED: 0, source: 'Letter of Agreement OQ-0010978599: 24% + 2% payment fee on the VAT-inclusive order value', notApplied: 'tPro AED 4/order at AED 30+ (Pro customers not marked on orders)', note: 'AED 250/month subscription counted as a fixed fee' },
+    'Keeta 2.0': { floorAED: 6, source: 'Merchant Agreement AEWM-SE-E3-20028083: 25% (AED 6 minimum) + 2% bank fee', notApplied: 'AED 500/device one-time POS fee', note: 'AED 4 delivery subsidy on orders ≥ AED 25 is counted' },
+    'Deliveroo': { floorAED: 0, source: 'Signed Service Pack: Core Services Fee on GMV incl. VAT', notApplied: '', note: 'Fee 10% until 23 Oct 2026, 28% from 24 Oct 2026; AED 50/site/month platform fee from 1 Dec 2026 counted as a fixed fee' },
     'Take Away': { floorAED: 0, source: 'No aggregator contract', notApplied: '' },
-    'Careem': { floorAED: 0, source: 'Restaurant Enrollment Agreement', notApplied: 'Careem Plus AED 3/order (loyalty flag not tracked); 4%/month marketing commitment (merchant ad spend, not commission)' },
-    'Noon': { floorAED: 0, source: 'Noon Food Merchant Agreement + Annex', notApplied: 'noon one AED 3/order (loyalty flag not tracked)' }
+    'Careem': { floorAED: 0, source: 'Restaurant Enrollment Agreement: 23% + 2% processing', notApplied: 'Careem Plus AED 3/order (Plus customers not marked on orders)', note: '4% monthly marketing commitment counted as its own cost' },
+    'Noon': { floorAED: 0, source: 'Noon Food Merchant Agreement + Annex: 19% + 2% processing on Item Revenue incl. VAT', notApplied: 'noon one AED 3/order; 2% cancellation fee; AED 4 over 15 km' }
   };
 
   // history: rows as in channelPlans (30 days, cancelled included).

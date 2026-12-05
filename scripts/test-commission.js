@@ -1,0 +1,51 @@
+/* Tests for public/commission.js (FHCommission): the signed aggregator
+   contracts (re-read 5 Dec 2026). Run: node scripts/test-commission.js */
+const assert = require('assert');
+const C = require('../public/commission.js');
+let pass = 0, fail = 0;
+function t(name, fn) { try { fn(); pass++; console.log('ok  ', name); } catch (e) { fail++; console.log('FAIL', name, '\n     ', e.message); } }
+const close = (a, b, msg) => assert.ok(Math.abs(a - b) < 0.005, `${msg || ''} expected ${b}, got ${a}`);
+const at = d => Date.parse(d + 'T12:00:00+04:00');
+const O = (channel, d, net, extra = {}) => Object.assign({ channel, receivedAt: at(d), netSales: net, receiptTotal: net * 1.05, discount: 0, location: 'Motor City' }, extra);
+
+t('commission on the VAT-inclusive base at contract rates', () => {
+  close(C.commissionForOrder(O('Talabat', '2026-11-01', 100)), 27.30, 'Talabat 26% of 105');
+  close(C.commissionForOrder(O('Deliveroo', '2026-09-22', 100)), 0, 'Deliveroo 0% to 22 Sep');
+  close(C.commissionForOrder(O('Deliveroo', '2026-10-23', 100)), 10.50, 'Deliveroo 10% to 23 Oct');
+  close(C.commissionForOrder(O('Deliveroo', '2026-10-24', 100)), 29.40, 'Deliveroo 28% from 24 Oct');
+  close(C.commissionForOrder(O('Careem', '2026-11-01', 100)), 26.25, 'Careem 25%');
+  close(C.commissionForOrder(O('Noon', '2026-11-01', 100)), 22.05, 'Noon 21%');
+  close(C.commissionForOrder(O('Keeta 2.0', '2026-11-01', 100)), 28.35, 'Keeta 27%');
+  close(C.commissionForOrder(O('Keeta 2.0', '2026-11-01', 15)), 6 + 0.315, 'Keeta AED 6 minimum + 2% on top');
+  close(C.commissionForOrder(O('Take Away', '2026-11-01', 100)), 0);
+  close(C.rateForChannel('Talabat', at('2026-11-01')), 0.273);
+  close(C.rateForChannel('Noon', at('2026-11-01')), 0.2205);
+});
+t('Careem marketing commitment 4% of the base, its own line', () => {
+  close(C.careemMarketing(O('Careem', '2026-11-01', 100)), 4.2);
+  close(C.careemMarketing(O('Talabat', '2026-11-01', 100)), 0);
+  close(C.platformCostForOrder(O('Careem', '2026-11-01', 100)), 30.45);
+});
+t('Keeta AED 4 subsidy: pre-voucher >= 25, first 12 months of each shop, not cancelled', () => {
+  assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2026-11-01', 10, { receiptTotal: 25 })), 4);
+  assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2026-11-01', 10, { receiptTotal: 24.99 })), 0);
+  assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2026-09-27', 30)), 0, 'before Motor City opened');
+  assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2027-09-28', 30)), 0, 'after 12 months');
+  assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2027-09-27', 30)), 4);
+  assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2026-11-15', 30, { location: 'Jaddaf' })), 0, 'Jaddaf opened 16 Nov');
+  assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2026-11-16', 30, { location: 'Jaddaf' })), 4);
+  assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2026-11-01', 30, { cancelled: true })), 0);
+  assert.strictEqual(C.keetaSubsidy(O('Talabat', '2026-11-01', 30)), 0);
+});
+t('fixed monthly fees prorated by day, by kitchen and channel', () => {
+  const dec = C.fixedFees('2026-12-01', '2026-12-31', ['Motor City']);
+  close(dec.total, 4300 + 250); close(dec.byChannel.Deliveroo, 4300); close(dec.byChannel.Talabat, 250);
+  close(C.fixedFees('2026-12-15', '2026-12-31').total, (4300 + 250) * 17 / 31);
+  close(C.fixedFees('2026-12-01', '2026-12-31', ['Jaddaf']).total, 0);
+  close(C.fixedFees('2026-10-01', '2026-10-31').total, 250 * 11 / 31, 'Talabat from 21 Oct');
+  close(C.fixedFees('2026-11-01', '2026-11-30').total, 250, 'November: Talabat only');
+  close(C.fixedFees('2026-12-01', '2026-12-31', null, ['Talabat']).total, 250);
+  close(C.fixedFees('2026-12-05', '2026-12-01').total, 0);
+});
+console.log(`\n${pass} passed${fail ? `, ${fail} FAILED` : ''}`);
+process.exit(fail ? 1 : 0);
