@@ -112,8 +112,18 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
   await t('receivables: expected payout, received, overdue when uncovered', () => {
     const com = o => (o.channel === 'Talabat' ? o.netSales * 0.28 : 0);
     const exp = 210 - 200 * 0.28 * 1.05; // 151.2
+    // No payout recorded for the channel at all: not tracked, never "overdue".
     let r = E.receivables(orders, [], dayOf, com, '2026-12-01', '2026-12-31', '2026-12-20');
-    close(r.expected, exp); close(r.outstanding, exp); close(r.overdue, exp);
+    close(r.expected, 0); close(r.untracked, exp); close(r.overdue, 0); assert.strictEqual(r.collection, null);
+    // Payouts known up to 18 Dec but none for the 1 Dec sale: overdue (over 14 days before 18 Dec).
+    r = E.receivables(orders, [{ channel: 'Talabat', location: 'Motor City', periodFrom: '2026-12-10', periodTo: '2026-12-18', received: 0, receivedOn: '2026-12-18' }], dayOf, com, '2026-12-01', '2026-12-31', '2026-12-30');
+    close(r.expected, exp); close(r.outstanding, exp); close(r.overdue, exp); close(r.untracked, 0);
+    // Payouts known only up to 10 Dec: the 1 Dec sale is unpaid but judged as of 10 Dec, so not overdue yet.
+    r = E.receivables(orders, [{ channel: 'Talabat', location: 'Motor City', periodFrom: '2026-11-20', periodTo: '2026-11-30', received: 0, receivedOn: '2026-12-10' }], dayOf, com, '2026-12-01', '2026-12-31', '2026-12-30');
+    close(r.outstanding, exp); close(r.overdue, 0);
+    // Payouts known only up to 30 Nov: the 1 Dec sale is after it, not tracked.
+    r = E.receivables(orders, [{ channel: 'Talabat', location: 'Motor City', periodFrom: '2026-11-20', periodTo: '2026-11-30', received: 0, receivedOn: '2026-11-30' }], dayOf, com, '2026-12-01', '2026-12-31', '2026-12-30');
+    close(r.expected, 0); close(r.untracked, exp); assert.strictEqual(r.channels[0].trackedTo, '2026-11-30');
     r = E.receivables(orders, [{ channel: 'Talabat', location: 'Motor City', periodFrom: '2026-12-01', periodTo: '2026-12-07', received: 150 }], dayOf, com, '2026-12-01', '2026-12-31', '2026-12-20');
     close(r.received, 150); close(r.outstanding, exp - 150); close(r.overdue, 0);
     close(r.collection, 150 / exp);
@@ -477,6 +487,24 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.strictEqual((await handle({ method: 'GET', query: { settings: '1' } }, io)).json.foodCostTarget, 0.28);
   });
 
+  await t('recurring monthly costs: estimated when Zoho has not booked them', () => {
+    const tr = [
+      { key: '2026-08', accounts: { opex: [{ name: 'Rent Expense', amount: 16666.67 }, { name: 'Rent Expense-Al Jaddaf', amount: 10000 }, { name: 'Insurance Expense', amount: 800 }, { name: 'Advertising And Marketing', amount: 14000 }, { name: 'Salaries and Employee Wages', amount: 35000 }] } },
+      { key: '2026-09', accounts: { opex: [{ name: 'Rent Expense', amount: 16666.67 }, { name: 'Rent Expense-Al Jaddaf', amount: 10000 }, { name: 'Insurance Expense', amount: 600 }] } },
+      { key: '2026-10', accounts: { opex: [{ name: 'Freelance Fee', amount: 3000 }] } },
+      { key: '2026-11', accounts: { opex: [{ name: 'Rent Expense', amount: 17000 }] } }
+    ];
+    const est = E.recurringEstimates(tr, '2026-11');
+    assert.deepStrictEqual(est.map(e => [e.name, e.amount]).sort(), [['Insurance Expense', 700], ['Rent Expense-Al Jaddaf', 10000]], 'booked rent kept; marketing and salary never estimated');
+    const rows = E.zohoExpenseRows(tr, '2026-10-01', '2026-10-31', '2026-12-05', ['Motor City', 'Jaddaf']);
+    const rent = rows.filter(r => r.category === 'Rent');
+    assert.deepStrictEqual(rent.map(r => [r.location, r.amount, !!r.estimated]).sort(), [['Group', 16666.67, true], ['Jaddaf', 10000, true]]);
+    assert.ok(rows.find(r => r.vendor === 'Freelance Fee' && !r.estimated), 'booked rows unchanged');
+    assert.ok(/median of 2026-08, 2026-09/.test(rent[0].note));
+    const spike = E.recurringEstimates([{ key: '2026-07', accounts: { opex: [{ name: 'Software Subscription', amount: 42164.08 }] } }, { key: '2026-08', accounts: { opex: [{ name: 'Software Subscription', amount: 55.19 }] } }, { key: '2026-09', accounts: { opex: [{ name: 'Software Subscription', amount: 2132.96 }] } }], '2026-11');
+    assert.strictEqual(spike[0].amount, 2132.96, 'median: a one-off yearly bill does not set the month');
+    assert.strictEqual(E.recurringEstimates([{ key: '2026-01', accounts: { opex: [{ name: 'Rent Expense', amount: 5 }] } }, { key: '2026-11', accounts: { opex: [] } }], '2026-11').length, 0, 'nothing older than 6 months');
+  });
   await t('supplierMatrix: suppliers merged, spend and bills per kitchen, items by kitchen', () => {
     const P = (id, date, location, supplier, invoiceNo, item, qty, unit, unitCost) => ({ id, date, location, supplier, invoiceNo, item, qty, unit, unitCost });
     const rows = [
