@@ -21,7 +21,57 @@
   const addMonths = (m, n) => { const [y, mo] = m.split('-').map(Number); const d = new Date(Date.UTC(y, mo - 1 + n, 1)); return d.toISOString().slice(0, 7); };
   const r3 = n => Math.round(n * 1000) / 1000;
 
-  function model({ items, counts, branch, month, today }) {
+  // Pack size as written in a name: "500g x20", "13kg", "x36", "360 pcs".
+  const packText = name => {
+    const pk = E.packOf(name);
+    if (pk) return pk;
+    const c = /(\d+)\s*(pcs|pieces|pc)\b/i.exec(String(name || ''));
+    return c ? c[1] + ' pcs' : '';
+  };
+  // Pack strings seen for an item: its own name and the names it was bought under.
+  const packTextsOf = it => {
+    const seen = new Set(), out = [];
+    const add = s => { if (s && !seen.has(s)) { seen.add(s); out.push(s); } };
+    add(it.name); add(E.packOf(it.name));
+    (it.history || []).slice(0, 6).forEach(h => { add(h.item); add(E.packOf(h.item)); });
+    return out;
+  };
+  const GENERIC = /^(unit|units|nos|no|each|ea|)$/i;
+  const same = a => String(a || '').toLowerCase().replace(/[^a-z]/g, '').replace(/s$/, '');
+  // UOM and pack for the sheet, from the dashboard's own records:
+  //  1. the bill line's unit and the pack in the item name;
+  //  2. a purchase order line for the same item (matched by name like the
+  //     approved price list) whose rate is within 25% of the price paid, so
+  //     the unit cost on the row stays per that UOM; its name gives the pack;
+  //  3. the approved price list's pack (marked, since the list's packs are typed by hand).
+  function uomPack(it, last, poIx, listIx) {
+    const [u0, pk0] = String(it.mainUnit || 'unit').split(' \u00b7 ');
+    let uom = u0, pack = pk0 || '';
+    const from = { uom: 'bill', pack: pk0 ? 'name' : '' };
+    const po = poIx && E.approvedFor(it.name, poIx);
+    const agrees = po && last && last.price > 0 && Math.abs(po.lowest - last.price) / last.price <= 0.25;
+    if (agrees) {
+      const pu = String(po.unit || '').trim().toLowerCase();
+      if (GENERIC.test(uom) && pu && !GENERIC.test(pu)) { uom = pu; from.uom = 'po'; from.poItem = po.item; }
+      if (!pack && (from.uom === 'po' || pu === uom)) { const pp = packText(po.item); if (pp) { pack = pp; from.pack = 'po'; from.poItem = po.item; } }
+    }
+    if (!pack && listIx) {
+      const a = E.approvedFor(it.name, listIx);
+      if (a && a.pack) { pack = String(a.pack).trim(); from.pack = 'list'; from.listItem = a.item; from.listCode = a.code || ''; }
+    }
+    return { uom, pack, from };
+  }
+  // Name indexes for purchase-order lines and the approved price list (every row, priced or not).
+  const indexOf = rows => {
+    const seen = new Set();
+    const uniq = (rows || []).filter(r => r && r.item && !seen.has(E.itemKey(r.item)) && seen.add(E.itemKey(r.item)));
+    return uniq.length ? E.priceIndex({ rows: uniq.map(r => Object.assign({}, r, { lowest: r.lowest > 0 ? r.lowest : 1 })) }) : null;
+  };
+
+  function model({ items, counts, branch, month, today, poLines, priceList, master }) {
+    const poIx = indexOf((poLines || []).filter(l => l.unit && l.rate > 0).map(l => ({ item: l.item, unit: l.unit, lowest: l.rate })));
+    const listIx = indexOf(priceList);
+    const masterIx = master && master.length ? E.inventoryMasterIndex(master) : null;
     const end = monthEnd(month), start = month + '-01', since = addMonths(month, -STALE_MONTHS) + '-01';
     const prevOwn = (counts && counts[branch]) || [];
     const prevAll = Object.values(counts || {}).flat();
@@ -29,6 +79,9 @@
     const ownBy = new Map(prevOwn.map(r => [E.itemKey(r.matched || r.item), r]));
     const skuBy = new Map();
     prevAll.forEach(r => { if (r.sku) { skuBy.set(E.itemKey(r.matched || r.item), r.sku); skuBy.set(E.itemKey(r.item), r.sku); } });
+    // UOM, pack and unit cost the team typed on a dashboard sheet last time (own branch first).
+    const teamBy = new Map();
+    prevAll.concat(prevOwn).forEach(r => { if (r.basis === 'sheet' && r.price > 0 && (r.uom || r.pack)) teamBy.set(E.itemKey(r.matched || r.item), r); });
     const used = new Set();
     const rows = [];
     (items || []).forEach(it => {
@@ -36,17 +89,66 @@
       if (!hist.length || hist[0].date < since) return;             // not bought in the last 6 months
       const u = it.mainUnit;
       const last = hist.find(h => h.unit === u) || null;
-      const [unit, pack] = String(u || 'unit').split(' · ');
+      const [unit] = String(u || 'unit').split(' · ');
+      const up = uomPack(it, last, poIx, listIx);
+      const team = teamBy.get(it.key);
+      let teamCost = null;
+      if (team && team.uom && !GENERIC.test(team.uom) && (GENERIC.test(up.uom) || same(team.uom) === same(up.uom))) {
+        if (same(team.uom) !== same(up.uom)) { up.uom = String(team.uom).toLowerCase(); up.from.uom = 'count'; }
+        teamCost = team.price;
+      }
+      if (team && team.pack && (!up.pack || up.from.pack === 'list')) { up.pack = team.pack; up.from.pack = 'count'; }
+      // Inventory Valuation master: default SKU, category, count unit, pack and cost.
+      // Verified against the pack written in the item/bill names; container capacities
+      // are never adopted as pack totals. Team overrides (above) win where present.
+      const masterRow = masterIx ? E.inventoryMasterFor(it.name, masterIx) : null;
+      const packInfo = masterRow ? E.inventoryMasterPack(masterRow, packTextsOf(it)) : null;
+      let sku = skuBy.get(it.key) || '', remarks = '', msrc = '';
+      let cat = E.invCategory('', it.category, it.name);
+      let uom = up.uom, pack = up.pack, from = up.from;
       let p = ownBy.get(it.key);
-      if (p && !(p.priceUnit === u || (p.basis === 'sheet' && p.priceUnit === unit))) p = null;
-      if (p) used.add(E.itemKey(p.matched || p.item));
+      let cost = p && p.basis === 'sheet' ? p.price : teamCost != null ? teamCost : last ? last.price : null;
+      let conv = 1; // count units per purchase unit (mainUnit)
+      if (masterRow) {
+        msrc = `master ${masterRow.sku || ''}`.trim();
+        if (masterRow.sku) sku = masterRow.sku;
+        const mcat = masterRow.cat || masterRow.sub;
+        if (mcat) cat = E.invCategory(mcat, null, it.name);
+        const mu = packInfo ? packInfo.countUnit : (masterRow.countUnit || '');
+        const mpack = packInfo ? (packInfo.qtyPerPack != null ? String(packInfo.qtyPerPack) + ' ' + packInfo.countUnit : masterRow.purchasePack) : masterRow.purchasePack;
+        const mcost = packInfo ? packInfo.cost : (masterRow.pricePerCount > 0 ? masterRow.pricePerCount : null);
+        const teamOverrode = team && ((team.uom && !GENERIC.test(team.uom)) || team.pack);
+        if (!teamOverrode || GENERIC.test(up.uom)) {
+          if (mu) { uom = mu.toLowerCase(); from.uom = 'master'; }
+          if (mpack) { pack = mpack; from.pack = 'master'; }
+          if (mcost != null) cost = mcost;
+        }
+        if (packInfo && packInfo.note) remarks = (remarks ? remarks + '; ' : '') + packInfo.note;
+        // Convert qty from the purchase unit to the count unit when bought in the
+        // master's purchase pack unit and we know count units per pack.
+        if (masterRow.purchaseUom && String(unit || '').toLowerCase().replace(/[^a-z]/g, '') === String(masterRow.purchaseUom).toLowerCase().replace(/[^a-z]/g, '') && packInfo && packInfo.qtyPerPack > 0) conv = packInfo.qtyPerPack;
+      }
+      if (masterRow && msrc) remarks = (remarks ? remarks + '; ' : '') + `master ${masterRow.sku}${masterRow.skuStatus ? ' (' + masterRow.skuStatus + ')' : ''}`;
       const received = hist.filter(h => h.location === branch && h.date >= start && h.unit === u).reduce((a, h) => a + h.qty, 0);
+      p = ownBy.get(it.key);
+      if (p && !(p.priceUnit === u || (p.basis === 'sheet' && (same(p.priceUnit) === same(unit) || same(p.priceUnit) === same(uom))))) p = null;
+      if (p) {
+        used.add(E.itemKey(p.matched || p.item));
+        const openingQty = p.basis === 'sheet' ? p.qty : (p.qtyInUnit != null ? p.qtyInUnit : p.qty);
+        cost = p.basis === 'sheet' ? p.price : cost;
+        rows.push({
+          sku: p.sku || sku, item: it.name, category: p.stockCategory || cat, uom: p.uom || uom, pack: p.pack || pack, from: p.basis === 'sheet' ? { uom: 'count', pack: 'count' } : from,
+          cost: p.basis === 'sheet' ? p.price : cost,
+          opening: r3(openingQty * conv), received: received ? r3(received * conv) : null, lastBought: p.lastBought || '', supplier: p.supplier || '',
+          remarks: p.remarks ? p.remarks + (remarks ? '; ' + remarks : '') : remarks,
+          master: msrc, packNote: packInfo ? packInfo.note : ''
+        });
+        return;
+      }
       rows.push({
-        sku: skuBy.get(it.key) || '', item: it.name, category: E.invCategory('', it.category, it.name), uom: unit, pack: pack || E.packOf(it.name) || '',
-        cost: p && p.basis === 'sheet' ? p.price : last ? last.price : null,
-        opening: p ? r3(p.basis === 'sheet' || p.qtyInUnit == null ? p.qty : p.qtyInUnit) : null,
-        received: received ? r3(received) : null,
-        lastBought: last ? last.date : '', supplier: last ? last.supplier : ''
+        sku, item: it.name, category: cat, uom, pack, from,
+        cost,
+        opening: null, received: received ? r3(received * conv) : null, lastBought: last ? last.date : '', supplier: last ? last.supplier : '', remarks, master: msrc, packNote: packInfo ? packInfo.note : ''
       });
     });
     // Counted before but never bought on the dashboard (either branch): kept with their own unit and cost.
@@ -66,6 +168,7 @@
       branch, month, label: monthLabel(month), countDate: end, today: today || new Date().toISOString().slice(0, 10), daysInMonth: +end.slice(8, 10),
       title: `FoodHive · ${branch} · ${monthLabel(month)} Inventory Count`,
       sections, items: rows.length, priced: rows.filter(r => r.cost > 0).length,
+      withUom: rows.filter(r => r.uom && !GENERIC.test(r.uom)).length, withPack: rows.filter(r => r.pack).length,
       fileName: `FoodHive-Inventory-${branch.replace(/\s+/g, '')}-${month}.xlsx`
     };
   }
@@ -117,7 +220,7 @@
     field(6, 5, 'Signature', null, true, 3);
     [4, 5, 6].forEach(r => { ws.getRow(r).height = 20; });
     ws.mergeCells(7, 1, 7, last);
-    ws.getCell(7, 1).value = `Prepared ${m.today} from the FoodHive dashboard: ${m.items} items (${m.priced} with a last price paid up to ${m.countDate}). Opening = last saved count; Received = bought for ${m.branch} in ${m.label}.`;
+    ws.getCell(7, 1).value = `Prepared ${m.today} from the FoodHive dashboard: ${m.items} items (${m.priced} with a last price paid up to ${m.countDate}). Opening = last saved count; Received = bought for ${m.branch} in ${m.label}. UOM and pack: Zoho bills, then purchase orders, then the approved price list (grey italic; hover a cell for its source); ${m.withUom} rows have a UOM beyond "unit", ${m.withPack} a pack size.`;
     ws.getCell(7, 1).font = { size: 8, color: { argb: 'FF6B7280' } };
     // Column header.
     const hr = ws.getRow(HEAD);
@@ -155,7 +258,15 @@
         row.getCell('G').protection = { locked: false };
         row.getCell('G').dataValidation = { type: 'decimal', operator: 'greaterThanOrEqual', formulae: [0], allowBlank: true, showErrorMessage: true, errorTitle: 'Unit cost', error: 'Unit cost must be 0 or more (AED per UOM, ex-VAT).' };
         row.getCell('N').protection = { locked: false };
+        ['E', 'F'].forEach(k => { const c = row.getCell(k); c.protection = { locked: false }; if (!c.value) c.fill = fill('FFFFFBEA'); });
         row.getCell('A').alignment = { horizontal: 'center' };
+        const fr = it.from || {};
+        if (fr.uom === 'po') row.getCell('E').note = `UOM from purchase order line "${fr.poItem}" (the Zoho bill had no unit)`;
+        if (fr.pack === 'po') row.getCell('F').note = `Pack size from purchase order line "${fr.poItem}"`;
+        if (fr.pack === 'list') { row.getCell('F').note = `Pack size from the approved price list: ${fr.listItem}${fr.listCode ? ' (' + fr.listCode + ')' : ''}. Check it on the shelf.`; row.getCell('F').font = { size: 9, italic: true, color: { argb: 'FF6B7280' } }; }
+        if (fr.pack === 'name') row.getCell('F').note = 'Pack size from the item name';
+        if (fr.uom === 'count') row.getCell('E').note = 'UOM typed by the team on an earlier count sheet';
+        if (fr.pack === 'count') row.getCell('F').note = 'Pack size typed by the team on an earlier count sheet';
         r++;
       });
       const to = r - 1;
@@ -284,6 +395,7 @@
       'Type only in the yellow Physical Count column. Leave it empty for items not in stock; type 0 only if you checked and there is none.',
       'Do not count expired, damaged or returned stock. Write it in Remarks (and the waste log); it is not part of closing stock.',
       'Unit cost is the last price paid (AED per UOM, ex-VAT). Change it only when you know it is wrong, for example a different pack size.',
+      'UOM and Pack size come from Zoho bills, purchase orders and the approved price list (grey italic = price list, hover a cell for its source). Where UOM says "unit" or is wrong, type the real one (kg, box, pcs, bottle…) and the pack (e.g. 6 x 1 kg), and set Unit cost per that UOM. The dashboard keeps them for next month\'s sheet.',
       'Stock that is not on the list goes on the New Items sheet with its unit, unit cost and count.',
       'A red Usage qty means more was counted than opening + received: recount the item and check for a delivery missing from Zoho.',
       'Fill Counted by, Verified by and the count time at the top, print the Summary and sign it.',
