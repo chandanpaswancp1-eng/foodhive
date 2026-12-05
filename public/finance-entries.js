@@ -34,6 +34,10 @@
   const CAT_ORDER = FOOD_CATS.concat([ESTIMATE_CAT, 'Packaging', 'Cleaning & Disposables']);
   const UNITS = ['kg', 'g', 'L', 'ml', 'pcs', 'box', 'carton', 'pack', 'tray', 'bag', 'bottle', 'can', 'dozen'];
   const PAYOUT_DUE_DAYS = 14;
+  // With contract payout dates (receivables' dueFor), a payout is overdue
+  // this many days after its contract due date.
+  const PAYOUT_GRACE_DAYS = 7;
+  const addDaysIso = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
   const PRICE_RISE = 0.05;
   const MAX_POST_ROWS = 500;
   const MAX_DOC_ROWS = 5000;
@@ -440,7 +444,13 @@
   // Received for the window = what payouts paid towards the window's sales.
   // Overdue = expected for sales older than PAYOUT_DUE_DAYS that no payout
   // has reached at all.
-  function receivables(orders, payoutRows, dayOf, commissionFor, from, to, today) {
+  // dueFor(channel, day) -> { periodFrom, periodEnd, dueOn } (FHCommission.payoutDue):
+  // when the contract says the day's sales are paid. With it, every sale in
+  // the window is placed as due now / not yet due, sales after the last
+  // recorded payout show as `dueUnrecorded` (due by contract, no payout
+  // recorded; not Overdue, since the payout may simply not be booked), and
+  // Overdue is judged from the contract due date + PAYOUT_GRACE_DAYS.
+  function receivables(orders, payoutRows, dayOf, commissionFor, from, to, today, dueFor) {
     const inWin = d => (!from || d >= from) && (!to || d <= to);
     const days = new Map(); // channel|location -> [{ d, e, paid }] by date
     for (const o of orders) {
@@ -473,8 +483,9 @@
     for (const p of pays) { const k = p.channel + '|' + p.location, d = String(p.receivedOn || p.periodTo || ''); if (d > (lastPay.get(k) || '')) lastPay.set(k, d); }
     const cutOf = d => (d ? new Date(Date.parse(d + 'T00:00:00Z') - PAYOUT_DUE_DAYS * DAY).toISOString().slice(0, 10) : '');
     const byChannel = new Map();
-    const row = ch => byChannel.get(ch) || byChannel.set(ch, { channel: ch, expected: 0, received: 0, unsettled: 0, overdue: 0, extra: 0, untracked: 0, trackedTo: null }).get(ch);
-    let expected = 0, overdue = 0, received = 0, untracked = 0;
+    const row = ch => byChannel.get(ch) || byChannel.set(ch, { channel: ch, expected: 0, received: 0, unsettled: 0, overdue: 0, extra: 0, untracked: 0, trackedTo: null, dueUnrecorded: 0, notYetDue: 0, next: new Map() }).get(ch);
+    let expected = 0, overdue = 0, received = 0, untracked = 0, dueUnrecorded = 0, notYetDue = 0;
+    const nextAll = new Map();
     for (const [k, list] of lists) {
       const ch = k.split('|')[0];
       const known = lastPay.get(k) || '';
@@ -484,18 +495,35 @@
         if (!inWin(x.d)) continue;
         const c = row(ch);
         if (known && (!c.trackedTo || known > c.trackedTo)) c.trackedTo = known;
-        if (!known || (x.d > known && x.paid <= 0.005)) { c.untracked += x.e; untracked += x.e; continue; }
+        const due = dueFor ? dueFor(ch, x.d) : null;
+        const tracked = !(!known || (x.d > known && x.paid <= 0.005));
+        if (due && today && due.dueOn > today && x.paid <= 0.005) {
+          // Not due yet under the contract, tracked or not.
+          c.notYetDue += x.e; notYetDue += x.e;
+          c.next.set(due.dueOn, (c.next.get(due.dueOn) || 0) + x.e);
+          nextAll.set(due.dueOn, (nextAll.get(due.dueOn) || 0) + x.e);
+        }
+        if (!tracked) {
+          c.untracked += x.e; untracked += x.e;
+          if (due && today && due.dueOn <= today) { c.dueUnrecorded += x.e; dueUnrecorded += x.e; }
+          continue;
+        }
         expected += x.e; c.expected += x.e;
         received += x.paid; c.received += x.paid;
-        if (x.paid <= 0.005) { c.unsettled += x.e; if (dueCut && x.d < dueCut) { c.overdue += x.e; overdue += x.e; } }
+        if (x.paid <= 0.005) {
+          c.unsettled += x.e;
+          const late = due ? (asOf && addDaysIso(due.dueOn, PAYOUT_GRACE_DAYS) < asOf) : (dueCut && x.d < dueCut);
+          if (late) { c.overdue += x.e; overdue += x.e; }
+        }
       }
     }
+    const firstOf = m => { const d = [...m.keys()].sort()[0]; return d ? { date: d, amount: round2(m.get(d)) } : null; };
     // Extra money shows with the channel when the window reaches its payouts.
     for (const p of pays) if (extraBy.has(p.channel) && inWin(p.periodTo)) { row(p.channel).extra = extraBy.get(p.channel); }
-    const channels = [...byChannel.values()].map(c => ({ channel: c.channel, expected: round2(c.expected), received: round2(c.received), outstanding: round2(Math.max(0, c.expected - c.received)), unsettled: round2(c.unsettled), overdue: round2(c.overdue), extra: round2(c.extra), untracked: round2(c.untracked), trackedTo: c.trackedTo }))
-      .sort((a, b) => b.expected + b.untracked - a.expected - a.untracked);
+    const channels = [...byChannel.values()].map(c => ({ channel: c.channel, expected: round2(c.expected), received: round2(c.received), outstanding: round2(Math.max(0, c.expected - c.received)), unsettled: round2(c.unsettled), overdue: round2(c.overdue), extra: round2(c.extra), untracked: round2(c.untracked), trackedTo: c.trackedTo, expectedAll: round2(c.expected + c.untracked), dueUnrecorded: round2(c.dueUnrecorded), notYetDue: round2(c.notYetDue), nextDue: firstOf(c.next) }))
+      .sort((a, b) => b.expectedAll - a.expectedAll);
     const tracked = [...lastPay.values()].sort();
-    return { expected: round2(expected), received: round2(received), outstanding: round2(Math.max(0, expected - received)), overdue: round2(overdue), collection: expected ? received / expected : null, untracked: round2(untracked), trackedTo: tracked.length ? tracked[tracked.length - 1] : null, channels };
+    return { expected: round2(expected), received: round2(received), outstanding: round2(Math.max(0, expected - received)), overdue: round2(overdue), collection: expected ? received / expected : null, untracked: round2(untracked), trackedTo: tracked.length ? tracked[tracked.length - 1] : null, expectedAll: round2(expected + untracked), dueUnrecorded: round2(dueUnrecorded), notYetDue: round2(notYetDue), nextDue: firstOf(nextAll), channels };
   }
 
   // Cost of goods for [from, to], per branch and category. For a calendar
@@ -1040,7 +1068,7 @@
     zohoLineCategory, zohoBillToPurchases, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows, zohoReconRows, zohoReconLastDay,
     SETTINGS_KEY, ESTIMATE_CAT, defaultSettings, validateSettings, cleanSettings, payrollFor, payrollCost,
     BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,
-    PAYOUT_DUE_DAYS, PRICE_RISE, MAX_POST_ROWS, INDEX_KEY,
+    PAYOUT_DUE_DAYS, PAYOUT_GRACE_DAYS, PRICE_RISE, MAX_POST_ROWS, INDEX_KEY,
     isMonth, isDate, docKey, monthOf, addMonths, monthsBetween, daysInMonth,
     emptyDoc, emptyIndex, cleanRow, validate, merge, touchIndex, rowCount, newId,
     parseTable, parseDate, parseNum, matchOption, mapHeaders, rowsFromTable, templateCsv, dupKey,

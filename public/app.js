@@ -1014,7 +1014,7 @@ const KPI_CLUSTERS = {
   targets: [['Target', ['Net Sales Target', 'Status']], ['Progress', ['Projected Net Sales', 'Achieved MTD', 'Projected % of Target', 'Achievement %', 'Gap to Target']], ['Pace', ['Target / Day vs Run-rate / Day', 'Need / Day vs Current / Day', 'Projected Month-End', 'Projected Orders', 'Orders vs Target']]],
   comparison: [['Sales', ['Net Sales Today', 'Net Sales Yesterday']], ['Change', ['Day-over-Day', 'Week-over-Week']], ['Brands', ['Top Gaining Brand', 'Top Declining Brand']]],
   accounting: ACCOUNTING_GROUPS,
-  acctsales: [['Reconciliation', ['Recon Variance', 'Cash Short/Excess', 'Days Reconciled']], ['Expenses', ['Expense % of Net Sales', 'Total Expenses', 'Payroll', 'Top Expense Category']], ['Receivables', ['Aggregator Outstanding', 'Collection %', 'Overdue Payouts']], ['Result', ['Operating Profit', 'Net Sales']]],
+  acctsales: [['Reconciliation', ['Recon Variance', 'Cash Short/Excess', 'Days Reconciled']], ['Expenses', ['Expense % of Net Sales', 'Total Expenses', 'Payroll', 'Top Expense Category']], ['Receivables', ['Aggregator Outstanding', 'Next Aggregator Payout', 'Collection %', 'Overdue Payouts']], ['Result', ['Operating Profit', 'Net Sales']]],
   procsales: [['Cost', ['Actual Food Cost %', 'Food Cost vs Target', 'COGS', 'Packaging %']], ['Purchases', ['Purchases % of Sales', 'Total Purchases', 'Purchases / Order']], ['Stock', ['Closing Stock', 'Stock Days on Hand']], ['Suppliers', ['Top Supplier', 'Price Increases']]]
 };
 Object.entries(KPI_CLUSTERS).forEach(([pg, groups]) => { KPI_ORDER[pg] = groups.flatMap(([, t]) => t); });
@@ -6649,7 +6649,7 @@ function acctFigures(loc, opts) {
   const pays = feRows('acct', 'payouts', { loc: kitchen }).filter(p => p.location !== 'Group' && (!sel.tender || p.channel === sel.tender));
   // Whole history for the kitchen: a payout crossing the range edge is split
   // by its sales on each side (FHEntries.receivables).
-  const recv = FHEntries.receivables(S.orders.filter(o => eq(o.location, kitchen) && (!sel.tender || o.channel === sel.tender)), pays, dkey, FHCommission.platformCostForOrder, from, to, feToday());
+  const recv = FHEntries.receivables(S.orders.filter(o => eq(o.location, kitchen) && (!sel.tender || o.channel === sel.tender)), pays, dkey, FHCommission.platformCostForOrder, from, to, feToday(), FHCommission.payoutDue);
   const cg = feCogs(from, to, kitchen);
   const traded = new Set(live.map(o => dkey(o.receivedAt) + '|' + o.location));
   const branchDays = traded.size;
@@ -6716,6 +6716,7 @@ KITCHEN_CALC.acctsales = loc => {
     'Total Expenses': { v: f.byTender ? null : f.expTotal, f: money, add: true },
     'Payroll': { v: f.byTender ? null : f.payrollTotal || null, f: money, add: true },
     'Aggregator Outstanding': { v: f.recv.expected ? f.recv.outstanding : null, f: money, add: true },
+    'Next Aggregator Payout': { v: f.recv.nextDue ? f.recv.nextDue.amount : null, f: money },
     'Collection %': { v: f.recv.collection, f: x => pc(x, 1) },
     'Operating Profit': { v: f.opProfit, f: money, add: true },
     'Net Sales': { v: f.net, f: money, add: true }
@@ -6855,30 +6856,42 @@ function feDrillUnreconciled(f) {
     { label: 'Date', val: r => r.date }, { label: 'Branch', val: r => r.location }, { label: 'Orders', num: true, val: r => r.orders }, { label: 'Customer-paid', num: true, val: r => feAmt(r.paid) }
   ], rows), r => feOpenForm('acct', 'recon', null, { date: r.date, location: r.location }), rows);
 }
+// One row per aggregator, branch and contract payout period
+// (FHCommission.payoutDue), with its status. onlyOverdue: recorded periods
+// more than PAYOUT_GRACE_DAYS past their due date that no payout covers.
 function feDrillReceivables(f, onlyOverdue) {
   const covered = (o, d) => f.pays.some(p => p.channel === o.channel && p.location === o.location && d >= p.periodFrom && d <= p.periodTo);
-  // Only sales up to the channel's last recorded payout are tracked; overdue
-  // is judged as of that day (FHEntries.receivables).
   const known = new Map();
   f.pays.forEach(p => { const k = p.channel + '|' + p.location, d = String(p.receivedOn || p.periodTo || ''); if (d > (known.get(k) || '')) known.set(k, d); });
   const today = feToday();
   const by = new Map();
   f.orders.filter(o => !o.cancelled && FHEntries.AGGREGATORS.includes(o.channel)).forEach(o => {
-    const d = dkey(o.receivedAt), kn = known.get(o.channel + '|' + o.location);
-    if (!kn || d > kn) return;
-    const cut = addDays(kn < today ? kn : today, -FHEntries.PAYOUT_DUE_DAYS);
-    if (covered(o, d) || (onlyOverdue && d >= cut)) return;
-    const k = o.channel + '|' + o.location;
-    const g = by.get(k) || { channel: o.channel, location: o.location, from: d, to: d, orders: 0, expected: 0 };
-    g.orders++; g.expected += FHEntries.expectedPayout(o, FHCommission.platformCostForOrder);
-    if (d < g.from) g.from = d; if (d > g.to) g.to = d;
+    const d = dkey(o.receivedAt);
+    if ((f.from && d < f.from) || (f.to && d > f.to)) return;
+    const due = FHCommission.payoutDue(o.channel, d);
+    if (!due) return;
+    const kn = known.get(o.channel + '|' + o.location) || '';
+    const paid = covered(o, d) || (kn && d <= kn && f.pays.some(p => p.fifo && p.channel === o.channel && p.location === o.location && String(p.periodTo) >= d));
+    let status;
+    if (paid) status = 'Payout recorded';
+    else if (due.dueOn > today) status = 'Not yet due';
+    else if (!kn || d > kn) status = 'Due, not recorded';
+    else status = addDays(due.dueOn, FHEntries.PAYOUT_GRACE_DAYS) < (kn < today ? kn : today) ? 'Overdue' : 'Due';
+    if (onlyOverdue && status !== 'Overdue') return;
+    const k = [o.channel, o.location, due.periodFrom].join('|');
+    const g = by.get(k) || { channel: o.channel, location: o.location, from: due.periodFrom, to: due.periodEnd, dueOn: due.dueOn, orders: 0, expected: 0, statuses: new Map() };
+    const e = FHEntries.expectedPayout(o, FHCommission.platformCostForOrder);
+    g.orders++; g.expected += e; g.statuses.set(status, (g.statuses.get(status) || 0) + e);
     by.set(k, g);
   });
-  const rows = [...by.values()].sort((a, b) => b.expected - a.expected);
-  feModal(onlyOverdue ? 'Overdue payouts' : 'Sales no payout covers yet', `Aggregator sales${onlyOverdue ? ` older than ${FHEntries.PAYOUT_DUE_DAYS} days` : ''} with no payout entered for their period. Click a row to record the payout.`, feTable([
-    { label: 'Aggregator', val: r => r.channel }, { label: 'Branch', val: r => r.location }, { label: 'Sales from', val: r => r.from }, { label: 'Sales to', val: r => r.to },
-    { label: 'Orders', num: true, val: r => r.orders }, { label: 'Expected payout', num: true, val: r => feAmt(r.expected) }
-  ], rows, { total: { channel: 'Total', location: '', from: '', to: '', orders: sum(rows, r => r.orders), expected: sum(rows, r => r.expected) } }),
+  const rows = [...by.values()].map(g => Object.assign(g, { status: [...g.statuses.entries()].sort((a, b) => b[1] - a[1])[0][0] }))
+    .sort((a, b) => b.dueOn.localeCompare(a.dueOn) || a.channel.localeCompare(b.channel));
+  const T = FHCommission.PAYOUT_TERMS;
+  feModal(onlyOverdue ? 'Overdue payouts' : 'Aggregator payouts by contract period', (onlyOverdue ? `Recorded sales more than ${FHEntries.PAYOUT_GRACE_DAYS} days past their contract payout date with no payout entered. ` : 'Each aggregator\'s payout periods for the range, with the date the contract says they are paid. ') + 'Talabat and Keeta are weekly, assumed (their agreements do not state it). Click a row to record its payout.', feTable([
+    { label: 'Aggregator', val: r => r.channel }, { label: 'Branch', val: r => r.location }, { label: 'Period', val: r => (r.from ? `${shortDay(r.from)} – ${shortDay(r.to)}` : '') },
+    { label: 'Due on', val: r => (r.dueOn ? shortDay(r.dueOn) + (T[r.channel] && T[r.channel].assumed ? ' (assumed)' : '') : '') }, { label: 'Orders', num: true, val: r => r.orders },
+    { label: 'Expected payout', num: true, val: r => feAmt(r.expected) }, { label: 'Status', val: r => r.status }
+  ], rows, { total: { channel: 'Total', location: '', from: '', to: '', dueOn: '', orders: sum(rows, r => r.orders), expected: sum(rows, r => r.expected), status: '' } }),
   r => feOpenForm('acct', 'payouts', null, { channel: r.channel, location: r.location, periodFrom: r.from, periodTo: r.to, receivedOn: feToday() }), rows);
 }
 function feDrillProfit(f) {
@@ -6979,9 +6992,10 @@ function renderAcctSales() {
     ['Total Expenses', f.byTender ? '–' : money(f.expTotal), false, () => feTab('acct', 'expenses', true), false, f.byTender ? noTender : `Expenses for the range, ex-VAT: ${money(f.enteredExp)} entered${S.f.location === 'All' ? ' (including Group / head-office rows)' : ''} + ${money(f.payrollTotal)} monthly payroll.`, 'nav'],
     ['Payroll', !f.byTender && f.payrollTotal ? money(f.payrollTotal) : '–', false, () => feDrillPayroll(f), false, f.payrollTotal ? `Monthly payroll: actual pay from the HR salary sheet for the months it covers${FE.settings.payrollActual ? ' (' + Object.keys(FE.settings.payrollActual).sort().map(FHHR.monthLabel).join(', ') + ')' : ''}, otherwise from Targets & payroll; AED ${feAmt(FHEntries.payrollFor(FE.settings, f.to.slice(0, 7)))} for ${FHHR.monthLabel(f.to.slice(0, 7))}. Counted for the days of the range up to today, split by each kitchen's share of that month's Net Sales. A month with Salaries & Staff entries uses those instead. Click for each month.` : 'No payroll for this range: none set for these months, or Salaries & Staff entries are used instead.', 'drill'],
     ['Top Expense Category', !f.byTender && topCat ? `${esc(topCat[0])} · ${money(topCat[1])}` : '–', true, topCat ? () => feSelect('acctsales', 'category', topCat[0]) : null, !!(topCat && sel.category === topCat[0]), topCat ? `Click to show only ${topCat[0]} in the expense table (click again to clear).` : ''],
-    ['Aggregator Outstanding', f.recv.expected ? money(f.recv.outstanding) : f.recv.untracked ? 'Not tracked' : '–', false, () => feDrillReceivables(f, false), false, `Expected aggregator payouts for sales in the range (customer-paid − commission − 5% VAT on commission) minus payouts received. An estimate: statements also carry refunds and adjustments.${f.recv.untracked ? ` ${money(f.recv.untracked)} of expected payouts are for sales after the last payout recorded for that channel${f.recv.trackedTo ? ` (latest ${shortDay(f.recv.trackedTo)})` : ''}, so whether they were paid is not known: they are left out (not tracked) until payouts are typed or booked in Zoho.` : ''} Click for the sales no payout covers.`, 'drill'],
-    ['Collection %', f.recv.collection == null ? (f.recv.untracked ? 'Not tracked' : '–') : pc(f.recv.collection, 1), false, feScroll('fe-recv'), false, 'Payouts received ÷ expected payouts for the range, for sales up to each channel\'s last recorded payout.', 'nav'],
-    ['Overdue Payouts', f.recv.expected ? money(f.recv.overdue) : f.recv.untracked ? 'Not tracked' : '–', false, () => feDrillReceivables(f, true), false, `Expected payouts for sales more than ${FHEntries.PAYOUT_DUE_DAYS} days older than the channel's last recorded payout that no payout has reached. Sales after the last recorded payout are not tracked, never overdue. Click for each aggregator.`, 'drill'],
+    ['Aggregator Outstanding', f.recv.expected ? money(f.recv.outstanding) : f.recv.dueUnrecorded ? `${money(f.recv.dueUnrecorded)} <small class="kv-note">due, not recorded</small>` : '–', false, () => feDrillReceivables(f, false), false, `Expected aggregator payouts for sales in the range (customer-paid − commission − 5% VAT on commission) minus payouts received. An estimate: statements also carry refunds and adjustments.${f.recv.untracked ? ` ${money(f.recv.untracked)} of expected payouts are for sales after the last payout recorded for that channel${f.recv.trackedTo ? ` (latest ${shortDay(f.recv.trackedTo)})` : ''}, so whether they were paid is not known; ${money(f.recv.dueUnrecorded)} of them are past their contract payout date ("due, not recorded").` : ''} Click for each payout period.`, 'drill'],
+    ['Next Aggregator Payout', f.recv.nextDue ? `${money(f.recv.nextDue.amount)} <small class="kv-note">${shortDay(f.recv.nextDue.date)}</small>` : '–', false, () => feDrillReceivables(f, false), false, 'The next payout date under the contracts (Deliveroo weekly, paid within 2 business days of each Sunday; Careem weekly; Noon fortnightly; Talabat and Keeta weekly, assumed) and the expected amount for the range\'s sales it covers. Click for each payout period.', 'drill'],
+    ['Collection %', f.recv.collection == null ? '–' : pc(f.recv.collection, 1), false, feScroll('fe-recv'), false, 'Payouts received ÷ expected payouts for the range, for sales up to each channel\'s last recorded payout. "–" when no payout is recorded for the range\'s sales.', 'nav'],
+    ['Overdue Payouts', f.recv.expected ? money(f.recv.overdue) : '–', false, () => feDrillReceivables(f, true), false, `Recorded sales more than ${FHEntries.PAYOUT_GRACE_DAYS} days past their contract payout date that no payout has reached. Sales after the last recorded payout are "due, not recorded", never overdue. Click for each payout period.`, 'drill'],
     ['Operating Profit', f.opProfit == null ? '–' : money(f.opProfit) + (f.cg.estimated || f.estExp ? ' <small class="kv-note">est.</small>' : ''), false, () => feDrillProfit(f.partial ? fAll : f), false, f.partial ? `Profit needs every cost, so it is not shown for one ${f.sel.tender ? 'tender' : 'expense category'}. Clear the selection to see it.` : `Net Sales ${money(f.net)} − aggregator costs ${money(f.commission)} (commission, Keeta subsidy, Careem marketing, fixed fees) − cost of goods ${money(f.goods)} (Procurement page, ${f.cg.basis} basis${f.cg.estimated ? `; ${money(f.cg.estimated)} estimated at ${pc(FE.settings.foodCostTarget, 0)} of sales where no purchases are entered` : ''}) − expenses ${money(f.expTotal)} (payroll included${f.estExp ? `; ${money(f.estExp)} of it estimated: regular monthly costs Zoho has not booked for the month, at the median of their last 3 bookings` : ''}).${(() => { const hq = sum(f.exp.filter(x => x.location === 'Group'), x => x.amount || 0); return hq && S.f.location === 'All' ? ` The MC | JD figures below leave out head-office (Group) costs of ${money(hq)}, which count only in the company total, so they do not add up to it.` : ''; })()} Click for the breakdown.`, 'drill'],
     ['Net Sales', money(f.net), false, null, false, f.sel.tender ? `Net Sales (ex-VAT) of ${f.sel.tender} orders.` : 'Net Sales (ex-VAT) from orders, whole kitchen, all brands and channels.']
   ]);
@@ -7016,12 +7030,14 @@ function renderAcctSales() {
   if (rt) {
     const ch = fAll.recv.channels;
     const ut = fAll.recv.untracked > 0;
-    rt.innerHTML = `<thead><tr><th>Aggregator</th><th class="num">Expected</th><th class="num">Received</th><th class="num">Outstanding</th><th class="num">Not yet settled</th><th class="num">Overdue</th>${ut ? '<th class="num" title="Sales after the last payout recorded for the channel: whether they were paid is not known">Not tracked</th><th>Payouts known to</th>' : ''}</tr></thead><tbody>${
-      ch.length ? ch.map(c => `<tr class="fe-click${sel.tender === c.channel ? ' fe-on' : ''}" data-k="${esc(c.channel)}" title="Show only ${esc(c.channel)} in the tables below"><td>${esc(c.channel)}</td><td class="num">${feAmt(c.expected)}</td><td class="num"${c.extra > 0.5 ? ` title="Payouts so far are ${feAmt(c.extra)} more than every expected payout up to them (the commission estimate is a little high, or a statement adjustment). Not set against these sales."` : ''}>${feAmt(c.received)}${c.extra > 0.5 ? ` <span class="muted small">+${feAmt(c.extra)} extra</span>` : ''}</td><td class="num${c.outstanding > 0.5 ? ' fe-warn' : ''}">${feAmt(c.outstanding)}</td><td class="num">${feAmt(c.unsettled)}</td><td class="num${c.overdue > 0.5 ? ' fe-bad' : ''}">${feAmt(c.overdue)}</td>${ut ? `<td class="num muted">${c.untracked ? feAmt(c.untracked) : ''}</td><td class="small">${c.trackedTo ? shortDay(c.trackedTo) : '<span class="muted">none recorded</span>'}</td>` : ''}</tr>`).join('')
-        + `<tr class="fe-total"><td>Total</td><td class="num">${feAmt(fAll.recv.expected)}</td><td class="num">${feAmt(fAll.recv.received)}</td><td class="num">${feAmt(fAll.recv.outstanding)}</td><td class="num">${feAmt(sum(ch, c => c.unsettled))}</td><td class="num">${feAmt(fAll.recv.overdue)}</td>${ut ? `<td class="num">${feAmt(fAll.recv.untracked)}</td><td></td>` : ''}</tr>`
-        : '<tr><td colspan="6" class="fe-empty">No aggregator sales in this range.</td></tr>'
-    }${ut ? `<tr><td colspan="8" class="small muted fe-recv-note">Payouts are recorded only up to the date in the last column (Zoho's bookkeeping of aggregator transfers stopped on 7 Oct; Jaddaf's payouts were never booked). Sales after it are not tracked: left out of Outstanding, Overdue and Collection %. Type payouts under Entries → Aggregator payouts to track them.</td></tr>` : ''
-    }</tbody>`;
+    const T = FHCommission.PAYOUT_TERMS;
+    const nd = n => (n ? `${shortDay(n.date)} · ${feAmt(n.amount)}` : '–');
+    const amt = (v, cls) => `<td class="num${v > 0.5 && cls ? ' ' + cls : ''}">${v > 0.005 ? feAmt(v) : '–'}</td>`;
+    rt.innerHTML = `<thead><tr><th>Aggregator</th><th>Payout cycle</th><th class="num" title="Customer-paid − commission (incl. 5% VAT) for every aggregator sale in the range">Expected payout</th><th class="num" title="Payouts recorded (Zoho transfers or typed) against these sales">Received</th><th class="num" title="Expected − received, for sales up to the last recorded payout">Outstanding</th><th class="num" title="Past the contract payout date, but no payout is recorded: the payout may simply not be booked yet">Due, not recorded</th><th class="num" title="The contract payout date has not come yet">Not yet due</th><th title="The next contract payout date and the expected amount">Next payout</th><th class="num" title="Recorded sales more than ${FHEntries.PAYOUT_GRACE_DAYS} days past their contract payout date that no payout reached">Overdue</th><th>Payouts recorded to</th></tr></thead><tbody>${
+      ch.length ? ch.map(c => { const t = T[c.channel]; return `<tr class="fe-click${sel.tender === c.channel ? ' fe-on' : ''}" data-k="${esc(c.channel)}" title="Show only ${esc(c.channel)} in the tables below"><td>${esc(c.channel)}</td><td class="small" title="${esc(t ? t.basis : '')}">${t ? esc(t.label) : '–'}</td><td class="num">${feAmt(c.expectedAll)}</td><td class="num"${c.extra > 0.5 ? ` title="Payouts so far are ${feAmt(c.extra)} more than every expected payout up to them (the commission estimate is a little high, or a statement adjustment). Not set against these sales."` : ''}>${c.received > 0.005 ? feAmt(c.received) : '–'}${c.extra > 0.5 ? ` <span class="muted small">+${feAmt(c.extra)} extra</span>` : ''}</td>${amt(c.outstanding, 'fe-warn')}${amt(c.dueUnrecorded, 'fe-warn')}${amt(c.notYetDue)}<td>${nd(c.nextDue)}</td>${amt(c.overdue, 'fe-bad')}<td class="small">${c.trackedTo ? shortDay(c.trackedTo) : '<span class="muted">none recorded</span>'}</td></tr>`; }).join('')
+        + `<tr class="fe-total"><td>Total</td><td></td><td class="num">${feAmt(fAll.recv.expectedAll)}</td><td class="num">${fAll.recv.received > 0.005 ? feAmt(fAll.recv.received) : '–'}</td>${amt(fAll.recv.outstanding)}${amt(fAll.recv.dueUnrecorded)}${amt(fAll.recv.notYetDue)}<td>${nd(fAll.recv.nextDue)}</td>${amt(fAll.recv.overdue)}<td></td></tr>`
+        : '<tr><td colspan="10" class="fe-empty">No aggregator sales in this range.</td></tr>'
+    }<tr><td colspan="10" class="small muted fe-recv-note">Payout dates follow the contracts: Deliveroo weekly (Mon–Sun), paid within 2 business days; Careem weekly; Noon fortnightly. Talabat and Keeta do not state it in their agreements: weekly is assumed. Received counts payouts recorded in Zoho or typed under Entries → Aggregator payouts${ut ? `; Zoho's bookkeeping of aggregator transfers stopped on 7 Oct and Jaddaf's payouts were never booked, so later sales past their payout date show as "Due, not recorded" (not Overdue) until the payouts are booked or typed` : ''}. Expected payouts are estimates: statements also carry refunds and adjustments.</td></tr></tbody>`;
     $$('tr.fe-click', rt).forEach(tr => { tr.onclick = () => feSelect('acctsales', 'tender', tr.dataset.k); });
   }
   kitchenCompareTable('kc-acctsales', 'acctsales');

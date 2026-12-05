@@ -2002,3 +2002,7 @@ select.hr-edited, td.hr-edited { box-shadow: inset 3px 0 0 #1b2a9b; }
 /* Full-width donut panel: keep donut, legend and total together instead of
    spread across the whole row. */
 @media (min-width: 901px) { .a-disc .pb { max-width: 860px; margin: 0 auto; } }
+/* Receivables table: one line per cell, scrolls sideways, aggregator column in view. */
+#fe-recv th, #fe-recv td { white-space: nowrap; }
+#fe-recv td.fe-recv-note { white-space: normal; }
+#fe-recv th:first-child, #fe-recv td:first-child { position: sticky; left: 0; background: #fff; z-index: 1; }

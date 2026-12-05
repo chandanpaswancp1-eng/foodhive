@@ -67,5 +67,17 @@ t('Careem marketing commitment starts in the second month (Sep 2026)', () => {
   close(C.careemMarketing(O('Careem', '2026-08-31', 100)), 0);
   close(C.careemMarketing(O('Careem', '2026-09-01', 100)), 4.2);
 });
+t('Payout dates follow the contracts', () => {
+  // Deliveroo: week Mon-Sun, paid within 2 business days of the Sunday (Tuesday).
+  assert.strictEqual(C.payoutDue('Deliveroo', '2026-12-02').dueOn, '2026-12-08');
+  assert.strictEqual(C.payoutDue('Deliveroo', '2026-12-06').dueOn, '2026-12-08');
+  assert.strictEqual(C.payoutDue('Deliveroo', '2026-12-07').dueOn, '2026-12-15');
+  // Noon fortnights line up with Zoho's transfers (7 Sep, 22 Sep, 7 Oct).
+  assert.strictEqual(C.payoutDue('Noon', '2026-09-01').periodEnd, '2026-09-13');
+  assert.strictEqual(C.payoutDue('Noon', '2026-09-20').periodEnd, '2026-09-27');
+  assert.ok(C.payoutDue('Noon', '2026-09-20').dueOn >= '2026-10-07');
+  assert.strictEqual(C.PAYOUT_TERMS.Talabat.assumed, true);
+  assert.strictEqual(C.payoutDue('Take Away', '2026-12-01'), null);
+});
 console.log(`\n${pass} passed${fail ? `, ${fail} FAILED` : ''}`);
 process.exit(fail ? 1 : 0);
