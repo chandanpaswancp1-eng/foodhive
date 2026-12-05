@@ -6592,9 +6592,13 @@ function procFigures(loc, opts) {
 }
 // Food cost against target: green at or under, amber up to 2 points over, red beyond.
 const feTargetKind = d => (d == null ? null : d <= 0 ? 'ok' : d <= 0.02 ? 'warn' : 'bad');
-// "1.4 pts over", "6.1 pts under", "on target" (words, not a minus sign:
-// under target is good, and a leading minus would colour it red).
-const fePts = d => { const r = Math.round(d * 1000) / 10; return r === 0 ? 'on target' : `${Math.abs(r).toFixed(1)} pts ${r > 0 ? 'over' : 'under'}`; };
+// Food cost against target in plain words (the user found "17.9 pts under"
+// unclear, 5 Dec 2026): "Below target" with "7.1% vs 25%" under it. No
+// "pts" and no minus sign (under target is good; a minus would show red).
+const feVsWord = d => { const r = Math.round(d * 1000) / 10; return r === 0 ? 'On target' : r > 0 ? 'Above target' : 'Below target'; };
+const feVsTarget = (actual, target) => `${feVsWord(actual - target)}<div class="kv-sub">${pc(actual, 1)} vs ${pc(target, 0)} target</div>`;
+// Kitchen split line: "1.0% vs 25%".
+const fePts = d => { const t = FE.settings.foodCostTarget; return `${pc(t + d, 1)} vs ${pc(t, 0)}`; };
 
 KITCHEN_CALC.acctsales = loc => {
   const f = acctFigures(loc);
@@ -6948,7 +6952,7 @@ function renderProcSales() {
   const top = f.suppliers[0];
   kpis('kpi-procsales', [
     ['Actual Food Cost %', f.foodPct != null ? pc(f.foodPct, 1) + est : '–', false, () => feDrillCogs(f), false, f.foodPct != null ? `Food & beverage cost of goods ÷ Net Sales. COGS = ${basisNote}.${estNote} Packaging and cleaning are not in it. Target ${pc(f.target, 1)}. Click for the build-up by branch.` : 'No sales in the range.', 'drill'],
-    ['Food Cost vs Target', f.vsTarget != null ? fePts(f.vsTarget) : '–', false, () => feDrillCogs(f), false, f.vsTarget != null ? `Food cost ${pc(f.foodPct, 1)} against the ${pc(f.target, 1)} target: ${f.gapAed > 0 ? money(f.gapAed) + ' over' : money(-f.gapAed) + ' under'} target at this Net Sales${cg.estimated ? ' (part of it estimated)' : ''}. Green at or under target, amber up to 2 points over, red beyond. Change the target under ⚙ Targets & payroll.` : cg.basis === 'estimate' ? `No food purchases entered for this range, so food cost is the ${pc(f.target, 0)} estimate and there is nothing to compare yet.` : 'No sales in the range.', feTargetKind(f.vsTarget)],
+    ['Food Cost vs Target', f.vsTarget != null ? feVsTarget(f.foodPct, f.target) : '–', false, () => feDrillCogs(f), false, f.vsTarget != null ? `Food cost is ${pc(f.foodPct, 1)} of Net Sales; the target is ${pc(f.target, 0)} (lower is better). That is ${Math.abs(Math.round(f.vsTarget * 1000) / 10).toFixed(1)} percentage points ${f.vsTarget > 0 ? 'above' : 'below'} target, ${f.gapAed > 0 ? money(f.gapAed) + ' more' : money(-f.gapAed) + ' less'} spent on food than the target allows at this Net Sales${cg.estimated ? ' (part of it estimated)' : ''}. Green at or below target, amber up to 2 points above, red beyond. Change the target under ⚙ Targets & payroll.` : cg.basis === 'estimate' ? `No food purchases entered for this range, so food cost is the ${pc(f.target, 0)} estimate and there is nothing to compare yet.` : 'No sales in the range.', feTargetKind(f.vsTarget)],
     ['COGS', has ? money(cg.foodCogs) + est : '–', false, () => feDrillCogs(f), false, `Food & beverage cost of goods, ${basisNote}.${estNote} Click for the build-up by branch.`, 'drill'],
     ['Packaging %', has && f.packPct != null ? pc(f.packPct, 1) : '–', false, () => feSelect('procsales', 'category', 'Packaging'), sel.category === 'Packaging', 'Packaging used ÷ Net Sales (opening + purchases − closing when packaging is counted at both month ends, otherwise purchases). Click to show only packaging purchases.'],
     ['Purchases % of Sales', has && f.purchPct != null ? pc(f.purchPct, 1) : '–', false, feScroll('c-fe-pvs'), false, 'All purchases (food, beverage, packaging, cleaning) ÷ Net Sales.', 'nav'],
