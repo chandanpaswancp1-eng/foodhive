@@ -317,6 +317,48 @@ const book = () => [
     g = await handle({ method: 'GET', headers: h, query: { absence: '1' }, ip: 'a' }, io, env);
     assert.deepStrictEqual([g.json.months['2026-10'].days, g.json.months['2026-11'].days['T-1']], [{}, { '2026-11-03': 'L' }], 'clearing October leaves November');
   });
+  await t('open attendance API: no PIN, names only, change log, undo, rate limit', async () => {
+    const A = require('../api/_lib/attendance');
+    const mem = {};
+    const io = { readDoc: async k => (mem[k] === undefined ? null : JSON.parse(JSON.stringify(mem[k]))), writeDoc: async (k, v) => { mem[k] = v; }, withLock: async (n, fn) => fn() };
+    const env = { HR_PIN: '482913' }, h = { 'x-hr-pin': '482913' };
+    await handle({ method: 'POST', headers: h, body: { roster: HR.cleanRoster(HR.parseWorkbook(book())) }, ip: 'a' }, io, env);
+    const ua = { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1' };
+    const post = (body, ip = 'o1') => A.handleAttendance({ method: 'POST', body, ip, headers: ua }, io);
+    // GET: only the whitelisted fields, whatever the roster holds
+    let g = await A.handleAttendance({ method: 'GET', headers: {} }, io);
+    assert.strictEqual(g.status, 200);
+    assert.ok(g.json.staff.length > 0, 'staff listed');
+    g.json.staff.forEach(p => assert.deepStrictEqual(Object.keys(p).sort(), HR.PUBLIC_STAFF.slice().sort(), 'only id, names, team, joining date'));
+    assert.ok(!/total|basic|role|nation|iban|passport|eid|mol|visa|salary|pay/i.test(JSON.stringify(g.json.staff).replace(/"(id|firstName|lastName|team|joiningDate)"/g, '')), 'no pay or identity words');
+    // POST without the PIN, logged with device and no address
+    let r = await post({ absence: { month: '2026-10', staffId: 'T-1', set: { '2026-10-05': 'A', '2026-10-06': 'A' } } });
+    assert.deepStrictEqual([r.status, Object.keys(r.json.days).length], [200, 2]);
+    const e1 = r.json.entry;
+    assert.deepStrictEqual(e1.changes, [{ date: '2026-10-05', from: null, to: 'A' }, { date: '2026-10-06', from: null, to: 'A' }]);
+    assert.ok(/^Safari on iPhone · [0-9a-f]{6}$/.test(e1.device), 'device label ' + e1.device);
+    assert.ok(!JSON.stringify(mem[A.LOG_KEY]).includes('o1') && !JSON.stringify(mem[A.LOG_KEY]).includes('Mozilla'), 'no address or user-agent stored');
+    assert.strictEqual((await post({ absence: { month: '2026-10', staffId: 'T-1', set: { '2026-10-05': 'Z' } } })).status, 400, 'same validation');
+    // undo puts the codes back; a second change blocks undo of the first
+    r = await post({ absence: { month: '2026-10', staffId: 'T-1', set: { '2026-10-05': 'S' } } });
+    const e2 = r.json.entry;
+    assert.deepStrictEqual(e2.changes, [{ date: '2026-10-05', from: 'A', to: 'S' }]);
+    assert.strictEqual((await post({ undo: e1.id })).status, 409, 'changed since');
+    r = await post({ undo: e2.id });
+    assert.deepStrictEqual([r.status, r.json.days['2026-10-05'], r.json.entry.undoOf], [200, 'A', e2.id]);
+    r = await post({ undo: e1.id });
+    assert.deepStrictEqual([r.status, r.json.days], [200, {}], 'both undone');
+    assert.strictEqual((await post({ undo: 'nope' })).status, 404);
+    g = await A.handleAttendance({ method: 'GET', headers: {} }, io);
+    assert.deepStrictEqual([g.json.log.length, g.json.log[0].undoOf], [4, e1.id], 'newest first');
+    // the PIN route uses the same code
+    assert.strictEqual((await handle({ method: 'POST', headers: h, body: { absence: { month: '2026-10', staffId: 'T-1', set: { '2026-10-07': 'L' } } }, ip: 'a' }, io, env)).json.entry.changes[0].to, 'L');
+    // rate limit per address
+    let last;
+    for (let i = 0; i < 125; i++) last = await post({ absence: { month: '2026-10', staffId: 'T-1', set: { '2026-10-08': i % 2 ? 'A' : null } } }, 'flood');
+    assert.strictEqual(last.status, 429);
+    assert.strictEqual((await post({ absence: { month: '2026-10', staffId: 'T-1', set: { '2026-10-09': 'A' } } }, 'other')).status, 200, 'other addresses unaffected');
+  });
   await t('auto-crop geometry: corners, outline checks, card/A4 sizes, face box', () => {
     const C = require('../public/hr-crop.js');
     const q = C.orderCorners([{ x: 90, y: 10 }, { x: 10, y: 80 }, { x: 5, y: 5 }, { x: 95, y: 85 }]);

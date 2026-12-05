@@ -1195,6 +1195,21 @@ http.createServer(async (req, res) => {
       return sendGzip(req, res, 200, { ok: true, doc: STORE.opsReview });
     }
 
+    // Attendance (open, no PIN): same handler as api/attendance.js, files in data/hr/.
+    if (u.pathname === '/api/attendance') {
+      let body = null;
+      if (req.method === 'POST') {
+        try { body = JSON.parse(await readRequestBody(req) || '{}'); } catch (_) { return sendGzip(req, res, 400, { ok: false, error: 'Body is not valid JSON' }); }
+      }
+      try {
+        const out = await require('./api/_lib/attendance').handleAttendance({ method: req.method, headers: req.headers, body, ip: req.socket.remoteAddress || '' }, hrFileIo);
+        res.setHeader('Cache-Control', 'no-store');
+        return sendGzip(req, res, out.status, out.json);
+      } catch (e) {
+        return sendGzip(req, res, 500, { ok: false, error: e.message });
+      }
+    }
+
     // HR page (PIN-protected): same handler as api/hr.js, files in data/hr/.
     if (u.pathname === '/api/hr') {
       let body = null;

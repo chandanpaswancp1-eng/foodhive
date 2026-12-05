@@ -463,6 +463,17 @@
     }
     return null;
   }
+  // What the open Attendance page may see of a person (no PIN): never pay,
+  // role, nationality, documents, scans or photos.
+  const PUBLIC_STAFF = ['id', 'firstName', 'lastName', 'team', 'joiningDate'];
+  const publicStaff = p => Object.fromEntries(PUBLIC_STAFF.map(k => [k, p[k] == null ? '' : p[k]]));
+  // "Chrome on iPhone": a short label for the change log (no version numbers).
+  function deviceLabel(ua) {
+    const u = String(ua || '');
+    const b = /Edg\//.test(u) ? 'Edge' : /OPR\//.test(u) ? 'Opera' : /SamsungBrowser/.test(u) ? 'Samsung Internet' : /CriOS|Chrome\//.test(u) ? 'Chrome' : /FxiOS|Firefox\//.test(u) ? 'Firefox' : /Safari\//.test(u) ? 'Safari' : u ? 'Browser' : 'Unknown';
+    const o = /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : /Mac OS X|Macintosh/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows' : /Linux/.test(u) ? 'Linux' : '';
+    return o ? `${b} on ${o}` : b;
+  }
   // A month's absence document with one update applied.
   function applyAbsence(doc, staffId, u) {
     const out = { month: u.month, days: Object.assign({}, doc && doc.days), notes: Object.assign({}, doc && doc.notes) };
@@ -658,7 +669,7 @@
     parseWorkbook, docFlag, toDate, payMonth, monthlyTotals, expectedPay, checks, summary,
     serviceDays, gratuity, leaveDays, leaveValue, probationEnd, fullName, activeIn, monthEnd, monthLabel,
     cleanRoster, validateRoster, leaks, isMonth,
-    ABSENCE_INDEX, absenceKey, mergeAbsence, ABSENCE, monthDays, sickBands, leaveEarned, monthSalary, validateAbsenceUpdate, applyAbsence, serviceYearStart,
+    ABSENCE_INDEX, absenceKey, mergeAbsence, ABSENCE, PUBLIC_STAFF, publicStaff, deviceLabel, monthDays, sickBands, leaveEarned, monthSalary, validateAbsenceUpdate, applyAbsence, serviceYearStart,
     SCAN_DOCS, cleanScans, validateScanUpdate, addScan, dropScan, applyScans,
     DOCS_KEY, DOC_TYPES, DOC_TYPE, DOC_STATUS, docStatus, docSummary, docNeeded, daysLeft, validateDocMeta
   };
