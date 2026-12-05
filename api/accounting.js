@@ -4,6 +4,8 @@ const { configured, syncOnce, readZoho } = require('./_lib/zoho');
 const SYNC_INTERVAL_MS = 10 * 60 * 1000;
 
 module.exports = async (req, res) => {
+  // Zoho Books figures: behind the dashboard PIN (api/_lib/pin.js).
+  if (!require('./_lib/pin').guard(req, res)) return;
   const zoho = await readZoho();
 
   if (configured() && Date.now() - ((zoho && zoho.lastSync) || 0) > SYNC_INTERVAL_MS) {

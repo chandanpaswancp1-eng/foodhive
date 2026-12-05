@@ -5863,7 +5863,7 @@ let wkLoading = null;
 function loadOpsReview(force) {
   if (S.opsReview && !force) return Promise.resolve(S.opsReview);
   if (wkLoading && !force) return wkLoading;
-  wkLoading = fetch('/api/ops-review', { cache: 'no-store' })
+  wkLoading = pinFetch('/api/ops-review', { cache: 'no-store' })
     .then(r => (r.ok ? r.json() : FHOpsReview.empty()))
     .catch(() => FHOpsReview.empty())
     .then(d => { S.opsReview = d; wkLoading = null; return d; });
@@ -6233,7 +6233,7 @@ async function saveWkEdit(c, savedCard) {
   $('#wkSave').disabled = true;
   try {
     for (const b of changes) {
-      const r = await fetch('/api/ops-review', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+      const r = await pinFetch('/api/ops-review', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) throw new Error(j.error || 'HTTP ' + r.status);
       S.opsReview = j.doc;
@@ -6291,7 +6291,7 @@ async function feFetch(book, months) {
       if (c && FHEntries.monthsBetween(c[0], m).length <= 13) c.push(m); else chunks.push([m]);
     });
     for (const c of chunks) {
-      const r = await fetch(`/api/entries?book=${book}&from=${c[0]}&to=${c[c.length - 1]}`, { cache: 'no-store' });
+      const r = await pinFetch(`/api/entries?book=${book}&from=${c[0]}&to=${c[c.length - 1]}`, { cache: 'no-store' });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
       Object.entries(j.months || {}).forEach(([m, d]) => { FE.docs[book][m] = d || FHEntries.emptyDoc(book, m); });
@@ -6332,7 +6332,7 @@ FE.auto = null; // { range: [from, to], prev: [from, to] }
 let feIndexReq = null;
 function feLoadIndex() {
   if (!feIndexReq) {
-    feIndexReq = fetch('/api/entries?index=1', { cache: 'no-store' }).then(r => r.json()).then(j => {
+    feIndexReq = pinFetch('/api/entries?index=1', { cache: 'no-store' }).then(r => r.json()).then(j => {
       FE.index = j;
       // The month may differ from the guess made before the index arrived.
       const a = FE.auto;
@@ -6386,7 +6386,7 @@ FE.zoho = { proc: {}, payouts: null, state: null, pos: null, pending: new Set() 
 function feLoadPos() {
   if (FE.zoho.pos || FE.zoho.pending.has('pos')) return;
   FE.zoho.pending.add('pos');
-  fetch('/api/entries?zoho=pos', { cache: 'no-store' }).then(r => r.json()).then(j => { FE.zoho.pos = j || { pos: [] }; })
+  pinFetch('/api/entries?zoho=pos', { cache: 'no-store' }).then(r => r.json()).then(j => { FE.zoho.pos = j || { pos: [] }; })
     .catch(() => { FE.zoho.pos = { pos: [], error: 'Could not load open POs' }; })
     .finally(() => { FE.zoho.pending.delete('pos'); FE.ver++; if (S.page === 'procsales') render(); });
 }
@@ -6398,15 +6398,15 @@ function feLoadZoho(months) {
     need.forEach(m => FE.zoho.pending.add(m));
     const chunks = [];
     need.forEach(m => { const c = chunks[chunks.length - 1]; if (c && FHEntries.monthsBetween(c[0], m).length <= 13) c.push(m); else chunks.push([m]); });
-    chunks.forEach(c => jobs.push(fetch(`/api/entries?zoho=proc&from=${c[0]}&to=${c[c.length - 1]}`, { cache: 'no-store' }).then(r => r.json()).then(j => {
+    chunks.forEach(c => jobs.push(pinFetch(`/api/entries?zoho=proc&from=${c[0]}&to=${c[c.length - 1]}`, { cache: 'no-store' }).then(r => r.json()).then(j => {
       Object.entries((j && j.months) || {}).forEach(([m, d]) => { FE.zoho.proc[m] = d; });
     }).catch(() => {}).finally(() => c.forEach(m => FE.zoho.pending.delete(m)))));
   }
   if (FE.zoho.payouts == null && !FE.zoho.pending.has('payouts')) {
     FE.zoho.pending.add('payouts');
     jobs.push(Promise.all([
-      fetch('/api/entries?zoho=payouts', { cache: 'no-store' }).then(r => r.json()),
-      fetch('/api/entries?zoho=state', { cache: 'no-store' }).then(r => r.json())
+      pinFetch('/api/entries?zoho=payouts', { cache: 'no-store' }).then(r => r.json()),
+      pinFetch('/api/entries?zoho=state', { cache: 'no-store' }).then(r => r.json())
     ]).then(([p, st]) => { FE.zoho.payouts = p || { transfers: [] }; FE.zoho.state = st; }).catch(() => { FE.zoho.payouts = { transfers: [] }; }).finally(() => FE.zoho.pending.delete('payouts')));
   }
   if (jobs.length) Promise.all(jobs).then(() => { FE.ver++; if (FE_PAGES.concat(['accounting', 'exec']).includes(S.page)) render(); });
@@ -6425,7 +6425,7 @@ async function feRefresh() {
   if (feRefreshing) return;
   feRefreshing = true;
   try {
-    const get = u => fetch(u, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const get = u => pinFetch(u, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
     const [ix, st, set] = await Promise.all([get('/api/entries?index=1'), get('/api/entries?zoho=state'), get('/api/entries?settings=1')]);
     if (!ix || !st) return;
     const now = { acct: (ix.acct && ix.acct.stamps) || {}, proc: (ix.proc && ix.proc.stamps) || {}, zoho: st.monthStamps || {}, payoutsAt: st.payoutsAt || 0, posAt: st.posAt || 0 };
@@ -6540,7 +6540,7 @@ FE.settings = FHEntries.defaultSettings();
 let feSettingsReq = null;
 function feLoadSettings() {
   if (!feSettingsReq) {
-    feSettingsReq = fetch('/api/entries?settings=1', { cache: 'no-store' }).then(r => r.json()).then(j => {
+    feSettingsReq = pinFetch('/api/entries?settings=1', { cache: 'no-store' }).then(r => r.json()).then(j => {
       if (j && Array.isArray(j.payroll)) {
         const changed = JSON.stringify(j) !== JSON.stringify(FE.settings);
         FE.settings = j;
@@ -7475,7 +7475,7 @@ function feSection(book, section, rows, extra = [], { onRow, rowTitle, cells = {
 }
 
 async function fePost(body) {
-  const r = await fetch('/api/entries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const r = await pinFetch('/api/entries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.ok) throw new Error(j.error || 'HTTP ' + r.status);
   FE.docs[body.book][body.month] = j.doc;
@@ -7617,7 +7617,7 @@ function feOpenSettings() {
       $('#feSetSave').disabled = true;
       msgEl.className = 'fe-msg'; msgEl.textContent = 'Saving…';
       try {
-        const r = await fetch('/api/entries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: st }) });
+        const r = await pinFetch('/api/entries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: st }) });
         const j = await r.json().catch(() => ({}));
         if (!r.ok || !j.ok) throw new Error(j.error || 'HTTP ' + r.status);
         FE.settings = Object.assign({}, j.settings, FE.settings.payrollActual ? { payrollActual: FE.settings.payrollActual, payrollActualAt: FE.settings.payrollActualAt } : {});
@@ -7792,6 +7792,71 @@ const hrPin = () => {
   return '';
 };
 const hrSetPin = p => { try { if (p) localStorage.setItem(HR_PIN_KEY, JSON.stringify({ pin: p, until: Date.now() + HR_PIN_DAYS * 86400000 })); else { localStorage.removeItem(HR_PIN_KEY); sessionStorage.removeItem('fh_hr_pin'); } } catch (_) {} };
+// ---------- Dashboard PIN lock ----------
+// Finance, HR (except Attendance & Salary), Reports and Data pages need the
+// PIN (the HR PIN, env HR_PIN). One unlock opens them all for this browser
+// for 30 days (hrPin). The APIs behind them (/api/entries, /api/accounting,
+// /api/ops-review, /api/hr) check it too (api/_lib/pin.js), so the lock is
+// not only on screen.
+const PIN_PAGES = new Set(['commission', 'ebitda', 'accounting', 'acctsales', 'procsales', 'hr', 'hrdocs', 'exec', 'weekly', 'hrdeck', 'sources', 'export']);
+const pinLocked = page => PIN_PAGES.has(page) && !hrPin();
+// fetch with the PIN header. No PIN: rejects without a request. A 401 means
+// the stored PIN is wrong (changed on the server): it is forgotten and the
+// page locks.
+function pinFetch(url, opts = {}) {
+  const pin = hrPin();
+  if (!pin) return Promise.reject(new Error('Locked: enter the PIN'));
+  return fetch(url, Object.assign({}, opts, { headers: Object.assign({}, opts.headers || {}, { 'X-HR-Pin': pin }) })).then(r => {
+    if (r.status === 401) { pinLock(); throw new Error('Wrong PIN'); }
+    return r;
+  });
+}
+function pinUi() {
+  const locked = !hrPin();
+  document.body.classList.toggle('pin-locked', locked);
+  const b = $('#navLock');
+  if (b) b.hidden = locked;
+}
+function pinLock() {
+  hrSetPin('');
+  HR.roster = null; HR.state = 'locked'; HR.error = '';
+  S.zoho = null;
+  pinUi();
+  if (PIN_PAGES.has(S.page) || S.page === 'hrattend') show(S.page);
+}
+// After an unlock: drop anything a locked request cached as empty and load
+// the Zoho figures the pages need.
+function pinUnlocked() {
+  feSettingsReq = null; feIndexReq = null; S.opsReview = null; wkLoading = null;
+  if (FE.zoho.pos && FE.zoho.pos.error) FE.zoho.pos = null;
+  pinFetch('/api/accounting').then(r => r.json()).then(z => { S.zoho = z; if (PIN_PAGES.has(S.page)) render(); }).catch(() => {});
+  pinUi();
+  show(S.page);
+}
+const PIN_TITLES = { commission: 'Commission', ebitda: 'EBITDA', accounting: 'Accounting', acctsales: 'Accounts & Sales', procsales: 'Procurement & Sales', hr: 'Staff & Payroll', hrdocs: 'Staff Documents', exec: 'Executive Summary', weekly: 'Weekly Ops Metrics', hrdeck: 'HR Review', sources: 'Data Sources', export: 'Data Export' };
+function renderPinGate() {
+  const g = $('#pin-gate');
+  if (!g) return;
+  g.innerHTML = `<div class="pin-card"><div class="pin-ico" aria-hidden="true">🔒</div><h3>${esc(PIN_TITLES[S.page] || 'This page')} is locked</h3>
+    <p class="muted small">Finance, HR, Reports and Data pages need the dashboard PIN. This browser remembers it for 30 days; use <b>Lock</b> in the menu on a shared computer. Attendance &amp; Salary stays open.</p>
+    <form class="hr-pin" id="pinForm"><input type="password" inputmode="numeric" autocomplete="off" placeholder="PIN" aria-label="PIN" required minlength="6"><button type="submit" class="btn-yellow">Unlock</button></form>
+    <p class="small" id="pinMsg"></p></div>`;
+  const f = $('#pinForm'), msg = $('#pinMsg');
+  f.querySelector('input').focus();
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const pin = f.querySelector('input').value.trim(), btn = f.querySelector('button');
+    btn.disabled = true; msg.textContent = 'Checking…'; msg.className = 'small muted';
+    try {
+      const r = await fetch('/api/hr?ping=1', { cache: 'no-store', headers: { 'X-HR-Pin': pin } });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) { hrSetPin(pin); pinUnlocked(); return; }
+      msg.textContent = r.status === 401 ? 'Wrong PIN' : (j.error || 'Could not check the PIN (HTTP ' + r.status + ')');
+    } catch (_) { msg.textContent = 'Could not reach the server'; }
+    msg.className = 'small fe-bad'; btn.disabled = false; f.querySelector('input').select();
+  };
+}
+
 async function hrFetch(method, body) {
   const r = await fetch('/api/hr', { method, cache: 'no-store', headers: Object.assign({ 'X-HR-Pin': hrPin() }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
@@ -8829,7 +8894,7 @@ function hrWireBar() {
   const lm = $('#hrLocMissing'); if (lm) lm.onclick = () => hrAssignLocations(true);
   const le = $('#hrLocEdit'); if (le) le.onclick = () => hrAssignLocations(false);
   const lockBtn = $('#hrLockBtn');
-  if (lockBtn) lockBtn.onclick = () => { hrSetPin(''); HR.roster = null; HR.state = 'locked'; HR.error = ''; HX.docs = null; [...HX.urls.keys()].forEach(hxForget); destroyAllCharts(); render(); };
+  if (lockBtn) lockBtn.onclick = () => { HX.docs = null; [...HX.urls.keys()].forEach(hxForget); destroyAllCharts(); pinLock(); };
   const f = $('#hrFile');
   if (f) f.onchange = async () => {
     const file = f.files && f.files[0];
@@ -9375,14 +9440,16 @@ function renderHrDeck() {
 }
 
 const RENDER = { hr: renderHr, hrdocs: renderHrDocs, hrattend: renderHrAttend, hrdeck: renderHrDeck, sources: renderSources, sales: renderSales, cancel: renderCancel, prep: renderPrep, ratings: renderRatings, items: renderItemsPage, delayed: renderDelayed, commission: renderCommission, ebitda: renderEbitda, targets: renderTargets, comparison: renderComparison, accounting: renderAccounting, acctsales: renderAcctSales, procsales: renderProcSales, export: renderExport, exec: renderExec, weekly: renderWeekly };
-function render() { ensureLineItems(); RENDER[S.page](); }
+function render() { if (pinLocked(S.page)) { renderPinGate(); return; } ensureLineItems(); RENDER[S.page](); }
 
 function show(page) {
   S.page = page;
   destroyAllCharts();
   try { if (location.hash.slice(1) !== page) location.hash = page; } catch (_) {}
-  $$('.page').forEach(p => p.classList.toggle('on', p.id === 'page-' + page));
+  const gate = pinLocked(page);
+  $$('.page').forEach(p => p.classList.toggle('on', p.id === (gate ? 'page-pinlock' : 'page-' + page)));
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.page === page));
+  pinUi();
   if (page === 'prep' && $('#rangeCol') && !$('#rangeCol').children.length) initRanges();
   buildFilters();
   // Finance pages open on their latest month; other pages get back the
@@ -9391,7 +9458,8 @@ function show(page) {
   buildToggles();
   requestAnimationFrame(render);
 }
-$$('#nav a').forEach(a => a.onclick = () => show(a.dataset.page));
+$$('#nav a[data-page]').forEach(a => { if (PIN_PAGES.has(a.dataset.page)) a.classList.add('pin-page'); a.onclick = () => show(a.dataset.page); });
+{ const nl = $('#navLock'); if (nl) nl.onclick = e => { e.preventDefault(); pinLock(); }; }
 window.addEventListener('hashchange', () => {
   const p = location.hash.slice(1);
   if (RENDER[p] && p !== S.page) show(p);
@@ -10028,13 +10096,13 @@ async function syncAccountingNow() {
   };
   try {
     const before = (S.zoho && S.zoho.lastSync) || 0;
-    const res = await fetch('/api/accounting/refresh', { method: 'POST' }).then(r => r.json());
+    const res = await pinFetch('/api/accounting/refresh', { method: 'POST' }).then(r => r.json());
     if (res.configured === false) { done(res.message || 'Zoho Books not configured on this server', 'err'); return; }
     acctSyncPolling = true;
     const deadline = Date.now() + 90000;
     (async function poll() {
       if (Date.now() > deadline) { done('Still syncing in the background — check back shortly'); return; }
-      const z = await fetch('/api/accounting').then(r => r.json()).catch(() => null);
+      const z = await pinFetch('/api/accounting').then(r => r.json()).catch(() => null);
       if (z && z.lastSync > before) {
         S.zoho = z;
         if (S.page === 'accounting') render();
@@ -10238,7 +10306,7 @@ async function waitForBackgroundSync(since, opts = {}) {
   show(initialPage);
 
   // 2. Accounting KPIs (Zoho Books) — independent of the orders fetch above, non-blocking
-  const refreshAccounting = () => fetch('/api/accounting').then(r => r.json()).then(z => {
+  const refreshAccounting = () => pinFetch('/api/accounting').then(r => r.json()).then(z => {
     S.zoho = z;
     if (S.page === 'accounting' || S.page === 'ebitda') render();
   }).catch(() => {});

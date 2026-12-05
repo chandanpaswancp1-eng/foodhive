@@ -17,6 +17,7 @@ const FHRatings = require('./public/ratings.js');
 const FHOpsReview = require('./public/ops-review.js');
 const FHEntries = require('./public/finance-entries.js');
 const { handle: handleEntries } = require('./api/entries.js');
+const { checkPin } = require('./api/_lib/pin.js');
 const { handle: handleHr } = require('./api/hr.js');
 const ZohoFinance = require('./api/_lib/zoho-finance.js');
 const { importCapture: importAtlasCapture } = require('./api/up-import.js');
@@ -1185,6 +1186,11 @@ http.createServer(async (req, res) => {
       return sendGzip(req, res, 200, { ok: true, doc: STORE.brandRatings });
     }
 
+    // Finance, report and data endpoints need the dashboard PIN (api/_lib/pin.js).
+    if (['/api/ops-review', '/api/entries', '/api/accounting', '/api/accounting/refresh'].includes(u.pathname)) {
+      const no = checkPin(req.headers, String(req.socket && req.socket.remoteAddress || ''));
+      if (no) return sendGzip(req, res, no.status, no.json);
+    }
     if (u.pathname === '/api/ops-review') {
       if (req.method === 'GET') return sendGzip(req, res, 200, STORE.opsReview || FHOpsReview.empty());
       if (req.method !== 'POST') return sendGzip(req, res, 405, { ok: false, error: 'Method not allowed' });

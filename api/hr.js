@@ -1,4 +1,3 @@
-const crypto = require('crypto');
 const FHHR = require('../public/hr.js');
 const HRDocs = require('./_lib/hr-docs');
 const Attendance = require('./_lib/attendance');
@@ -17,29 +16,13 @@ const Attendance = require('./_lib/attendance');
 // The browser parses the salary sheet and sends only the cleaned roster;
 // cleanRoster/validateRoster here drop or refuse anything else. Wrong PINs
 // are throttled per address. server.js reuses handle() with its data/ files.
-const MAX_FAILS = 5, LOCK_MS = 15 * 60 * 1000;
-const fails = new Map(); // ip -> { n, until }
-
-function pinOk(given, want) {
-  const a = crypto.createHash('sha256').update(String(given || '')).digest();
-  const b = crypto.createHash('sha256').update(String(want)).digest();
-  return crypto.timingSafeEqual(a, b);
-}
+const { checkPin } = require('./_lib/pin');
 
 async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, env = process.env) {
-  const want = env.HR_PIN;
-  if (!want || String(want).length < 6) return { status: 503, json: { ok: false, error: 'The HR PIN is not set on the server (env HR_PIN, at least 6 characters).' } };
-  const f = fails.get(ip);
-  if (f && f.until > Date.now()) return { status: 429, json: { ok: false, error: 'Too many wrong PINs. Try again in 15 minutes.' } };
-  if (!pinOk(headers['x-hr-pin'], want)) {
-    const now = Date.now();
-    const r = f && now - f.first < LOCK_MS ? f : { n: 0, first: now, until: 0 };
-    r.n++;
-    if (r.n >= MAX_FAILS) r.until = now + LOCK_MS;
-    fails.set(ip, r);
-    return { status: 401, json: { ok: false, error: 'Wrong HR PIN' } };
-  }
-  fails.delete(ip);
+  const no = checkPin(headers, ip, env);
+  if (no) return no;
+  // Checks the PIN only (the lock on the finance, report and data pages).
+  if (method === 'GET' && query.ping) return { status: 200, json: { ok: true } };
   if ((method === 'GET' && query.docs) || (method === 'POST' && body && body.docs)) return HRDocs.handleDocs({ method, query, body }, io);
   // Attendance: the same code as the open /api/attendance (api/_lib/attendance.js).
   if (method === 'GET' && query.absence) return { status: 200, json: { ok: true, months: await Attendance.readMonths(io) } };
