@@ -51,6 +51,70 @@
     const m = roster.locations || {};
     return Object.assign({}, roster, { staff: roster.staff.map(p => Object.assign({}, p, { location: m[p.id] || teamLocation(p.team), locationSet: !!m[p.id] })) });
   }
+  // Corrections typed on the dashboard (user, 5 Dec 2026): role, station and
+  // the amount paid in a month. Kept in the roster's `edits` (staff id ->
+  // { role, station, paid: { YYYY-MM: amount } }); a new salary sheet never
+  // overwrites them; "Reset to sheet" clears a person's. GET applies them on
+  // top of the sheet (applyEdits), and hr_payroll.json totals include them.
+  function cleanEdits(e, ids, months) {
+    const out = {};
+    Object.entries(e || {}).forEach(([id, x]) => {
+      if (!ids.has(id) || !x || typeof x !== 'object') return;
+      const o = {};
+      if (typeof x.role === 'string' && clean(x.role)) o.role = clean(x.role).slice(0, 60);
+      if (typeof x.station === 'string') o.station = clean(x.station).slice(0, 40);
+      const paid = {};
+      Object.entries(x.paid || {}).forEach(([m, v]) => { const n = num(v); if (months.includes(m) && n != null && n >= 0 && n < 1e6) paid[m] = round2(n); });
+      if (Object.keys(paid).length) o.paid = paid;
+      if (Object.keys(o).length) { o.at = +x.at || Date.now(); out[id] = o; }
+    });
+    return out;
+  }
+  // null when fine: { staffId, role?, station?, paid?: { month: amount | null }, reset? }.
+  function validateEdit(u, roster) {
+    if (!u || typeof u !== 'object') return 'Expected the change';
+    const p = ((roster && roster.staff) || []).find(x => x.id === String(u.staffId || ''));
+    if (!p) return 'Not on the roster';
+    if (u.reset) return null;
+    if (u.role != null && (typeof u.role !== 'string' || !clean(u.role) || clean(u.role).length > 60)) return 'Role must be 1–60 characters';
+    if (u.station != null && (typeof u.station !== 'string' || clean(u.station).length > 40)) return 'Station must be at most 40 characters';
+    if ((u.role && leaks(u.role)) || (u.station && leaks(u.station))) return 'That looks like an identity or account number';
+    const paid = u.paid || {};
+    for (const [m, v] of Object.entries(paid)) {
+      if (!(roster.months || []).includes(m)) return `${m} is not a month on the salary sheet`;
+      if (v != null && !(typeof v === 'number' && isFinite(v) && v >= 0 && v < 1e6)) return 'Paid must be a number from 0';
+    }
+    if (u.role == null && u.station == null && !Object.keys(paid).length) return 'Nothing to change';
+    return null;
+  }
+  // Applies one validated change; a value equal to the sheet's clears that edit.
+  function addEdit(edits, u, sheetPerson) {
+    const out = Object.assign({}, edits || {});
+    if (u.reset) { delete out[u.staffId]; return out; }
+    const o = Object.assign({}, out[u.staffId] || {}, { paid: Object.assign({}, (out[u.staffId] || {}).paid) });
+    if (u.role != null) { if (clean(u.role) === (sheetPerson.role || '')) delete o.role; else o.role = clean(u.role); }
+    if (u.station != null) { if (clean(u.station) === (sheetPerson.station || '')) delete o.station; else o.station = clean(u.station); }
+    Object.entries(u.paid || {}).forEach(([m, v]) => { const sv = sheetPerson.paid ? sheetPerson.paid[m] : null; if (v == null || (sv != null && Math.abs(sv - v) < 0.005)) delete o.paid[m]; else o.paid[m] = round2(v); });
+    if (!Object.keys(o.paid).length) delete o.paid;
+    o.at = Date.now();
+    if (Object.keys(o).length > 1) out[u.staffId] = o; else delete out[u.staffId];
+    return out;
+  }
+  // Sheet values with dashboard edits on top; `p.edited` lists them and
+  // `p.sheet` keeps what the sheet said.
+  function applyEdits(roster) {
+    if (!roster || !roster.staff || !roster.edits) return roster;
+    const staff = roster.staff.map(p => {
+      const e = roster.edits[p.id];
+      if (!e) return p;
+      const q = Object.assign({}, p, { paid: Object.assign({}, p.paid), edited: { at: e.at, paid: {} }, sheet: { paid: {} } });
+      if (e.role != null) { q.sheet.role = p.role; q.role = e.role; q.edited.role = true; }
+      if (e.station != null) { q.sheet.station = p.station; q.station = e.station; q.edited.station = true; }
+      Object.entries(e.paid || {}).forEach(([m, v]) => { q.sheet.paid[m] = p.paid[m]; q.paid[m] = v; q.edited.paid[m] = true; });
+      return q;
+    });
+    return Object.assign({}, roster, { staff });
+  }
   // null when fine: { staffIds: [...], location: 'Motor City' | 'Jaddaf' | '' ('' = back to the team sheet) }.
   function validateLocationUpdate(u, roster) {
     if (!u || !Array.isArray(u.staffIds) || !u.staffIds.length) return 'Pick at least one person';
@@ -345,7 +409,8 @@
     const ids = new Set(staff.map(p => p.id));
     const fromScans = cleanScans(doc && doc.fromScans, ids);
     const locations = cleanLocations(doc && doc.locations, ids);
-    return { version: 1, fileName: str(doc && doc.fileName, 120), months, staff, unmatched, removedUnmatched, sheetTotals, fromScans, locations };
+    const edits = cleanEdits(doc && doc.edits, ids, months);
+    return { version: 1, fileName: str(doc && doc.fileName, 120), months, staff, unmatched, removedUnmatched, sheetTotals, fromScans, locations, edits };
   }
   // null when fine, else the reason it is refused.
   function validateRoster(doc) {
@@ -706,6 +771,7 @@
     ABSENCE_INDEX, absenceKey, mergeAbsence, ABSENCE, PUBLIC_STAFF, publicStaff, deviceLabel, monthDays, sickBands, leaveEarned, monthSalary, validateAbsenceUpdate, applyAbsence, serviceYearStart,
     SCAN_DOCS, cleanScans, validateScanUpdate, addScan, dropScan, applyScans,
     LOCATIONS, teamLocation, applyLocations, validateLocationUpdate, setLocations,
+    validateEdit, addEdit, applyEdits,
     DOCS_KEY, DOC_TYPES, DOC_TYPE, DOC_STATUS, docStatus, docSummary, docNeeded, daysLeft, validateDocMeta
   };
 });

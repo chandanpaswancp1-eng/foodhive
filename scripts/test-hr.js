@@ -162,6 +162,35 @@ const book = () => [
     const c = Deck.context(roster, { month: '2026-09', team: ['Jaddaf'] });
     assert.deepStrictEqual(c.r.staff.map(p => p.id).sort(), roster.staff.filter(p => p.location === 'Jaddaf').map(p => p.id).sort());
   });
+  await t('edits: role, station and paid typed on the dashboard; kept on upload; payroll totals follow', async () => {
+    const mem = {};
+    const io = { readDoc: async k => mem[k] || null, writeDoc: async (k, d) => { mem[k] = d; }, withLock: async (n, fn) => fn() };
+    const env = { HR_PIN: '482913' }, h = { 'x-hr-pin': '482913' };
+    const doc = HR.cleanRoster(HR.parseWorkbook(book()));
+    await handle({ method: 'POST', headers: h, body: { roster: doc }, ip: 'e' }, io, env);
+    const id = doc.staff[0].id, m = doc.months[doc.months.length - 1], sheetPaid = doc.staff[0].paid[m];
+    const post = edit => handle({ method: 'POST', headers: h, body: { edit }, ip: 'e' }, io, env);
+    for (const bad of [{ staffId: 'nope', role: 'Baker' }, { staffId: id, paid: { '2020-01': 5 } }, { staffId: id, paid: { [m]: -1 } }, { staffId: id, role: '' }, { staffId: id, station: '784-1990-1234567-1' }, { staffId: id }]) {
+      assert.strictEqual((await post(bad)).status, 400, JSON.stringify(bad));
+    }
+    let r = await post({ staffId: id, role: 'Head Chef', station: 'Oven Base', paid: { [m]: 1234.5 } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    assert.deepStrictEqual([r.json.person.role, r.json.person.station, r.json.person.paid[m], r.json.person.sheet.paid[m]], ['Head Chef', 'Oven Base', 1234.5, sheetPaid]);
+    close(mem[HR.PAYROLL_KEY].months[m], HR.monthlyTotals(doc)[m] - (sheetPaid || 0) + 1234.5);
+    await handle({ method: 'POST', headers: h, body: { roster: doc }, ip: 'e' }, io, env); // new sheet keeps edits
+    r = await handle({ method: 'GET', headers: h, ip: 'e' }, io, env);
+    const p = r.json.roster.staff.find(x => x.id === id);
+    assert.deepStrictEqual([p.role, p.paid[m], !!p.edited.paid[m]], ['Head Chef', 1234.5, true]);
+    close(mem[HR.PAYROLL_KEY].months[m], HR.monthlyTotals(doc)[m] - (sheetPaid || 0) + 1234.5);
+    // An upload cannot carry edits; setting back the sheet's value clears it; reset clears all.
+    await handle({ method: 'POST', headers: h, body: { roster: Object.assign({}, doc, { edits: { [doc.staff[1].id]: { role: 'X' } } }) }, ip: 'e' }, io, env);
+    assert.strictEqual(mem[HR.DOC_KEY].edits[doc.staff[1].id], undefined);
+    await post({ staffId: id, paid: { [m]: null } });
+    assert.strictEqual(mem[HR.DOC_KEY].edits[id].paid, undefined);
+    await post({ staffId: id, reset: true });
+    assert.strictEqual(mem[HR.DOC_KEY].edits[id], undefined);
+    assert.deepStrictEqual(mem[HR.PAYROLL_KEY].months, HR.monthlyTotals(doc));
+  });
   await t('API: removed team-sheet names stay removed after a new upload; restore brings them back', async () => {
     const mem = {};
     const io = { readDoc: async k => mem[k] || null, writeDoc: async (k, d) => { mem[k] = d; } };
