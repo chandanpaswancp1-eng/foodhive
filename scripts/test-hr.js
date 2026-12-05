@@ -371,11 +371,13 @@ const book = () => [
     assert.ok(!C.isPlausibleQuad(rect(0, 0, 1000, 800), W, H), 'the picture border itself');
     assert.ok(!C.isPlausibleQuad([{ x: 100, y: 100 }, { x: 700, y: 100 }, { x: 150, y: 150 }, { x: 100, y: 600 }], W, H), 'not convex');
     let sz = C.targetSize(rect(0, 0, 856, 560));
-    assert.ok(sz.snap === 'card' && sz.w === 900 && Math.abs(sz.w / sz.h - 85.6 / 54) < 0.01, 'ID card snapped to 85.6 × 54');
+    assert.ok(sz.snap === 'card' && sz.w === 856 && Math.abs(sz.w / sz.h - 85.6 / 54) < 0.01, 'ID card snapped to 85.6 × 54, at its own size');
+    sz = C.targetSize(rect(0, 0, 300, 190));
+    assert.deepStrictEqual([sz.w, sz.snap], [300, 'card'], 'a small card is not enlarged');
     sz = C.targetSize(rect(0, 0, 1100, 1530));
     assert.deepStrictEqual([sz.snap, sz.h > sz.w, Math.round(sz.h / sz.w * 100) / 100], ['a4', true, 1.41], 'A4 portrait');
     sz = C.targetSize(rect(0, 0, 3000, 1000));
-    assert.deepStrictEqual([sz.snap, sz.w], [null, 1600], 'other shapes kept, long side at most 1600');
+    assert.deepStrictEqual([sz.snap, sz.w, sz.h], [null, 2400, 800], 'other shapes kept, long side at most 2400');
     const b = C.faceBox({ x: 400, y: 200, w: 200, h: 220 }, 1200, 1600);
     assert.deepStrictEqual([b.w / b.h, b.w, b.x + b.w / 2], [0.8, 440, 500], '4:5 around the face');
     const edge = C.faceBox({ x: 0, y: 0, w: 300, h: 300 }, 500, 500);

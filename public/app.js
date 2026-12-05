@@ -7925,7 +7925,7 @@ async function hxView(id) {
       if (!v || v.original) { rc.disabled = false; return; }
       const out = await FHCrop.apply(f.crop.source, f.crop.kind, v.shape);
       msg.textContent = 'Saving…';
-      const { status, j } = await hxApi('POST', '', { docs: 'recrop', id: d.id, data: await hxBlobUrl(await FHCrop.toBlob(out.canvas, 0.9)) });
+      const { status, j } = await hxApi('POST', '', { docs: 'recrop', id: d.id, data: await hxBlobUrl(await FHCrop.toBlob(out.canvas)) });
       if (status !== 200) throw new Error(j.error || 'HTTP ' + status);
       hxForget(d.id); HX.docs = HX.docs.map(x => (x.id === d.id ? j.doc : x));
       render(); hxView(d.id);
@@ -7967,7 +7967,7 @@ async function hxView(id) {
 
 // Upload: one person, one or more files, each with its type and dates.
 const HX_MAX = 3 * 1024 * 1024;
-function hxShrink(file, max) {
+function hxShrink(file, max, quality = 0.85) {
   return new Promise((resolve, reject) => {
     const img = new Image(), url = URL.createObjectURL(file);
     img.onload = () => {
@@ -7975,7 +7975,7 @@ function hxShrink(file, max) {
       const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
       const cv = document.createElement('canvas'); cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
       const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
-      resolve(cv.toDataURL('image/jpeg', 0.85));
+      resolve(cv.toDataURL('image/jpeg', quality));
     };
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Not a readable image')); };
     img.src = url;
@@ -8061,7 +8061,7 @@ async function hxAutoCrop(f) {
   try {
     const r = await FHCrop.auto(f.file, hxCropKind(f.type), { rot: f.rot || 0 });
     f.crop = r; f.useOriginal = false; f.cropErr = '';
-    f.cropFile = new File([await FHCrop.toBlob(r.canvas, 0.9)], f.file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+    f.cropFile = new File([await FHCrop.toBlob(r.canvas)], f.file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
     f.thumbs = { before: hxThumb64(r.source), after: hxThumb64(r.canvas) };
   } catch (e) { f.crop = null; f.cropFile = null; f.cropErr = e.message; }
   f.cropping = false;
@@ -8075,7 +8075,7 @@ async function hxAdjustCrop(f, redraw) {
   const out = await FHCrop.apply(f.crop.source, f.crop.kind, v.shape);
   if (f.crop.kind === 'photo') f.crop.box = v.shape; else f.crop.corners = v.shape;
   f.crop.canvas = out.canvas; f.crop.note = 'Crop adjusted by hand'; f.crop.confidence = 1; f.useOriginal = false;
-  f.cropFile = new File([await FHCrop.toBlob(out.canvas, 0.9)], f.file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+  f.cropFile = new File([await FHCrop.toBlob(out.canvas)], f.file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
   f.thumbs.after = hxThumb64(out.canvas);
   redraw();
 }
@@ -8083,7 +8083,7 @@ function hxUpload({ staffId = '', type = '' }) {
   const staff = (HR.roster.staff || []).slice().sort((a, b) => FHHR.fullName(a).localeCompare(FHHR.fullName(b)));
   const files = [];
   const today = hxToday();
-  feModal('Add documents', 'Each picture is auto-cropped and read on this device as soon as it is added: type, dates and the person fill in for you to check. The crop is kept with the original as taken, privately, opened only with the HR PIN.', `<div class="hx-up">
+  feModal('Add documents', 'Each picture is auto-cropped (straightened, colours as taken) and read on this device as soon as it is added: type, dates and the person fill in for you to check. The crop is kept with the original as taken, privately, opened only with the HR PIN.', `<div class="hx-up">
     <label>Employee <select id="hxUpWho"><option value="">Pick a person, or add a file to recognise them…</option>${staff.map(p => `<option value="${esc(p.id)}"${p.id === staffId ? ' selected' : ''}>${esc(FHHR.fullName(p))} (${esc(p.id)})</option>`).join('')}</select></label>
     <label class="hx-drop" id="hxDrop" tabindex="0"><input type="file" id="hxUpFile" accept="image/*,application/pdf" multiple hidden><b>Drop files here</b> or click to choose (on a phone you can take a photo)</label>
     <table class="fe-table hx-up-t" id="hxUpList"><thead><tr><th>File</th><th>Type</th><th>Issued</th><th>Expiry</th><th>Label</th><th></th></tr></thead><tbody></tbody></table>
@@ -8221,7 +8221,8 @@ function hxUpload({ staffId = '', type = '' }) {
         if (isPdf && f.file.size > HX_MAX) throw new Error(`${(f.file.size / 1048576).toFixed(1)} MB: the limit is 3 MB. Scan at a lower resolution or split it.`);
         const cropped = !isPdf && f.crop && f.cropFile && !f.useOriginal;
         const data = isPdf ? await hxRead(f.file) : cropped ? await hxBlobUrl(f.cropFile) : await hxShrink(f.file, f.type === 'photo' ? 800 : 1600);
-        const original = cropped ? await hxShrink(f.file, 2400) : undefined;
+        let original;
+        if (cropped) for (const q of [0.92, 0.85, 0.75]) { original = await hxShrink(f.file, 3000, q); if (original.length * 0.75 <= 2.8 * 1048576) break; } // stay under 3 MB
         const { status, j } = await hxApi('POST', '', { docs: 'upload', staffId: sid, type: f.type, issued: f.issued || null, expiry: FHHR.DOC_TYPE[f.type].expiry ? f.expiry || null : null, label: f.label, fileName: isPdf ? f.file.name : f.file.name.replace(/\.[^.]+$/, '') + '.jpg', data, original });
         if (status !== 200) throw new Error(j.error || 'HTTP ' + status);
         if (j.replaced) HX.docs.filter(x => x.staffId === sid && x.type === 'photo').forEach(x => hxForget(x.id));
