@@ -479,9 +479,12 @@ async function syncItems() {
   const raw = await fetchItemsSnapshot(session);
   if (!raw.length) return { ok: false, reason: 'empty snapshot' };
   const kept = (await readItems()).filter(x => x && x.source === N.SNAPSHOT_SOURCE);
-  const items = N.mergeItemEvents(N.normalizeItems(SEED_ITEMS), kept, N.snapshotToItemEvents(raw));
+  const now = N.snapshotToItemEvents(raw);
+  const items = N.mergeItemEvents(N.normalizeItems(SEED_ITEMS), kept, now);
   await writeItems(items);
-  await writeBlobJson(ITEMS_META_KEY, { lastSync: Date.now(), rows: raw.length, events: items.length });
+  // `current`: the events for items Unavailable in this snapshot, i.e. what is
+  // switched off right now ("Currently 86'd" on the Items page).
+  await writeBlobJson(ITEMS_META_KEY, { lastSync: Date.now(), rows: raw.length, events: items.length, current: [...new Set(now.map(N.itemEventKey))] });
   return { ok: true, rows: raw.length, events: items.length };
 }
 

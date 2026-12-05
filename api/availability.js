@@ -1,6 +1,6 @@
 const { waitUntil } = require('@vercel/functions');
 const { configured, readItems, syncItems, readItemsMeta } = require('./_lib/grubcenter');
-const { readUpItems, storeStatus } = require('./_lib/store');
+const { readUpItems, storeStatus, readBlobJson } = require('./_lib/store');
 
 const ITEMS_SYNC_INTERVAL_MS = 10 * 60 * 1000;
 // Only one refresh per warm instance at a time.
@@ -13,7 +13,7 @@ let running = null;
 module.exports = async (req, res) => {
   // Motor City 86 log from GrubCENTER, plus Jaddaf items switched off in
   // Atlas (from catalogue captures, see api/up-import.js).
-  const [gcItems, meta, upItems] = await Promise.all([readItems(), readItemsMeta(), readUpItems().catch(() => [])]);
+  const [gcItems, meta, upItems, upMeta] = await Promise.all([readItems(), readItemsMeta(), readUpItems().catch(() => []), readBlobJson('up_meta.json', null).catch(() => null)]);
   const items = (gcItems || []).concat(upItems || []);
   // No refresh while the database is unreachable: it could not be saved.
   if (configured() && storeStatus().ok && !running && Date.now() - (meta.lastSync || 0) > ITEMS_SYNC_INTERVAL_MS) {
@@ -21,5 +21,7 @@ module.exports = async (req, res) => {
     waitUntil(running);
   }
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-  res.status(200).json({ items, lastSync: meta.lastSync || 0 });
+  // What is switched off now: Motor City's last snapshot (keys of its events)
+  // and the day of Jaddaf's last Atlas catalogue capture.
+  res.status(200).json({ items, lastSync: meta.lastSync || 0, current: { keys: meta.current || null, at: meta.lastSync || 0, atlasAt: (upMeta && upMeta.catalogAt) || 0 } });
 };
