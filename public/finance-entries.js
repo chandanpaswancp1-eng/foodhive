@@ -868,8 +868,7 @@
     (bills || []).forEach(b => {
       const bal = +b.balance || 0;
       if (bal <= 0 || /draft|void/i.test(b.status || '')) return;
-      // Zoho locations end in "- MC" (Motor City) or "- J" (Jaddaf, "Smash & Stack - J").
-      const branch = /\s-\s*J$/i.test(b.location_name || '') ? 'Jaddaf' : zohoBranch('', b.location_name);
+      const branch = zohoBranch('', b.location_name);
       if (locs && !locs.includes(branch)) return;
       const name = b.vendor_name || '(no supplier)';
       const key = partyKey(name) || name.toLowerCase();
@@ -1068,16 +1067,63 @@
     ['Meat & Poultry', /chicken|beef|lamb|mutton|meat|mince|burger patt|patty|steak|turkey|sausage|bacon|wing|breast|thigh|kofta|shawarma|liver/i],
     ['Seafood', /shrimp|prawn|fish|salmon|tuna|calamari|squid|seafood|crab|hammour|sea ?bass/i],
     ['Dairy', /milk|chee?se|chhese|parmesan|mozzarella|cheddar|labneh|laban|yogh?urt|butter|cream|halloumi|feta|ghee|\begg|kashkaval|akkawi|emmental|gouda|ricotta|mascarpone|whip/i],
-    ['Vegetables & Fruit', /tomato|onion|potato|lettuce|lolo|lollo|iceberg|romaine|cucumber|pepper|capsicum|carrot|garlic|ginger|lemon|lime|apple|banana|orange|berr|avocado|mushroom|cabbage|spinach|pars[le]+y|mint|coriander|herb|thyme|basil|rosemary|dill leaves|broccoli|cauliflower|zucchini|eggplant|radish|beetroot|celery|leek|corn|veg|fruit|salad leaves|rocket|arugula|jalape|olive|pomegranate(?! molasses)/i],
-    ['Beverages', /water|juice|soda|cola|pepsi|7 ?up|sprite|drink|beverage|coffee|tea\b|syrup|\bcan\b|energy/i],
-    ['Dry Goods', /rice|flour|oil|sugar|salt|spice|sauce|mayo|ketchup|mustard|vinegar|pasta|noodle|bread|bun|roll\b|bagel|begal|tortilla|wrap|pita|seed|nut|bean|lentil|chick ?peas?|tahin|honey|powder|crumb|starch|stock|seasoning|dough|frozen|fries|wedges|zaatar|za'atar|molasses|semolina|pickle|dill chips|chile|chili|paprika|cumin|sumac|oregano|yeast|vanilla|chocolate|syrup|jam|dates/i]
+    ['Vegetables & Fruit', /tomato|onion|potato|lettuce|cabb?a?ge|cabge|spi?a?nach|capc?i?cum|avacado|pomm?o?granate|chives|rosemar+y|lolo|lollo|iceberg|romaine|cucumber|pepper|capsicum|carrot|garlic|ginger|lemon|lime|apple|banana|orange|berr|avocado|mushroom|cabbage|spinach|pars[le]+y|mint|coriander|herb|thyme|basil|rosemary|dill leaves|broccoli|cauliflower|zucchini|eggplant|radish|beetroot|celery|leek|corn|veg|fruit|salad leaves|rocket|arugula|jalape|olive|pomegranate(?! molasses)/i],
+    ['Beverages', /water|juice|soda|cola|pepsi|7 ?up|sprite|drink|beverage|coffee|tea\b|syrup|\bcan\b|energy|fizz/i],
+    ['Dry Goods', /rice|flour|oil|sugar|salt|spice|chill?(i|y)|cardamom|quin[oa]+|bulgh?u[rl]|burghul|bran\b|zat?h?a+r|masala|bicarbonate|almond|sauce|mayo|ketchup|mustard|vinegar|pasta|noodle|bread|bun|roll\b|bagel|begal|tortilla|wrap|pita|seed|nut|bean|lentil|chick ?peas?|tahin|honey|powder|crumb|starch|stock|seasoning|dough|frozen|fries|wedges|zaatar|za'atar|molasses|semolina|pickle|dill chips|chile|chili|paprika|cumin|sumac|oregano|yeast|vanilla|chocolate|syrup|jam|dates/i]
   ];
   const CLEANING_WORDS = /hair ?net|glove|tissue|napkin|wipe|detergent|sanitiz|soap|bleach|apron|garbage|trash bag|cling|foil|cleaning|mop|sponge|microfib|towel|pot wash|dish ?wash|thermal roll|maxi roll|kitchen roll/i;
   // Packaging booked to a cost-of-goods account is still packaging.
   const PACKAGING_WORDS = /\bbox\b|boxes|\bbag\b|bags|\btub\b|container|\bcont\b|\blid\b|lids|\bcups?\b|cutlery|liner|grease ?proof|kraft|bagasse|pet bottle|pizza stand|straw|sleeve|sticker|label|takeaway|take away/i;
   const isFoodAccount = a => /^cost of goods sold$|^cogs\b|inventory asset|food cost|raw material/i.test(a || '');
   const isPackagingAccount = a => /packag/i.test(a || '');
-  const zohoBranch = (account, location) => (/jaddaf/i.test(account || '') || /jaddaf/i.test(location || '') ? 'Jaddaf' : 'Motor City');
+  // Zoho locations end in "- MC" (Motor City) or "- J" (Jaddaf, e.g.
+  // "Smash & Stack - J"); a Jaddaf account ("COGS-Al Jaddaf") also counts.
+  // Anything else is Motor City and is listed by zohoNoKitchen.
+  const JADDAF_LOC = /\s-\s*J$/i, MC_LOC = /\s-\s*MC$/i;
+  const zohoBranch = (account, location) => (/jaddaf/i.test(account || '') || /jaddaf/i.test(location || '') || JADDAF_LOC.test(String(location || '').trim()) ? 'Jaddaf' : 'Motor City');
+  // Live Zoho bills whose location names no kitchen (user, 5 Dec 2026: it
+  // depends on the bill, so they stay Motor City and are flagged to fix in Zoho).
+  function zohoNoKitchen(bills) {
+    const list = (bills || []).filter(b => b && b.status !== 'void' && b.status !== 'draft' && b.location_name &&
+      !JADDAF_LOC.test(b.location_name.trim()) && !MC_LOC.test(b.location_name.trim()) && !/jaddaf/i.test(b.location_name));
+    return { count: list.length, amount: Math.round(list.reduce((a, b) => a + (+b.total || 0), 0) * 100) / 100, locations: [...new Set(list.map(b => b.location_name))], bills: list };
+  }
+  // A purchase order is a commitment, an invoice (Zoho bill) is the purchase
+  // (user, 5 Dec 2026: keep the two records apart). What a PO still has to be
+  // invoiced = its total x the share of line value not yet billed; a PO
+  // without lines counts whole. Drafts were never sent to the supplier.
+  function poUnbilled(p) {
+    const total = +(p && p.total) || 0;
+    const lines = (p && p.lines) || null;
+    if (!lines || !lines.length) return total;
+    const all = lines.reduce((a, l) => a + (+l.qty || 0) * (+l.rate || 0), 0);
+    if (!(all > 0)) return total;
+    const left = lines.reduce((a, l) => a + Math.max(0, (+l.qty || 0) - (+l.billed || 0)) * (+l.rate || 0), 0);
+    return Math.round(total * left / all * 100) / 100;
+  }
+  const poIsDraft = p => String(p && p.status || '').toLowerCase() === 'draft';
+  // Lump-sum bill lines ("COGS", no item) take the supplier's usual food
+  // category: the one with most of its itemised spend in the rows given.
+  // Totals never change; only the category split does (catBy 'supplier').
+  function supplierCategories(rows) {
+    const by = new Map();
+    (rows || []).forEach(r => {
+      if (!r || isGenericLine(r) || !FOOD_CATS.includes(r.category) || r.category === 'Other Food') return;
+      const k = supplierKey(r.supplier); if (!k) return;
+      const m = by.get(k) || by.set(k, {}).get(k);
+      m[r.category] = (m[r.category] || 0) + (+r.qty || 0) * (+r.unitCost || 0);
+    });
+    const out = new Map();
+    by.forEach((m, k) => { const top = Object.entries(m).sort((a, b) => b[1] - a[1])[0]; if (top) out.set(k, top[0]); });
+    return out;
+  }
+  function applySupplierCategory(rows, map) {
+    return (rows || []).map(r => {
+      if (!r || r.category !== 'Other Food' || !isGenericLine(r)) return r;
+      const c = map.get(supplierKey(r.supplier));
+      return c ? Object.assign({}, r, { category: c, catBy: 'supplier' }) : r;
+    });
+  }
   function zohoLineCategory(line) {
     const name = line.name || '';
     if (isPackagingAccount(line.account)) return CLEANING_WORDS.test(name) ? 'Cleaning & Disposables' : 'Packaging';
@@ -1278,7 +1324,7 @@
   }
 
   return {
-    zohoLineCategory, zohoBillToPurchases, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows, zohoReconRows, zohoReconLastDay,
+    zohoLineCategory, zohoBillToPurchases, zohoBranch, zohoNoKitchen, supplierCategories, applySupplierCategory, poUnbilled, poIsDraft, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows, zohoReconRows, zohoReconLastDay,
     SETTINGS_KEY, ESTIMATE_CAT, defaultSettings, validateSettings, cleanSettings, payrollFor, payrollCost,
     BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,
     PAYOUT_DUE_DAYS, PAYOUT_GRACE_DAYS, PRICE_RISE, MAX_POST_ROWS, INDEX_KEY,

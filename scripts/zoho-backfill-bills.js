@@ -50,7 +50,7 @@ async function main() {
   let io;
   if (PROD) {
     const store = require('../api/_lib/store');
-    io = { readDoc: k => store.readDoc(k, null), writeDoc: (k, d) => store.writeDoc(k, d) };
+    io = { readDoc: k => store.readDoc(k, null), writeDoc: (k, d) => store.writeDoc(k, d), withLock: store.withLock };
   } else {
     const dir = path.join(__dirname, '..', 'data', 'zoho_finance');
     io = {

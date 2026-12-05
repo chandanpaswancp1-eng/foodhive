@@ -350,6 +350,53 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.deepStrictEqual(Object.keys(mem['zoho_proc_2026-11.json'].bills).sort(), ['1', '3']);
     assert.strictEqual(mem['zoho_proc_2026-11.json'].bills['1'].modified, 'v2');
   });
+  await t('zoho sync: a bill missing from its month document is read again; a held lock skips the run', async () => {
+    const mem = {}; let calls = 0;
+    const io = { readDoc: async k => (k in mem ? JSON.parse(JSON.stringify(mem[k])) : null), writeDoc: async (k, d) => { mem[k] = JSON.parse(JSON.stringify(d)); } };
+    const list = [1, 2].map(i => ({ bill_id: i, date: '2026-07-0' + i, status: 'paid', last_modified_time: 'v1' }));
+    const zget = async p => { calls++; const id = +p.split('/').pop(); return { bill: Object.assign({}, list.find(b => b.bill_id === id), { line_items: [] }) }; };
+    await ZF.syncBillLines({ zget, io, allBills: list });
+    assert.strictEqual(calls, 2);
+    delete mem['zoho_proc_2026-07.json'].bills['2']; // lost by a concurrent write
+    calls = 0;
+    const r = await ZF.syncBillLines({ zget, io, allBills: list });
+    assert.strictEqual(r.healed, 1); assert.strictEqual(calls, 1);
+    assert.deepStrictEqual(Object.keys(mem['zoho_proc_2026-07.json'].bills).sort(), ['1', '2']);
+    assert.strictEqual(mem['zoho_proc_2026-07.json'].complete, true);
+    const busy = Object.assign({}, io, { withLock: async () => { throw new Error('Jaddaf data is being updated by another request; try again in a minute'); } });
+    assert.deepStrictEqual(await ZF.syncBillLines({ zget, io: busy, allBills: list }), { skipped: true });
+  });
+  await t('procurement: misspelt items, lump sums by supplier, kitchen from the Zoho location, PO not yet invoiced', () => {
+    const cat = n => E.zohoLineCategory({ name: n, account: 'Cost of Goods Sold' });
+    assert.strictEqual(cat('CABAGE WHITE'), 'Vegetables & Fruit');
+    assert.strictEqual(cat('BABY SPIANACH 125GM'), 'Vegetables & Fruit');
+    assert.strictEqual(cat('KINGSWAY WHITE QUINAO'), 'Dry Goods');
+    assert.strictEqual(cat('WHEAT BRAN'), 'Dry Goods');
+    assert.strictEqual(cat('Brand new item'), 'Other Food');
+    const rows = [
+      { supplier: 'Gulf Bagel Factory LLC', item: 'Plain bagel', category: 'Dry Goods', qty: 10, unitCost: 3 },
+      { supplier: 'Gulf Bagel Factory LLC', item: 'Cream cheese', category: 'Dairy', qty: 1, unitCost: 5 },
+      { supplier: 'Gulf Bagel Factory LLC', item: 'COGS', category: 'Other Food', qty: 1, unitCost: 200 },
+      { supplier: 'Unknown LLC', item: 'COGS', category: 'Other Food', qty: 1, unitCost: 50 },
+      { supplier: 'Gulf Bagel Factory LLC', item: 'Odd thing', category: 'Other Food', qty: 1, unitCost: 9 }
+    ];
+    const out = E.applySupplierCategory(rows, E.supplierCategories(rows));
+    assert.strictEqual(out[2].category, 'Dry Goods'); assert.strictEqual(out[2].catBy, 'supplier');
+    assert.strictEqual(out[3].category, 'Other Food');            // no itemised history
+    assert.strictEqual(out[4].category, 'Other Food');            // itemised lines keep theirs
+    assert.strictEqual(rows[2].category, 'Other Food');           // input untouched
+    assert.strictEqual(E.zohoBranch('Cost of Goods Sold', 'Smash & Stack - J'), 'Jaddaf');
+    assert.strictEqual(E.zohoBranch('COGS-Al Jaddaf', 'Manakeesh Corner - MC'), 'Jaddaf');
+    assert.strictEqual(E.zohoBranch('Cost of Goods Sold', 'Manakeesh Corner - MC'), 'Motor City');
+    assert.strictEqual(E.zohoBranch('Cost of Goods Sold', 'Smash & Stack'), 'Motor City');
+    const nk = E.zohoNoKitchen([{ location_name: 'Smash & Stack', total: 100, status: 'paid' }, { location_name: 'Smash & Stack - J', total: 5, status: 'open' }, { location_name: 'X', total: 7, status: 'void' }]);
+    assert.strictEqual(nk.count, 1); assert.strictEqual(nk.amount, 100);
+    const po = { total: 105, lines: [{ qty: 2, rate: 25, billed: 2 }, { qty: 2, rate: 25, billed: 0 }] };
+    assert.strictEqual(E.poUnbilled(po), 52.5);
+    assert.strictEqual(E.poUnbilled({ total: 80, lines: null }), 80);
+    assert.strictEqual(E.poUnbilled({ total: 80, lines: [{ qty: 1, rate: 10, billed: 1 }] }), 0);
+    assert.ok(E.poIsDraft({ status: 'draft' })); assert.ok(!E.poIsDraft({ status: 'open' }));
+  });
   await t('zoho sync: the daily cap and a 429 stop the reading', async () => {
     const mem = { 'zoho_bills_state.json': { bills: {}, day: new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 10), calls: ZF.PER_DAY - 1 } };
     const io = { readDoc: async k => mem[k] || null, writeDoc: async (k, d) => { mem[k] = d; } };
