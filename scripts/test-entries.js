@@ -778,5 +778,55 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.deepStrictEqual((await handle({ method: 'GET', query: { ref: 'terms' } }, io)).json.rows, []);
   });
 
+  await t('inventory sheet model: one list by category, opening and received per branch', () => {
+    const S = require('../public/inventory-sheet.js');
+    const P = (o) => Object.assign({ supplier: 'S', invoiceNo: 'I', source: 'zoho' }, o);
+    const rows = [
+      P({ date: '2026-11-10', item: 'CHICKEN BREAST', qty: 10, unit: 'kg', unitCost: 14, category: 'Meat & Poultry', location: 'Motor City' }),
+      P({ date: '2026-12-02', item: 'CHICKEN BREAST', qty: 5, unit: 'kg', unitCost: 15, category: 'Meat & Poultry', location: 'Motor City' }),
+      P({ date: '2026-12-03', item: 'CHICKEN BREAST', qty: 2, unit: 'kg', unitCost: 15, category: 'Meat & Poultry', location: 'Jaddaf' }),
+      P({ date: '2026-11-12', item: 'PAPER BAG LARGE', qty: 4, unit: 'box', unitCost: 50, category: 'Packaging', location: 'Jaddaf' }),
+      P({ date: '2026-03-01', item: 'OLD SPICE MIX', qty: 1, unit: 'kg', unitCost: 9, category: 'Dry Goods', location: 'Motor City' })
+    ];
+    const items = E.itemCatalog(rows).items;
+    const counts = { 'Motor City': [{ item: 'Chicken breast', matched: 'CHICKEN BREAST', qty: 6, sku: '5012-002', priceUnit: 'kg', qtyInUnit: 6, basis: 'last', status: 'valued' },
+      { item: 'Garlic sauce', qty: 900, uom: 'GM', status: 'no-match', stockCategory: 'Other Food' }] };
+    const mc = S.model({ items, counts, branch: 'Motor City', month: '2026-12', today: '2026-12-05' });
+    const jd = S.model({ items, counts, branch: 'Jaddaf', month: '2026-12', today: '2026-12-05' });
+    const names = m => m.sections.flatMap(s => s.rows.map(r => r.item));
+    assert.deepStrictEqual(names(mc), names(jd), 'same item list for both branches');
+    assert.ok(!names(mc).includes('OLD SPICE MIX'), 'not bought in 6 months: left out');
+    assert.ok(names(mc).includes('Garlic sauce'), 'counted before, never bought: kept');
+    assert.deepStrictEqual(mc.sections.map(s => s.category), ['Meat & Poultry', 'Other Food', 'Packaging'], 'dashboard category order');
+    const ch = b => b.sections[0].rows[0];
+    assert.strictEqual(ch(mc).sku, '5012-002');
+    assert.strictEqual(ch(mc).opening, 6); assert.strictEqual(ch(mc).received, 5); assert.strictEqual(ch(mc).cost, 15);
+    assert.strictEqual(ch(jd).opening, null); assert.strictEqual(ch(jd).received, 2);
+    assert.ok(/Motor City · Dec 2026 Inventory Count/.test(mc.title));
+    assert.strictEqual(mc.fileName, 'FoodHive-Inventory-MotorCity-2026-12.xlsx');
+  });
+
+  await t('parseInventory reads the count sheet layout (header block, bands, subtotals, New Items)', () => {
+    const head = ['#', 'SKU', 'Item Name', 'Category', 'UOM', 'Pack size', 'Unit cost (AED)', 'Opening qty', 'Received qty', 'Physical Count', 'Closing value (AED)', 'Usage qty', 'Usage value (AED)', 'Remarks'];
+    const count = [
+      ['FoodHive · Jaddaf · Dec 2026 Inventory Count'], ['Month-end stock count · count in the UOM shown · prices ex-VAT'], [],
+      ['', 'Branch', 'Jaddaf', '', 'Period', 'Dec 2026'], ['', 'Counted by', ''], ['', 'Signature', ''], ['Prepared 2026-12-05 from the FoodHive dashboard'], [],
+      head,
+      ['Meat & Poultry  ·  2 items'],
+      [1, '5012-002', 'CHICKEN BREAST', 'Meat & Poultry', 'kg', '', 15, 6, 5, 4.5, 67.5, 6.5, 97.5, ''],
+      [2, '', 'BEEF TOPSIDE', 'Meat & Poultry', 'kg', '', 36, '', '', '', '', '', '', ''],
+      ['', '', 'Subtotal · Meat & Poultry', '', '', '', '', '', '', '', 67.5, '', 97.5, ''],
+      [], ['', '', 'TOTAL STOCK', '', '', '', '', '', '', '', 67.5, '', 97.5, '']
+    ];
+    const ni = [['FoodHive · Jaddaf · Dec 2026 Inventory Count · items found that are not on the Count Sheet'], [], [],
+      ['Item Name', 'Category', 'UOM', 'Pack size', 'Unit cost (AED)', 'Physical Count', 'Closing value (AED)', 'Remarks'], ['Chicken popcorn', 'Meat & Poultry', 'kg', '', 28, 4, 112, '']];
+    const summary = [['FoodHive · Jaddaf · Dec 2026 Inventory Count · Summary'], [], [], ['Category', 'Items listed', 'Items counted', 'Opening value (AED)'], ['Meat & Poultry', 2, 1, 90]];
+    const p = E.parseInventory([{ name: 'Count Sheet', rows: count }, { name: 'New Items', rows: ni }, { name: 'Summary', rows: summary }, { name: 'Instructions', rows: [['How to count'], [1, 'Count at the end']] }], 'download (3).xlsx');
+    assert.ok(!p.error, p.error);
+    assert.strictEqual(p.location, 'Jaddaf'); assert.strictEqual(p.month, '2026-12');
+    assert.deepStrictEqual(p.rows.map(r => [r.item, r.qty, r.cost]), [['CHICKEN BREAST', 4.5, 15], ['Chicken popcorn', 4, 28]], 'only counted items, no subtotal or total rows');
+    assert.strictEqual(p.rows[0].sku, '5012-002'); assert.strictEqual(p.rows[0].category, 'Meat & Poultry');
+  });
+
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
 })();

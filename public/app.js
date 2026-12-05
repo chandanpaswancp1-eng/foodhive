@@ -7549,7 +7549,7 @@ function feRenderInventory() {
   const byCat = {};
   if (cur) cur.rows.forEach(r => { if (r.value > 0) byCat[r.stockCategory] = (byCat[r.stockCategory] || 0) + r.value; });
   const locOpts = FHEntries.BRANCHES.map(l => `<option${l === I.loc ? ' selected' : ''}>${esc(l)}</option>`).join('');
-  el.innerHTML = `<p class="muted small">Stock counted at each location. <b>⤓ Inventory sheet</b> gives every item the dashboard has bought for the location, with the unit and the last price paid, for the team to fill in; upload it (or the team's own count file) with <b>⤒ Upload count</b>. The location and month are read from the file and shown for you to confirm. Each counted item is valued at the last price paid up to the count date (Zoho bills and typed purchases), else the approved price list, else the sheet's Unit cost. The saved count becomes that month's closing stock per category, used by Cost of Goods; uploading again replaces it. A typed Month-end stock count row for the same location and category wins.</p>
+  el.innerHTML = `<p class="muted small">Stock counted at each location. <b>⤓ Inventory sheet</b> gives a month-end count sheet for the branch: every item FoodHive has bought in the last 6 months (the same list for both branches) by category, with unit, last price paid, opening (last count) and received this month, a yellow Physical Count column, value and usage formulas, category subtotals, a Summary with sign-off, a New Items sheet and counting instructions; only the count, unit cost and remarks can be typed in. Fill it in and upload it (or the team's own count file) with <b>⤒ Upload count</b>. The location and month are read from the file and shown for you to confirm. Each counted item is valued at the last price paid up to the count date (Zoho bills and typed purchases), else the approved price list, else the sheet's Unit cost. The saved count becomes that month's closing stock per category, used by Cost of Goods; uploading again replaces it. A typed Month-end stock count row for the same location and category wins.</p>
     <div class="fe-inv-bar">
       <label>Location <select id="fe-inv-loc">${locOpts}</select></label>
       <label>Month <input type="month" id="fe-inv-month" value="${esc(I.month)}"></label>
@@ -7652,7 +7652,48 @@ async function feInvDelete(x, btn) {
 // The inventory sheet for one location and month: every item bought there
 // (unit and last price paid), plus anything in its latest earlier count. The
 // title names the location and month, so the upload reads them back.
+// Professional count sheet (public/inventory-sheet.js): ExcelJS loads on the first click only.
+function feLoadExcelJS() {
+  if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
+  if (!FE.excelLib) FE.excelLib = new Promise((ok, fail) => {
+    const el = document.createElement('script');
+    el.src = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+    el.onload = () => (window.ExcelJS ? ok(window.ExcelJS) : fail(new Error('Excel library did not load')));
+    el.onerror = () => { FE.excelLib = null; fail(new Error('Could not load the Excel library')); };
+    document.head.appendChild(el);
+  });
+  return FE.excelLib;
+}
 async function feInvSheet(loc, month) {
+  const msg = t => { const m = $('#fe-inv-msg'); if (m) m.innerHTML = t; };
+  let ExcelJS = null;
+  try { ExcelJS = typeof FHInvSheet !== 'undefined' ? await feLoadExcelJS() : null; } catch (_) { ExcelJS = null; }
+  if (!ExcelJS) return feInvSheetPlain(loc, month);
+  try {
+    msg('Loading purchase history…');
+    await feInvReady();
+    // One item list for both branches (the user's choice): every purchase of either kitchen.
+    const items = FHEntries.itemCatalog(Object.values(feProcDocs()).flatMap(d => d.purchases || []).filter(r => r.location !== 'Group')).items;
+    // Each branch's latest saved count before this month gives the opening quantities.
+    const counts = {};
+    FHEntries.BRANCHES.forEach(b => {
+      const pm = Object.keys(FE.inv.months).filter(m => m < month && FE.inv.months[m].counts && FE.inv.months[m].counts[b]).sort().pop();
+      if (pm) counts[b] = FE.inv.months[pm].counts[b].rows;
+    });
+    const model = FHInvSheet.model({ items, counts, branch: loc, month, today: dkey(Date.now()) });
+    const wb = FHInvSheet.build(ExcelJS, model);
+    const buf = await wb.xlsx.writeBuffer();
+    if (FE.invCapture) { FE.invCapture({ buf, model }); FE.invCapture = null; }
+    else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      a.download = model.fileName; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    }
+    msg(`<span class="fe-ok">✓ ${cnt(model.items)} items in ${model.sections.length} categories (${cnt(model.priced)} with a last price).</span>`);
+  } catch (e) { msg(`<span class="fe-bad">${esc(e.message)}</span>`); }
+}
+async function feInvSheetPlain(loc, month) {
   const msg = t => { const m = $('#fe-inv-msg'); if (m) m.innerHTML = t; };
   try {
     if (typeof XLSX === 'undefined') throw new Error('The spreadsheet writer has not loaded; reload the page');
