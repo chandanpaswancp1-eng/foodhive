@@ -520,10 +520,16 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     const rent = rows.filter(r => r.category === 'Rent');
     assert.deepStrictEqual(rent.map(r => [r.location, r.amount, !!r.estimated]).sort(), [['Group', 16666.67, true], ['Jaddaf', 10000, true]]);
     assert.ok(rows.find(r => r.vendor === 'Freelance Fee' && !r.estimated), 'booked rows unchanged');
-    assert.ok(/median of 2026-08, 2026-09/.test(rent[0].note));
+    const mcRent = rent.find(r => r.location === 'Group'), jdRent = rent.find(r => r.location === 'Jaddaf');
+    assert.ok(/per contract, Ejari/.test(mcRent.note) && mcRent.vendor === 'Rent Expense (contract)', 'Motor City rent from the Ejari contract');
+    assert.ok(/median of 2026-08, 2026-09/.test(jdRent.note), 'Jaddaf rent: no lease, median');
+    // The contract covers a month even with no booking history at all.
+    const bare = E.recurringEstimates([{ key: '2026-12', accounts: { opex: [] } }], '2026-12');
+    assert.deepStrictEqual(bare.map(e => [e.name, e.amount, !!e.contract]), [['Rent Expense', 16666.67, true]]);
+    assert.strictEqual(E.recurringEstimates([], '2029-05').length, 0, 'not after the contract ends');
     const spike = E.recurringEstimates([{ key: '2026-07', accounts: { opex: [{ name: 'Software Subscription', amount: 42164.08 }] } }, { key: '2026-08', accounts: { opex: [{ name: 'Software Subscription', amount: 55.19 }] } }, { key: '2026-09', accounts: { opex: [{ name: 'Software Subscription', amount: 2132.96 }] } }], '2026-11');
-    assert.strictEqual(spike[0].amount, 2132.96, 'median: a one-off yearly bill does not set the month');
-    assert.strictEqual(E.recurringEstimates([{ key: '2026-01', accounts: { opex: [{ name: 'Rent Expense', amount: 5 }] } }, { key: '2026-11', accounts: { opex: [] } }], '2026-11').length, 0, 'nothing older than 6 months');
+    assert.strictEqual(spike.find(e => !e.contract).amount, 2132.96, 'median: a one-off yearly bill does not set the month');
+    assert.strictEqual(E.recurringEstimates([{ key: '2026-01', accounts: { opex: [{ name: 'Insurance Expense', amount: 5 }] } }, { key: '2026-11', accounts: { opex: [] } }], '2026-11').filter(e => !e.contract).length, 0, 'nothing older than 6 months');
   });
   await t('supplierMatrix: suppliers merged, spend and bills per kitchen, items by kitchen', () => {
     const P = (id, date, location, supplier, invoiceNo, item, qty, unit, unitCost) => ({ id, date, location, supplier, invoiceNo, item, qty, unit, unitCost });
@@ -575,6 +581,86 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.deepStrictEqual((await ZF.syncPurchaseOrders({ zget, io })).skipped, true, 'at most hourly');
     const g = await handle({ method: 'GET', query: { zoho: 'pos' } }, { readZoho: async k => mem[k] || null });
     assert.strictEqual(g.json.error, 'not-authorised');
+  });
+
+  await t('supplier names match across Zoho, the terms sheet and the price list', () => {
+    assert.ok(E.sameParty('M.H. ENTERPRISES (L.L.C.)', 'MH Enterprises L.L.C'));
+    assert.ok(E.sameParty('Al Ain Food & Beverages PJSC', 'Al Ain Food & Beverage PJSC'));
+    assert.ok(E.sameParty('Greenhouse FoodStuff Tr. LLC', 'Greenhouse Foodstuff Trading LLC'));
+    assert.ok(E.sameParty('Saad Juma Trading LLC', 'SAAD JUMA'), 'a short price-list name is the first words');
+    assert.ok(!E.sameParty('Chef Middle East LLC', 'Chef Express'), 'different suppliers');
+    assert.ok(!E.sameParty('', 'X'));
+  });
+  await t('parseSupplierTerms: terms, days, basis, security amount; no cheque numbers', () => {
+    const rows = [['FOODHIVE – SUPPLIER TERMS MASTER'], ['Supplier Name', 'Credit Limit (AED)', 'Master Payment Terms', 'Security Cheque Details', 'PDC Cheque Details', 'Account Status'],
+      ['MH Enterprises L.L.C', 50000, '30 Days from SOA', 'AED 50,000 Security Cheque (SC) provided.', 'CHQ No.000016', 'Activated'],
+      ['CAP CHEM INDUSTRY LLC', 10000, '30 days from end of month', '', '', 'Activated'],
+      ['Al Barakah Garments', '', '30-day PDC upon delivery', '', 'CHQ No.000015 | AED 4,226.25', 'PDC Provided'], ['', '', '', '', '', '']];
+    const r = E.parseSupplierTerms(rows).rows;
+    assert.deepStrictEqual(r.map(x => [x.creditLimit, x.creditDays, x.basis, x.security, x.pdc]), [[50000, 30, 'soa', 50000, true], [10000, 30, 'month-end', null, false], [null, 30, 'delivery', null, true]]);
+    assert.ok(!/000016|000015/.test(JSON.stringify(r)), 'cheque numbers dropped');
+    assert.ok(E.parseSupplierTerms([['a', 'b']]).error);
+    const clean = E.cleanRef({ ref: 'terms', rows: r.map(x => Object.assign({ pdcText: 'CHQ No.000016' }, x)), fileName: 'f.xlsx' }, 5);
+    assert.ok(!/000016|pdcText/.test(JSON.stringify(clean)), 'unknown fields never stored');
+    assert.strictEqual(E.validateRef({ ref: 'terms', rows: [{ supplier: '' }] }), 'Row 1 has no supplier');
+    assert.strictEqual(E.validateRef({ ref: 'x', rows: [] }), 'ref must be terms or prices');
+  });
+  await t('parsePriceList: lowest and recommended from the quotes', () => {
+    const rows = [['CATEGORY', 'NO.', 'ITEM CODE', 'ITEM DESCRIPTION', 'MAIN SPEC / PACKING', '1st SUPPLIER', 'PRICE 1 (AED)', '2nd SUPPLIER', 'PRICE 2 (AED)', '3rd SUPPLIER', 'PRICE 3 (AED)', 'LOWEST PRICE (AED)', 'RECOMMENDED SUPPLIER', 'STATUS / REMARKS'],
+      ['Raw Materials', 1, 'RM-1', 'BREAD CRUMBS PANKO', '12/1 LTR', 'CHEF MIDDLE EAST', 16, 'ZEE', 15, '', '', '', '', 'OK'],
+      ['Raw Materials', 2, 'RM-2', 'ARABIC BREAD BIG', '8/1', 'No Quote', '', '', '', '', '', '', '', 'No Quote']];
+    const r = E.parsePriceList(rows).rows;
+    assert.deepStrictEqual(r.map(x => [x.item, x.lowest, x.recommended, x.quotes.length]), [['BREAD CRUMBS PANKO', 15, 'ZEE', 2], ['ARABIC BREAD BIG', null, '', 0]]);
+  });
+  await t('approvedFor and priceCheck: strict name match, pack sizes, extra cost, off-list supplier', () => {
+    const list = { rows: [
+      { item: 'ALL PURPOSE FLOUR (AL BAKER)', lowest: 37, recommended: 'SAAD JUMA', quotes: [] },
+      { item: 'LEMON', lowest: 4, recommended: 'AGROMATE', quotes: [] },
+      { item: 'LIPTON ICE TEA LEMON', lowest: 2, recommended: 'ZEE', quotes: [] },
+      { item: 'PEPSI ZERO', lowest: 1.5, recommended: 'ZEE', quotes: [] },
+      { item: '7UP ZERO', lowest: 1.5, recommended: 'ZEE', quotes: [] },
+      { item: 'ARABIC BREAD', lowest: null, recommended: '', quotes: [] }
+    ] };
+    const ix = E.priceIndex(list);
+    assert.strictEqual(E.approvedFor('AL BAKER ALL PURPOSE FLOUR(MAIDA) 10KG', ix).item, 'ALL PURPOSE FLOUR (AL BAKER)', 'every list word on the bill, half its words');
+    assert.strictEqual(E.approvedFor('PURPOSE FLOUR MAIDA WHOLE WHEAT FINE GRADE', ix), null, 'under half the words: no guess');
+    assert.strictEqual(E.approvedFor('AL BAKER ALL PURPOSE FLOUR', ix).item, 'ALL PURPOSE FLOUR (AL BAKER)', 'same words, any order');
+    assert.strictEqual(E.approvedFor('Lemon', ix).item, 'LEMON');
+    assert.strictEqual(E.approvedFor('LEMON JUICE', ix), null, 'one-word list item needs an exact name');
+    assert.strictEqual(E.approvedFor('PEPSI ZERO SUGAR COLA', ix).item, 'PEPSI ZERO');
+    assert.strictEqual(E.approvedFor('ZERO', ix), null);
+    assert.strictEqual(E.approvedFor('ARABIC BREAD', ix), null, 'no price, not compared');
+    const P = (item, supplier, qty, unitCost) => ({ item, supplier, qty, unitCost, date: '2026-11-02', location: 'Motor City' });
+    const c = E.priceCheck([P('Lemon', 'Agromate Trade Company LLC', 10, 5), P('Lemon', 'Baladi Foodstuff', 2, 4), P('LEMON', 'Agromate', 1, 40), P('COGS', 'X', 1, 999), P('Unknown thing', 'X', 1, 1)], list);
+    assert.strictEqual(c.lines.length, 3, 'generic and unmatched lines skipped');
+    assert.strictEqual(c.above, 10, '(5 − 4) × 10');
+    assert.strictEqual(c.packLines.length, 1, '10× the list is a pack size, not counted');
+    assert.deepStrictEqual([c.offList, c.offLines.length], [8, 1], 'Baladi is not the recommended supplier');
+  });
+  await t('payables: open, overdue, due soon, credit used, branch, drafts left out', () => {
+    const B = (vendor_name, balance, due_date, extra) => Object.assign({ vendor_name, balance, total: balance, due_date, date: '2026-11-01', status: 'open', bill_number: 'B' + balance, location_name: 'Manakeesh Corner - MC' }, extra);
+    const bills = [B('M.H. ENTERPRISES (L.L.C.)', 40000, '2026-11-30'), B('M.H. ENTERPRISES (L.L.C.)', 20000, '2026-12-09'), B('Zee Stores', 500, '2026-12-20'), B('Zee Stores', 100, '2026-12-01', { status: 'draft' }), B('Jaddaf Veg', 300, '2026-12-01', { location_name: 'Smash & Stack - J' }), B('Paid Co', 0, '2026-10-01')];
+    const terms = { rows: [{ supplier: 'MH Enterprises L.L.C', creditLimit: 50000, terms: '30 Days from SOA' }, { supplier: 'Baalbak Castle', creditLimit: 5000 }] };
+    const p = E.payables(bills, terms, '2026-12-05');
+    assert.deepStrictEqual([p.open, p.overdue, p.dueSoon, p.rows.length], [60800, 40300, 20000, 3]);
+    const mh = p.rows[0];
+    assert.deepStrictEqual([mh.term.supplier, Math.round(mh.creditUsed * 100), mh.bills[0].daysLate], ['MH Enterprises L.L.C', 120, 5]);
+    assert.deepStrictEqual(p.overLimit.map(r => r.name), ['M.H. ENTERPRISES (L.L.C.)']);
+    assert.deepStrictEqual(p.unused.map(t => t.supplier), ['Baalbak Castle']);
+    assert.strictEqual(E.payables(bills, terms, '2026-12-05', ['Jaddaf']).open, 300, 'branch from the Zoho location');
+  });
+  await t('ref documents: GET and POST through the entries API, save times in settings', async () => {
+    const mem = {};
+    const io = { readDoc: async k => mem[k] || null, writeDoc: async (k, d) => { mem[k] = d; }, withLock: (n, fn) => fn(), readSettings: async () => null };
+    const bad = await handle({ method: 'POST', body: { ref: 'prices', rows: [] } }, io);
+    assert.strictEqual(bad.status, 400);
+    const ok = await handle({ method: 'POST', body: { ref: 'prices', rows: [{ item: 'LEMON', lowest: 4, recommended: 'AGROMATE', quotes: [{ supplier: 'AGROMATE', price: 4 }] }], fileName: 'p.xlsx' } }, io);
+    assert.strictEqual(ok.json.rows, 1);
+    const g = await handle({ method: 'GET', query: { ref: 'prices' } }, io);
+    assert.strictEqual(g.json.rows[0].item, 'LEMON');
+    const s = await handle({ method: 'GET', query: { settings: '1' } }, io);
+    assert.ok(s.json.refsAt.prices > 0, 'save time for open pages');
+    assert.deepStrictEqual((await handle({ method: 'GET', query: { ref: 'terms' } }, io)).json.rows, []);
   });
 
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

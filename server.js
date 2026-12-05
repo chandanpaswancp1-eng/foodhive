@@ -1081,6 +1081,8 @@ const entriesFileIo = {
   readSettings: async () => readEntriesFile(FHEntries.SETTINGS_KEY),
   readHrPayroll: async () => hrFileIo.readDoc('hr_payroll.json'),
   writeSettings: async doc => writeEntriesFile(FHEntries.SETTINGS_KEY, doc),
+  readDoc: async k => readEntriesFile(k),
+  writeDoc: async (k, d) => writeEntriesFile(k, d),
   // One write at a time in this process.
   withLock: (name, fn) => { const run = entriesChain.then(fn, fn); entriesChain = run.catch(() => {}); return run; }
 };

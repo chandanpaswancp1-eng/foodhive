@@ -4,7 +4,8 @@ const FHEntries = require('../public/finance-entries.js');
 //   GET  ?book=acct|proc&from=YYYY-MM&to=YYYY-MM  -> { book, months: { 'YYYY-MM': doc|null } } (at most 13 months)
 //   GET  ?index=1                                 -> { acct: { updatedAt, months }, proc: {...} }
 //   POST { book, month, section, op: 'upsert', rows } | { ..., op: 'delete', ids } -> { ok, doc, index }
-//   GET  ?settings=1 / POST { settings }          -> food-cost target and monthly payroll
+//   GET  ?settings=1 / POST { settings }          -> food-cost target and monthly payroll (+ refsAt)
+//   GET  ?ref=terms|prices / POST { ref, rows, fileName } -> supplier terms / approved price list
 // Each month is its own document, so a read only carries the months asked
 // for. Writes take one lock so two people saving at once never overwrite each
 // other. server.js reuses handle() with its data/ files.
@@ -19,7 +20,14 @@ async function handle({ method, query, body }, io) {
       const [st, hr] = await Promise.all([io.readSettings(), io.readHrPayroll ? io.readHrPayroll() : null]);
       const out = Object.assign({}, st || FHEntries.defaultSettings());
       if (hr && hr.months) { out.payrollActual = hr.months; out.payrollActualAt = hr.updatedAt || 0; }
+      // Save times of the supplier terms and price list, so open pages refetch them.
+      out.refsAt = ((io.readDoc && (await io.readDoc(FHEntries.REF_INDEX_KEY))) || {});
       return { status: 200, json: out };
+    }
+    // Supplier terms and the approved price list (uploaded on Procurement & Sales).
+    if (query.ref) {
+      if (!FHEntries.REF_KEYS[query.ref]) return { status: 400, json: { ok: false, error: 'ref must be terms or prices' } };
+      return { status: 200, json: (await io.readDoc(FHEntries.REF_KEYS[query.ref])) || { rows: [], savedAt: 0 } };
     }
     // Zoho Books data for the finance pages (written by the Zoho sync,
     // api/_lib/zoho-finance.js): bill lines by month, payouts, progress.
@@ -59,6 +67,18 @@ async function handle({ method, query, body }, io) {
       return { status: 200, json: { ok: true, settings: doc } };
     });
   }
+  if (body && body.ref) {
+    const e = FHEntries.validateRef(body);
+    if (e) return { status: 400, json: { ok: false, error: e } };
+    return io.withLock('entries', async () => {
+      const now = Date.now();
+      const doc = FHEntries.cleanRef(body, now);
+      await io.writeDoc(FHEntries.REF_KEYS[body.ref], doc);
+      const ix = Object.assign({}, (await io.readDoc(FHEntries.REF_INDEX_KEY)) || {}, { [body.ref]: now });
+      await io.writeDoc(FHEntries.REF_INDEX_KEY, ix);
+      return { status: 200, json: { ok: true, rows: doc.rows.length, savedAt: now } };
+    });
+  }
   const err = FHEntries.validate(body);
   if (err) return { status: 400, json: { ok: false, error: err } };
   return io.withLock('entries', async () => {
@@ -93,6 +113,8 @@ module.exports = async (req, res) => {
     readSettings: () => store.readDoc(FHEntries.SETTINGS_KEY, null),
     readHrPayroll: () => store.readDoc('hr_payroll.json', null),
     writeSettings: doc => store.writeDoc(FHEntries.SETTINGS_KEY, doc),
+    readDoc: k => store.readDoc(k, null),
+    writeDoc: (k, d) => store.writeDoc(k, d),
     withLock: (name, fn) => store.withLock(name, fn)
   };
   try {

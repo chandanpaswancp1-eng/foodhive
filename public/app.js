@@ -1015,7 +1015,7 @@ const KPI_CLUSTERS = {
   comparison: [['Sales', ['Net Sales Today', 'Net Sales Yesterday']], ['Change', ['Day-over-Day', 'Week-over-Week']], ['Brands', ['Top Gaining Brand', 'Top Declining Brand']]],
   accounting: ACCOUNTING_GROUPS,
   acctsales: [['Reconciliation', ['Recon Variance', 'Cash Short/Excess', 'Days Reconciled']], ['Expenses', ['Expense % of Net Sales', 'Total Expenses', 'Payroll', 'Top Expense Category']], ['Receivables', ['Aggregator Outstanding', 'Next Aggregator Payout', 'Collection %', 'Overdue Payouts']], ['Result', ['Operating Profit', 'Net Sales']]],
-  procsales: [['Cost', ['Actual Food Cost %', 'Food Cost vs Target', 'COGS', 'Packaging %']], ['Purchases', ['Purchases % of Sales', 'Total Purchases', 'Purchases / Order']], ['Stock', ['Closing Stock', 'Stock Days on Hand']], ['Suppliers', ['Top Supplier', 'Price Increases']]]
+  procsales: [['Cost', ['Actual Food Cost %', 'Food Cost vs Target', 'COGS', 'Packaging %']], ['Purchases', ['Purchases % of Sales', 'Total Purchases', 'Purchases / Order']], ['Stock', ['Closing Stock', 'Stock Days on Hand']], ['Suppliers', ['Top Supplier', 'Price Increases']], ['Payables · today', ['Supplier Payables', 'Overdue to Suppliers', 'Over Credit Limit']], ['Price list', ['Paid Above Approved Price', 'Off-list Supplier Buys']]]
 };
 Object.entries(KPI_CLUSTERS).forEach(([pg, groups]) => { KPI_ORDER[pg] = groups.flatMap(([, t]) => t); });
 const KPI_GROUPS = Object.fromEntries(Object.entries(KPI_CLUSTERS).map(([pg, groups]) => [pg, Object.fromEntries(groups.flatMap(([g, t]) => t.map(x => [x, g])))]));
@@ -6447,6 +6447,10 @@ async function feRefresh() {
     FE.index = ix;
     if (FE.zoho.state && FE.zoho.state.pending !== st.pending) changed = true;
     FE.zoho.state = st;
+    if (set && set.refsAt) {
+      ['terms', 'prices'].forEach(k => { if (FE.refsAt && (set.refsAt[k] || 0) !== (FE.refsAt[k] || 0) && FE.ref[k]) { FE.ref[k] = null; FE.priceIx = null; changed = true; } });
+      FE.refsAt = set.refsAt;
+    }
     if (set && Array.isArray(set.payroll) && JSON.stringify(set) !== JSON.stringify(FE.settings)) { FE.settings = set; changed = true; }
     if (changed) {
       FE.ver++;
@@ -6735,7 +6739,16 @@ KITCHEN_CALC.procsales = loc => {
     'Total Purchases': { v: f.cg.total, f: money, add: true },
     'Purchases / Order': { v: has && f.orders ? f.perOrder : null, f: x => x.toFixed(2) },
     'Closing Stock': { v: f.cg.closing, f: money, add: true },
-    'Net Sales': { v: f.net, f: money, add: true }
+    'Net Sales': { v: f.net, f: money, add: true },
+    ...(() => {
+      const pay = fePayables([loc]), pcx = fePriceCheck([loc]);
+      return {
+        'Supplier Payables': { v: pay ? pay.open : null, f: money, add: true },
+        'Overdue to Suppliers': { v: pay ? pay.overdue : null, f: money, add: true },
+        'Paid Above Approved Price': { v: pcx ? pcx.above : null, f: money, add: true },
+        'Off-list Supplier Buys': { v: pcx ? pcx.offList : null, f: money, add: true }
+      };
+    })()
   };
 };
 
@@ -6946,7 +6959,7 @@ function feTab(book, section, scroll) {
   if (scroll) feScroll(`fe-entries-${book}`)();
 }
 // Report tabs after the entry tabs (Procurement & Sales): not entry sections.
-const FE_EXTRA_TABS = { proc: { suppliers: 'Suppliers by Location', pos: 'Open POs' } };
+const FE_EXTRA_TABS = { proc: { suppliers: 'Suppliers by Location', pos: 'Open POs', payables: 'Payables & Terms' } };
 function feShowTab(book) {
   const secs = Object.keys(FHEntries.SECTIONS[book]).concat(Object.keys(FE_EXTRA_TABS[book] || {}));
   secs.forEach(s => { const el = $(`#fe-sec-${book}-${s}`); if (el) el.hidden = s !== FE.tab[book]; });
@@ -7066,7 +7079,7 @@ function renderProcSales() {
   feChips('procsales');
   {
     const [a, b] = feRange();
-    feTabs('proc', { purchases: feRows('proc', 'purchases', { from: a, to: b }).length, stock: feRows('proc', 'stock', { from: FHEntries.addMonths(a.slice(0, 7), -1) + '-01', to: b }).length , suppliers: feSupplierData().suppliers.length, pos: feOpenPos().length });
+    feTabs('proc', { purchases: feRows('proc', 'purchases', { from: a, to: b }).length, stock: feRows('proc', 'stock', { from: FHEntries.addMonths(a.slice(0, 7), -1) + '-01', to: b }).length , suppliers: feSupplierData().suppliers.length, pos: feOpenPos().length, payables: (fePayables() || { rows: [] }).rows.length });
   }
   const sel = FE.sel.procsales;
   // Tiles follow the selection (f); charts and tables use the whole range (fAll).
@@ -7080,6 +7093,8 @@ function renderProcSales() {
   const estNote = allocNote + (cg.estimated ? ` Includes ${money(cg.estimated)} estimated at the ${pc(f.target, 0)} target for branch-months with no food purchases entered.` : '');
   const basisNote = cg.basis === 'estimate' ? `an estimate of ${pc(f.target, 0)} of Net Sales (no food purchases entered)` : cg.basis === 'stock' ? 'opening stock + purchases − closing stock' : cg.basis === 'mixed' ? 'opening + purchases − closing for categories counted at both ends of a full month, purchases for the rest' : 'purchases basis: no category counted at both ends of a full month in the range';
   const top = f.suppliers[0];
+  const pay = fePayables(), pcx = fePriceCheck();
+  const plNote = FE.ref.prices && !FE.ref.prices.rows.length ? ' Upload the approved price list under Payables & Terms.' : '';
   kpis('kpi-procsales', [
     ['Actual Food Cost %', f.foodPct != null ? pc(f.foodPct, 1) + est : '–', false, () => feDrillCogs(f), false, f.foodPct != null ? `Food & beverage cost of goods ÷ Net Sales. COGS = ${basisNote}.${estNote} Packaging and cleaning are not in it. Target ${pc(f.target, 1)}. Click for the build-up by branch.` : 'No sales in the range.', 'drill'],
     ['Food Cost vs Target', f.vsTarget != null ? feVsTarget(f.foodPct, f.target) : '–', false, () => feDrillCogs(f), false, f.vsTarget != null ? `Food cost is ${pc(f.foodPct, 1)} of Net Sales; the target is ${pc(f.target, 0)} (lower is better). That is ${Math.abs(Math.round(f.vsTarget * 1000) / 10).toFixed(1)} percentage points ${f.vsTarget > 0 ? 'above' : 'below'} target, ${f.gapAed > 0 ? money(f.gapAed) + ' more' : money(-f.gapAed) + ' less'} spent on food than the target allows at this Net Sales${cg.estimated ? ' (part of it estimated)' : ''}. Green at or below target, amber up to 2 points above, red beyond. Change the target under ⚙ Targets & payroll.` : cg.basis === 'estimate' ? `No food purchases entered for this range, so food cost is the ${pc(f.target, 0)} estimate and there is nothing to compare yet.` : 'No sales in the range.', feTargetKind(f.vsTarget)],
@@ -7091,7 +7106,12 @@ function renderProcSales() {
     ['Closing Stock', cg.closing != null ? money(cg.closing) : '–', false, () => feDrillStock(f), false, (cg.closingMonth ? `Food & beverage stock counted for ${cg.closingMonth}.` : 'No month-end count entered for the range.') + ' Click for the count by category.', 'drill'],
     ['Stock Days on Hand', f.daysOnHand != null ? f.daysOnHand.toFixed(1) : '–', false, () => feDrillStock(f), false, 'Closing stock ÷ average daily food & beverage COGS. Click for the count by category.', 'drill'],
     ['Top Supplier', top ? `${esc(top.k)} · ${money(top.v)}` : '–', true, top ? () => feSelect('procsales', 'supplier', top.k) : null, !!(top && sel.supplier === top.k), top && cg.total ? `${pc(top.v / cg.total, 1)} of purchases in the range. Click to show only this supplier.` : ''],
-    ['Price Increases', has ? `${f.rises.length} item${f.rises.length === 1 ? '' : 's'}` : '–', false, () => feDrillPrices(f), false, `Items (per supplier) whose latest unit cost in the range is more than ${Math.round(FHEntries.PRICE_RISE * 100)}% above their price at the start of the range (the last buy before it, or the first buy in it). Click for every price change.`, 'drill']
+    ['Price Increases', has ? `${f.rises.length} item${f.rises.length === 1 ? '' : 's'}` : '–', false, () => feDrillPrices(f), false, `Items (per supplier) whose latest unit cost in the range is more than ${Math.round(FHEntries.PRICE_RISE * 100)}% above their price at the start of the range (the last buy before it, or the first buy in it). Click for every price change.`, 'drill'],
+    ['Supplier Payables', pay ? money(pay.open) : '–', false, pay ? feOpenPayables : null, false, pay ? `Open balance of every Zoho bill as of today (${cnt(pay.bills)} bills from ${cnt(pay.rows.length)} suppliers; drafts and void left out), whatever the dates. ${money(pay.dueSoon)} falls due in the next 7 days. Click for each supplier with its terms and credit limit.` : 'Loading Zoho bills…', 'nav'],
+    ['Overdue to Suppliers', pay ? money(pay.overdue) : '–', false, pay ? feOpenPayables : null, false, pay ? `Open bills past their Zoho due date, as of today: ${cnt(pay.rows.filter(r => r.overdue > 0).length)} suppliers. Click for each supplier.` : 'Loading Zoho bills…', pay && pay.overdue > 0 ? 'bad' : 'nav'],
+    ['Over Credit Limit', pay && FE.ref.terms && FE.ref.terms.rows.length ? `${pay.overLimit.length} supplier${pay.overLimit.length === 1 ? '' : 's'}` : '–', false, pay ? feOpenPayables : null, false, pay && FE.ref.terms && FE.ref.terms.rows.length ? (pay.overLimit.length ? `Open balance above the credit limit on the terms sheet: ${pay.overLimit.map(r => `${r.name} ${pc(r.creditUsed, 0)}`).join(', ')}.` : 'No supplier is above its credit limit.') + ' Click for every supplier.' : 'Upload the Supplier Payment Tracker (terms sheet) under Payables & Terms to compare with credit limits.', pay && pay.overLimit.length ? 'bad' : 'nav'],
+    ['Paid Above Approved Price', pcx ? money(pcx.above) : '–', false, pcx ? () => feDrillPriceCheck('above') : null, false, pcx ? `Purchases in the dates paid more than ${pc(FHEntries.ABOVE_TOL, 0)} above the approved price list's lowest price: (paid − approved) × qty, ex-VAT, on ${cnt(pcx.aboveLines.length)} bill lines. ${cnt(pcx.lines.length)} lines (AED ${feAmt(pcx.checked)}) matched a price-list item by name; ${cnt(pcx.packLines.length)} with a price under half or over twice the list are a different pack size and left out. Click for the lines.` : 'No approved price list uploaded.' + plNote, 'drill'],
+    ['Off-list Supplier Buys', pcx ? money(pcx.offList) : '–', false, pcx ? () => feDrillPriceCheck('off') : null, false, pcx ? `Spend on price-list items bought from a supplier other than the list's recommended (cheapest) one: ${cnt(pcx.offLines.length)} bill lines in the dates. Click for the lines.` : 'No approved price list uploaded.' + plNote, 'drill']
   ]);
 
   // Purchases (bars) against Net Sales (line) per day; click a day.
@@ -7142,6 +7162,7 @@ function renderProcSales() {
   feSection('proc', 'stock', stock, [], { onRow: s => feSelect('procsales', 'category', s.category), rowTitle: 'Click to show only this category' });
   feRenderSuppliers();
   feRenderPos();
+  feRenderPayables();
 }
 
 // ---------- suppliers by location (Procurement & Sales tab) ----------
@@ -7282,6 +7303,147 @@ function feAllProcMonths() {
   const first = known.filter(m => FHEntries.isMonth(m) && m <= feMonthNow()).sort()[0] || feMonthNow();
   return FHEntries.monthsBetween(first, feMonthNow());
 }
+// ---------- supplier terms, payables and the approved price list ----------
+// Two sheets from the procurement team, uploaded here (FHEntries
+// parseSupplierTerms / parsePriceList): supplier terms and credit limits set
+// against Zoho's open bills (Payables & Terms tab, "Payables · today"
+// tiles), and the approved price list set against what was paid (Items
+// Bought, item detail, "Price list" tiles). Loaded once; feRefresh drops a
+// copy when its save time (settings refsAt) moves.
+FE.ref = { terms: null, prices: null };
+const feRefReq = {};
+function feLoadRef(kind) {
+  if (FE.ref[kind] || feRefReq[kind]) return;
+  feRefReq[kind] = pinFetch(`/api/entries?ref=${kind}`, { cache: 'no-store' }).then(r => r.json())
+    .then(j => { FE.ref[kind] = j && Array.isArray(j.rows) ? j : { rows: [], savedAt: 0 }; })
+    .catch(e => { FE.ref[kind] = { rows: [], savedAt: 0, error: e.message }; })
+    .finally(() => { feRefReq[kind] = null; FE.priceIx = null; FE.ver++; if (S.page === 'procsales') render(); });
+}
+// Open Zoho bills per supplier (Branch filter applies), or null until Zoho loads.
+function fePayables(locs) {
+  feLoadRef('terms');
+  const bills = S.zoho && S.zoho.bills;
+  if (!Array.isArray(bills)) return null;
+  return FHEntries.payables(bills, FE.ref.terms, feToday(), locs || feKitchens());
+}
+function fePriceIx() {
+  feLoadRef('prices');
+  const pl = FE.ref.prices;
+  if (!pl || !pl.rows.length) return null;
+  if (!FE.priceIx) FE.priceIx = FHEntries.priceIndex(pl);
+  return FE.priceIx;
+}
+// Purchases in the dates against the approved list (null without a list).
+let fePcKey = '', fePc = null;
+function fePriceCheck(locs) {
+  const ix = fePriceIx();
+  if (!ix) return null;
+  const [a, b] = feRange(), ks = locs || feKitchens();
+  const key = [FE.ver, a, b, ks.join(','), Object.keys(FE.docs.proc).length, Object.keys(FE.zoho.proc).length].join('|');
+  if (!locs && key === fePcKey) return fePc;
+  const out = FHEntries.priceCheck(feRows('proc', 'purchases', { from: a, to: b }).filter(p => ks.includes(p.location)), ix);
+  if (!locs) { fePcKey = key; fePc = out; }
+  return out;
+}
+const feTermsText = t => (t ? [t.terms || (t.creditDays ? t.creditDays + ' days' : ''), t.pdc ? 'PDC' : ''].filter(Boolean).join(' · ') : '');
+function feOpenPayables() { FE.tab.proc = 'payables'; feShowTab('proc'); feScroll('fe-sec-proc-payables')(); }
+function feRenderPayables() {
+  const el = $('#fe-sec-proc-payables');
+  if (!el) return;
+  const pay = fePayables(), terms = FE.ref.terms, prices = FE.ref.prices;
+  const saved = d => (d && d.savedAt ? `${esc(d.fileName || 'sheet')}, saved ${hrDate(dkey(d.savedAt))}` : 'none uploaded');
+  const head = `<div class="fe-sec-head"><p class="muted small">Open Zoho bills per supplier as of today (drafts and void left out; Branch filter applies), with each supplier's terms and credit limit from the procurement team's terms sheet. <b>Overdue</b> = past Zoho's due date. <b>Credit used</b> = open balance ÷ credit limit (amber from 80%, red over 100%). Click a supplier for its open bills.<br>Terms sheet: ${saved(terms)}${terms && terms.rows ? ` (${cnt(terms.rows.length)} suppliers)` : ''}. Approved price list: ${saved(prices)}${prices && prices.rows ? ` (${cnt(prices.rows.length)} items, ${cnt(prices.rows.filter(r => r.lowest > 0).length)} with a price)` : ''}.</p>
+    <span class="fe-tools"><label class="fe-btn ghost" title="The Supplier Payment Tracker .xlsx: its Supplier Terms Master sheet">⤒ Terms sheet<input type="file" accept=".xlsx,.xls" hidden data-ref="terms"></label><label class="fe-btn ghost" title="The Master Price List .xlsx: its Price List sheet">⤒ Price list<input type="file" accept=".xlsx,.xls" hidden data-ref="prices"></label></span></div><p class="small" id="fe-ref-msg"></p>`;
+  if (!pay) { el.innerHTML = head + '<p class="muted">Loading Zoho bills…</p>'; feWireRefUpload(el); return; }
+  const used = r => (r.creditUsed == null ? '<span class="muted">–</span>' : `<span class="${r.creditUsed > 1 ? 'fe-bad' : r.creditUsed >= 0.8 ? 'fe-warn' : ''}">${pc(r.creditUsed, 0)}</span>`);
+  const body = pay.rows.map((r, i) => `<tr class="fe-click" data-i="${i}" title="Open bills from ${esc(r.name)}"><td><b>${esc(r.name)}</b>${r.term && r.term.supplier !== r.name ? `<div class="small muted">Terms sheet: ${esc(r.term.supplier)}</div>` : ''}</td><td>${r.term ? esc(feTermsText(r.term)) : '<span class="muted">not on the sheet</span>'}</td><td class="num">${r.term && r.term.creditLimit ? feAmt(r.term.creditLimit) : '–'}</td><td class="num"><b>${feAmt(r.open)}</b><div class="small muted">${cnt(r.bills.length)} bill${r.bills.length === 1 ? '' : 's'}</div></td><td class="num${r.overdue ? ' fe-bad' : ''}">${r.overdue ? feAmt(r.overdue) : '–'}</td><td class="num">${r.dueSoon ? feAmt(r.dueSoon) : '–'}</td><td class="num">${used(r)}</td><td>${r.oldestDue ? hrDate(r.oldestDue) : ''}</td><td class="num">${r.term && r.term.security ? feAmt(r.term.security) : ''}</td></tr>`).join('');
+  const tot = `<tr class="fe-total"><td>Total · ${cnt(pay.rows.length)} supplier${pay.rows.length === 1 ? '' : 's'}</td><td></td><td></td><td class="num">${feAmt(pay.open)}</td><td class="num">${feAmt(pay.overdue)}</td><td class="num">${feAmt(pay.dueSoon)}</td><td></td><td></td><td></td></tr>`;
+  const unused = pay.unused.length ? `<p class="muted small">On the terms sheet with nothing open: ${pay.unused.map(t => `${esc(t.supplier)}${t.creditLimit ? ` (limit ${feAmt(t.creditLimit)})` : ''}`).join(' · ')}.</p>` : '';
+  el.innerHTML = head + `<div class="tbl-wrap"><table class="fe-table fe-pay" id="fePayT"><thead><tr><th>Supplier</th><th>Terms</th><th class="num">Credit limit</th><th class="num">Open balance</th><th class="num">Overdue</th><th class="num">Due ≤ 7 days</th><th class="num">Credit used</th><th>Oldest due</th><th class="num">Security cheque</th></tr></thead><tbody>${pay.rows.length ? body + tot : '<tr><td colspan="9" class="fe-empty">No open bills in Zoho for this Branch.</td></tr>'}</tbody></table></div>${unused}`;
+  $$('#fePayT tr.fe-click').forEach(tr => { tr.onclick = () => feDrillSupplierBills(pay.rows[+tr.dataset.i]); });
+  feWireRefUpload(el);
+}
+function feDrillSupplierBills(r) {
+  const t = r.term;
+  feModal(`${r.name} · open bills`, `${cnt(r.bills.length)} open · AED ${feAmt(r.open)}${r.overdue ? ` · ${feAmt(r.overdue)} overdue` : ''}${t ? ` · Terms: ${feTermsText(t)}${t.creditLimit ? `, limit ${feAmt(t.creditLimit)} (${pc(r.creditUsed, 0)} used)` : ''}` : ''}`,
+    feTable([
+      { label: 'Bill', val: b => b.number },
+      { label: 'Date', val: b => hrDate(b.date) },
+      { label: 'Due', val: b => hrDate(b.due) },
+      { label: 'Branch', val: b => b.branch },
+      { label: 'Total', num: true, val: b => feAmt(b.total) },
+      { label: 'Balance', num: true, val: b => feAmt(b.balance) },
+      { label: 'Days late', num: true, html: b => (b.late ? `<span class="fe-bad">${b.daysLate}</span>` : '<span class="muted">–</span>') }
+    ], r.bills));
+}
+function feWireRefUpload(el) {
+  $$('input[data-ref]', el).forEach(inp => { inp.onchange = () => { const f = inp.files && inp.files[0]; inp.value = ''; if (f) feUploadRef(inp.dataset.ref, f); }; });
+}
+// Reads the workbook here and sends only the parsed rows (no cheque numbers).
+async function feUploadRef(kind, file) {
+  const msg = t => { const m = $('#fe-ref-msg'); if (m) m.innerHTML = t; };
+  try {
+    if (typeof XLSX === 'undefined') throw new Error('The spreadsheet reader has not loaded; reload the page');
+    msg(`Reading ${esc(file.name)}…`);
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+    let best = null, lastErr = '';
+    // The terms sheet is named "Supplier Terms Master"; otherwise the sheet with the most rows.
+    const names = wb.SheetNames.slice().sort((a, b) => (kind === 'terms' ? (/terms master/i.test(b) - /terms master/i.test(a)) : 0));
+    for (const n of names) {
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, blankrows: false, defval: '' });
+      const r = kind === 'terms' ? FHEntries.parseSupplierTerms(rows) : FHEntries.parsePriceList(rows);
+      if (r.error) { lastErr = r.error; continue; }
+      if (kind === 'terms' && /terms master/i.test(n)) { best = r; break; }
+      if (!best || r.rows.length > best.rows.length) best = r;
+    }
+    if (!best) throw new Error(lastErr || 'No usable sheet');
+    const res = await pinFetch('/api/entries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ref: kind, rows: best.rows, fileName: file.name }) });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.error || 'HTTP ' + res.status);
+    FE.ref[kind] = null;
+    FE.priceIx = null;
+    feLoadRef(kind);
+    msg(`<span class="fe-ok">✓ Saved ${cnt(j.rows)} ${kind === 'terms' ? 'suppliers' : 'items'} from ${esc(file.name)}.</span>`);
+  } catch (e) {
+    msg(`<span class="fe-bad">${esc(e.message)}</span>`);
+  }
+}
+// Purchase lines behind a price-list tile: paid above the approved price, or
+// bought from someone other than the recommended supplier.
+function feDrillPriceCheck(kind) {
+  const pcx = fePriceCheck();
+  if (!pcx) return;
+  const [a, b] = feRange();
+  const lines = (kind === 'above' ? pcx.aboveLines.slice().sort((x, y) => y.extra - x.extra) : pcx.offLines.slice().sort((x, y) => y.spend - x.spend));
+  const title = kind === 'above' ? 'Paid above the approved price' : 'Bought from a supplier other than the recommended one';
+  const sub = `${shortDay(a)} – ${shortDay(b)} · ${cnt(lines.length)} bill lines · ${kind === 'above' ? `AED ${feAmt(pcx.above)} more than the approved price` : `AED ${feAmt(pcx.offList)} spent`} · ${cnt(pcx.lines.length)} of the range's lines matched to the price list (AED ${feAmt(pcx.checked)}). Prices ex-VAT per unit; a price under half or over twice the approved one is a different pack size and is left out.`;
+  feModal(title, sub, feTable([
+    { label: 'Date', val: l => hrDate(l.p.date) },
+    { label: 'Supplier', val: l => l.p.supplier },
+    { label: 'Item on bill', html: l => `<a href="#" class="fe-ilink" data-item="${esc(l.p.item)}">${esc(l.p.item)}</a>` },
+    { label: 'Price list item', val: l => l.approved.item + (l.approved.pack ? ` (${l.approved.pack})` : '') },
+    { label: 'Qty', num: true, val: l => feQty(l.p.qty) },
+    { label: 'Paid', num: true, val: l => fePrice(l.p.unitCost) },
+    { label: 'Approved', num: true, val: l => fePrice(l.approved.lowest) },
+    { label: 'Recommended', val: l => l.approved.recommended },
+    { label: kind === 'above' ? 'Extra' : 'Spend', num: true, html: l => (kind === 'above' ? `<span class="fe-bad">${feAmt(l.extra)}</span>` : feAmt(l.spend)) }
+  ], lines.slice(0, 500)));
+  $('#kpiModal').classList.add('fe-wide');
+  $$('#kpiModalBody .fe-ilink').forEach(x => { x.onclick = e => { e.preventDefault(); feDrillItem(x.dataset.item); }; });
+}
+// The approved price for an item of Items Bought (any of its names).
+function feApprovedOf(it, ix) {
+  if (!ix) return null;
+  return FHEntries.approvedFor(it.name, ix) || it.names.map(n => FHEntries.approvedFor(n.name, ix)).find(Boolean) || null;
+}
+// "+12%" against the approved price, or "check pack size" outside 0.5–2×.
+function feVsApproved(price, a) {
+  if (!a || !(price > 0)) return '';
+  const r = price / a.lowest;
+  if (r < 0.5 || r > 2) return '<span class="fe-warn small" title="Under half or over twice the approved price: probably a different pack size">check pack size</span>';
+  const d = r - 1;
+  return Math.abs(d) <= FHEntries.ABOVE_TOL ? '<span class="fe-ok small">at list</span>' : `<span class="${d > 0 ? 'fe-bad' : 'fe-ok'} small">${d > 0 ? '+' : ''}${pc(d, 0)}</span>`;
+}
 function feAllProcReady() {
   feLoadIndex();
   if (!FE.zoho.state || !FE.index) return false; // both arrive with the page's first loads
@@ -7347,13 +7509,14 @@ function feRenderItems() {
   note.innerHTML = `${cnt(cat.items.length)} items bought since ${feMonthLabel(m0)}${q ? `, ${cnt(list.length)} matching` : ''}. <b>Click an item</b> for every supplier, the quantity bought and each price change. "Selected dates" is ${shortDay(from)} – ${shortDay(to)}; "all time" is every purchase since ${feMonthLabel(m0)}. The same item from different suppliers is matched by name (pack sizes, case and plurals ignored); quantities and prices are kept per unit and never mixed. Prices are per unit, ex-VAT.${cat.generic.lines ? ` ${cnt(cat.generic.lines)} bill lines with no item name ("COGS", "Packaging"), ${money(cat.generic.spendAll)} all time, are in the totals but not listed.` : ''}`;
   const th = (key, label, num) => `<th class="fe-sort${num ? ' num' : ''}${k === key ? ' fe-sorted' : ''}" data-s="${key}" title="Sort">${label}${k === key ? (dir < 0 ? ' ▾' : ' ▴') : ''}</th>`;
   const shown = list.slice(0, 1000);
-  tb.innerHTML = `<thead><tr>${th('name', 'Item')}${th('category', 'Category')}${th('supplierCount', 'Suppliers', 1)}${th('qtyRange', 'Qty · selected dates', 1)}${th('qtyAll', 'Qty · all time', 1)}${th('spendAll', 'Spend · all time', 1)}${th('latest', 'Latest price', 1)}${th('change', 'First → latest', 1)}<th>Cheapest now</th></tr></thead><tbody>${
+  const pix = fePriceIx();
+  tb.innerHTML = `<thead><tr>${th('name', 'Item')}${th('category', 'Category')}${th('supplierCount', 'Suppliers', 1)}${th('qtyRange', 'Qty · selected dates', 1)}${th('qtyAll', 'Qty · all time', 1)}${th('spendAll', 'Spend · all time', 1)}${th('latest', 'Latest price', 1)}${th('change', 'First → latest', 1)}<th>Cheapest now</th>${pix ? '<th class="num" title="Lowest price on the approved price list, and its recommended supplier">Approved price</th>' : ''}</tr></thead><tbody>${
     shown.length ? shown.map(it => {
       const u = main(it);
       const multiUnit = it.units.length > 1 ? ` <span class="muted small" title="Bought in ${it.units.length} units or pack sizes, priced separately; this column shows ${esc(u.unit)}. Click for all of them.">+${it.units.length - 1} more</span>` : '';
       const cheap = u.cheapest && u.suppliersNow > 1 ? `${esc(u.cheapest.supplier)} · ${fePrice(u.cheapest.price)}` : '<span class="muted">one supplier</span>';
-      return `<tr class="fe-click" data-key="${esc(it.key)}" title="Open ${esc(it.name)}"><td>${esc(it.name)}${it.names.length > 1 ? ` <span class="muted small" title="${esc(it.names.map(n => n.name).join(' / '))}">(${it.names.length} names)</span>` : ''}</td><td>${esc(it.category || '')}</td><td class="num">${it.supplierCount}</td><td class="num">${feQtyUnits(it.units, 'qtyRange')}</td><td class="num">${feQtyUnits(it.units, 'qtyAll')}</td><td class="num">${feAmt(it.spendAll)}</td><td class="num">${fePrice(u.latest.price)} <span class="muted small">/${esc(u.unit)}</span>${multiUnit}</td><td class="num">${feChg(u.change)}</td><td>${cheap}</td></tr>`;
-    }).join('') : `<tr><td colspan="9" class="fe-empty">${q ? 'No item or supplier matches the search.' : 'No purchases with an item name yet.'}</td></tr>`
+      return `<tr class="fe-click" data-key="${esc(it.key)}" title="Open ${esc(it.name)}"><td>${esc(it.name)}${it.names.length > 1 ? ` <span class="muted small" title="${esc(it.names.map(n => n.name).join(' / '))}">(${it.names.length} names)</span>` : ''}</td><td>${esc(it.category || '')}</td><td class="num">${it.supplierCount}</td><td class="num">${feQtyUnits(it.units, 'qtyRange')}</td><td class="num">${feQtyUnits(it.units, 'qtyAll')}</td><td class="num">${feAmt(it.spendAll)}</td><td class="num">${fePrice(u.latest.price)} <span class="muted small">/${esc(u.unit)}</span>${multiUnit}</td><td class="num">${feChg(u.change)}</td><td>${cheap}</td>${pix ? (() => { const ap = feApprovedOf(it, pix); return ap ? `<td class="num" title="${esc('Price list: ' + ap.item + (ap.pack ? ' (' + ap.pack + ')' : ''))}">${fePrice(ap.lowest)} ${feVsApproved(u.latest.price, ap)}<div class="small muted">${esc(ap.recommended)}</div></td>` : '<td class="num muted">–</td>'; })() : ''}</tr>`;
+    }).join('') : `<tr><td colspan="${pix ? 10 : 9}" class="fe-empty">${q ? 'No item or supplier matches the search.' : 'No purchases with an item name yet.'}</td></tr>`
   }</tbody>`;
   if (list.length > shown.length) note.innerHTML += ` Showing the first ${shown.length}; search to find the rest.`;
   $$('th.fe-sort', tb).forEach(h => { h.onclick = () => { const s = h.dataset.s; FE.itemSort = { k: s, dir: FE.itemSort.k === s ? -FE.itemSort.dir : (s === 'name' || s === 'category' ? 1 : -1) }; feRenderItems(); }; });
@@ -7395,6 +7558,7 @@ function feDrillItem(keyOrName) {
   const html = `<div class="fe-item">
     <p class="muted small">${esc(it.category || '')} · ${it.supplierCount} supplier${it.supplierCount === 1 ? '' : 's'} · ${cnt(it.buys)} purchase${it.buys === 1 ? '' : 's'} since ${m0} (${cnt(it.buysRange)} in the selected dates)${S.f.location !== 'All' ? ` · Branch: ${esc([].concat(S.f.location).join(', '))}` : ''}. Prices per unit, ex-VAT (line total ÷ qty).${it.units.length > 1 ? ' Bought in more than one unit, so each unit is shown on its own; they are never added together.' : ''}</p>
     ${unitBlocks}
+    ${(() => { const ap = feApprovedOf(it, fePriceIx()); if (!ap) return ''; const lu = it.units[0].latest; return `<h4 class="fe-it-h">Approved price list</h4><p class="small"><b>${esc(ap.item)}</b>${ap.pack ? ` · ${esc(ap.pack)}` : ''}${ap.code ? ` · <span class="muted">${esc(ap.code)}</span>` : ''}: lowest <b>${fePrice(ap.lowest)}</b> from ${esc(ap.recommended)} (recommended)${ap.quotes.length > 1 ? `; quotes ${ap.quotes.map(q => `${esc(q.supplier)} ${fePrice(q.price)}`).join(' · ')}` : ''}${ap.status && !/^ok$/i.test(ap.status) ? ` · <span class="fe-warn">${esc(ap.status)}</span>` : ''}. Latest paid ${fePrice(lu.price)} (${esc(lu.supplier)}) ${feVsApproved(lu.price, ap)}. <span class="muted">Matched by name; check the pack size on the list.</span></p>`; })()}
     <h4 class="fe-it-h">Suppliers</h4>
     <div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Supplier</th><th>Unit</th><th class="num">Buys</th><th class="num">Qty · dates</th><th class="num">Qty · all time</th><th class="num">Spend · all time</th><th class="num">Avg price</th><th class="num">Lowest</th><th class="num">Highest</th><th class="num">First price</th><th class="num">Latest price</th><th class="num">Change</th></tr></thead><tbody>${supRows}</tbody></table></div>
     <h4 class="fe-it-h">Price history <span class="muted small">(newest first; each change is against the same supplier's previous buy in the same unit; greyed rows are outside the selected dates)</span></h4>
@@ -10308,7 +10472,7 @@ async function waitForBackgroundSync(since, opts = {}) {
   // 2. Accounting KPIs (Zoho Books) — independent of the orders fetch above, non-blocking
   const refreshAccounting = () => pinFetch('/api/accounting').then(r => r.json()).then(z => {
     S.zoho = z;
-    if (S.page === 'accounting' || S.page === 'ebitda') render();
+    if (S.page === 'accounting' || S.page === 'ebitda' || S.page === 'procsales') render();
   }).catch(() => {});
   refreshAccounting();
   setInterval(refreshAccounting, 10 * 60 * 1000);

@@ -755,6 +755,203 @@
     suppliers.forEach(s => { s.itemCount = s.items.filter(i => !i.generic).length; });
     return { kitchens: ks, total: round2(total), byKitchen: Object.fromEntries(ks.map(k => [k, round2(byKitchen[k])])), suppliers };
   }
+  // ---------- supplier terms and the approved price list ----------
+  // Two reference sheets from the procurement team (Drive, read 5 Dec 2026):
+  // the Supplier Payment Tracker's "Supplier Terms Master" (credit limit,
+  // terms, security cheque) and the Master Price List (each item's quotes
+  // from up to 3 suppliers). Uploaded on Procurement & Sales; stored as
+  // supplier_terms.json / price_list.json (REF_KEYS), with ref_index.json
+  // holding their save times. Cheque numbers are never kept: only the
+  // security cheque's amount and whether a PDC was given.
+  const REF_KEYS = { terms: 'supplier_terms.json', prices: 'price_list.json' };
+  const REF_INDEX_KEY = 'ref_index.json';
+  const REF_MAX = { terms: 500, prices: 3000 };
+  // Supplier names differ between Zoho, the tracker and the price list
+  // ("M.H. ENTERPRISES (L.L.C.)", "MH Enterprises L.L.C", "MH"): dots are
+  // dropped, then legal and trade words, then plurals.
+  const PARTY_NOISE = new Set(['llc', 'pjsc', 'psc', 'fz', 'fze', 'fzco', 'fzc', 'llp', 'co', 'company', 'trading', 'tr', 'general', 'gen', 'est', 'establishment', 'the', 'and', 'sp', 'dmcc', 'international', 'intl', 'industry', 'industries', 'foodstuff', 'foodstuffs', 'food', 'foods', 'store', 'stores', 'department']);
+  function partyKey(name) {
+    return String(name || '').toLowerCase().replace(/\./g, '').replace(/&/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/)
+      .filter(w => w && !PARTY_NOISE.has(w)).map(w => (w.length > 3 ? w.replace(/([^s])s$/, '$1') : w)).join(' ');
+  }
+  // Same supplier: same key, or one key is the other's first words ("mh" = "mh enterprise").
+  function sameParty(a, b) {
+    const x = partyKey(a), y = partyKey(b);
+    if (!x || !y) return false;
+    if (x === y) return true;
+    const [s, l] = x.length <= y.length ? [x, y] : [y, x];
+    return s.length >= 2 && (l + ' ').startsWith(s + ' ');
+  }
+  const cellText = v => (v == null ? '' : v instanceof Date ? v.toISOString().slice(0, 10) : String(v)).replace(/\s+/g, ' ').trim();
+  const cellNum = v => { if (typeof v === 'number') return isFinite(v) ? v : null; const n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isFinite(n) ? n : null; };
+  // The header row (the first holding every test) and a column finder.
+  function headerOf(rows, tests) {
+    const at = (rows || []).findIndex(r => Array.isArray(r) && tests.every(t => r.some(c => t.test(cellText(c)))));
+    if (at < 0) return null;
+    const h = rows[at].map(cellText);
+    return { at, col: re => h.findIndex(c => re.test(c)) };
+  }
+  // Rows of the "Supplier Terms Master" sheet (array of arrays) -> terms.
+  function parseSupplierTerms(rows) {
+    const h = headerOf(rows, [/^supplier name$/i, /credit limit/i, /terms/i]);
+    if (!h) return { error: 'No header row with Supplier Name, Credit Limit and Payment Terms' };
+    const c = { name: h.col(/^supplier name$/i), limit: h.col(/credit limit/i), terms: h.col(/terms/i), sc: h.col(/security cheque|sc \/ pdc/i), pdc: h.col(/pdc cheque|sc \/ pdc/i), status: h.col(/status/i) };
+    const out = [];
+    rows.slice(h.at + 1).forEach(r => {
+      const supplier = cellText(r[c.name]);
+      if (!supplier || /^total/i.test(supplier)) return;
+      const terms = c.terms >= 0 ? cellText(r[c.terms]) : '';
+      const creditLimit = c.limit >= 0 ? cellNum(r[c.limit]) : null;
+      if (!terms && !creditLimit) return;
+      const days = /(\d+)\s*-?\s*days?/i.exec(terms);
+      const sc = c.sc >= 0 ? cellText(r[c.sc]) : '';
+      const scAmt = /AED\s*([\d,]+(?:\.\d+)?)\s*security/i.exec(sc);
+      const pdc = c.pdc >= 0 ? cellText(r[c.pdc]) : '';
+      out.push({
+        supplier: supplier.slice(0, 120), terms: terms.slice(0, 80), creditLimit: creditLimit > 0 ? creditLimit : null,
+        creditDays: days ? +days[1] : null, basis: /soa/i.test(terms) ? 'soa' : /end of (the )?month|month.?end/i.test(terms) ? 'month-end' : /deliver/i.test(terms) ? 'delivery' : terms ? 'invoice' : null,
+        security: scAmt ? cellNum(scAmt[1]) : null, pdc: /chq|cheque|pdc/i.test(pdc), status: c.status >= 0 ? cellText(r[c.status]).slice(0, 40) : ''
+      });
+    });
+    return out.length ? { rows: out } : { error: 'No suppliers with terms or a credit limit under the header' };
+  }
+  // Rows of a price-list sheet -> items with up to 3 supplier quotes. The
+  // lowest price and recommended supplier are worked out from the quotes
+  // (in the master file those columns are formulas without saved values).
+  function parsePriceList(rows) {
+    const h = headerOf(rows, [/^item description$/i, /^1st supplier/i]);
+    if (!h) return { error: 'No header row with ITEM DESCRIPTION and 1st SUPPLIER' };
+    const c = { cat: h.col(/^category$/i), code: h.col(/item code/i), item: h.col(/^item description$/i), pack: h.col(/spec|packing/i), status: h.col(/status|remarks/i), rec: h.col(/recommended supplier/i) };
+    const q = [[h.col(/^1st supplier/i), h.col(/^price 1/i)], [h.col(/^2nd supplier/i), h.col(/^price 2/i)], [h.col(/^3rd supplier/i), h.col(/^price 3/i)]].filter(([s, p]) => s >= 0 && p >= 0);
+    const out = [];
+    rows.slice(h.at + 1).forEach(r => {
+      const item = cellText(r[c.item]);
+      if (!item) return;
+      const quotes = q.map(([s, p]) => ({ supplier: cellText(r[s]).slice(0, 80), price: cellNum(r[p]) })).filter(x => x.supplier && x.price > 0 && !/no quote/i.test(x.supplier));
+      const low = quotes.length ? quotes.reduce((a, b) => (b.price < a.price ? b : a)) : null;
+      const rec = c.rec >= 0 ? cellText(r[c.rec]) : '';
+      out.push({
+        code: c.code >= 0 ? cellText(r[c.code]).slice(0, 30) : '', item: item.slice(0, 160), pack: c.pack >= 0 ? cellText(r[c.pack]).slice(0, 60) : '',
+        category: c.cat >= 0 ? cellText(r[c.cat]).slice(0, 40) : '', quotes, lowest: low ? low.price : null,
+        recommended: (rec && !/no quote/i.test(rec) ? rec : low ? low.supplier : '').slice(0, 80), status: c.status >= 0 ? cellText(r[c.status]).slice(0, 60) : ''
+      });
+    });
+    return out.length ? { rows: out } : { error: 'No items under the header' };
+  }
+  // POST { ref: 'terms'|'prices', rows, fileName } -> error text or null.
+  function validateRef(body) {
+    if (!body || !REF_KEYS[body.ref]) return 'ref must be terms or prices';
+    if (!Array.isArray(body.rows) || !body.rows.length) return 'No rows';
+    if (body.rows.length > REF_MAX[body.ref]) return `At most ${REF_MAX[body.ref]} rows`;
+    const bad = body.rows.findIndex(r => !r || typeof r !== 'object' || !String(body.ref === 'terms' ? r.supplier : r.item || '').trim());
+    if (bad >= 0) return `Row ${bad + 1} has no ${body.ref === 'terms' ? 'supplier' : 'item'}`;
+    return null;
+  }
+  // Whitelisted fields only (a cheque number never gets stored).
+  const num = v => (typeof v === 'number' && isFinite(v) ? Math.round(v * 10000) / 10000 : null);
+  const str = (v, n) => String(v == null ? '' : v).slice(0, n);
+  function cleanRef(body, now) {
+    const rows = body.ref === 'terms'
+      ? body.rows.map(r => ({ supplier: str(r.supplier, 120).trim(), terms: str(r.terms, 80), creditLimit: num(r.creditLimit), creditDays: num(r.creditDays), basis: ['soa', 'month-end', 'delivery', 'invoice'].includes(r.basis) ? r.basis : null, security: num(r.security), pdc: !!r.pdc, status: str(r.status, 40) }))
+      : body.rows.map(r => ({ code: str(r.code, 30), item: str(r.item, 160).trim(), pack: str(r.pack, 60), category: str(r.category, 40), quotes: (Array.isArray(r.quotes) ? r.quotes : []).slice(0, 3).map(x => ({ supplier: str(x && x.supplier, 80), price: num(x && x.price) })).filter(x => x.supplier && x.price > 0), lowest: num(r.lowest), recommended: str(r.recommended, 80), status: str(r.status, 60) }));
+    return { rows, fileName: str(body.fileName, 120), savedAt: now };
+  }
+
+  // Open Zoho bills (S.zoho.bills) per supplier, as of today: balance, past
+  // due (Zoho's due date), due within 7 days, and the supplier's terms and
+  // credit limit when the terms sheet names it. Drafts and void bills are
+  // left out; the branch comes from the bill's Zoho location.
+  function payables(bills, terms, today, locs) {
+    const soon = addDays(today, 7);
+    const bySup = new Map();
+    const t = (terms && terms.rows) || [];
+    (bills || []).forEach(b => {
+      const bal = +b.balance || 0;
+      if (bal <= 0 || /draft|void/i.test(b.status || '')) return;
+      // Zoho locations end in "- MC" (Motor City) or "- J" (Jaddaf, "Smash & Stack - J").
+      const branch = /\s-\s*J$/i.test(b.location_name || '') ? 'Jaddaf' : zohoBranch('', b.location_name);
+      if (locs && !locs.includes(branch)) return;
+      const name = b.vendor_name || '(no supplier)';
+      const key = partyKey(name) || name.toLowerCase();
+      let s = bySup.get(key);
+      if (!s) { s = { key, name, open: 0, overdue: 0, dueSoon: 0, bills: [], oldestDue: null }; bySup.set(key, s); }
+      const due = b.due_date || b.date || '';
+      const late = due && due < today;
+      s.open += bal;
+      if (late) s.overdue += bal; else if (due && due <= soon) s.dueSoon += bal;
+      if (due && (!s.oldestDue || due < s.oldestDue)) s.oldestDue = due;
+      s.bills.push({ number: b.bill_number || '', date: b.date || '', due, total: +b.total || 0, balance: bal, branch, late: !!late, daysLate: late ? Math.round((Date.parse(today) - Date.parse(due)) / DAY) : 0 });
+    });
+    const rows = [...bySup.values()].map(s => {
+      const term = t.find(x => sameParty(x.supplier, s.name)) || null;
+      return Object.assign(s, { open: round2(s.open), overdue: round2(s.overdue), dueSoon: round2(s.dueSoon), term, creditUsed: term && term.creditLimit ? s.open / term.creditLimit : null, bills: s.bills.sort((a, b) => a.due.localeCompare(b.due)) });
+    }).sort((a, b) => b.overdue - a.overdue || b.open - a.open);
+    const total = k => round2(rows.reduce((a, r) => a + r[k], 0));
+    // Terms on the sheet with no open bill still show (credit available).
+    const unused = t.filter(x => !rows.some(r => r.term === x));
+    return { rows, open: total('open'), overdue: total('overdue'), dueSoon: total('dueSoon'), overLimit: rows.filter(r => r.creditUsed != null && r.creditUsed > 1), unused, bills: rows.reduce((a, r) => a + r.bills.length, 0) };
+  }
+
+  // Approved price for a bill line's item name: the same itemKey, else the
+  // list item whose words all appear in the bill's name (or the other way
+  // round) and make up at least half of the longer name. A one-word name must
+  // match exactly; a tie matches nothing, so similar names are never guessed.
+  const words = s => itemKey(s).split(' ').filter(w => w.length >= 2);
+  function priceIndex(list) {
+    const rows = ((list && list.rows) || []).filter(r => r.lowest > 0);
+    const exact = new Map();
+    rows.forEach(r => { const k = itemKey(r.item); exact.set(k, exact.has(k) ? null : r); });
+    return { rows, exact, words: rows.map(r => new Set(words(r.item))), cache: new Map() };
+  }
+  function approvedFor(name, ix) {
+    if (!ix || !ix.rows.length) return null;
+    const k = itemKey(name);
+    if (ix.cache.has(k)) return ix.cache.get(k);
+    let hit = ix.exact.get(k) || null;
+    if (!hit && !ix.exact.has(k)) {
+      const a = new Set(words(name));
+      let best = 0, tie = false;
+      if (a.size >= 2) ix.rows.forEach((r, i) => {
+        const b = ix.words[i];
+        if (b.size < 2) return;
+        const inter = [...a].filter(w => b.has(w)).length;
+        if (inter !== Math.min(a.size, b.size)) return;
+        const score = inter / Math.max(a.size, b.size);
+        if (score < 0.5) return;
+        if (score > best) { best = score; hit = r; tie = false; } else if (score === best) tie = true;
+      });
+      if (tie) hit = null;
+    }
+    ix.cache.set(k, hit);
+    return hit;
+  }
+  // Purchase lines against the approved list. A unit price under half or
+  // over twice the approved one is a different pack size ("pack", not
+  // counted, like Price Changes); more than 2% over is "above" with the extra
+  // cost (paid − approved) × qty; a supplier other than the recommended one
+  // is "offList" (its spend).
+  const ABOVE_TOL = 0.02;
+  function priceCheck(purchases, list) {
+    const ix = list && list.rows ? priceIndex(list) : list;
+    const lines = [];
+    let above = 0, offList = 0, checked = 0;
+    (purchases || []).forEach(p => {
+      if (!(p.qty > 0) || !(p.unitCost > 0) || isGenericLine(p)) return;
+      const a = approvedFor(p.item, ix);
+      if (!a) return;
+      const ratio = p.unitCost / a.lowest;
+      const spend = round2(p.qty * p.unitCost);
+      const pack = ratio < 0.5 || ratio > 2;
+      const extra = !pack && ratio > 1 + ABOVE_TOL ? round2((p.unitCost - a.lowest) * p.qty) : 0;
+      const off = !!a.recommended && !sameParty(p.supplier, a.recommended);
+      checked += spend;
+      above += extra;
+      if (off) offList += spend;
+      lines.push({ p, approved: a, ratio, spend, pack, extra, off });
+    });
+    return { lines, above: round2(above), offList: round2(offList), checked: round2(checked), aboveLines: lines.filter(l => l.extra > 0), offLines: lines.filter(l => l.off), packLines: lines.filter(l => l.pack) };
+  }
+
   // Every item bought, with all-time figures and those for [from, to].
   // Quantities and prices are kept per unit and never mixed across units; a
   // price change compares consecutive buys from the same supplier in the
@@ -935,6 +1132,17 @@
   // already fills months with no booked salary.
   const RECURRING = /rent|lease|deprec|insurance|licen[cs]e|software|subscription|utilit|dewa|electric|water|internet|\bit and\b|bank (fee|charge)/i;
   const isRecurringAccount = n => RECURRING.test(n || '') && !!zohoAccountCategory(n) && !/salar|wage|payroll/i.test(n || '');
+  // Signed contracts for regular costs (Drive folder, read 5 Dec 2026). A
+  // month Zoho has not booked the account for takes the contract's monthly
+  // amount instead of the median. Motor City rent: Ejari 0220260427002232,
+  // Joud West shop 11, AED 200,000 a year (600,000 over 3 years), matching
+  // Zoho's 16,666.67 a month. Not here: the fire AMC (invoiced once a year,
+  // already a Zoho bill) and Jaddaf rent (no lease in the folder; the median
+  // of its bookings stays).
+  const CONTRACT_COSTS = [
+    { account: 'Rent Expense', location: 'Motor City', monthly: 16666.67, from: '2026-05', to: '2029-04', source: 'Ejari 0220260427002232 (AED 200,000 a year, 1 May 2026 – 30 Apr 2029)' }
+  ];
+  const contractFor = (name, key) => CONTRACT_COSTS.find(c => c.account === name && key >= c.from && key <= c.to) || null;
   function recurringEstimates(trend, key) {
     const prior = (trend || []).filter(t => t.accounts && t.key < key).sort((a, b) => a.key.localeCompare(b.key)).filter(t => monthsBetween(t.key, key).length <= 7);
     const cur = (trend || []).find(t => t.key === key);
@@ -942,8 +1150,12 @@
     const hist = new Map();
     prior.forEach(t => (t.accounts.opex || []).concat(t.accounts.nonop || []).forEach(a => { if (a.amount && isRecurringAccount(a.name)) (hist.get(a.name) || hist.set(a.name, []).get(a.name)).push({ m: t.key, v: a.amount }); }));
     const out = [];
+    CONTRACT_COSTS.forEach(c => {
+      if (booked.has(c.account) || !contractFor(c.account, key)) return;
+      out.push({ name: c.account, amount: c.monthly, estimated: true, contract: c.source, basis: [] });
+    });
     hist.forEach((list, name) => {
-      if (booked.has(name)) return;
+      if (booked.has(name) || out.some(o => o.name === name)) return;
       // Median, not mean: one-off bills (a yearly software licence of 42K in
       // Jul 2026, a 13.8K utilities bill in Sep) must not set the month.
       const last = list.slice(-3), v = last.map(x => x.v).sort((a, b) => a - b), h = v.length >> 1;
@@ -970,7 +1182,8 @@
         const location = /jaddaf/i.test(acc.name) ? 'Jaddaf' : 'Group';
         if (location !== 'Group' && locs && !locs.includes(location)) return;
         const row = { id: `za-${t.key}-${acc.name}${acc.estimated ? '-est' : ''}`, source: 'zoho', readOnly: true, month: t.key, date: t.key, location, category, vendor: acc.estimated ? `${acc.name} (est.)` : acc.name, account: acc.name, amount: round2(acc.amount * days / span), monthAmount: acc.amount, days, span };
-        if (acc.estimated) Object.assign(row, { estimated: true, basis: acc.basis, note: `Not booked in Zoho for ${t.key}: median of ${acc.basis.join(', ')}` });
+        if (acc.estimated) Object.assign(row, { estimated: true, basis: acc.basis, note: acc.contract ? `Not booked in Zoho for ${t.key}: per contract, ${acc.contract}` : `Not booked in Zoho for ${t.key}: median of ${acc.basis.join(', ')}` });
+        if (acc.contract) Object.assign(row, { contract: acc.contract, vendor: `${acc.name} (contract)` });
         out.push(row);
       });
     });
@@ -1072,6 +1285,7 @@
     isMonth, isDate, docKey, monthOf, addMonths, monthsBetween, daysInMonth,
     emptyDoc, emptyIndex, cleanRow, validate, merge, touchIndex, rowCount, newId,
     parseTable, parseDate, parseNum, matchOption, mapHeaders, rowsFromTable, templateCsv, dupKey,
-    tenderOf, paidOf, systemByTender, reconcile, expectedPayout, receivables, cogs, priceChanges, itemKey, isGenericLine, itemCatalog, packOf, supplierMatrix, supplierKey, recurringEstimates, isRecurringAccount
+    tenderOf, paidOf, systemByTender, reconcile, expectedPayout, receivables, cogs, priceChanges, itemKey, isGenericLine, itemCatalog, packOf, supplierMatrix, supplierKey, recurringEstimates, isRecurringAccount, CONTRACT_COSTS,
+    REF_KEYS, REF_INDEX_KEY, partyKey, sameParty, parseSupplierTerms, parsePriceList, validateRef, cleanRef, payables, priceIndex, approvedFor, priceCheck, ABOVE_TOL
   };
 });
