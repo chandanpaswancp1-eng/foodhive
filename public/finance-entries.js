@@ -463,15 +463,28 @@
       take(x => x.d <= p.periodTo);
       if (left > 0.005) extraBy.set(p.channel, (extraBy.get(p.channel) || 0) + left);
     }
-    const dueCut = today ? new Date(Date.parse(today + 'T00:00:00Z') - PAYOUT_DUE_DAYS * DAY).toISOString().slice(0, 10) : '';
+    // Payouts are only known up to each channel's (and kitchen's) last
+    // recorded payout: Zoho's bookkeeping stopped on 7 Oct 2026 and Jaddaf's
+    // payouts were never in Zoho. Sales after that day are "not tracked"
+    // (left out of expected, outstanding, overdue and collection), and
+    // overdue is judged as of that day, not today: a sale paid by a transfer
+    // nobody booked is not overdue.
+    const lastPay = new Map();
+    for (const p of pays) { const k = p.channel + '|' + p.location, d = String(p.receivedOn || p.periodTo || ''); if (d > (lastPay.get(k) || '')) lastPay.set(k, d); }
+    const cutOf = d => (d ? new Date(Date.parse(d + 'T00:00:00Z') - PAYOUT_DUE_DAYS * DAY).toISOString().slice(0, 10) : '');
     const byChannel = new Map();
-    const row = ch => byChannel.get(ch) || byChannel.set(ch, { channel: ch, expected: 0, received: 0, unsettled: 0, overdue: 0, extra: 0 }).get(ch);
-    let expected = 0, overdue = 0, received = 0;
+    const row = ch => byChannel.get(ch) || byChannel.set(ch, { channel: ch, expected: 0, received: 0, unsettled: 0, overdue: 0, extra: 0, untracked: 0, trackedTo: null }).get(ch);
+    let expected = 0, overdue = 0, received = 0, untracked = 0;
     for (const [k, list] of lists) {
       const ch = k.split('|')[0];
+      const known = lastPay.get(k) || '';
+      const asOf = known && today && today < known ? today : known;
+      const dueCut = cutOf(asOf);
       for (const x of list) {
         if (!inWin(x.d)) continue;
         const c = row(ch);
+        if (known && (!c.trackedTo || known > c.trackedTo)) c.trackedTo = known;
+        if (!known || (x.d > known && x.paid <= 0.005)) { c.untracked += x.e; untracked += x.e; continue; }
         expected += x.e; c.expected += x.e;
         received += x.paid; c.received += x.paid;
         if (x.paid <= 0.005) { c.unsettled += x.e; if (dueCut && x.d < dueCut) { c.overdue += x.e; overdue += x.e; } }
@@ -479,9 +492,10 @@
     }
     // Extra money shows with the channel when the window reaches its payouts.
     for (const p of pays) if (extraBy.has(p.channel) && inWin(p.periodTo)) { row(p.channel).extra = extraBy.get(p.channel); }
-    const channels = [...byChannel.values()].map(c => ({ channel: c.channel, expected: round2(c.expected), received: round2(c.received), outstanding: round2(Math.max(0, c.expected - c.received)), unsettled: round2(c.unsettled), overdue: round2(c.overdue), extra: round2(c.extra) }))
-      .sort((a, b) => b.expected - a.expected);
-    return { expected: round2(expected), received: round2(received), outstanding: round2(Math.max(0, expected - received)), overdue: round2(overdue), collection: expected ? received / expected : null, channels };
+    const channels = [...byChannel.values()].map(c => ({ channel: c.channel, expected: round2(c.expected), received: round2(c.received), outstanding: round2(Math.max(0, c.expected - c.received)), unsettled: round2(c.unsettled), overdue: round2(c.overdue), extra: round2(c.extra), untracked: round2(c.untracked), trackedTo: c.trackedTo }))
+      .sort((a, b) => b.expected + b.untracked - a.expected - a.untracked);
+    const tracked = [...lastPay.values()].sort();
+    return { expected: round2(expected), received: round2(received), outstanding: round2(Math.max(0, expected - received)), overdue: round2(overdue), collection: expected ? received / expected : null, untracked: round2(untracked), trackedTo: tracked.length ? tracked[tracked.length - 1] : null, channels };
   }
 
   // Cost of goods for [from, to], per branch and category. For a calendar
@@ -884,6 +898,32 @@
   // Zoho expense accounts for [from, to], from each month's P&L accounts
   // (trend[].accounts: opex + nonop): spread by days like payroll (a month
   // still running counts its days up to today). Rows carry the Zoho account.
+  // Regular monthly costs (rent, depreciation, insurance, licences, software,
+  // utilities, internet, bank fees). Zoho's bookkeeping of these stopped after
+  // Sep 2026 while bills went on (user asked, 5 Dec 2026): a month that has
+  // not booked one of them gets an estimate, the median of its last (up to
+  // 3) bookings within the 6 months before, marked estimated, until Zoho books
+  // the real figure. Salaries are not here: the payroll setting / HR sheet
+  // already fills months with no booked salary.
+  const RECURRING = /rent|lease|deprec|insurance|licen[cs]e|software|subscription|utilit|dewa|electric|water|internet|\bit and\b|bank (fee|charge)/i;
+  const isRecurringAccount = n => RECURRING.test(n || '') && !!zohoAccountCategory(n) && !/salar|wage|payroll/i.test(n || '');
+  function recurringEstimates(trend, key) {
+    const prior = (trend || []).filter(t => t.accounts && t.key < key).sort((a, b) => a.key.localeCompare(b.key)).filter(t => monthsBetween(t.key, key).length <= 7);
+    const cur = (trend || []).find(t => t.key === key);
+    const booked = new Set(((cur && cur.accounts && cur.accounts.opex) || []).concat((cur && cur.accounts && cur.accounts.nonop) || []).filter(a => a.amount).map(a => a.name));
+    const hist = new Map();
+    prior.forEach(t => (t.accounts.opex || []).concat(t.accounts.nonop || []).forEach(a => { if (a.amount && isRecurringAccount(a.name)) (hist.get(a.name) || hist.set(a.name, []).get(a.name)).push({ m: t.key, v: a.amount }); }));
+    const out = [];
+    hist.forEach((list, name) => {
+      if (booked.has(name)) return;
+      // Median, not mean: one-off bills (a yearly software licence of 42K in
+      // Jul 2026, a 13.8K utilities bill in Sep) must not set the month.
+      const last = list.slice(-3), v = last.map(x => x.v).sort((a, b) => a - b), h = v.length >> 1;
+      const mid = round2(v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2);
+      if (mid) out.push({ name, amount: mid, estimated: true, basis: last.map(x => x.m) });
+    });
+    return out;
+  }
   function zohoExpenseRows(trend, from, to, today, locs) {
     const out = [];
     if (!from || !to) return out;
@@ -896,12 +936,14 @@
       if (a > b) return;
       const span = (Date.parse(mEnd + 'T00:00:00Z') - Date.parse(mStart + 'T00:00:00Z')) / DAY + 1;
       const days = (Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / DAY + 1;
-      (t.accounts.opex || []).concat(t.accounts.nonop || []).forEach(acc => {
+      (t.accounts.opex || []).concat(t.accounts.nonop || []).concat(recurringEstimates(trend, t.key)).forEach(acc => {
         const category = zohoAccountCategory(acc.name);
         if (!category || !acc.amount) return;
         const location = /jaddaf/i.test(acc.name) ? 'Jaddaf' : 'Group';
         if (location !== 'Group' && locs && !locs.includes(location)) return;
-        out.push({ id: `za-${t.key}-${acc.name}`, source: 'zoho', readOnly: true, month: t.key, date: t.key, location, category, vendor: acc.name, account: acc.name, amount: round2(acc.amount * days / span), monthAmount: acc.amount, days, span });
+        const row = { id: `za-${t.key}-${acc.name}${acc.estimated ? '-est' : ''}`, source: 'zoho', readOnly: true, month: t.key, date: t.key, location, category, vendor: acc.estimated ? `${acc.name} (est.)` : acc.name, account: acc.name, amount: round2(acc.amount * days / span), monthAmount: acc.amount, days, span };
+        if (acc.estimated) Object.assign(row, { estimated: true, basis: acc.basis, note: `Not booked in Zoho for ${t.key}: median of ${acc.basis.join(', ')}` });
+        out.push(row);
       });
     });
     return out;
@@ -1002,6 +1044,6 @@
     isMonth, isDate, docKey, monthOf, addMonths, monthsBetween, daysInMonth,
     emptyDoc, emptyIndex, cleanRow, validate, merge, touchIndex, rowCount, newId,
     parseTable, parseDate, parseNum, matchOption, mapHeaders, rowsFromTable, templateCsv, dupKey,
-    tenderOf, paidOf, systemByTender, reconcile, expectedPayout, receivables, cogs, priceChanges, itemKey, isGenericLine, itemCatalog, packOf, supplierMatrix, supplierKey
+    tenderOf, paidOf, systemByTender, reconcile, expectedPayout, receivables, cogs, priceChanges, itemKey, isGenericLine, itemCatalog, packOf, supplierMatrix, supplierKey, recurringEstimates, isRecurringAccount
   };
 });
