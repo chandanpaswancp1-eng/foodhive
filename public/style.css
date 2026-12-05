@@ -1905,3 +1905,10 @@ nav a:focus-visible, .nav-sec-h:focus-visible, .tg:focus-visible, .pp-btn:focus-
 .hx-crop-cv { touch-action: none; cursor: crosshair; max-width: 100%; border-radius: 4px; align-self: center; }
 .hx-seg { display: inline-flex; gap: 0; }
 .hx-seg .hx-on { background: #1d1d1d; color: #fff; }
+
+/* Attendance (open page): unlock link, recent changes */
+.fe-link { background: none; border: 0; padding: 0; color: #1b2a9b; text-decoration: underline; cursor: pointer; font: inherit; }
+.ha-logp { margin-top: 14px; }
+.ha-logt td { vertical-align: middle; }
+.ha-logt .ha-c { display: inline-block; min-width: 18px; text-align: center; }
+.ha-logt .nowrap { white-space: nowrap; }

@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const FHHR = require('../public/hr.js');
 const HRDocs = require('./_lib/hr-docs');
+const Attendance = require('./_lib/attendance');
 
 // HR page data (public/hr.js). Every request needs the HR PIN in the
 // X-HR-Pin header, checked against env HR_PIN (at least 6 characters):
@@ -38,32 +39,9 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
   }
   fails.delete(ip);
   if ((method === 'GET' && query.docs) || (method === 'POST' && body && body.docs)) return HRDocs.handleDocs({ method, query, body }, io);
-  // Attendance: absences per person and day, one document per month
-  // (Attendance & Salary page). GET returns every month that has one.
-  if (method === 'GET' && query.absence) {
-    const ix = (await io.readDoc(FHHR.ABSENCE_INDEX)) || { months: [] };
-    const months = {};
-    for (const m of (ix.months || []).slice(-36)) { const d = await io.readDoc(FHHR.absenceKey(m)); if (d) months[m] = d; }
-    return { status: 200, json: { ok: true, months } };
-  }
-  if (method === 'POST' && body && body.absence) {
-    const u = body.absence;
-    const roster = await io.readDoc(FHHR.DOC_KEY);
-    const p = roster && roster.staff && roster.staff.find(x => x.id === String(u.staffId || ''));
-    const today = new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 10);
-    const err = FHHR.validateAbsenceUpdate(u, p, today);
-    if (err) return { status: 400, json: { ok: false, error: err } };
-    let saved = null;
-    await io.withLock('hr_absence', async () => {
-      const key = FHHR.absenceKey(u.month);
-      const next = Object.assign(FHHR.applyAbsence(await io.readDoc(key), p.id, u), { updatedAt: Date.now() });
-      await io.writeDoc(key, next);
-      const ix = (await io.readDoc(FHHR.ABSENCE_INDEX)) || { months: [] };
-      if (!(ix.months || []).includes(u.month)) await io.writeDoc(FHHR.ABSENCE_INDEX, { months: (ix.months || []).concat(u.month).sort(), updatedAt: Date.now() });
-      saved = { month: u.month, days: next.days[p.id] || {}, note: next.notes[p.id] || '', updatedAt: next.updatedAt };
-    });
-    return { status: 200, json: Object.assign({ ok: true, staffId: p.id }, saved) };
-  }
+  // Attendance: the same code as the open /api/attendance (api/_lib/attendance.js).
+  if (method === 'GET' && query.absence) return { status: 200, json: { ok: true, months: await Attendance.readMonths(io) } };
+  if (method === 'POST' && body && (body.absence || body.absenceUndo)) return Attendance.handleAttendance({ method, body: body.absenceUndo ? { undo: body.absenceUndo } : body, ip, headers }, io);
   if (method === 'GET') return { status: 200, json: { ok: true, roster: FHHR.applyScans(await io.readDoc(FHHR.DOC_KEY)) } };
   if (method !== 'POST') return { status: 405, allow: 'GET, POST', json: { ok: false, error: 'Method not allowed' } };
   // Roster changes HR confirmed from a document scan (Staff Documents).
