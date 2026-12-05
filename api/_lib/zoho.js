@@ -3,7 +3,7 @@
  * meta blob (via store.js) and passed in/out explicitly instead of living
  * in a module-level variable, since nothing here can rely on surviving
  * between invocations other than what's written to the Blob store. */
-const { readZoho, writeZoho, readZohoMeta, writeZohoMeta, readDoc, writeDoc } = require('./store');
+const { readZoho, writeZoho, readZohoMeta, writeZohoMeta, readDoc, writeDoc, withLock } = require('./store');
 const ZohoFinance = require('./zoho-finance');
 
 const E = process.env;
@@ -315,7 +315,7 @@ async function syncOnceInner() {
   // aggregator payouts. Their own failures never undo the sync above.
   let finance;
   try {
-    const io = { readDoc: k => readDoc(k, null), writeDoc: (k, d) => writeDoc(k, d) };
+    const io = { readDoc: k => readDoc(k, null), writeDoc: (k, d) => writeDoc(k, d), withLock };
     const zg = (p, q) => zget(p, q, session);
     const bills = await ZohoFinance.syncBillLines({ zget: zg, io, allBills, perRun: 25, deadline: startedAt + 35 * 1000 });
     const payouts = await ZohoFinance.syncPayouts({ zget: zg, io, bankAccounts: bankResp.bankaccounts });

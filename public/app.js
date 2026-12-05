@@ -4241,6 +4241,8 @@ function acctDataChecks(z) {
   }
   const st = FE.zoho.state;
   if (st && st.pending) out.push(`Reading bill lines from Zoho: ${cnt(st.total - st.pending)} of ${cnt(st.total)} bills so far; purchases fill in over the next syncs.`);
+  const nk = FHEntries.zohoNoKitchen(z.bills);
+  if (nk.count) out.push(`${cnt(nk.count)} bill${nk.count === 1 ? '' : 's'} (AED ${feAmt(nk.amount)}) sit at a Zoho location that names no kitchen (${nk.locations.join(', ')}): counted as Motor City. Set the location to "- MC" or "- J" in Zoho so each lands in the right kitchen.`);
   if (FE.dupTyped.length) out.push(`${FE.dupTyped.length} typed purchase${FE.dupTyped.length === 1 ? '' : 's'} match a Zoho bill (same supplier and invoice) and ${FE.dupTyped.length === 1 ? 'is' : 'are'} left out to avoid counting twice.`);
   return out;
 }
@@ -6480,6 +6482,9 @@ function feProcDocs() {
       FHEntries.zohoBillToPurchases(b).forEach(r => zrows[m].push(r));
     });
   });
+  // Lump-sum "COGS" lines take their supplier's usual food category.
+  const supCat = FHEntries.supplierCategories([].concat(...Object.values(zrows), ...Object.values(FE.docs.proc).map(d => (d && d.purchases) || [])));
+  Object.keys(zrows).forEach(m => { zrows[m] = FHEntries.applySupplierCategory(zrows[m], supCat); });
   const out = {};
   FE.dupTyped = [];
   new Set(Object.keys(FE.docs.proc).concat(Object.keys(zrows))).forEach(m => {
@@ -6767,7 +6772,9 @@ function feStatus(page, books, ready) {
   const payNote = page === 'acctsales' && lastPay && lastPay < to ? ` <span class="fe-warn">Zoho's bookkeeping stops on ${shortDay(lastPay)}: daily sales (the declared side of reconciliation${lastRecon ? `, booked up to ${shortDay(lastRecon)}` : ''}) and aggregator payouts after that are not in Zoho, so later days show as not reconciled, and aggregator sales after each channel's last booked payout are "not tracked" (left out of Outstanding, Overdue and Collection). Regular monthly costs Zoho has not booked (rent, depreciation, insurance, licences, software, utilities) are estimated from their last bookings (median of the last 3) and marked "est.". Type the missing days under Entries → Reconciliation or Aggregator payouts, or book them in Zoho.</span>` : '';
   const st = FE.zoho.state;
   const billNote = page === 'procsales' && st && st.pending ? ` <span class="fe-warn">Reading Zoho bills: ${cnt(st.total - st.pending)} of ${cnt(st.total)} so far (newest first); older months fill in over the next syncs.</span>` : '';
-  el.innerHTML = msg + (ready ? payNote + billNote : '');
+  const nk = page === 'procsales' && S.zoho ? FHEntries.zohoNoKitchen(S.zoho.bills) : { count: 0 };
+  const nkNote = nk.count ? ` <span class="fe-warn" title="${esc(nk.locations.join(', '))}">${cnt(nk.count)} Zoho bill${nk.count === 1 ? '' : 's'} (AED ${feAmt(nk.amount)}) name no kitchen in their location and count as Motor City; set "- MC" or "- J" in Zoho.</span>` : '';
+  el.innerHTML = msg + (ready ? payNote + billNote + nkNote : '');
 }
 const feScroll = id => () => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
 
@@ -7214,7 +7221,7 @@ function feOpenPos() {
   const d = FE.zoho.pos;
   if (!d || d.error || !Array.isArray(d.pos)) return [];
   const ks = feKitchens();
-  return d.pos.filter(p => ks.includes(p.branch));
+  return d.pos.filter(p => ks.includes(p.branch)).map(p => Object.assign({}, p, { unbilled: FHEntries.poUnbilled(p), draft: FHEntries.poIsDraft(p) }));
 }
 function feRenderSuppliers() {
   const el = $('#fe-sec-proc-suppliers');
@@ -7222,7 +7229,7 @@ function feRenderSuppliers() {
   feLoadPos();
   const m = feSupplierData(), ks = m.kitchens;
   const pos = feOpenPos(), poBy = {};
-  pos.forEach(p => { const k = FHEntries.supplierKey(p.vendor) + '|' + p.branch; poBy[k] = (poBy[k] || 0) + p.total; });
+  pos.filter(p => !p.draft).forEach(p => { const k = FHEntries.supplierKey(p.vendor) + '|' + p.branch; poBy[k] = (poBy[k] || 0) + p.unbilled; });
   const hasPo = pos.length > 0;
   if (!m.suppliers.length) {
     el.innerHTML = `<div class="fe-empty-box"><p><b>No purchases ${S.f.location === 'All' ? '' : 'for ' + esc(S.f.location) + ' '}in these dates.</b> Pick a wider date range, set Branch to All, or add purchases in the Purchases tab. Zoho bills appear here once their lines are read.</p></div>`;
@@ -7303,23 +7310,25 @@ function feRenderPos() {
       <p class="muted small">Last tried ${new Date(d.checkedAt).toLocaleString('en-GB', { timeZone: 'Asia/Dubai' })}.</p>` : ''}</div>`;
     return;
   }
-  const pos = feOpenPos(), ks = feKitchens(), today = dkey(Date.now());
-  const late = p => p.deliveryDate && p.deliveryDate < today;
+  const all = feOpenPos(), ks = feKitchens(), today = dkey(Date.now());
+  const pos = all.filter(p => !p.draft), drafts = all.filter(p => p.draft);
+  const late = p => !p.draft && p.deliveryDate && p.deliveryDate < today && p.unbilled > 0;
+  const amt = L => L.reduce((a, p) => a + p.unbilled, 0);
   const byK = Object.fromEntries(ks.map(k => [k, pos.filter(p => p.branch === k)]));
   const oldest = pos.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)))[0];
   const lateN = pos.filter(late);
   const tile = (label, val, sub) => `<div class="fe-po-tile"><span>${label}</span><b>${val}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
-  const head = `<div class="fe-po-tiles">${ks.map(k => tile(`Open POs · ${esc(k)}`, `${cnt(byK[k].length)} · AED ${feAmt(byK[k].reduce((a, p) => a + p.total, 0))}`)).join('')}${tile('Oldest open PO', oldest ? hrDate(oldest.date) : '–', oldest ? `${esc(oldest.vendor)} · ${esc(oldest.number)}` : '')}${tile('Past expected delivery', cnt(lateN.length), lateN.length ? 'AED ' + feAmt(lateN.reduce((a, p) => a + p.total, 0)) : '')}</div>`;
-  const st = p => `${esc(p.status === 'draft' ? 'Draft' : p.status.replace(/_/g, ' '))}${p.received ? ` <span class="muted small">· ${esc(p.received.replace(/_/g, ' '))}</span>` : ''}`;
+  const head = `<div class="fe-po-tiles">${ks.map(k => tile(`Open POs · ${esc(k)}`, `${cnt(byK[k].length)} · AED ${feAmt(amt(byK[k]))}`, 'not yet invoiced')).join('')}${tile('Oldest open PO', oldest ? hrDate(oldest.date) : '–', oldest ? `${esc(oldest.vendor)} · ${esc(oldest.number)}` : '')}${tile('Past expected delivery', cnt(lateN.length), lateN.length ? 'AED ' + feAmt(amt(lateN)) + ' not yet invoiced' : '')}${tile('Draft POs', cnt(drafts.length), drafts.length ? 'AED ' + feAmt(drafts.reduce((a, p) => a + p.total, 0)) + ' · not sent' : '')}</div>`;
+  const st = p => `${esc(p.draft ? 'Draft · not sent' : p.status.replace(/_/g, ' '))}${p.received ? ` <span class="muted small">· ${esc(p.received.replace(/_/g, ' '))}</span>` : ''}`;
+  const rowsOf = list => list.map(p => `<tr class="fe-click" data-po="${esc(p.id)}"><td><b>${esc(p.vendor)}</b></td><td>${esc(p.number)}</td><td>${hrDate(p.date)}</td><td class="${late(p) ? 'fe-bad' : ''}">${p.deliveryDate ? hrDate(p.deliveryDate) : '–'}${late(p) ? ' · late' : ''}</td><td>${st(p)}</td><td class="num">${feAmt(p.total)}</td><td class="num">${p.draft ? '–' : feAmt(p.unbilled)}</td></tr>${FE.poOpen === p.id ? `<tr class="fe-sup-items"><td colspan="7">${p.lines ? `<table class="fe-table"><thead><tr><th>Item</th><th class="num">Qty</th><th>Unit</th><th class="num">Rate</th><th class="num">Total</th><th class="num">Received</th><th class="num">Invoiced</th></tr></thead><tbody>${p.lines.map(l => `<tr><td>${esc(l.item)}</td><td class="num">${esc(String(l.qty))}</td><td>${esc(l.unit)}</td><td class="num">${fePrice(l.rate)}</td><td class="num">${feAmt(l.total)}</td><td class="num">${l.received == null ? '' : esc(String(l.received))}</td><td class="num">${l.billed == null ? '' : esc(String(l.billed))}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">Lines are read on the next Zoho sync.</p>'}</td></tr>` : ''}`).join('');
+  const thead = '<thead><tr><th>Supplier</th><th>PO</th><th>Date</th><th>Expected</th><th>Status</th><th class="num">PO value</th><th class="num">Not yet invoiced</th></tr></thead>';
+  const sort = L => L.slice().sort((a, b) => a.vendor.localeCompare(b.vendor) || String(a.date).localeCompare(String(b.date)));
   const table = ks.map(k => {
-    const list = byK[k].slice().sort((a, b) => a.vendor.localeCompare(b.vendor) || String(a.date).localeCompare(String(b.date)));
+    const list = sort(byK[k]);
     if (!list.length) return `<div class="hr-h">${esc(k)}</div><p class="muted small">No open purchase orders.</p>`;
-    const sum = list.reduce((a, p) => a + p.total, 0);
-    return `<div class="hr-h">${esc(k)} · ${cnt(list.length)} open · AED ${feAmt(sum)}</div><div class="tbl-wrap"><table class="fe-table fe-pos"><thead><tr><th>Supplier</th><th>PO</th><th>Date</th><th>Expected</th><th>Status</th><th class="num">Value</th></tr></thead><tbody>${
-      list.map(p => `<tr class="fe-click" data-po="${esc(p.id)}"><td><b>${esc(p.vendor)}</b></td><td>${esc(p.number)}</td><td>${hrDate(p.date)}</td><td class="${late(p) ? 'fe-bad' : ''}">${p.deliveryDate ? hrDate(p.deliveryDate) : '–'}${late(p) ? ' · late' : ''}</td><td>${st(p)}</td><td class="num">${feAmt(p.total)}</td></tr>${FE.poOpen === p.id ? `<tr class="fe-sup-items"><td colspan="6">${p.lines ? `<table class="fe-table"><thead><tr><th>Item</th><th class="num">Qty</th><th>Unit</th><th class="num">Rate</th><th class="num">Total</th><th class="num">Received</th><th class="num">Billed</th></tr></thead><tbody>${p.lines.map(l => `<tr><td>${esc(l.item)}</td><td class="num">${esc(String(l.qty))}</td><td>${esc(l.unit)}</td><td class="num">${fePrice(l.rate)}</td><td class="num">${feAmt(l.total)}</td><td class="num">${l.received == null ? '' : esc(String(l.received))}</td><td class="num">${l.billed == null ? '' : esc(String(l.billed))}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">Lines are read on the next Zoho sync.</p>'}</td></tr>` : ''}`).join('')
-    }</tbody></table></div>`;
-  }).join('');
-  el.innerHTML = `<p class="muted small">Every purchase order still open in Zoho Books (not billed, closed or cancelled), whatever the date filter; the Branch filter applies. Read-only, refreshed hourly (last ${new Date(d.checkedAt).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}).${d.error ? ` <span class="fe-bad">Last read failed: ${esc(d.error)}</span>` : ''}</p>${head}${pos.length || ks.length ? table : ''}`;
+    return `<div class="hr-h">${esc(k)} · ${cnt(list.length)} open · AED ${feAmt(list.reduce((a, p) => a + p.total, 0))} ordered · AED ${feAmt(amt(list))} not yet invoiced</div><div class="tbl-wrap"><table class="fe-table fe-pos">${thead}<tbody>${rowsOf(list)}</tbody></table></div>`;
+  }).join('') + (drafts.length ? `<div class="hr-h">Draft POs · ${cnt(drafts.length)} · not sent to the supplier, not counted above</div><div class="tbl-wrap"><table class="fe-table fe-pos">${thead}<tbody>${rowsOf(sort(drafts))}</tbody></table></div>` : '');
+  el.innerHTML = `<p class="muted small">Every purchase order still open in Zoho Books (not billed, closed or cancelled), whatever the date filter; the Branch filter applies. Read-only, refreshed hourly (last ${new Date(d.checkedAt).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}).${d.error ? ` <span class="fe-bad">Last read failed: ${esc(d.error)}</span>` : ''}</p><p class="muted small"><b>Purchase orders are commitments; invoices (Zoho bills) are what count as purchases.</b> POs never add to Total Purchases, food cost or payables. "Not yet invoiced" leaves out the part of a PO already billed, so nothing is counted twice.</p>${head}${all.length || ks.length ? table : ''}`;
   $$('[data-po]', el).forEach(tr => { tr.onclick = () => { FE.poOpen = FE.poOpen === tr.dataset.po ? null : tr.dataset.po; feRenderPos(); }; });
 }
 
@@ -7612,7 +7621,7 @@ function feSection(book, section, rows, extra = [], { onRow, rowTitle, cells = {
   const sorted = rows.slice().sort((a, b) => String(b[dk]).localeCompare(String(a[dk])) || (b.updatedAt || 0) - (a.updatedAt || 0));
   const shown = sorted.slice(0, FE_LIMIT);
   const head = l => l.replace(/ \(AED\)/, '').replace(/ ex-VAT/, '');
-  const cell = (fd, r) => (cells[fd.key] ? cells[fd.key](r) : fd.type === 'num' ? `<td class="num">${feAmt(r[fd.key])}</td>` : `<td>${esc(r[fd.key] == null ? '' : r[fd.key])}</td>`);
+  const cell = (fd, r) => (cells[fd.key] ? cells[fd.key](r) : fd.key === 'category' && r.catBy === 'supplier' ? `<td title="A lump-sum Zoho line with no item: category taken from what this supplier usually sells">${esc(r.category)} <span class="muted small">(by supplier)</span></td>` : fd.type === 'num' ? `<td class="num">${feAmt(r[fd.key])}</td>` : `<td>${esc(r[fd.key] == null ? '' : r[fd.key])}</td>`);
   const total = spec.fields.filter(fd => fd.type === 'num' && fd.key !== 'qty' && fd.key !== 'unitCost');
   const page = book === 'acct' ? 'acctsales' : 'procsales';
   const narrowed = Object.keys(FE.sel[page]).length > 0;

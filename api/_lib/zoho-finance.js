@@ -84,7 +84,20 @@ const liveBill = b => b && b.status !== 'void' && b.status !== 'draft' && /^\d{4
 // io: readDoc(key) / writeDoc(key, data). zget: (path, query) => json.
 // allBills: the bill list the sync already fetched (no extra list call).
 // perRun / deadline (ms timestamp) keep a run inside the caller's time limit.
-async function syncBillLines({ zget, io, allBills, log = () => {}, perRun = PER_RUN, deadline = Infinity }) {
+// Two syncs (page-load refresh and cron) used to write the same month at
+// once, and one lost the other's bills while the state said they were read
+// (18 July 2026 bills, found 5 Dec 2026). So a run holds a lock (io.withLock,
+// skipped when another run holds it) and a bill missing from its month
+// document is read again whatever the state says.
+async function syncBillLines(opts) {
+  const { io, log = () => {} } = opts;
+  if (!io.withLock) return syncBillLinesLocked(opts);
+  try { return await io.withLock('zoho_bill_lines', () => syncBillLinesLocked(opts), { waitMs: 5000 }); } catch (e) {
+    if (/another request/.test(e.message)) { log('[Zoho bill lines] another sync is running; skipped'); return { skipped: true }; }
+    throw e;
+  }
+}
+async function syncBillLinesLocked({ zget, io, allBills, log = () => {}, perRun = PER_RUN, deadline = Infinity }) {
   const state = (await io.readDoc(STATE_KEY)) || { bills: {}, day: '', calls: 0 };
   if (!state.bills) state.bills = {};
   const today = dubaiDay();
@@ -93,6 +106,17 @@ async function syncBillLines({ zget, io, allBills, log = () => {}, perRun = PER_
   const liveIds = new Set(live.map(b => String(b.bill_id)));
   // Which months need their documents rewritten.
   const dirty = new Set();
+  // A bill the state lists but its month document lacks is read again.
+  const docs = new Map();
+  const docOf = async m => { if (!docs.has(m)) docs.set(m, (await io.readDoc(monthDocKey(m))) || { month: m, bills: {} }); return docs.get(m); };
+  let healed = 0;
+  for (const m of new Set(live.map(b => b.date.slice(0, 7)))) {
+    const doc = await docOf(m);
+    for (const b of live) {
+      const id = String(b.bill_id), s = state.bills[id];
+      if (b.date.slice(0, 7) === m && s && s.month === m && !(doc.bills || {})[id]) { delete state.bills[id]; healed++; dirty.add(m); }
+    }
+  }
   // Bills gone (deleted, voided, drafted) leave their month.
   for (const [id, s] of Object.entries(state.bills)) {
     if (!liveIds.has(id)) { dirty.add(s.month); delete state.bills[id]; }
@@ -126,7 +150,7 @@ async function syncBillLines({ zget, io, allBills, log = () => {}, perRun = PER_
   const byMonth = new Map();
   fetched.forEach(b => { const m = b.date.slice(0, 7); dirty.add(m); if (!byMonth.has(m)) byMonth.set(m, []); byMonth.get(m).push(b); });
   for (const m of dirty) {
-    const doc = (await io.readDoc(monthDocKey(m))) || { month: m, bills: {} };
+    const doc = await docOf(m);
     if (!doc.bills) doc.bills = {};
     for (const id of Object.keys(doc.bills)) {
       if (!liveIds.has(id) || (moved.has(id) && moved.get(id) === m)) delete doc.bills[id];
@@ -149,8 +173,8 @@ async function syncBillLines({ zget, io, allBills, log = () => {}, perRun = PER_
   state.lastRun = Date.now();
   if (stopped) state.lastError = stopped; else delete state.lastError;
   await io.writeDoc(STATE_KEY, state);
-  log(`[Zoho bill lines] fetched ${fetched.length}, ${pending} still to read, ${state.calls} calls today${stopped ? ' (stopped: ' + stopped + ')' : ''}`);
-  return { fetched: fetched.length, pending, total: live.length, callsToday: state.calls, error: stopped };
+  log(`[Zoho bill lines] fetched ${fetched.length}, ${pending} still to read${healed ? `, ${healed} missing from their month re-queued` : ''}, ${state.calls} calls today${stopped ? ' (stopped: ' + stopped + ')' : ''}`);
+  return { fetched: fetched.length, pending, healed, total: live.length, callsToday: state.calls, error: stopped };
 }
 
 // ---------- aggregator payouts ----------
@@ -224,7 +248,9 @@ function slimPo(list, det) {
     account: l.account_name || ''
   }));
   const where = [list.location_name, d.location_name, d.branch_name, list.branch_name, addrText(d.delivery_address), d.attention].join(' ');
-  const branch = /jaddaf/i.test(where) || lines.some(l => /jaddaf/i.test(l.account)) ? 'Jaddaf' : 'Motor City';
+  // Same rule as bills (FHEntries.zohoBranch): "Jaddaf" anywhere, or a Zoho location ending "- J".
+  const jLoc = [list.location_name, d.location_name, d.branch_name, list.branch_name].some(x => /\s-\s*J$/i.test(String(x || '').trim()));
+  const branch = jLoc || /jaddaf/i.test(where) || lines.some(l => /jaddaf/i.test(l.account)) ? 'Jaddaf' : 'Motor City';
   return {
     id: String(list.purchaseorder_id), number: list.purchaseorder_number || '', date: list.date || '', deliveryDate: list.delivery_date || d.delivery_date || '',
     vendor: list.vendor_name || '', status: list.status || '', received: list.received_status || d.received_status || '', billedStatus: list.billed_status || d.billed_status || '',
@@ -257,12 +283,12 @@ async function syncPurchaseOrders({ zget, io, force = false, log = () => {} }) {
   for (const p of open) {
     const id = String(p.purchaseorder_id);
     const old = prev.get(id);
-    if (old && old.lines && old.modified === (p.last_modified_time || '')) { pos.push(Object.assign(slimPo(p, null), { lines: old.lines, branch: old.branch })); continue; }
+    if (old && old.lines && old.modified === (p.last_modified_time || '')) { pos.push(Object.assign(slimPo(p, null), { lines: old.lines, branch: old.branch === 'Jaddaf' ? 'Jaddaf' : slimPo(p, null).branch })); continue; }
     if (used < PO_DETAIL_PER_RUN && calls + used < PO_DETAIL_PER_DAY) {
       used++;
       try { const j = await zget('/purchaseorders/' + encodeURIComponent(id)); pos.push(slimPo(p, j.purchaseorder || {})); continue; } catch (e) { if (isAuthError(e)) break; }
     }
-    pos.push(old ? Object.assign(slimPo(p, null), { lines: old.lines, branch: old.branch }) : slimPo(p, null));
+    pos.push(old ? Object.assign(slimPo(p, null), { lines: old.lines, branch: old.branch === 'Jaddaf' ? 'Jaddaf' : slimPo(p, null).branch }) : slimPo(p, null));
   }
   const out = { pos, listed: list.length, checkedAt: Date.now(), error: null, callsDay: today, calls: calls + used };
   await io.writeDoc(POS_KEY, out);
