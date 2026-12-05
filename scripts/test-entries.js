@@ -477,5 +477,57 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.strictEqual((await handle({ method: 'GET', query: { settings: '1' } }, io)).json.foodCostTarget, 0.28);
   });
 
+  await t('supplierMatrix: suppliers merged, spend and bills per kitchen, items by kitchen', () => {
+    const P = (id, date, location, supplier, invoiceNo, item, qty, unit, unitCost) => ({ id, date, location, supplier, invoiceNo, item, qty, unit, unitCost });
+    const rows = [
+      P(1, '2026-12-01', 'Motor City', 'Al Ain Farms', 'A1', 'Fresh Milk 1L', 10, 'pcs', 5),
+      P(2, '2026-12-03', 'Motor City', 'AL AIN FARMS.', 'A2', 'fresh milk 1l', 5, 'pcs', 6),
+      P(3, '2026-12-03', 'Motor City', 'Al Ain Farms', 'A2', 'Laban 1L', 2, 'pcs', 4),
+      P(4, '2026-12-02', 'Jaddaf', 'Al Ain Farms', 'J1', 'Fresh Milk 1L', 4, 'pcs', 5.5),
+      P(5, '2026-12-02', 'Jaddaf', 'Al Ain Farms', 'J1', 'COGS', 1, 'unit', 100),
+      P(6, '2026-12-02', 'Jaddaf', 'Bakery Co', 'B1', 'Burger Bun', 20, 'pcs', 1)
+    ];
+    const m = E.supplierMatrix(rows, ['Motor City', 'Jaddaf']);
+    assert.deepStrictEqual([m.total, m.byKitchen['Motor City'], m.byKitchen.Jaddaf], [230, 88, 142]);
+    const a = m.suppliers[0];
+    assert.deepStrictEqual([a.name, a.names.length, a.total, a.cells['Motor City'].spend, a.cells['Motor City'].bills, a.cells.Jaddaf.spend, a.cells.Jaddaf.bills, a.cells['Motor City'].last, a.itemCount], ['Al Ain Farms', 2, 210, 88, 2, 122, 1, '2026-12-03', 2]);
+    const milk = a.items.find(i => i.name === 'Fresh Milk 1L');
+    assert.deepStrictEqual([milk.cells['Motor City'].qty, milk.cells['Motor City'].latest, milk.cells.Jaddaf.qty, milk.cells.Jaddaf.avg], [15, 6, 4, 5.5]);
+    close(milk.cells['Motor City'].avg, 80 / 15, 'avg price');
+    assert.ok(a.items[a.items.length - 1].generic, 'lump-sum line last, kept in totals');
+    const one = E.supplierMatrix(rows, ['Jaddaf']);
+    assert.deepStrictEqual([one.total, one.suppliers.length, Object.keys(one.byKitchen)], [142, 2, ['Jaddaf']], 'Branch filter: one kitchen');
+    assert.strictEqual(E.supplierKey('Al-Ain  Farms LLC.'), 'alainfarmsllc');
+  });
+  await t('syncPurchaseOrders: open only, branch, details for changed POs, no contacts, 401 keeps the list', async () => {
+    const mem = {};
+    const io = { readDoc: async k => (mem[k] === undefined ? null : JSON.parse(JSON.stringify(mem[k]))), writeDoc: async (k, v) => { mem[k] = v; } };
+    const list = [
+      { purchaseorder_id: 1, purchaseorder_number: 'PO-1', date: '2026-12-01', delivery_date: '2026-12-03', vendor_name: 'Al Ain Farms', status: 'open', total: 500, last_modified_time: 't1' },
+      { purchaseorder_id: 2, purchaseorder_number: 'PO-2', date: '2026-12-02', vendor_name: 'Bakery Co', status: 'billed', total: 90, last_modified_time: 't1' },
+      { purchaseorder_id: 3, purchaseorder_number: 'PO-3', date: '2026-12-04', vendor_name: 'Bakery Co', status: 'draft', total: 60, last_modified_time: 't1' }
+    ];
+    const details = {
+      1: { line_items: [{ name: 'Fresh Milk', quantity: 100, unit: 'pcs', rate: 5, item_total: 500, account_name: 'Cost of Goods Sold' }], delivery_address: { address: 'Al Jaddaf, Dubai', phone: '0500000000' }, vendor_email: 'x@y.z' },
+      3: { line_items: [{ name: 'Bun', quantity: 60, unit: 'pcs', rate: 1, item_total: 60, account_name: 'COGS - Motor City' }] }
+    };
+    let calls = [];
+    const zget = async (p) => { calls.push(p); if (p === '/purchaseorders') return { purchaseorders: list }; const id = p.split('/').pop(); return { purchaseorder: details[id] }; };
+    await ZF.syncPurchaseOrders({ zget, io, force: true });
+    let d = mem[ZF.POS_KEY];
+    assert.deepStrictEqual(d.pos.map(p => [p.number, p.branch, p.lines.length]), [['PO-1', 'Jaddaf', 1], ['PO-3', 'Motor City', 1]], 'billed left out; branch from the address');
+    assert.ok(!/0500000000|x@y\.z|Dubai/.test(JSON.stringify(d)), 'no contact details or address stored');
+    calls = [];
+    await ZF.syncPurchaseOrders({ zget, io, force: true });
+    assert.deepStrictEqual(calls, ['/purchaseorders'], 'unchanged POs are not re-read');
+    assert.strictEqual(mem[ZF.POS_KEY].pos[0].branch, 'Jaddaf');
+    const r = await ZF.syncPurchaseOrders({ zget: async () => { throw new Error('Zoho 401 /purchaseorders: You are not authorized to perform this operation'); }, io, force: true });
+    d = mem[ZF.POS_KEY];
+    assert.deepStrictEqual([r.error, d.error, d.pos.length], ['not-authorised', 'not-authorised', 2], 'earlier list kept');
+    assert.deepStrictEqual((await ZF.syncPurchaseOrders({ zget, io })).skipped, true, 'at most hourly');
+    const g = await handle({ method: 'GET', query: { zoho: 'pos' } }, { readZoho: async k => mem[k] || null });
+    assert.strictEqual(g.json.error, 'not-authorised');
+  });
+
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
 })();

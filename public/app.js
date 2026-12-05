@@ -6278,7 +6278,16 @@ const feOrders = loc => S.orders.filter(o => dateOk(o.receivedAt) && eq(o.locati
 // Zoho Books data for these pages (api/_lib/zoho-finance.js, read through
 // /api/entries?zoho=...): bill lines by month become purchases, transfers
 // from the aggregator accounts become payouts. Read-only on the pages.
-FE.zoho = { proc: {}, payouts: null, state: null, pending: new Set() };
+FE.zoho = { proc: {}, payouts: null, state: null, pos: null, pending: new Set() };
+// Open purchase orders from Zoho (zoho_pos.json), loaded once and again when
+// the sync's checkedAt moves (feRefresh).
+function feLoadPos() {
+  if (FE.zoho.pos || FE.zoho.pending.has('pos')) return;
+  FE.zoho.pending.add('pos');
+  fetch('/api/entries?zoho=pos', { cache: 'no-store' }).then(r => r.json()).then(j => { FE.zoho.pos = j || { pos: [] }; })
+    .catch(() => { FE.zoho.pos = { pos: [], error: 'Could not load open POs' }; })
+    .finally(() => { FE.zoho.pending.delete('pos'); FE.ver++; if (S.page === 'procsales') render(); });
+}
 FE.ver = 0;
 function feLoadZoho(months) {
   const need = months.filter(m => !(m in FE.zoho.proc) && !FE.zoho.pending.has(m)).sort();
@@ -6317,7 +6326,7 @@ async function feRefresh() {
     const get = u => fetch(u, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
     const [ix, st, set] = await Promise.all([get('/api/entries?index=1'), get('/api/entries?zoho=state'), get('/api/entries?settings=1')]);
     if (!ix || !st) return;
-    const now = { acct: (ix.acct && ix.acct.stamps) || {}, proc: (ix.proc && ix.proc.stamps) || {}, zoho: st.monthStamps || {}, payoutsAt: st.payoutsAt || 0 };
+    const now = { acct: (ix.acct && ix.acct.stamps) || {}, proc: (ix.proc && ix.proc.stamps) || {}, zoho: st.monthStamps || {}, payoutsAt: st.payoutsAt || 0, posAt: st.posAt || 0 };
     const prev = FE.seen;
     let changed = false;
     const drop = (obj, m) => { if (m in obj) { delete obj[m]; changed = true; } };
@@ -6325,6 +6334,7 @@ async function feRefresh() {
       ['acct', 'proc'].forEach(b => Object.keys(now[b]).forEach(m => { if (now[b][m] !== prev[b][m]) drop(FE.docs[b], m); }));
       Object.keys(now.zoho).forEach(m => { if (now.zoho[m] !== prev.zoho[m]) drop(FE.zoho.proc, m); });
       if (now.payoutsAt !== prev.payoutsAt && FE.zoho.payouts) { FE.zoho.payouts = null; changed = true; }
+      if (now.posAt !== prev.posAt && FE.zoho.pos) { FE.zoho.pos = null; changed = true; }
     } else {
       // First check: a month held as empty that now has data was fetched
       // before it changed.
@@ -6806,8 +6816,10 @@ function feTab(book, section, scroll) {
   feShowTab(book);
   if (scroll) feScroll(`fe-entries-${book}`)();
 }
+// Report tabs after the entry tabs (Procurement & Sales): not entry sections.
+const FE_EXTRA_TABS = { proc: { suppliers: 'Suppliers by Location', pos: 'Open POs' } };
 function feShowTab(book) {
-  const secs = Object.keys(FHEntries.SECTIONS[book]);
+  const secs = Object.keys(FHEntries.SECTIONS[book]).concat(Object.keys(FE_EXTRA_TABS[book] || {}));
   secs.forEach(s => { const el = $(`#fe-sec-${book}-${s}`); if (el) el.hidden = s !== FE.tab[book]; });
   $$(`#fe-tabs-${book} .fe-tab`).forEach(b => { const on = b.dataset.s === FE.tab[book]; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
 }
@@ -6815,6 +6827,7 @@ function feTabs(book, counts) {
   const el = $(`#fe-tabs-${book}`);
   if (!el) return;
   el.innerHTML = Object.keys(FHEntries.SECTIONS[book]).map(s => `<button type="button" class="fe-tab" role="tab" data-s="${s}">${esc(FHEntries.SECTIONS[book][s].label)} <span class="fe-tab-n">${cnt(counts[s] || 0)}</span></button>`).join('')
+    + Object.entries(FE_EXTRA_TABS[book] || {}).map(([s, label]) => `<button type="button" class="fe-tab fe-tab-rep" role="tab" data-s="${s}">${esc(label)}${counts[s] != null ? ` <span class="fe-tab-n">${cnt(counts[s])}</span>` : ''}</button>`).join('')
     + `<button type="button" class="fe-tab fe-settings-btn" title="Food-cost target and monthly payroll, saved for everyone">⚙ Targets &amp; payroll</button>`;
   $$('.fe-tab[data-s]', el).forEach(b => { b.onclick = () => feTab(book, b.dataset.s); });
   $('.fe-settings-btn', el).onclick = feOpenSettings;
@@ -6919,7 +6932,7 @@ function renderProcSales() {
   feChips('procsales');
   {
     const [a, b] = feRange();
-    feTabs('proc', { purchases: feRows('proc', 'purchases', { from: a, to: b }).length, stock: feRows('proc', 'stock', { from: FHEntries.addMonths(a.slice(0, 7), -1) + '-01', to: b }).length });
+    feTabs('proc', { purchases: feRows('proc', 'purchases', { from: a, to: b }).length, stock: feRows('proc', 'stock', { from: FHEntries.addMonths(a.slice(0, 7), -1) + '-01', to: b }).length , suppliers: feSupplierData().suppliers.length, pos: feOpenPos().length });
   }
   const sel = FE.sel.procsales;
   // Tiles follow the selection (f); charts and tables use the whole range (fAll).
@@ -6993,6 +7006,136 @@ function renderProcSales() {
   // Counts dated in the range, plus the month before's (the opening stock).
   const stock = feRows('proc', 'stock', { from: FHEntries.addMonths(from.slice(0, 7), -1) + '-01', to }).filter(s => !sel.category || s.category === sel.category);
   feSection('proc', 'stock', stock, [], { onRow: s => feSelect('procsales', 'category', s.category), rowTitle: 'Click to show only this category' });
+  feRenderSuppliers();
+  feRenderPos();
+}
+
+// ---------- suppliers by location (Procurement & Sales tab) ----------
+// Every supplier's purchases in the dates, split by kitchen (Branch filter
+// applies), from FHEntries.supplierMatrix over the merged Zoho + typed lines.
+FE.supOpen = null;
+let feSupCache = { key: '', data: null };
+function feSupplierData() {
+  const [a, b] = feRange(), ks = feKitchens();
+  const key = [FE.ver, a, b, ks.join(','), Object.keys(FE.docs.proc).length, Object.keys(FE.zoho.proc).length].join('|');
+  if (feSupCache.key === key) return feSupCache.data;
+  const rows = feRows('proc', 'purchases', { from: a, to: b }).filter(p => ks.includes(p.location));
+  const data = Object.assign(FHEntries.supplierMatrix(rows, ks), { rows, from: a, to: b });
+  feSupCache = { key, data };
+  return data;
+}
+// Open POs per supplier key and kitchen (once Zoho POs are connected).
+function feOpenPos() {
+  const d = FE.zoho.pos;
+  if (!d || d.error || !Array.isArray(d.pos)) return [];
+  const ks = feKitchens();
+  return d.pos.filter(p => ks.includes(p.branch));
+}
+function feRenderSuppliers() {
+  const el = $('#fe-sec-proc-suppliers');
+  if (!el) return;
+  feLoadPos();
+  const m = feSupplierData(), ks = m.kitchens;
+  const pos = feOpenPos(), poBy = {};
+  pos.forEach(p => { const k = FHEntries.supplierKey(p.vendor) + '|' + p.branch; poBy[k] = (poBy[k] || 0) + p.total; });
+  const hasPo = pos.length > 0;
+  if (!m.suppliers.length) {
+    el.innerHTML = `<div class="fe-empty-box"><p><b>No purchases ${S.f.location === 'All' ? '' : 'for ' + esc(S.f.location) + ' '}in these dates.</b> Pick a wider date range, set Branch to All, or add purchases in the Purchases tab. Zoho bills appear here once their lines are read.</p></div>`;
+    return;
+  }
+  const kc = (s, k) => {
+    const c = s.cells[k];
+    if (!c.spend) return `<td class="num muted">–</td>`;
+    const po = poBy[s.key + '|' + k];
+    return `<td class="num fe-click-cell" data-cell="${esc(s.key)}" data-k="${esc(k)}" title="Click for the bill lines"><b>${feAmt(c.spend)}</b><div class="small muted">${pc(c.spend / (m.byKitchen[k] || 1), 0)} · ${cnt(c.bills)} bill${c.bills === 1 ? '' : 's'}${po ? ` · <span class="fe-po-n">PO ${feAmt(po)}</span>` : ''}</div></td>`;
+  };
+  const rowsHtml = m.suppliers.map(s => {
+    const open = FE.supOpen === s.key;
+    return `<tr class="fe-click fe-sup-row${open ? ' on' : ''}" data-sup="${esc(s.key)}"><td><span class="fe-sup-tw">${open ? '▾' : '▸'}</span> <b>${esc(s.name)}</b>${s.names.length > 1 ? ` <span class="muted small" title="${esc(s.names.join(' · '))}">(${s.names.length} spellings)</span>` : ''}</td>${ks.map(k => kc(s, k)).join('')}${ks.length > 1 ? `<td class="num"><b>${feAmt(s.total)}</b></td>` : ''}<td class="num">${pc(s.share, 1)}</td><td class="num">${cnt(s.itemCount)}</td><td>${hrDate(s.last)}</td></tr>${open ? `<tr class="fe-sup-items"><td colspan="${ks.length + (ks.length > 1 ? 5 : 4)}">${feSupplierItems(s, ks)}</td></tr>` : ''}`;
+  }).join('');
+  const tot = `<tr class="fe-total"><td>Total · ${cnt(m.suppliers.length)} supplier${m.suppliers.length === 1 ? '' : 's'}</td>${ks.map(k => `<td class="num">${feAmt(m.byKitchen[k])}<div class="small muted">${m.total ? pc(m.byKitchen[k] / m.total, 0) : ''}</div></td>`).join('')}${ks.length > 1 ? `<td class="num">${feAmt(m.total)}</td>` : ''}<td class="num">100%</td><td></td><td></td></tr>`;
+  el.innerHTML = `<div class="fe-sec-head"><p class="muted small">Every supplier's purchases ${hrDate(m.from)} – ${hrDate(m.to)} by kitchen, ex-VAT (Zoho bills and typed purchases). Under each figure: its share of that kitchen's purchases and the bills.${hasPo ? ' <span class="fe-po-n">PO</span> = open purchase orders in Zoho.' : ''} <b>Click a supplier</b> for its items by kitchen, or a figure for its bill lines.</p><button type="button" class="fe-btn ghost" id="feSupCsv">⤓ CSV</button></div>
+    <div class="tbl-wrap"><table class="fe-table fe-sup" id="feSupT"><thead><tr><th>Supplier</th>${ks.map(k => `<th class="num">${esc(k)}</th>`).join('')}${ks.length > 1 ? '<th class="num">Total</th>' : ''}<th class="num">% of purchases</th><th class="num">Items</th><th>Last purchase</th></tr></thead><tbody>${rowsHtml}${tot}</tbody></table></div>`;
+  $('#feSupCsv').onclick = () => feSuppliersCsv(m);
+  $('#feSupT').addEventListener('click', e => {
+    const it = e.target.closest('[data-item]');
+    if (it) { e.stopPropagation(); feDrillItem(it.dataset.item); return; }
+    const only = e.target.closest('[data-only]');
+    if (only) { e.stopPropagation(); const s = m.suppliers.find(x => x.key === only.dataset.only); FE.tab.proc = 'purchases'; feSelect('procsales', 'supplier', s.name); return; }
+    const cell = e.target.closest('[data-cell]');
+    if (cell) { feSupplierCell(m, cell.dataset.cell, cell.dataset.k); return; }
+    const row = e.target.closest('[data-sup]');
+    if (row) { FE.supOpen = FE.supOpen === row.dataset.sup ? null : row.dataset.sup; feRenderSuppliers(); }
+  });
+}
+// One supplier's items, a column group per kitchen.
+function feSupplierItems(s, ks) {
+  const head = `<tr><th>Item</th><th>Unit</th>${ks.map(k => `<th class="num">${esc(k)} qty</th><th class="num">Avg price</th><th class="num">Latest</th>`).join('')}<th class="num">Spend</th></tr>`;
+  const body = s.items.map(it => `<tr><td>${it.generic ? `<span class="muted">${esc(it.name)}</span>` : `<button type="button" class="fe-link" data-item="${esc(it.name)}" title="Every supplier and price for this item">${esc(it.name)}</button>`}</td><td class="small">${esc(it.unit)}</td>${ks.map(k => { const c = it.cells[k]; return c ? `<td class="num">${it.generic ? '' : esc(String(c.qty))}</td><td class="num">${it.generic ? '' : fePrice(c.avg)}</td><td class="num" title="${esc(hrDate(c.latestDate))}">${it.generic ? '' : fePrice(c.latest)}</td>` : '<td class="num muted">–</td><td></td><td></td>'; }).join('')}<td class="num">${feAmt(it.total)}</td></tr>`).join('');
+  return `<div class="fe-sup-box"><div class="fe-sup-bar"><span class="small muted">${cnt(s.itemCount)} items from ${esc(s.name)}; prices ex-VAT per unit.</span><button type="button" class="fe-btn ghost hx-mini" data-only="${esc(s.key)}">Show only this supplier</button></div><div class="tbl-wrap"><table class="fe-table">${head}${body}</table></div></div>`;
+}
+// The bill lines behind one supplier × kitchen figure.
+function feSupplierCell(m, key, k) {
+  const s = m.suppliers.find(x => x.key === key);
+  if (!s) return;
+  const rows = m.rows.filter(p => p.location === k && FHEntries.supplierKey(p.supplier) === key).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const tot = rows.reduce((a, p) => a + (p.qty || 0) * (p.unitCost || 0), 0);
+  feModal(`${s.name} · ${k}`, `${rows.length} lines · ${hrDate(m.from)} – ${hrDate(m.to)} · AED ${feAmt(tot)}`, `<div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Date</th><th>Invoice</th><th>Item</th><th class="num">Qty</th><th>Unit</th><th class="num">Unit price</th><th class="num">Total</th><th></th></tr></thead><tbody>${
+    rows.map(p => `<tr><td>${hrDate(p.date)}</td><td>${esc(p.invoiceNo || '')}</td><td>${esc(p.item)}</td><td class="num">${esc(String(p.qty))}</td><td>${esc(p.unit || '')}</td><td class="num">${fePrice(p.unitCost)}</td><td class="num">${feAmt((p.qty || 0) * (p.unitCost || 0))}</td><td>${p.source === 'zoho' ? '<span class="fe-ro fe-ro-z">Zoho</span>' : '<span class="fe-ro">Typed</span>'}</td></tr>`).join('')
+  }<tr class="fe-total"><td colspan="6">Total</td><td class="num">${feAmt(tot)}</td><td></td></tr></tbody></table></div>`);
+  $('#kpiModal').classList.add('fe-wide');
+}
+function feSuppliersCsv(m) {
+  const q = v => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+  const head = ['Supplier', 'Kitchen', 'Item', 'Unit', 'Qty', 'Avg price ex-VAT', 'Latest price ex-VAT', 'Latest price date', 'Spend ex-VAT', 'Supplier spend at kitchen', 'Bills at kitchen', 'Last purchase at kitchen'];
+  const rows = [];
+  m.suppliers.forEach(s => m.kitchens.forEach(k => {
+    const c = s.cells[k];
+    if (!c.spend) return;
+    s.items.forEach(it => { const ic = it.cells[k]; if (ic) rows.push([s.name, k, it.name, it.unit, it.generic ? '' : ic.qty, it.generic ? '' : ic.avg, it.generic ? '' : ic.latest, ic.latestDate, ic.spend, c.spend, c.bills, c.last]); });
+  }));
+  const csv = [head].concat(rows).map(r => r.map(v => q(v == null ? '' : v)).join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' }));
+  a.download = `FoodHive-Suppliers-by-Location-${m.from}-to-${m.to}.csv`;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+// ---------- open purchase orders (Zoho, read-only) ----------
+const FE_PO_SCOPES = 'ZohoBooks.bills.READ,ZohoBooks.invoices.READ,ZohoBooks.reports.READ,ZohoBooks.banking.READ,ZohoBooks.purchaseorders.READ';
+FE.poOpen = null;
+function feRenderPos() {
+  const el = $('#fe-sec-proc-pos');
+  if (!el) return;
+  feLoadPos();
+  const d = FE.zoho.pos;
+  if (!d) { el.innerHTML = '<p class="muted small">Loading open purchase orders…</p>'; return; }
+  if (d.error === 'not-authorised' || !d.checkedAt) {
+    el.innerHTML = `<div class="fe-empty-box"><p><b>${d.error === 'not-authorised' ? 'Zoho Books has not allowed the dashboard to read purchase orders yet.' : 'Open purchase orders appear after the next Zoho sync.'}</b></p>${d.error === 'not-authorised' ? `<p class="small">The dashboard's Zoho connection was set up for bills, invoices, reports and bank accounts only. To add purchase orders (read-only):</p>
+      <ol class="small"><li>Open <b>api-console.zoho.com</b> → your Self Client → <b>Generate Code</b>.</li>
+      <li>Scope: <code>${FE_PO_SCOPES}</code>, time 10 minutes, then <b>Create</b> and copy the code.</li>
+      <li>Exchange it for a refresh token (POST to <code>accounts.zoho.com/oauth/v2/token</code> with grant_type=authorization_code, your client id and secret, and the code).</li>
+      <li>Put the new refresh token in Vercel → Project → Settings → Environment Variables as <b>ZOHO_REFRESH_TOKEN</b> and redeploy. POs appear after the next Zoho sync (within an hour).</li></ol>
+      <p class="muted small">Last tried ${new Date(d.checkedAt).toLocaleString('en-GB', { timeZone: 'Asia/Dubai' })}.</p>` : ''}</div>`;
+    return;
+  }
+  const pos = feOpenPos(), ks = feKitchens(), today = dkey(Date.now());
+  const late = p => p.deliveryDate && p.deliveryDate < today;
+  const byK = Object.fromEntries(ks.map(k => [k, pos.filter(p => p.branch === k)]));
+  const oldest = pos.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)))[0];
+  const lateN = pos.filter(late);
+  const tile = (label, val, sub) => `<div class="fe-po-tile"><span>${label}</span><b>${val}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
+  const head = `<div class="fe-po-tiles">${ks.map(k => tile(`Open POs · ${esc(k)}`, `${cnt(byK[k].length)} · AED ${feAmt(byK[k].reduce((a, p) => a + p.total, 0))}`)).join('')}${tile('Oldest open PO', oldest ? hrDate(oldest.date) : '–', oldest ? `${esc(oldest.vendor)} · ${esc(oldest.number)}` : '')}${tile('Past expected delivery', cnt(lateN.length), lateN.length ? 'AED ' + feAmt(lateN.reduce((a, p) => a + p.total, 0)) : '')}</div>`;
+  const st = p => `${esc(p.status === 'draft' ? 'Draft' : p.status.replace(/_/g, ' '))}${p.received ? ` <span class="muted small">· ${esc(p.received.replace(/_/g, ' '))}</span>` : ''}`;
+  const table = ks.map(k => {
+    const list = byK[k].slice().sort((a, b) => a.vendor.localeCompare(b.vendor) || String(a.date).localeCompare(String(b.date)));
+    if (!list.length) return `<div class="hr-h">${esc(k)}</div><p class="muted small">No open purchase orders.</p>`;
+    const sum = list.reduce((a, p) => a + p.total, 0);
+    return `<div class="hr-h">${esc(k)} · ${cnt(list.length)} open · AED ${feAmt(sum)}</div><div class="tbl-wrap"><table class="fe-table fe-pos"><thead><tr><th>Supplier</th><th>PO</th><th>Date</th><th>Expected</th><th>Status</th><th class="num">Value</th></tr></thead><tbody>${
+      list.map(p => `<tr class="fe-click" data-po="${esc(p.id)}"><td><b>${esc(p.vendor)}</b></td><td>${esc(p.number)}</td><td>${hrDate(p.date)}</td><td class="${late(p) ? 'fe-bad' : ''}">${p.deliveryDate ? hrDate(p.deliveryDate) : '–'}${late(p) ? ' · late' : ''}</td><td>${st(p)}</td><td class="num">${feAmt(p.total)}</td></tr>${FE.poOpen === p.id ? `<tr class="fe-sup-items"><td colspan="6">${p.lines ? `<table class="fe-table"><thead><tr><th>Item</th><th class="num">Qty</th><th>Unit</th><th class="num">Rate</th><th class="num">Total</th><th class="num">Received</th><th class="num">Billed</th></tr></thead><tbody>${p.lines.map(l => `<tr><td>${esc(l.item)}</td><td class="num">${esc(String(l.qty))}</td><td>${esc(l.unit)}</td><td class="num">${fePrice(l.rate)}</td><td class="num">${feAmt(l.total)}</td><td class="num">${l.received == null ? '' : esc(String(l.received))}</td><td class="num">${l.billed == null ? '' : esc(String(l.billed))}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">Lines are read on the next Zoho sync.</p>'}</td></tr>` : ''}`).join('')
+    }</tbody></table></div>`;
+  }).join('');
+  el.innerHTML = `<p class="muted small">Every purchase order still open in Zoho Books (not billed, closed or cancelled), whatever the date filter; the Branch filter applies. Read-only, refreshed hourly (last ${new Date(d.checkedAt).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}).${d.error ? ` <span class="fe-bad">Last read failed: ${esc(d.error)}</span>` : ''}</p>${head}${pos.length || ks.length ? table : ''}`;
+  $$('[data-po]', el).forEach(tr => { tr.onclick = () => { FE.poOpen = FE.poOpen === tr.dataset.po ? null : tr.dataset.po; feRenderPos(); }; });
 }
 
 // ---------- items bought: one item across suppliers, all time ----------

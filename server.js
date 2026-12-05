@@ -1021,6 +1021,7 @@ async function syncZoho() {
     try {
       await ZohoFinance.syncBillLines({ zget, io: zohoFinanceIo, allBills, log: m => console.log(m) });
       await ZohoFinance.syncPayouts({ zget, io: zohoFinanceIo, bankAccounts: bankResp.bankaccounts, log: m => console.log(m) });
+      await ZohoFinance.syncPurchaseOrders({ zget, io: zohoFinanceIo, log: m => console.log(m) });
     } catch (e) {
       console.error('[Zoho finance]', e.message);
     }
@@ -1165,7 +1166,7 @@ http.createServer(async (req, res) => {
         acctEntries: entriesSourceFacts('acct'),
         procEntries: entriesSourceFacts('proc'),
         hrDocs: (() => { let ix = null; try { ix = JSON.parse(fs.readFileSync(path.join(HR_DIR, 'hr_docs.json'), 'utf8')); } catch (_) {} const n = ix && Array.isArray(ix.docs) ? ix.docs.length : 0; return { configured: true, lastSync: (ix && ix.updatedAt) || 0, records: n || null, note: n ? null : 'No documents uploaded yet' }; })(),
-        zohoBills: (() => { let st = null; try { st = JSON.parse(fs.readFileSync(path.join(ZOHO_FIN_DIR, 'zoho_bills_state.json'), 'utf8')); } catch (_) {} if (!zohoConfigured) return { configured: false }; if (!st || !st.lastRun) return { configured: true, note: 'Starts with the next Zoho sync' }; const read = (st.total || 0) - (st.pending || 0); return { configured: true, lastSync: st.lastRun, records: read, note: st.pending ? `${read} of ${st.total} bills read; the rest follow over the next syncs` : null }; })(),
+        zohoBills: (() => { let st = null; try { st = JSON.parse(fs.readFileSync(path.join(ZOHO_FIN_DIR, 'zoho_bills_state.json'), 'utf8')); } catch (_) {} if (!zohoConfigured) return { configured: false }; if (!st || !st.lastRun) return { configured: true, note: 'Starts with the next Zoho sync' }; const read = (st.total || 0) - (st.pending || 0); let pos = null; try { pos = JSON.parse(fs.readFileSync(path.join(ZOHO_FIN_DIR, 'zoho_pos.json'), 'utf8')); } catch (_) {} const pn = pos && pos.checkedAt ? (pos.error === 'not-authorised' ? 'Open POs: not authorised (Zoho token needs ZohoBooks.purchaseorders.READ)' : pos.error ? `Open POs: ${pos.error}` : `Open POs: ${pos.pos.length}`) : null; const bn = st.pending ? `${read} of ${st.total} bills read; the rest follow over the next syncs` : null; return { configured: true, lastSync: st.lastRun, records: read, note: [bn, pn].filter(Boolean).join(' · ') || null }; })(),
         zoho: { configured: zohoConfigured, lastSync: STORE.zoho && STORE.zoho.lastSync }
       });
       return sendGzip(req, res, 200, { checkedAt: Date.now(), summary: FHSources.summarize(sources), sources });

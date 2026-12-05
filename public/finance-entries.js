@@ -664,6 +664,55 @@
     return out.join(' ');
   }
   const unitPack = p => { const pk = packOf(p.item); return unitKey(p.unit) + (pk ? ' \u00b7 ' + pk : ''); };
+  // ---------- suppliers by location (Procurement & Sales) ----------
+  // Purchase lines already narrowed to the dates and branches -> one row per
+  // supplier with spend, bills (distinct invoice numbers), lines and last
+  // purchase per kitchen, and the items bought from it per kitchen. Supplier
+  // spellings are merged on case and punctuation only ("AL AIN FARMS" =
+  // "Al Ain Farms."); the name shown is the spelling with the most spend.
+  // Items group like Items Bought (itemKey + unit and pack size); lump-sum
+  // lines stay in the totals under "Other lines".
+  const supplierKey = n => String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  function supplierMatrix(purchases, kitchens) {
+    const ks = (kitchens && kitchens.length ? kitchens : BRANCHES).slice();
+    const lineTotal = p => round2((p.qty || 0) * (p.unitCost || 0));
+    const blank = () => ({ spend: 0, bills: new Set(), lines: 0, last: '' });
+    const sup = new Map();
+    const byKitchen = Object.fromEntries(ks.map(k => [k, 0]));
+    let total = 0;
+    const sorted = (purchases || []).filter(p => ks.includes(p.location) && p.qty > 0 && p.unitCost >= 0)
+      .slice().sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.id).localeCompare(String(b.id)));
+    for (const p of sorted) {
+      const key = supplierKey(p.supplier) || '(none)', spend = lineTotal(p), k = p.location;
+      let s = sup.get(key);
+      if (!s) { s = { key, names: {}, total: 0, cells: Object.fromEntries(ks.map(x => [x, blank()])), items: new Map(), last: '' }; sup.set(key, s); }
+      s.names[p.supplier || '(no supplier)'] = (s.names[p.supplier || '(no supplier)'] || 0) + spend;
+      s.total += spend; total += spend; byKitchen[k] += spend;
+      const c = s.cells[k];
+      c.spend += spend; c.lines++; c.bills.add(String(p.invoiceNo || p.billId || p.date)); if (p.date > c.last) c.last = p.date;
+      if (p.date > s.last) s.last = p.date;
+      const generic = isGenericLine(p);
+      const ik = generic ? '~other' : itemKey(p.item) + '|' + unitPack(p);
+      let it = s.items.get(ik);
+      if (!it) { it = { key: ik, generic, names: {}, unit: generic ? '' : unitPack(p), total: 0, cells: {} }; s.items.set(ik, it); }
+      it.names[p.item] = (it.names[p.item] || 0) + spend;
+      it.total += spend;
+      const ic = it.cells[k] = it.cells[k] || { qty: 0, spend: 0, latest: null, latestDate: '' };
+      ic.qty += p.qty; ic.spend += spend;
+      if (p.date >= ic.latestDate) { ic.latest = p.unitCost; ic.latestDate = p.date; }
+    }
+    const top = o => Object.entries(o).sort((a, b) => b[1] - a[1])[0][0];
+    const suppliers = [...sup.values()].map(s => ({
+      key: s.key, name: top(s.names), names: Object.keys(s.names), total: round2(s.total), share: total ? s.total / total : 0, last: s.last,
+      cells: Object.fromEntries(ks.map(k => [k, { spend: round2(s.cells[k].spend), bills: s.cells[k].bills.size, lines: s.cells[k].lines, last: s.cells[k].last }])),
+      items: [...s.items.values()].map(it => ({
+        key: it.key, generic: it.generic, name: it.generic ? 'Other lines (no item name)' : top(it.names), unit: it.unit, total: round2(it.total),
+        cells: Object.fromEntries(Object.entries(it.cells).map(([k, c]) => [k, { qty: Math.round(c.qty * 1000) / 1000, spend: round2(c.spend), avg: c.qty ? Math.round((c.spend / c.qty) * 10000) / 10000 : null, latest: c.latest, latestDate: c.latestDate }]))
+      })).sort((a, b) => (a.generic - b.generic) || b.total - a.total)
+    })).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+    suppliers.forEach(s => { s.itemCount = s.items.filter(i => !i.generic).length; });
+    return { kitchens: ks, total: round2(total), byKitchen: Object.fromEntries(ks.map(k => [k, round2(byKitchen[k])])), suppliers };
+  }
   // Every item bought, with all-time figures and those for [from, to].
   // Quantities and prices are kept per unit and never mixed across units; a
   // price change compares consecutive buys from the same supplier in the
@@ -953,6 +1002,6 @@
     isMonth, isDate, docKey, monthOf, addMonths, monthsBetween, daysInMonth,
     emptyDoc, emptyIndex, cleanRow, validate, merge, touchIndex, rowCount, newId,
     parseTable, parseDate, parseNum, matchOption, mapHeaders, rowsFromTable, templateCsv, dupKey,
-    tenderOf, paidOf, systemByTender, reconcile, expectedPayout, receivables, cogs, priceChanges, itemKey, isGenericLine, itemCatalog, packOf
+    tenderOf, paidOf, systemByTender, reconcile, expectedPayout, receivables, cogs, priceChanges, itemKey, isGenericLine, itemCatalog, packOf, supplierMatrix, supplierKey
   };
 });
