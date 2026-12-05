@@ -193,6 +193,47 @@
     return out;
   }
 
+  // When each aggregator pays for a day's sales, from the contracts (re-read
+  // 5 Dec 2026) and checked against Zoho's transfers to 7 Oct 2026.
+  //  - Deliveroo Service Pack 11.3-11.5: weekly periods ending each Sunday,
+  //    paid within 2 business days (Zoho: every Wednesday).
+  //  - Careem Enrollment Agreement, Restaurant Payments: settled weekly; lag
+  //    not stated (Zoho: mostly Wednesday after the week).
+  //  - Noon Merchant Agreement 6.c: balance remitted fortnightly; Zoho
+  //    transfers 7 Sep, 22 Sep, 7 Oct = 8-10 days after fortnights ending on
+  //    Sundays 30 Aug, 13 Sep, 27 Sep.
+  //  - Talabat LOA and Keeta agreement do not state payout timing (in their
+  //    online T&Cs): weekly assumed, as the user chose.
+  // Weekly periods run Monday-Sunday; due = the period's last day + lag days.
+  const PAYOUT_TERMS = {
+    Deliveroo: { cycle: 'weekly', lagBusinessDays: 2, label: 'Weekly (Mon–Sun), paid within 2 business days', basis: 'Deliveroo Service Pack cl. 11.3–11.5' },
+    Careem: { cycle: 'weekly', lagDays: 7, label: 'Weekly', basis: 'Careem Enrollment Agreement, Restaurant Payments & VAT policy' },
+    Noon: { cycle: 'fortnightly', anchor: '2026-08-30', lagDays: 10, label: 'Fortnightly', basis: 'Noon Food Merchant Agreement cl. 6.c' },
+    Talabat: { cycle: 'weekly', lagDays: 7, assumed: true, label: 'Weekly (assumed)', basis: 'Not in the Talabat LOA (payout timing is in Talabat’s T&Cs); weekly assumed' },
+    'Keeta 2.0': { cycle: 'weekly', lagDays: 7, assumed: true, label: 'Weekly (assumed)', basis: 'Not in the Keeta Merchant Agreement; weekly assumed' }
+  };
+  const DAY_MS = 86400000;
+  const isoAdd = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * DAY_MS).toISOString().slice(0, 10);
+  // Payout period and due date for a sale on `day` (YYYY-MM-DD, Dubai).
+  // null for channels without a payout (own channels).
+  function payoutDue(channel, day) {
+    const t = PAYOUT_TERMS[channel];
+    if (!t || !day) return null;
+    const dow = new Date(Date.parse(day + 'T00:00:00Z')).getUTCDay(); // 0 Sun
+    let periodEnd;
+    if (t.cycle === 'fortnightly') {
+      const n = Math.round((Date.parse(day + 'T00:00:00Z') - Date.parse(t.anchor + 'T00:00:00Z')) / DAY_MS);
+      periodEnd = isoAdd(t.anchor, Math.ceil(n / 14) * 14);
+    } else periodEnd = isoAdd(day, (7 - dow) % 7);
+    const periodFrom = isoAdd(periodEnd, t.cycle === 'fortnightly' ? -13 : -6);
+    let dueOn;
+    if (t.lagBusinessDays) {
+      dueOn = periodEnd;
+      for (let k = 0; k < t.lagBusinessDays;) { dueOn = isoAdd(dueOn, 1); const w = new Date(Date.parse(dueOn + 'T00:00:00Z')).getUTCDay(); if (w !== 0 && w !== 6) k++; }
+    } else dueOn = isoAdd(periodEnd, t.lagDays);
+    return { periodFrom, periodEnd, dueOn };
+  }
+
   function ebitda(netSales, commission, otherCosts) {
     return netSales - commission - (otherCosts || 0);
   }
@@ -208,5 +249,5 @@
     { channel: 'Take Away / Direct', structure: '0%: no aggregator', note: 'Pickup, Dine in, Phone Order and any other own channel', verified: 'No contract' }
   ];
 
-  return { CHANNEL_RATES, BASE_VAT, FIXED_FEES, KEETA_SUBSIDY, CAREEM_MARKETING, CAREEM_MARKETING_FROM, DELIVEROO_JULY_BRANDS, baseOf, contractRate, rateForChannel, minFeeForChannel, commissionForOrder, keetaSubsidy, careemMarketing, platformCostForOrder, platformParts, fixedFees, ebitda, RATE_CARD };
+  return { PAYOUT_TERMS, payoutDue, CHANNEL_RATES, BASE_VAT, FIXED_FEES, KEETA_SUBSIDY, CAREEM_MARKETING, CAREEM_MARKETING_FROM, DELIVEROO_JULY_BRANDS, baseOf, contractRate, rateForChannel, minFeeForChannel, commissionForOrder, keetaSubsidy, careemMarketing, platformCostForOrder, platformParts, fixedFees, ebitda, RATE_CARD };
 });
