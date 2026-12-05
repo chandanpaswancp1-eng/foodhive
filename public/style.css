@@ -20,7 +20,9 @@ body {
 
 /* ================= SIDEBAR ================= */
 .side {
-  width: 172px;
+  /* Wide enough for every nav label on one line (longest, "Procurement &
+     Sales" / "Attendance & Salary", is 131px at 12.5px bold). */
+  width: 208px;
   flex: none;
   background: var(--y);
   padding: 14px 10px;
@@ -80,14 +82,17 @@ nav a {
   border-radius: 4px;
   cursor: pointer;
   font-weight: 700;
-  font-size: 13px;
-  margin-bottom: 5px;
+  font-size: 12.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+  margin-bottom: 4px;
   border: 2px solid transparent;
   color: var(--k);
   text-decoration: none;
   transition: background 0.15s;
 }
-nav a img { width: 38px; height: 38px; object-fit: contain; flex: none; }
+nav a img { width: 30px; height: 30px; object-fit: contain; flex: none; }
+nav a span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 nav a:hover { background: rgba(255, 255, 255, 0.4); }
 nav a.on { background: #fff; border-color: var(--k); }
 
