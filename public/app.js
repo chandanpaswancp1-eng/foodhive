@@ -7746,6 +7746,74 @@ const hrDate = d => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', 
 // ---- HR page clicks: role/team selection, tile breakdowns, employee profile ----
 // A role or team picked on a chart narrows tiles, checks and tables to those
 // staff (HR.sel); the charts keep showing everyone with the rest dimmed.
+// ---- Dashboard corrections: role, station, paid per month (POST /api/hr { edit }) ----
+async function hrEdit(edit) {
+  const { status, j } = await hrFetch('POST', { edit }).catch(e => ({ status: 0, j: { error: e.message } }));
+  if (status === 401) { HR.state = 'locked'; hrSetPin(''); render(); }
+  if (status !== 200) throw new Error(j.error || 'Not saved (' + status + ')');
+  const i = HR.roster.staff.findIndex(x => x.id === edit.staffId);
+  if (i >= 0 && j.person) HR.roster.staff[i] = Object.assign({}, j.person, { location: HR.roster.staff[i].location, locationSet: HR.roster.staff[i].locationSet });
+  feRefresh().catch(() => {}); // finance pages read payroll from /api/entries?settings=1
+}
+// Every role / station in use, most used first (the roles chart's order).
+function hrChoices(k) {
+  const c = {};
+  HR.roster.staff.forEach(p => { const v = p[k] || ''; if (v) c[v] = (c[v] || 0) + 1; });
+  return Object.entries(c).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(x => x[0]);
+}
+const HR_NEW = '__new__';
+function hrPickHtml(p, k) {
+  const cur = p[k] || '', list = hrChoices(k);
+  const tip = p.edited && p.edited[k] ? `Edited on the dashboard (sheet: ${p.sheet[k] || '–'})` : 'From the salary sheet';
+  return `<select class="hr-pick${p.edited && p.edited[k] ? ' hr-edited' : ''}" data-pick="${esc(p.id)}|${k}" title="${esc(tip)}" aria-label="${k === 'role' ? 'Role' : 'Station'} of ${esc(FHHR.fullName(p))}">${k === 'station' ? `<option value=""${cur ? '' : ' selected'}>–</option>` : ''}${list.map(v => `<option${v === cur ? ' selected' : ''}>${esc(v)}</option>`).join('')}<option value="${HR_NEW}">+ New ${k}…</option></select>`;
+}
+function hrWirePicks(box) {
+  $$('select.hr-pick', box).forEach(sel => {
+    sel.onclick = e => e.stopPropagation();
+    sel.onchange = async () => {
+      const [id, k] = sel.dataset.pick.split('|');
+      const p = HR.roster.staff.find(x => x.id === id);
+      if (sel.value === HR_NEW) {
+        // Inline text box instead of a browser prompt.
+        const inp = document.createElement('input');
+        inp.type = 'text'; inp.maxLength = k === 'role' ? 60 : 40; inp.className = 'hr-pick-new'; inp.placeholder = `New ${k}`;
+        sel.replaceWith(inp); inp.focus();
+        inp.onclick = e => e.stopPropagation();
+        let done = false;
+        const finish = async ok => { if (done) return; done = true; const v = inp.value.trim(); if (!ok || !v) { render(); return; } inp.disabled = true; try { await hrEdit({ staffId: id, [k]: v }); } catch (err) { inp.title = err.message; inp.classList.add('fe-bad'); done = false; inp.disabled = false; return; } render(); };
+        inp.onkeydown = e => { if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') finish(false); };
+        inp.onblur = () => finish(true);
+        return;
+      }
+      sel.disabled = true;
+      try { await hrEdit({ staffId: id, [k]: sel.value }); render(); } catch (err) { sel.disabled = false; sel.title = err.message; sel.classList.add('fe-bad'); if (p) sel.value = p[k] || ''; }
+    };
+  });
+}
+// A Pay by Month cell turns into a number box: Enter or leaving saves, Esc
+// cancels; empty goes back to the sheet's amount.
+function hrEditPay(td) {
+  if (td.querySelector('input')) return;
+  const [id, m] = td.dataset.pay.split('|');
+  const p = HR.roster.staff.find(x => x.id === id); if (!p) return;
+  const inp = document.createElement('input');
+  inp.type = 'number'; inp.step = '0.01'; inp.min = '0'; inp.className = 'hr-pay-in';
+  inp.value = p.paid[m] == null ? '' : p.paid[m];
+  inp.setAttribute('aria-label', `Paid to ${FHHR.fullName(p)} in ${FHHR.monthLabel(m)}`);
+  td.textContent = ''; td.appendChild(inp); inp.focus(); inp.select();
+  let done = false;
+  const finish = async save => {
+    if (done) return; done = true;
+    const raw = inp.value.trim();
+    const v = raw === '' ? null : Number(raw);
+    if (!save || (v != null && (!isFinite(v) || v < 0)) || v === (p.paid[m] == null ? null : p.paid[m])) { render(); return; }
+    inp.disabled = true;
+    try { await hrEdit({ staffId: id, paid: { [m]: raw === '' ? null : Math.round(v * 100) / 100 } }); } catch (err) { done = false; inp.disabled = false; inp.title = err.message; inp.classList.add('fe-bad'); return; }
+    render();
+  };
+  inp.onkeydown = e => { if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') finish(false); };
+  inp.onblur = () => finish(true);
+}
 const hrSelOk = p => !HR.sel || (HR.sel.kind === 'role' ? (p.role || '(no role)') === HR.sel.value : hrLocName(p) === HR.sel.value);
 function hrSelect(kind, value) {
   HR.sel = HR.sel && HR.sel.kind === kind && HR.sel.value === value ? null : { kind, value };
@@ -7817,6 +7885,7 @@ function hrPerson(id) {
       ${ds ? `<div class="hx-chips">${FHHR.DOC_TYPES.filter(t => t.key !== 'other' || ds.cells.other.doc).map(t => { const c = ds.cells[t.key]; return `<button type="button" class="hx-cell hx-st-${FHHR.DOC_STATUS[c.status].tone}" data-cell="${esc(p.id)}|${t.key}" title="${esc(FHHR.DOC_STATUS[c.status].label + (c.doc && c.doc.expiry ? ' · ' + c.doc.expiry : ''))}">${esc(t.label)}</button>`; }).join('')}</div>
       <div class="hx-strip">${ds.docs.map(hxThumb).join('') || '<span class="muted small">No scans uploaded yet.</span>'}</div>` : ''}</div></div>
     ${(() => { if (!HA.doc) return ''; const mm = haMonthNow(), a = FHHR.monthSalary(p, mm, haDays(p.id)); return `<div class="hx-ocr">Attendance ${FHHR.monthLabel(mm)}: ${a.marked ? `${a.days.A + 0.5 * a.days.H} absent, ${a.days.L} annual leave, ${a.days.S} sick · ${a.unpaid} unpaid day${a.unpaid === 1 ? '' : 's'}, deduction <b>${feAmt(a.deduction)}</b>` : 'no absences marked'} · annual leave balance ${a.leave.balance} days · <a href="#hrattend" class="small" data-close-modal>Attendance &amp; Salary</a></div>`; })()}
+    ${p.edited ? `<div class="hx-ocr">Edited on the dashboard: ${[p.edited.role ? `role (sheet: ${esc(p.sheet.role || '–')})` : '', p.edited.station ? `station (sheet: ${esc(p.sheet.station || '–')})` : '', ...Object.keys(p.edited.paid).sort().map(mm => `${FHHR.monthLabel(mm)} paid (sheet: ${p.sheet.paid[mm] == null ? 'not recorded' : feAmt(p.sheet.paid[mm])})`)].filter(Boolean).join(' · ')} <button type="button" class="fe-link" id="hrProfReset">Reset to sheet</button></div>` : ''}
     ${p.scan ? `<div class="hx-ocr">From document scans: ${p.scan.map(x => `${esc(x.field)} ${esc(x.from)} → <b>${esc(x.to)}</b> <span class="muted small">(${hrDate(dkey(x.at))})</span>`).join(' · ')}</div>` : ''}
     <div class="hr-facts">
       ${fact('Role', esc(p.role || '–'))}${fact('Location', `<select id="hrProfLoc" aria-label="Location">${hrLocOptions(p.location)}</select> <span class="muted small" id="hrProfLocMsg">${p.locationSet ? 'picked here' : p.location ? 'from the team sheet' : ''}</span>`)}${fact('Team sheet', esc(p.team || 'Not on team sheet') + (p.station ? ` · ${esc(p.station)}` : ''))}
@@ -7849,6 +7918,8 @@ function hrPerson(id) {
   $$('[data-doc]', body).forEach(b => { b.onclick = () => hxView(b.dataset.doc); });
   $$('[data-cell]', body).forEach(b => { b.onclick = () => { const [sid, type] = b.dataset.cell.split('|'); const d = hxBest(sid, type); if (d) hxView(d.id); else hxUpload({ staffId: sid, type }); }; });
   const add = $('#hxProfAdd'); if (add) add.onclick = () => hxUpload({ staffId: p.id });
+  const rs = $('#hrProfReset');
+  if (rs) rs.onclick = async () => { rs.disabled = true; rs.textContent = 'Resetting…'; try { await hrEdit({ staffId: p.id, reset: true }); $('#kpiModal').hidden = true; render(); hrPerson(p.id); } catch (err) { rs.textContent = err.message; } };
   const ls = $('#hrProfLoc');
   if (ls) ls.onchange = async () => { const msg = $('#hrProfLocMsg'); ls.disabled = true; msg.className = 'muted small'; msg.textContent = 'Saving…'; try { await hrSetLocation([p.id], ls.value); msg.textContent = 'Saved ✓'; render(); } catch (err) { msg.className = 'fe-bad small'; msg.textContent = err.message; } ls.disabled = false; };
   const all = $('#hxProfAll'); if (all) all.onclick = () => { $('#kpiModal').hidden = true; };
@@ -7864,6 +7935,9 @@ function hrWireRows(id) {
     const rm = e.target.closest('.hr-rm');
     if (rm) { hrMoveUnmatched('removeUnmatched', [rm.dataset.name], rm); return; }
     if (e.target.closest('[data-assign]')) { hrAssignLocations(true); return; }
+    const pc = e.target.closest('td[data-pay]');
+    if (pc) { hrEditPay(pc); return; }
+    if (e.target.closest('input')) return;
     if (e.target.closest('select')) return;
     const tr = e.target.closest('tr[data-key]'); if (tr) hrPerson(tr.dataset.key);
   });
@@ -8586,7 +8660,7 @@ function renderHr() {
 
   // Roster.
   const staff = rs.staff.slice().sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
-  const rosterRow = p => { const sd = FHHR.serviceDays(p, today), pe = FHHR.probationEnd(p); return `<tr data-key="${esc(p.id)}" class="fe-click${FHHR.activeIn(p, m) ? '' : ' fe-it-out'}" title="${FHHR.activeIn(p, m) ? 'Open ' + esc(FHHR.fullName(p)) : 'Joined after this month'}"><td>${esc(p.id)}</td><td class="hx-namecell">${hxAvatar(p, hxBest(p.id, 'photo'), 'hx-av-xs')}${esc(FHHR.fullName(p))}</td><td>${esc(p.role)}</td><td><select class="hr-locsel" data-loc="${esc(p.id)}" aria-label="Location of ${esc(FHHR.fullName(p))}" title="${p.locationSet ? 'Picked on the dashboard' : p.location ? 'From the team sheet' : 'Not set: shows only under Branch All'}">${hrLocOptions(p.location)}</select></td><td>${esc(p.station || '–')}</td><td>${hrDate(p.joiningDate)}</td><td class="num">${sd ? (sd / 30.4375).toFixed(1) + ' mo' : '–'}</td><td>${esc(p.nationality)}</td><td class="num">${feAmt(p.basic)}</td><td class="num">${feAmt(p.housing)}</td><td class="num">${feAmt(p.travel)}</td><td class="num">${feAmt(p.other)}</td><td class="num"><b>${feAmt(p.total)}</b></td><td>${/^done$/i.test(p.visaStatus) ? '<span class="fe-ok">Done</span>' : `<span class="fe-warn">${esc(p.visaStatus || '–')}</span>`}</td><td>${hrDoc(p.docs.iban)}</td><td>${hrDoc(p.docs.eid)}</td><td>${hrDoc(p.docs.mol)}</td><td>${hrDoc(p.docs.passport)}</td><td${pe && pe > today ? '' : ' class="muted"'}>${pe ? hrDate(pe) + (pe <= today ? ' (passed)' : '') : '–'}</td><td class="num">${feAmt(FHHR.gratuity(p, today))}</td></tr>`; };
+  const rosterRow = p => { const sd = FHHR.serviceDays(p, today), pe = FHHR.probationEnd(p); return `<tr data-key="${esc(p.id)}" class="fe-click${FHHR.activeIn(p, m) ? '' : ' fe-it-out'}" title="${FHHR.activeIn(p, m) ? 'Open ' + esc(FHHR.fullName(p)) : 'Joined after this month'}"><td>${esc(p.id)}</td><td class="hx-namecell">${hxAvatar(p, hxBest(p.id, 'photo'), 'hx-av-xs')}${esc(FHHR.fullName(p))}</td><td>${hrPickHtml(p, 'role')}</td><td><select class="hr-locsel" data-loc="${esc(p.id)}" aria-label="Location of ${esc(FHHR.fullName(p))}" title="${p.locationSet ? 'Picked on the dashboard' : p.location ? 'From the team sheet' : 'Not set: shows only under Branch All'}">${hrLocOptions(p.location)}</select></td><td>${hrPickHtml(p, 'station')}</td><td>${hrDate(p.joiningDate)}</td><td class="num">${sd ? (sd / 30.4375).toFixed(1) + ' mo' : '–'}</td><td>${esc(p.nationality)}</td><td class="num">${feAmt(p.basic)}</td><td class="num">${feAmt(p.housing)}</td><td class="num">${feAmt(p.travel)}</td><td class="num">${feAmt(p.other)}</td><td class="num"><b>${feAmt(p.total)}</b></td><td>${/^done$/i.test(p.visaStatus) ? '<span class="fe-ok">Done</span>' : `<span class="fe-warn">${esc(p.visaStatus || '–')}</span>`}</td><td>${hrDoc(p.docs.iban)}</td><td>${hrDoc(p.docs.eid)}</td><td>${hrDoc(p.docs.mol)}</td><td>${hrDoc(p.docs.passport)}</td><td${pe && pe > today ? '' : ' class="muted"'}>${pe ? hrDate(pe) + (pe <= today ? ' (passed)' : '') : '–'}</td><td class="num">${feAmt(FHHR.gratuity(p, today))}</td></tr>`; };
   const grpHead = g => { const act = g.items.filter(p => FHHR.activeIn(p, m)); const paid = act.reduce((a, p) => a + (+p.paid[m] || 0), 0); return `<tr class="hr-grp${g.loc ? '' : ' hr-grp-none'}"><td colspan="20"><b>${esc(g.label)}</b> <span class="muted small">${act.length} staff in ${FHHR.monthLabel(m)} · package AED ${feAmt(act.reduce((a, p) => a + p.total, 0))} a month · paid AED ${feAmt(paid)}${g.loc ? '' : ' · shows only under Branch: All'}</span>${g.loc ? '' : ' <button type="button" class="fe-link" data-assign="1">Assign</button>'}</td></tr>`; };
   $('#hr-roster').innerHTML = `<thead><tr><th>ID</th><th>Name</th><th>Role</th><th>Location</th><th>Station</th><th>Joined</th><th class="num">Service</th><th>Nationality</th><th class="num">Basic</th><th class="num">Housing</th><th class="num">Travel</th><th class="num">Other</th><th class="num">Package</th><th>Visa</th><th>IBAN</th><th>Emirates ID</th><th>MOL</th><th>Passport</th><th>Probation ends</th><th class="num">Gratuity est.</th></tr></thead><tbody>${
     hrByLocation(staff).map(g => grpHead(g) + g.items.map(rosterRow).join('')).join('')
@@ -8599,11 +8673,14 @@ function renderHr() {
       const ok = e.kind === 'before' ? !(v > 0) : v != null && e.amounts.some(a => Math.abs(a - v) <= 1);
       const tip = e.kind === 'before' ? 'Before joining: nothing expected' : e.kind === 'joiner' ? `Joining month, pro-rata: ${e.amounts.map(feAmt).join(' or ')}` : `Full month: ${feAmt(e.amounts[0])}`;
       const txt = v == null ? (e.kind === 'before' ? '<span class="muted">–</span>' : 'not recorded') : feAmt(v);
-      return `<td class="num${ok ? '' : ' hr-bad'}${e.kind === 'joiner' && ok ? ' hr-joiner' : ''}" title="${esc(tip)}">${txt}</td>`;
+      const ed = p.edited && p.edited.paid[mm];
+      const etip = ed ? ` · Edited on the dashboard (sheet: ${p.sheet.paid[mm] == null ? 'not recorded' : feAmt(p.sheet.paid[mm])})` : '';
+      return `<td class="num hr-paycell${ok ? '' : ' hr-bad'}${e.kind === 'joiner' && ok ? ' hr-joiner' : ''}${ed ? ' hr-edited' : ''}" data-pay="${esc(p.id)}|${mm}" title="${esc(tip + etip)} · Click to edit">${txt}</td>`;
     }).join('')}<td class="num"><b>${feAmt(months.reduce((a, mm) => a + (+p.paid[mm] || 0), 0))}</b></td></tr>`).join('')).join('')
   }<tr class="fe-total"><td></td><td>Total</td><td></td><td class="num">${feAmt(sum(staff, p => p.total))}</td>${months.map(mm => `<td class="num">${feAmt(totals[mm])}</td>`).join('')}<td class="num">${feAmt(months.reduce((a, mm) => a + totals[mm], 0))}</td></tr></tbody>`;
   ['hr-checks', 'hr-roster', 'hr-pay'].forEach(hrWireRows);
   hxWireThumbs($('#hr-roster'));
+  hrWirePicks($('#hr-roster'));
   $$('#hr-roster select.hr-locsel').forEach(sel => {
     sel.onclick = e => e.stopPropagation();
     sel.onchange = async () => { sel.disabled = true; try { await hrSetLocation([sel.dataset.loc], sel.value); render(); } catch (err) { sel.disabled = false; sel.title = err.message; sel.classList.add('fe-bad'); } };
