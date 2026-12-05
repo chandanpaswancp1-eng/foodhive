@@ -1937,3 +1937,13 @@ nav a:focus-visible, .nav-sec-h:focus-visible, .tg:focus-visible, .pp-btn:focus-
 /* The report tabs hold more than one table: size each to its rows. */
 #fe-sec-proc-suppliers .tbl-wrap, #fe-sec-proc-pos .tbl-wrap { height: auto; }
 #fe-sec-proc-pos .hr-h { margin-top: 10px; }
+
+/* Staff by location (HR pages) */
+.hr-grp td, .ha-grp th { background: #fff8e1; border-top: 2px solid var(--yellow, #FDCB3C); padding: 6px 10px; text-align: left; }
+.ha-grp th.ha-name { position: sticky; left: 0; }
+.hr-grp-none td { background: #f5f5f5; border-top-color: #bdbdbd; }
+.hr-grp-h { margin: 14px 2px 6px; padding-bottom: 4px; border-bottom: 2px solid var(--yellow, #FDCB3C); font-size: 14px; }
+.hr-grp-h:first-child { margin-top: 0; }
+.hr-locsel { font: inherit; font-size: 12px; padding: 2px 4px; border: 1px solid #d9dfe1; border-radius: 4px; background: #fff; max-width: 120px; }
+.hr-locbtn { background: #fff3e0; border-color: #f59e0b; color: #8a4b00; white-space: nowrap; }
+.hr-locform .fe-table select { font: inherit; padding: 3px 4px; }

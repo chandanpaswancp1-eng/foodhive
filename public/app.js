@@ -7688,12 +7688,47 @@ async function hrLoad() {
   if (HR.state === 'open') { hxLoad(); haLoad(); }
   if (['hr', 'hrdeck', 'hrdocs', 'hrattend'].includes(S.page)) render();
 }
-const hrInTeam = p => eq(p.team, S.f.location);
+// Staff are split by where they work (p.location: Motor City / Jaddaf, picked
+// on the dashboard, else from the team sheet; FHHR.applyLocations). The Branch
+// filter narrows by it; staff with no location show only under All.
+const hrInTeam = p => eq(p.location || '', S.f.location);
 function hrScoped() {
   const r = HR.roster;
   if (!r) return null;
   const all = (S.f.location || 'All') === 'All';
-  return Object.assign({}, r, { staff: r.staff.filter(hrInTeam), unmatched: (r.unmatched || []).filter(u => eq(u.team, S.f.location)), sheetTotals: all ? r.sheetTotals : null });
+  return Object.assign({}, r, { staff: r.staff.filter(hrInTeam), unmatched: (r.unmatched || []).filter(u => eq(FHHR.teamLocation(u.team), S.f.location)), sheetTotals: all ? r.sheetTotals : null });
+}
+const HR_NOLOC = 'No location';
+const hrLocName = p => p.location || HR_NOLOC;
+// People in location order: Motor City, Jaddaf, then no location.
+function hrByLocation(list, locOf = p => p.location || '') {
+  return FHHR.LOCATIONS.concat('').map(loc => ({ loc, label: loc || HR_NOLOC, items: list.filter(x => (locOf(x) || '') === loc) })).filter(g => g.items.length);
+}
+async function hrSetLocation(staffIds, location) {
+  const { status, j } = await hrFetch('POST', { setLocation: { staffIds, location } }).catch(e => ({ status: 0, j: { error: e.message } }));
+  if (status === 401) { HR.state = 'locked'; hrSetPin(''); render(); }
+  if (status !== 200) throw new Error(j.error || 'Not saved (' + status + ')');
+  const m = j.locations || {};
+  HR.roster.staff.forEach(p => { p.location = m[p.id] || FHHR.teamLocation(p.team); p.locationSet = !!m[p.id]; });
+  HA.staff = (HA.staff || []).map(p => { const q = HR.roster.staff.find(x => x.id === p.id); return q ? Object.assign({}, p, { location: q.location }) : p; });
+}
+const hrLocOptions = cur => `<option value=""${cur ? '' : ' selected'}>${HR_NOLOC}</option>${FHHR.LOCATIONS.map(l => `<option${l === cur ? ' selected' : ''}>${l}</option>`).join('')}`;
+// Pick a location for many people at once (opens on the staff with none).
+function hrAssignLocations(onlyMissing = true) {
+  const list = HR.roster.staff.filter(p => !onlyMissing || !p.location).sort((a, b) => FHHR.fullName(a).localeCompare(FHHR.fullName(b)));
+  feModal('Assign location', `Where each person works. Saved for everyone; a new salary sheet keeps it.${onlyMissing ? ' Showing the staff with no location.' : ''}`, `<form class="hx-form hr-locform" id="hrLocForm">
+    <table class="fe-table"><thead><tr><th>Employee</th><th>Team sheet</th><th>Location</th></tr></thead><tbody>${list.map(p => `<tr><td>${esc(FHHR.fullName(p))} <span class="muted small">${esc(p.id)}</span></td><td class="muted">${esc([p.team, p.station].filter(Boolean).join(' · ') || '–')}</td><td><select name="${esc(p.id)}">${hrLocOptions(p.location)}</select></td></tr>`).join('') || '<tr><td colspan="3" class="fe-empty">Everyone has a location.</td></tr>'}</tbody></table>
+    <div class="hx-row"><button type="submit" class="btn-yellow">Save</button>${onlyMissing ? '<button type="button" class="fe-link" id="hrLocAll">Show everyone</button>' : ''}<span class="small" id="hrLocMsg"></span></div></form>`);
+  const all = $('#hrLocAll'); if (all) all.onclick = () => hrAssignLocations(false);
+  $('#hrLocForm').onsubmit = async e => {
+    e.preventDefault();
+    const msg = $('#hrLocMsg'), by = {};
+    new FormData(e.target).forEach((v, id) => { const p = HR.roster.staff.find(x => x.id === id); if (p && (p.location || '') !== v) (by[v] = by[v] || []).push(id); });
+    if (!Object.keys(by).length) { $('#kpiModal').hidden = true; return; }
+    msg.className = 'small muted'; msg.textContent = 'Saving…';
+    try { for (const [loc, ids] of Object.entries(by)) await hrSetLocation(ids, loc); } catch (err) { msg.className = 'small fe-bad'; msg.textContent = err.message; return; }
+    $('#kpiModal').hidden = true; render();
+  };
 }
 // Net Sales per month for the same branches (cancelled orders left out).
 // A month the order history only partly covers (it starts 17 Aug 2026) has
@@ -7711,7 +7746,7 @@ const hrDate = d => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', 
 // ---- HR page clicks: role/team selection, tile breakdowns, employee profile ----
 // A role or team picked on a chart narrows tiles, checks and tables to those
 // staff (HR.sel); the charts keep showing everyone with the rest dimmed.
-const hrSelOk = p => !HR.sel || (HR.sel.kind === 'role' ? (p.role || '(no role)') === HR.sel.value : (p.team || 'Not on team sheet') === HR.sel.value);
+const hrSelOk = p => !HR.sel || (HR.sel.kind === 'role' ? (p.role || '(no role)') === HR.sel.value : hrLocName(p) === HR.sel.value);
 function hrSelect(kind, value) {
   HR.sel = HR.sel && HR.sel.kind === kind && HR.sel.value === value ? null : { kind, value };
   setTimeout(render, 0); // never inside Chart.js's own click handler
@@ -7739,7 +7774,7 @@ function hrDrill(kind, ctx) {
   const { m, staff, active, today, totals, net } = ctx;
   const ml = FHHR.monthLabel(m);
   const doc = d => (p => hrDoc(p.docs[d]));
-  const pkgCols = [{ label: 'Role', val: p => esc(p.role) }, { label: 'Team', val: p => esc(p.team || '–') }, { label: 'Joined', val: p => hrDate(p.joiningDate) }, { label: 'Package', num: true, val: p => feAmt(p.total), total: L => feAmt(sum(L, p => p.total)) }];
+  const pkgCols = [{ label: 'Role', val: p => esc(p.role) }, { label: 'Location', val: p => esc(hrLocName(p)) }, { label: 'Joined', val: p => hrDate(p.joiningDate) }, { label: 'Package', num: true, val: p => feAmt(p.total), total: L => feAmt(sum(L, p => p.total)) }];
   const byName = L => L.slice().sort((a, b) => FHHR.fullName(a).localeCompare(FHHR.fullName(b)));
   const paidCell = p => { const v = p.paid[m], e = FHHR.expectedPay(p, m); const ok = e.kind === 'before' ? !(v > 0) : v != null && e.amounts.some(a => Math.abs(a - v) <= 1); return `<span class="${ok ? '' : 'fe-bad'}">${v == null ? 'not recorded' : feAmt(v)}</span>`; };
   const expCell = p => { const e = FHHR.expectedPay(p, m); return e.kind === 'before' ? '–' : e.amounts.map(feAmt).join(' or ') + (e.kind === 'joiner' && e.amounts.some(a => a < p.total - 1) ? ' <span class="muted small">pro-rata</span>' : ''); };
@@ -7784,7 +7819,7 @@ function hrPerson(id) {
     ${(() => { if (!HA.doc) return ''; const mm = haMonthNow(), a = FHHR.monthSalary(p, mm, haDays(p.id)); return `<div class="hx-ocr">Attendance ${FHHR.monthLabel(mm)}: ${a.marked ? `${a.days.A + 0.5 * a.days.H} absent, ${a.days.L} annual leave, ${a.days.S} sick · ${a.unpaid} unpaid day${a.unpaid === 1 ? '' : 's'}, deduction <b>${feAmt(a.deduction)}</b>` : 'no absences marked'} · annual leave balance ${a.leave.balance} days · <a href="#hrattend" class="small" data-close-modal>Attendance &amp; Salary</a></div>`; })()}
     ${p.scan ? `<div class="hx-ocr">From document scans: ${p.scan.map(x => `${esc(x.field)} ${esc(x.from)} → <b>${esc(x.to)}</b> <span class="muted small">(${hrDate(dkey(x.at))})</span>`).join(' · ')}</div>` : ''}
     <div class="hr-facts">
-      ${fact('Role', esc(p.role || '–'))}${fact('Team', esc(p.team || 'Not on team sheet') + (p.station ? ` · ${esc(p.station)}` : ''))}
+      ${fact('Role', esc(p.role || '–'))}${fact('Location', `<select id="hrProfLoc" aria-label="Location">${hrLocOptions(p.location)}</select> <span class="muted small" id="hrProfLocMsg">${p.locationSet ? 'picked here' : p.location ? 'from the team sheet' : ''}</span>`)}${fact('Team sheet', esc(p.team || 'Not on team sheet') + (p.station ? ` · ${esc(p.station)}` : ''))}
       ${fact('Joined', hrDate(p.joiningDate))}${fact('Service', `${(FHHR.serviceDays(p, today) / 30.4375).toFixed(1)} months`)}
       ${fact('Nationality', esc(p.nationality || '–'))}${fact('Visa', /^done$/i.test(p.visaStatus) ? '<span class="fe-ok">Done</span>' : `<span class="fe-warn">${esc(p.visaStatus || '–')}</span>`)}
       ${fact('Probation ends', pe ? hrDate(pe) + (pe <= today ? ' <span class="muted small">(passed)</span>' : '') : '–')}${fact('Package', `AED ${feAmt(p.total)} a month`)}
@@ -7814,6 +7849,8 @@ function hrPerson(id) {
   $$('[data-doc]', body).forEach(b => { b.onclick = () => hxView(b.dataset.doc); });
   $$('[data-cell]', body).forEach(b => { b.onclick = () => { const [sid, type] = b.dataset.cell.split('|'); const d = hxBest(sid, type); if (d) hxView(d.id); else hxUpload({ staffId: sid, type }); }; });
   const add = $('#hxProfAdd'); if (add) add.onclick = () => hxUpload({ staffId: p.id });
+  const ls = $('#hrProfLoc');
+  if (ls) ls.onchange = async () => { const msg = $('#hrProfLocMsg'); ls.disabled = true; msg.className = 'muted small'; msg.textContent = 'Saving…'; try { await hrSetLocation([p.id], ls.value); msg.textContent = 'Saved ✓'; render(); } catch (err) { msg.className = 'fe-bad small'; msg.textContent = err.message; } ls.disabled = false; };
   const all = $('#hxProfAll'); if (all) all.onclick = () => { $('#kpiModal').hidden = true; };
   $$('[data-close-modal]', body).forEach(a => { a.onclick = () => { $('#kpiModal').hidden = true; HA.month = haMonthNow(); }; });
   if (!HX.docs) hxLoad().then(() => { if (!$('#kpiModal').hidden && $('#kpiModalTitle').textContent === FHHR.fullName(p)) hrPerson(id); });
@@ -7826,6 +7863,8 @@ function hrWireRows(id) {
   t.addEventListener('click', e => {
     const rm = e.target.closest('.hr-rm');
     if (rm) { hrMoveUnmatched('removeUnmatched', [rm.dataset.name], rm); return; }
+    if (e.target.closest('[data-assign]')) { hrAssignLocations(true); return; }
+    if (e.target.closest('select')) return;
     const tr = e.target.closest('tr[data-key]'); if (tr) hrPerson(tr.dataset.key);
   });
 }
@@ -7954,10 +7993,11 @@ function hxDrawView(sm) {
     .sort((a, b) => FHHR.DOC_STATUS[a.worst].rank - FHHR.DOC_STATUS[b.worst].rank || FHHR.fullName(a.p).localeCompare(FHHR.fullName(b.p)));
   const types = FHHR.DOC_TYPES.filter(t => !HX.type || t.key === HX.type);
   if (HX.view === 'person') {
-    box.innerHTML = people.length ? `<div class="hx-grid">${people.map(x => `<div class="hx-card hx-tone-${FHHR.DOC_STATUS[x.worst].tone}" data-person="${esc(x.p.id)}" tabindex="0" role="button" aria-label="Open ${esc(FHHR.fullName(x.p))}">
-        <div class="hx-card-h">${hxAvatar(x.p, x.photo)}<div><b>${esc(FHHR.fullName(x.p))}</b><span class="muted small">${esc(x.p.id)} · ${esc(x.p.role || '')}</span><span class="muted small">${esc(x.p.team || 'No team')}</span></div></div>
+    const card = x => `<div class="hx-card hx-tone-${FHHR.DOC_STATUS[x.worst].tone}" data-person="${esc(x.p.id)}" tabindex="0" role="button" aria-label="Open ${esc(FHHR.fullName(x.p))}">
+        <div class="hx-card-h">${hxAvatar(x.p, x.photo)}<div><b>${esc(FHHR.fullName(x.p))}</b><span class="muted small">${esc(x.p.id)} · ${esc(x.p.role || '')}</span><span class="muted small">${esc(hrLocName(x.p))}</span></div></div>
         <div class="hx-chips">${types.filter(t => t.key !== 'other' || x.cells.other.doc).map(t => { const c = x.cells[t.key]; const dim = hxFiltered() && !hxCellOk(c); return `<button type="button" class="hx-cell hx-st-${FHHR.DOC_STATUS[c.status].tone}${dim ? ' hx-dim' : ''}" data-cell="${esc(x.p.id)}|${t.key}" title="${esc(t.label + ': ' + FHHR.DOC_STATUS[c.status].label + (c.doc && c.doc.expiry ? ' · ' + c.doc.expiry + ' (' + hxLeft(c) + ')' : '') + (c.status === 'missing' && c.onSheet ? ' · number on the salary sheet, no scan' : ''))}">${esc(t.label)}${c.list.length > 1 ? ` <i>${c.list.length}</i>` : ''}</button>`; }).join('')}</div>
-      </div>`).join('')}</div>` : '<div class="panel hx-empty"><p>Nobody matches these filters.</p></div>';
+      </div>`;
+    box.innerHTML = people.length ? hrByLocation(people, x => x.p.location).map(g => `<div class="hr-grp-h"><b>${esc(g.label)}</b> <span class="muted small">${g.items.length} ${g.items.length === 1 ? 'person' : 'people'}</span></div><div class="hx-grid">${g.items.map(card).join('')}</div>`).join('') : '<div class="panel hx-empty"><p>Nobody matches these filters.</p></div>';
   } else if (HX.view === 'type') {
     box.innerHTML = `<div class="hx-board">${types.map(t => {
       const rows = people.map(x => ({ x, c: x.cells[t.key] })).filter(({ c }) => c.status !== 'na' && hxCellOk(c) && (t.key !== 'other' || c.doc))
@@ -8020,7 +8060,7 @@ function hxBest(staffId, type) {
   return FHHR.docSummary({ staff: [p] }, HX.docs || [], hxToday()).people[0].cells[type].doc;
 }
 function hxPeopleList(title, rows) {
-  hrPeopleModal(title, `${rows.length} staff`, rows.map(x => x.p), [{ label: 'Role', val: p => esc(p.role) }, { label: 'Team', val: p => esc(p.team || '–') }]);
+  hrPeopleModal(title, `${rows.length} staff`, rows.map(x => x.p), [{ label: 'Role', val: p => esc(p.role) }, { label: 'Location', val: p => esc(hrLocName(p)) }]);
 }
 
 // The viewer: one document large, the person's others alongside; edit, download, delete.
@@ -8528,13 +8568,13 @@ function renderHr() {
   });
   const active = rAll.staff.filter(p => FHHR.activeIn(p, m));
   const byRole = {}, byTeam = {};
-  active.forEach(p => { byRole[p.role || '(no role)'] = (byRole[p.role || '(no role)'] || 0) + 1; byTeam[p.team || 'Not on team sheet'] = (byTeam[p.team || 'Not on team sheet'] || 0) + 1; });
+  active.forEach(p => { byRole[p.role || '(no role)'] = (byRole[p.role || '(no role)'] || 0) + 1; byTeam[hrLocName(p)] = (byTeam[hrLocName(p)] || 0) + 1; });
   const roleRows = Object.entries(byRole).map(([k, v]) => ({ k, v })).sort((a, b) => b.v - a.v);
   const teamRows = Object.entries(byTeam).map(([k, v]) => ({ k, v })).sort((a, b) => b.v - a.v);
   hbar('c-hr-role', roleRows, { fmt: v => String(v), name: 'Staff' });
   donut('c-hr-team', teamRows, { fmt: v => String(v) });
   hrChartClick('c-hr-role', 'role', roleRows);
-  hrChartClick('c-hr-team', 'team', teamRows, ['#FCD258', '#3a3a3a', '#1e88e5', '#ff7043', '#8e24aa', '#ec407a', '#26a69a', '#7cb342', '#795548', '#9e9e9e']);
+  hrChartClick('c-hr-team', 'location', teamRows, ['#FCD258', '#3a3a3a', '#1e88e5', '#ff7043', '#8e24aa', '#ec407a', '#26a69a', '#7cb342', '#795548', '#9e9e9e']);
 
   // Checks.
   const ch = FHHR.checks(rs, { asOf: today, docs: HX.docs, absence: HA.doc, absenceMonths: haMarkedMonths() });
@@ -8546,22 +8586,28 @@ function renderHr() {
 
   // Roster.
   const staff = rs.staff.slice().sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
-  $('#hr-roster').innerHTML = `<thead><tr><th>ID</th><th>Name</th><th>Role</th><th>Team</th><th>Station</th><th>Joined</th><th class="num">Service</th><th>Nationality</th><th class="num">Basic</th><th class="num">Housing</th><th class="num">Travel</th><th class="num">Other</th><th class="num">Package</th><th>Visa</th><th>IBAN</th><th>Emirates ID</th><th>MOL</th><th>Passport</th><th>Probation ends</th><th class="num">Gratuity est.</th></tr></thead><tbody>${
-    staff.map(p => { const sd = FHHR.serviceDays(p, today), pe = FHHR.probationEnd(p); return `<tr data-key="${esc(p.id)}" class="fe-click${FHHR.activeIn(p, m) ? '' : ' fe-it-out'}" title="${FHHR.activeIn(p, m) ? 'Open ' + esc(FHHR.fullName(p)) : 'Joined after this month'}"><td>${esc(p.id)}</td><td class="hx-namecell">${hxAvatar(p, hxBest(p.id, 'photo'), 'hx-av-xs')}${esc(FHHR.fullName(p))}</td><td>${esc(p.role)}</td><td>${esc(p.team || '–')}</td><td>${esc(p.station || '–')}</td><td>${hrDate(p.joiningDate)}</td><td class="num">${sd ? (sd / 30.4375).toFixed(1) + ' mo' : '–'}</td><td>${esc(p.nationality)}</td><td class="num">${feAmt(p.basic)}</td><td class="num">${feAmt(p.housing)}</td><td class="num">${feAmt(p.travel)}</td><td class="num">${feAmt(p.other)}</td><td class="num"><b>${feAmt(p.total)}</b></td><td>${/^done$/i.test(p.visaStatus) ? '<span class="fe-ok">Done</span>' : `<span class="fe-warn">${esc(p.visaStatus || '–')}</span>`}</td><td>${hrDoc(p.docs.iban)}</td><td>${hrDoc(p.docs.eid)}</td><td>${hrDoc(p.docs.mol)}</td><td>${hrDoc(p.docs.passport)}</td><td${pe && pe > today ? '' : ' class="muted"'}>${pe ? hrDate(pe) + (pe <= today ? ' (passed)' : '') : '–'}</td><td class="num">${feAmt(FHHR.gratuity(p, today))}</td></tr>`; }).join('')
+  const rosterRow = p => { const sd = FHHR.serviceDays(p, today), pe = FHHR.probationEnd(p); return `<tr data-key="${esc(p.id)}" class="fe-click${FHHR.activeIn(p, m) ? '' : ' fe-it-out'}" title="${FHHR.activeIn(p, m) ? 'Open ' + esc(FHHR.fullName(p)) : 'Joined after this month'}"><td>${esc(p.id)}</td><td class="hx-namecell">${hxAvatar(p, hxBest(p.id, 'photo'), 'hx-av-xs')}${esc(FHHR.fullName(p))}</td><td>${esc(p.role)}</td><td><select class="hr-locsel" data-loc="${esc(p.id)}" aria-label="Location of ${esc(FHHR.fullName(p))}" title="${p.locationSet ? 'Picked on the dashboard' : p.location ? 'From the team sheet' : 'Not set: shows only under Branch All'}">${hrLocOptions(p.location)}</select></td><td>${esc(p.station || '–')}</td><td>${hrDate(p.joiningDate)}</td><td class="num">${sd ? (sd / 30.4375).toFixed(1) + ' mo' : '–'}</td><td>${esc(p.nationality)}</td><td class="num">${feAmt(p.basic)}</td><td class="num">${feAmt(p.housing)}</td><td class="num">${feAmt(p.travel)}</td><td class="num">${feAmt(p.other)}</td><td class="num"><b>${feAmt(p.total)}</b></td><td>${/^done$/i.test(p.visaStatus) ? '<span class="fe-ok">Done</span>' : `<span class="fe-warn">${esc(p.visaStatus || '–')}</span>`}</td><td>${hrDoc(p.docs.iban)}</td><td>${hrDoc(p.docs.eid)}</td><td>${hrDoc(p.docs.mol)}</td><td>${hrDoc(p.docs.passport)}</td><td${pe && pe > today ? '' : ' class="muted"'}>${pe ? hrDate(pe) + (pe <= today ? ' (passed)' : '') : '–'}</td><td class="num">${feAmt(FHHR.gratuity(p, today))}</td></tr>`; };
+  const grpHead = g => { const act = g.items.filter(p => FHHR.activeIn(p, m)); const paid = act.reduce((a, p) => a + (+p.paid[m] || 0), 0); return `<tr class="hr-grp${g.loc ? '' : ' hr-grp-none'}"><td colspan="20"><b>${esc(g.label)}</b> <span class="muted small">${act.length} staff in ${FHHR.monthLabel(m)} · package AED ${feAmt(act.reduce((a, p) => a + p.total, 0))} a month · paid AED ${feAmt(paid)}${g.loc ? '' : ' · shows only under Branch: All'}</span>${g.loc ? '' : ' <button type="button" class="fe-link" data-assign="1">Assign</button>'}</td></tr>`; };
+  $('#hr-roster').innerHTML = `<thead><tr><th>ID</th><th>Name</th><th>Role</th><th>Location</th><th>Station</th><th>Joined</th><th class="num">Service</th><th>Nationality</th><th class="num">Basic</th><th class="num">Housing</th><th class="num">Travel</th><th class="num">Other</th><th class="num">Package</th><th>Visa</th><th>IBAN</th><th>Emirates ID</th><th>MOL</th><th>Passport</th><th>Probation ends</th><th class="num">Gratuity est.</th></tr></thead><tbody>${
+    hrByLocation(staff).map(g => grpHead(g) + g.items.map(rosterRow).join('')).join('')
   }<tr class="fe-total"><td></td><td>Total (${staff.length})</td><td colspan="6"></td><td class="num">${feAmt(sum(staff, p => p.basic))}</td><td class="num">${feAmt(sum(staff, p => p.housing))}</td><td class="num">${feAmt(sum(staff, p => p.travel))}</td><td class="num">${feAmt(sum(staff, p => p.other))}</td><td class="num">${feAmt(sum(staff, p => p.total))}</td><td colspan="6"></td><td class="num">${feAmt(sum(staff, p => FHHR.gratuity(p, today)))}</td></tr></tbody>`;
 
   // Pay by month against what was expected.
   $('#hr-pay').innerHTML = `<thead><tr><th>ID</th><th>Name</th><th>Joined</th><th class="num">Package</th>${months.map(mm => `<th class="num${mm === m ? ' fe-sorted' : ''}">${FHHR.monthLabel(mm)}</th>`).join('')}<th class="num">Total paid</th></tr></thead><tbody>${
-    staff.map(p => `<tr class="fe-click" data-key="${esc(p.id)}"><td>${esc(p.id)}</td><td>${esc(FHHR.fullName(p))}</td><td>${hrDate(p.joiningDate)}</td><td class="num">${feAmt(p.total)}</td>${months.map(mm => {
+    hrByLocation(staff).map(g => `<tr class="hr-grp${g.loc ? '' : ' hr-grp-none'}"><td colspan="${months.length + 5}"><b>${esc(g.label)}</b> <span class="muted small">${g.items.length} staff · paid AED ${feAmt(g.items.reduce((a, p) => a + months.reduce((b, mm) => b + (+p.paid[mm] || 0), 0), 0))} over ${months.length} month${months.length === 1 ? '' : 's'}</span></td></tr>` + g.items.map(p => `<tr class="fe-click" data-key="${esc(p.id)}"><td>${esc(p.id)}</td><td>${esc(FHHR.fullName(p))}</td><td>${hrDate(p.joiningDate)}</td><td class="num">${feAmt(p.total)}</td>${months.map(mm => {
       const v = p.paid[mm], e = FHHR.expectedPay(p, mm);
       const ok = e.kind === 'before' ? !(v > 0) : v != null && e.amounts.some(a => Math.abs(a - v) <= 1);
       const tip = e.kind === 'before' ? 'Before joining: nothing expected' : e.kind === 'joiner' ? `Joining month, pro-rata: ${e.amounts.map(feAmt).join(' or ')}` : `Full month: ${feAmt(e.amounts[0])}`;
       const txt = v == null ? (e.kind === 'before' ? '<span class="muted">–</span>' : 'not recorded') : feAmt(v);
       return `<td class="num${ok ? '' : ' hr-bad'}${e.kind === 'joiner' && ok ? ' hr-joiner' : ''}" title="${esc(tip)}">${txt}</td>`;
-    }).join('')}<td class="num"><b>${feAmt(months.reduce((a, mm) => a + (+p.paid[mm] || 0), 0))}</b></td></tr>`).join('')
+    }).join('')}<td class="num"><b>${feAmt(months.reduce((a, mm) => a + (+p.paid[mm] || 0), 0))}</b></td></tr>`).join('')).join('')
   }<tr class="fe-total"><td></td><td>Total</td><td></td><td class="num">${feAmt(sum(staff, p => p.total))}</td>${months.map(mm => `<td class="num">${feAmt(totals[mm])}</td>`).join('')}<td class="num">${feAmt(months.reduce((a, mm) => a + totals[mm], 0))}</td></tr></tbody>`;
   ['hr-checks', 'hr-roster', 'hr-pay'].forEach(hrWireRows);
   hxWireThumbs($('#hr-roster'));
+  $$('#hr-roster select.hr-locsel').forEach(sel => {
+    sel.onclick = e => e.stopPropagation();
+    sel.onchange = async () => { sel.disabled = true; try { await hrSetLocation([sel.dataset.loc], sel.value); render(); } catch (err) { sel.disabled = false; sel.title = err.message; sel.classList.add('fe-bad'); } };
+  });
 }
 const hrScrollChecks = () => { const el = $('#hr-checks-panel'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
 function hrBarHtml(r) {
@@ -8571,7 +8617,8 @@ function hrBarHtml(r) {
     <label class="btn-yellow hr-up">Upload salary sheet<input type="file" id="hrFile" accept=".xlsx,.xls" hidden></label>
     <span class="muted small">${full && full.uploadedAt ? `From ${esc(full.fileName || 'the salary sheet')}, uploaded ${new Date(full.uploadedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}. ${cnt(full.staff.length)} staff, ${months.length} month${months.length === 1 ? '' : 's'}.` : 'No sheet uploaded yet.'} Bank, passport, Emirates ID, MOL and mobile numbers are never stored: only whether each is on file.</span>
     ${full && (full.removedUnmatched || []).length ? `<span class="muted small">${full.removedUnmatched.length} team-sheet name${full.removedUnmatched.length === 1 ? '' : 's'} removed (${esc(full.removedUnmatched.map(u => u.name).join(', '))}) · <button type="button" class="fe-link" id="hrRestore">Restore</button></span>` : ''}
-    ${HR.sel ? `<span class="hr-chip">${HR.sel.kind === 'role' ? 'Role' : 'Team'}: <b>${esc(HR.sel.value)}</b> <button type="button" id="hrSelClear" aria-label="Clear selection" title="Show everyone">✕</button></span>` : '<span class="muted small hr-hint">Click a tile, a role or team bar, or a person for details.</span>'}
+    ${HR.sel ? `<span class="hr-chip">${HR.sel.kind === 'role' ? 'Role' : 'Location'}: <b>${esc(HR.sel.value)}</b> <button type="button" id="hrSelClear" aria-label="Clear selection" title="Show everyone">✕</button></span>` : '<span class="muted small hr-hint">Click a tile, a role bar or location slice, or a person for details.</span>'}
+    ${full && full.staff.some(p => !p.location) ? `<button type="button" class="fe-btn hr-locbtn" id="hrLocMissing" title="Staff with no location show only under Branch: All">${full.staff.filter(p => !p.location).length} with no location · Assign</button>` : full ? '<button type="button" class="fe-btn ghost" id="hrLocEdit">Locations</button>' : ''}
     <button type="button" class="fe-btn ghost hr-lockbtn" id="hrLockBtn">Lock</button>`;
 }
 function hrWireBar() {
@@ -8581,6 +8628,8 @@ function hrWireBar() {
   if (rst) rst.onclick = () => hrMoveUnmatched('restoreUnmatched', HR.roster.removedUnmatched.map(u => u.name), rst);
   const clr = $('#hrSelClear');
   if (clr) clr.onclick = () => { HR.sel = null; render(); };
+  const lm = $('#hrLocMissing'); if (lm) lm.onclick = () => hrAssignLocations(true);
+  const le = $('#hrLocEdit'); if (le) le.onclick = () => hrAssignLocations(false);
   const lockBtn = $('#hrLockBtn');
   if (lockBtn) lockBtn.onclick = () => { hrSetPin(''); HR.roster = null; HR.state = 'locked'; HR.error = ''; HX.docs = null; [...HX.urls.keys()].forEach(hxForget); destroyAllCharts(); render(); };
   const f = $('#hrFile');
@@ -8762,7 +8811,7 @@ function renderHrAttend() {
   const days = FHHR.monthDays(m);
   const wd = d => new Date(d + 'T00:00:00Z').getUTCDay();
   $('#ha-grid').innerHTML = staff.length ? `<div class="tbl-wrap ha-wrap"><table class="ha-grid" id="haGrid"><thead><tr><th class="ha-name">Employee</th>${days.map(d => `<th class="${wd(d) === 5 ? 'ha-fri' : ''}${d === today ? ' ha-today' : ''}" title="${hrDate(d)}"><span>${'SMTWTFS'[wd(d)]}</span>${+d.slice(8)}</th>`).join('')}<th class="num">A</th><th class="num">H</th><th class="num">U</th><th class="num">L</th><th class="num">S</th></tr></thead><tbody>${
-    res.map(({ p, r: x }) => { const dd = haDays(p.id); const st = HA.state[p.id] || ''; return `<tr data-staff="${esc(p.id)}"><th class="ha-name" data-person="${esc(p.id)}" title="Open ${pay ? 'the salary breakdown' : 'the month'}">${hxAvatar(p, pay ? hxBest(p.id, 'photo') : null, 'hx-av-xs')}<span>${esc(FHHR.fullName(p))}</span>${st.startsWith('error') ? ' <span class="fe-bad" title="Not saved">!</span>' : st === 'saving' ? ' <span class="muted">…</span>' : ''}</th>${days.map(d => d < p.joiningDate ? '<td class="ha-pre" title="Before joining"></td>' : `<td data-d="${d}" class="${wd(d) === 5 ? 'ha-fri' : ''}${d === today ? ' ha-today' : ''}">${haCell(dd[d])}</td>`).join('')}<td class="num">${x.days.A || ''}</td><td class="num">${x.days.H || ''}</td><td class="num">${x.days.U || ''}</td><td class="num">${x.days.L || ''}</td><td class="num">${x.days.S || ''}</td></tr>`; }).join('')
+    hrByLocation(res, x => x.p.location).map(g => `<tr class="ha-grp"><th class="ha-name" colspan="${days.length + 6}"><b>${esc(g.label)}</b> <span class="muted small">${g.items.length} ${g.items.length === 1 ? 'person' : 'people'}</span></th></tr>` + g.items.map(({ p, r: x }) => { const dd = haDays(p.id); const st = HA.state[p.id] || ''; return `<tr data-staff="${esc(p.id)}"><th class="ha-name" data-person="${esc(p.id)}" title="Open ${pay ? 'the salary breakdown' : 'the month'}">${hxAvatar(p, pay ? hxBest(p.id, 'photo') : null, 'hx-av-xs')}<span>${esc(FHHR.fullName(p))}</span>${st.startsWith('error') ? ' <span class="fe-bad" title="Not saved">!</span>' : st === 'saving' ? ' <span class="muted">…</span>' : ''}</th>${days.map(d => d < p.joiningDate ? '<td class="ha-pre" title="Before joining"></td>' : `<td data-d="${d}" class="${wd(d) === 5 ? 'ha-fri' : ''}${d === today ? ' ha-today' : ''}">${haCell(dd[d])}</td>`).join('')}<td class="num">${x.days.A || ''}</td><td class="num">${x.days.H || ''}</td><td class="num">${x.days.U || ''}</td><td class="num">${x.days.L || ''}</td><td class="num">${x.days.S || ''}</td></tr>`; }).join('')).join('')
   }</tbody></table></div><p class="muted small">Pick a code above, then click a day or drag across days to mark them; ✕ clears. Fridays are shaded. Saved automatically.</p>` : '<div class="panel hx-empty"><p>Nobody on the roster for this month and branch.</p></div>';
   haWireGrid();
   if (pay) hxWireThumbs($('#ha-grid'));
@@ -8868,7 +8917,7 @@ function haDrill(id) {
   const sickYear = Object.keys(dd).filter(d => dd[d] === 'S' && d >= sy).length;
   const note = ((HA.doc.notes || {})[id] || {})[m] || '';
   const e = pay ? FHHR.expectedPay(p, m) : {};
-  feModal(`${FHHR.fullName(p)} · ${FHHR.monthLabel(m)}`, `${p.id} · ${pay ? p.role || '' : p.team || ''}`, `<div class="hr-prof">
+  feModal(`${FHHR.fullName(p)} · ${FHHR.monthLabel(m)}`, `${p.id} · ${pay ? p.role || '' : hrLocName(p)}`, `<div class="hr-prof">
     ${pay ? `<div class="hr-facts">
       <div class="hr-fact"><span>Package</span><b>AED ${feAmt(p.total)}</b></div>
       <div class="hr-fact"><span>${e.kind === 'joiner' ? 'Joining month (pro-rata)' : 'Base for the month'}</span><b>AED ${feAmt(x.base)}</b></div>
@@ -8895,8 +8944,8 @@ function haDrill(id) {
 }
 function haCsv(m, res) {
   const q = v => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
-  const head = ['Employee ID', 'Name', 'Team', 'Package', 'Days in month', 'Days on roll', 'Worked', 'Absent', 'Half days', 'Unpaid leave', 'Annual leave', 'Sick full pay', 'Sick half pay', 'Sick unpaid', 'Unpaid days', 'Daily rate', 'Deduction', 'Salary', 'Paid on sheet', 'Difference', 'Note'];
-  const rows = res.map(({ p, r: x }) => [p.id, FHHR.fullName(p), p.team || '', p.total, x.dim, x.onRoll, x.worked, x.days.A, x.days.H, x.days.U, x.days.L, x.days.sickFull, x.days.sickHalf, x.days.sickUnpaid, x.unpaid, x.daily, x.deduction, x.salary, x.paidOnSheet == null ? '' : x.paidOnSheet, x.diff == null ? '' : x.diff, (((HA.doc.notes || {})[p.id] || {})[m] || '')]);
+  const head = ['Employee ID', 'Name', 'Location', 'Package', 'Days in month', 'Days on roll', 'Worked', 'Absent', 'Half days', 'Unpaid leave', 'Annual leave', 'Sick full pay', 'Sick half pay', 'Sick unpaid', 'Unpaid days', 'Daily rate', 'Deduction', 'Salary', 'Paid on sheet', 'Difference', 'Note'];
+  const rows = res.map(({ p, r: x }) => [p.id, FHHR.fullName(p), p.location || '', p.total, x.dim, x.onRoll, x.worked, x.days.A, x.days.H, x.days.U, x.days.L, x.days.sickFull, x.days.sickHalf, x.days.sickUnpaid, x.unpaid, x.daily, x.deduction, x.salary, x.paidOnSheet == null ? '' : x.paidOnSheet, x.diff == null ? '' : x.diff, (((HA.doc.notes || {})[p.id] || {})[m] || '')]);
   const csv = [head].concat(rows).map(r => r.map(q).join(',')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' }));
@@ -8971,7 +9020,7 @@ function hdBuild(c) {
   {
     const a = exCid(), b = exCid();
     slides.push({
-      title: 'Headcount by role and team', kick: 'People',
+      title: 'Headcount by role and location', kick: 'People',
       body: `<div class="hd-3"><div class="hd-col">${exBox(a, 'By role', `${s.headcount} staff`)}</div><div class="hd-col">${exBox(b, 'By team')}${bullets(T.people)}</div>
         <div class="hd-col hd-narrow">${table(['Nationality', 'Staff'], c.nats.map(([k, v]) => `<tr><td class="ex-tl">${esc(k)}</td><td>${v}</td></tr>`))}</div></div>`,
       draw: () => { exChart(a, 'bar', c.roles.map(x => x[0]), [{ label: 'Staff', data: c.roles.map(x => x[1]) }], v => String(v), { horizontal: true }); exChart(b, 'bar', c.teams.map(x => x[0]), [{ label: 'Staff', data: c.teams.map(x => x[1]), color: K }], v => String(v), { horizontal: true }); }

@@ -6,6 +6,7 @@ const Attendance = require('./_lib/attendance');
 // HR page data (public/hr.js). Every request needs the HR PIN in the
 // X-HR-Pin header, checked against env HR_PIN (at least 6 characters):
 //   GET                -> { roster }   the stored staff roster (no identity numbers)
+//   POST { setLocation: { staffIds, location } } -> where people work ('' = from the team sheet)
 //   POST { removeUnmatched | restoreUnmatched: [names] } -> moves team-sheet names off / back on the list
 //   ?absence=1 / POST { absence: { month, staffId, set: { date: code|null }, note } } -> attendance (one document per month)
 //   ?docs= / POST { docs } -> staff documents (photos, scans): api/_lib/hr-docs.js
@@ -42,7 +43,7 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
   // Attendance: the same code as the open /api/attendance (api/_lib/attendance.js).
   if (method === 'GET' && query.absence) return { status: 200, json: { ok: true, months: await Attendance.readMonths(io) } };
   if (method === 'POST' && body && (body.absence || body.absenceUndo)) return Attendance.handleAttendance({ method, body: body.absenceUndo ? { undo: body.absenceUndo } : body, ip, headers }, io);
-  if (method === 'GET') return { status: 200, json: { ok: true, roster: FHHR.applyScans(await io.readDoc(FHHR.DOC_KEY)) } };
+  if (method === 'GET') return { status: 200, json: { ok: true, roster: FHHR.applyLocations(FHHR.applyScans(await io.readDoc(FHHR.DOC_KEY))) } };
   if (method !== 'POST') return { status: 405, allow: 'GET, POST', json: { ok: false, error: 'Method not allowed' } };
   // Roster changes HR confirmed from a document scan (Staff Documents).
   if (body && body.scanUpdate) {
@@ -63,6 +64,20 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
     });
     return out;
   }
+  // Where people work (Motor City / Jaddaf), picked on the dashboard.
+  if (body && body.setLocation) {
+    let out = null;
+    await io.withLock('hr_roster', async () => {
+      const cur = await io.readDoc(FHHR.DOC_KEY);
+      if (!cur || !cur.staff) { out = { status: 404, json: { ok: false, error: 'No roster uploaded yet' } }; return; }
+      const err = FHHR.validateLocationUpdate(body.setLocation, cur);
+      if (err) { out = { status: 400, json: { ok: false, error: err } }; return; }
+      const roster = Object.assign(FHHR.cleanRoster(Object.assign({}, cur, { locations: FHHR.setLocations(cur.locations, body.setLocation) })), { uploadedAt: cur.uploadedAt, changedAt: Date.now() });
+      await io.writeDoc(FHHR.DOC_KEY, roster);
+      out = { status: 200, json: { ok: true, locations: roster.locations } };
+    });
+    return out;
+  }
   // Remove team-sheet names that are not on payroll (or put them back).
   if (body && (Array.isArray(body.removeUnmatched) || Array.isArray(body.restoreUnmatched))) {
     const cur = await io.readDoc(FHHR.DOC_KEY);
@@ -80,7 +95,7 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
   if (err) return { status: 400, json: { ok: false, error: err } };
   // Names HR removed earlier stay removed in the new upload.
   const prev = await io.readDoc(FHHR.DOC_KEY);
-  const roster = Object.assign(FHHR.cleanRoster(Object.assign({}, body.roster, { removedUnmatched: (prev && prev.removedUnmatched) || [], fromScans: (prev && prev.fromScans) || {} })), { uploadedAt: Date.now() });
+  const roster = Object.assign(FHHR.cleanRoster(Object.assign({}, body.roster, { removedUnmatched: (prev && prev.removedUnmatched) || [], fromScans: (prev && prev.fromScans) || {}, locations: (prev && prev.locations) || {} })), { uploadedAt: Date.now() });
   await io.writeDoc(FHHR.DOC_KEY, roster);
   await io.writeDoc(FHHR.PAYROLL_KEY, { months: FHHR.monthlyTotals(roster), updatedAt: roster.uploadedAt, fileName: roster.fileName });
   return { status: 200, json: { ok: true, staff: roster.staff.length, months: roster.months, uploadedAt: roster.uploadedAt } };

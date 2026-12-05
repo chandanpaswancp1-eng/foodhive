@@ -126,6 +126,42 @@ const book = () => [
     for (let i = 0; i < 6; i++) await handle({ method: 'GET', headers: { 'x-hr-pin': '1' }, ip: 'b' }, io, env);
     assert.strictEqual((await handle({ method: 'GET', headers: { 'x-hr-pin': '482913' }, ip: 'b' }, io, env)).status, 429);
   });
+  await t('locations: from the team sheet, picked on the dashboard, kept on upload, used by filters', async () => {
+    const mem = {};
+    const io = { readDoc: async k => mem[k] || null, writeDoc: async (k, d) => { mem[k] = d; }, withLock: async (n, fn) => fn() };
+    const env = { HR_PIN: '482913' }, h = { 'x-hr-pin': '482913' };
+    const doc = HR.cleanRoster(HR.parseWorkbook(book()));
+    await handle({ method: 'POST', headers: h, body: { roster: doc }, ip: 'l' }, io, env);
+    let r = await handle({ method: 'GET', headers: h, ip: 'l' }, io, env);
+    const loc = () => Object.fromEntries(r.json.roster.staff.map(p => [p.id, [p.location, p.locationSet]]));
+    const before = loc();
+    r.json.roster.staff.forEach(p => assert.strictEqual(p.location, HR.teamLocation(p.team), 'default comes from the team sheet'));
+    const ids = Object.keys(before);
+    // Refused: unknown location, unknown person, Central Kitchen (only the two kitchens).
+    for (const bad of [{ staffIds: [ids[0]], location: 'Central Kitchen' }, { staffIds: ['nope'], location: 'Jaddaf' }, { staffIds: [], location: 'Jaddaf' }]) {
+      assert.strictEqual((await handle({ method: 'POST', headers: h, body: { setLocation: bad }, ip: 'l' }, io, env)).status, 400);
+    }
+    r = await handle({ method: 'POST', headers: h, body: { setLocation: { staffIds: [ids[0], ids[1]], location: 'Jaddaf' } }, ip: 'l' }, io, env);
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    await handle({ method: 'POST', headers: h, body: { roster: doc }, ip: 'l' }, io, env); // a new sheet keeps the picks
+    r = await handle({ method: 'GET', headers: h, ip: 'l' }, io, env);
+    assert.deepStrictEqual([loc()[ids[0]], loc()[ids[1]]], [['Jaddaf', true], ['Jaddaf', true]]);
+    // An upload cannot set locations itself.
+    await handle({ method: 'POST', headers: h, body: { roster: Object.assign({}, doc, { locations: { [ids[2]]: 'Jaddaf' } }) }, ip: 'l' }, io, env);
+    assert.strictEqual(mem[HR.DOC_KEY].locations[ids[2]], undefined);
+    // '' goes back to the team sheet.
+    await handle({ method: 'POST', headers: h, body: { setLocation: { staffIds: [ids[0]], location: '' } }, ip: 'l' }, io, env);
+    r = await handle({ method: 'GET', headers: h, ip: 'l' }, io, env);
+    assert.deepStrictEqual(loc()[ids[0]], before[ids[0]]);
+    // The open attendance list carries the location, nothing more.
+    const pub = HR.publicStaff(r.json.roster.staff[1]);
+    assert.deepStrictEqual(Object.keys(pub).sort(), ['firstName', 'id', 'joiningDate', 'lastName', 'location', 'team']);
+    assert.strictEqual(pub.location, 'Jaddaf');
+    // The deck's Branch filter follows the location.
+    const roster = HR.applyLocations(mem[HR.DOC_KEY]);
+    const c = Deck.context(roster, { month: '2026-09', team: ['Jaddaf'] });
+    assert.deepStrictEqual(c.r.staff.map(p => p.id).sort(), roster.staff.filter(p => p.location === 'Jaddaf').map(p => p.id).sort());
+  });
   await t('API: removed team-sheet names stay removed after a new upload; restore brings them back', async () => {
     const mem = {};
     const io = { readDoc: async k => mem[k] || null, writeDoc: async (k, d) => { mem[k] = d; } };
