@@ -1,65 +1,51 @@
-/* Portal commission & EBITDA math, derived from FoodHive's signed merchant
-   agreements. Shared by the browser exactly like normalize.js.
+/* Portal commission and platform costs from FoodHive's signed aggregator
+   contracts (re-read 5 Dec 2026; files in ~/Documents/Work/Reports).
+   Shared by the browser and Node.
 
-   Rates below are the all-in blended rates in use from 2026-11-03:
-     Talabat   - 28% all-in (updated 2026-11-03 from the user's rate sheet;
-                 contract LOA OQ-0010978599 lists TGO Basic 24% + 2% card fee).
-     Deliveroo - Service Pack cover sheet (Core Services Fee on GMV), tiered
-                 by date: 0% until 22 Sep 2026, 10% 23 Sep-23 Oct 2026,
-                 28% from 24 Oct 2026 onward.
-     Careem    - 30.45% all-in (updated 2026-11-03 from the user's rate sheet;
-                 Restaurant Enrollment Agreement lists 23% + 2% processing).
-     Noon      - 22% all-in (updated 2026-11-03 from the user's rate sheet;
-                 Noon Food Merchant Agreement Annex lists 19% + 2% processing).
-     Keeta 2.0 - Merchant Agreement (Agreement No. AEWM-SE-E3-20028083), re-read
-                 2026-11-03: Commission Rate 25% (no discount, 0 points) + 2%
-                 Bank Fee Rate = 27%, AED 6/order minimum. Merchant-funded AED 4
-                 delivery subsidy (orders >= AED 25) is not applied here.
-     Take Away / Pickup / Dine in / anything else - 0% (no aggregator).
+   BASE. Every contract charges on the VAT-inclusive value of the items after
+   FoodHive's own discounts:
+     Deliveroo "GMV inclusive of VAT ... exclude Partner-Funded Discounts";
+     Noon "Item Revenue ... including VAT, less discounts offered by you";
+     Careem "each Order net of Restaurant promotions and discounts";
+     Talabat / Keeta: the same order value (their T&Cs).
+   In the order data receipt - discount = netSales x 1.05 on every channel, so
+   base = netSales x 1.05 (BASE_VAT). rateForChannel() returns the effective
+   rate on ex-VAT net sales (contract rate x 1.05) for callers that multiply
+   by netSales (growth.js, Targets).
 
-   Modeling choices (documented, not guessed):
-   - Commission base is order.netSales (post-discount revenue) for every
-     channel - the closest available proxy to each contract's own revenue
-     base ("Net Sales of Goods" / "Item Revenue" / GMV).
-   - Each contract's always-on payment/processing fee is folded into one
-     blended rate per channel, since orders have no reliable card-type/COD
-     split to apply it selectively.
-   - Keeta's AED 6/order minimum applies to the 25% commission, with the 2%
-     bank fee added on top (net 15: max(3.75, 6) + 0.30 = 6.30). It is a floor, uncapped: a
-     per-order minimum is owed in full even on a small order where it
-     exceeds that order's own net sales (e.g. AED 6 owed on a AED 3 order)
-     - that's how contractual per-order minimums work, not a reason to
-     shrink the fee back down.
-   - NOT applied (no data to support them, so omitted rather than guessed):
-     loyalty-tier flat fees (Careem Plus AED3/order, Noon one AED3/order,
-     Talabat tPro AED4/order >=AED30) - no loyalty-membership field on an
-     order; Careem's 4%/mo Marketing Commitment - merchant ad spend, not a
-     platform commission; fixed monthly/one-time fees (Talabat AED262.50/mo
-     subscription + AED525 one-time registration, Deliveroo AED50/site/mo
-     platform fee effective 1 Dec 2026, Keeta AED500/device POS fee) - these
-     are overhead, not order-linked, and Deliveroo's hasn't started within
-     the current data window.
-   - EBITDA = Net Sales - Commission - Other Operating Costs. Discount is
-     NOT subtracted again here: order.netSales is already net of discount
-     (see normalize.js: netSales comes straight from the API on live data,
-     or for the import-file fallback path is derived as
-     (receiptTotal - discount) / (1 + VAT_RATE)), so including discount
-     a second time would double-count it. Discount is still shown as a
-     memo line in the Gross-to-Net bridge on the EBITDA page for context.
-   - "Other Operating Costs" is the sum of five manually-entered F&B cost
-     categories (Cost of Goods Sold / Labor / Controllable / Occupancy /
-     G&A) the user enters on the EBITDA page - not derived from order data.
-     Portal Commission is NOT one of those categories; it's already computed
-     above and would double-count if also entered manually.
+   RATES (on the base):
+     Talabat   - LOA OQ-0010978599 (21 Sep 2026): TGO Basic 24% + one 2%
+                 payment fee (credit card, cash handling or Talabat Credit; one
+                 per order) = 26%. Monthly subscription AED 262.50 incl. VAT
+                 (AED 250 ex-VAT) from 21 Oct 2026. Registration AED 525
+                 (one-off, not applied). tPro AED 4/order >= AED 30 for Pro
+                 customers: not applied (no loyalty flag on orders).
+     Deliveroo - Service Pack (all 86 Sports City sites, same schedule):
+                 Core Services Fee 0% 12 Aug-22 Sep 2026, 10% 23 Sep-23 Oct,
+                 28% from 24 Oct. Platform Fee AED 50/site/month ex-VAT from
+                 1 Dec 2026 (86 sites).
+     Careem    - Restaurant Enrollment Agreement (21 Jul 2026): Standard
+                 Commission 23% + Processing Fee 2%. Schedule 1 Marketing
+                 Commitment 4% of Net Sales a month (merchant ad spend, kept as
+                 its own line, careemMarketing). Careem Plus AED 3/order: not
+                 applied (no loyalty flag).
+     Noon      - Noon Food Merchant Agreement + Annex: 19% of Item Revenue +
+                 2% Payment Processing Fee. Not applied (not on orders): noon
+                 one AED 3/order, 2% cancellation fee, AED 4 over 15 km,
+                 2.8% / 3.4% international / Amex cards.
+     Keeta 2.0 - Merchant Agreement AEWM-SE-E3-20028083 (effective 6 Jul
+                 2026): Commission 25% with a AED 6/order minimum, Bank Fee 2%
+                 on top. Merchant-funded delivery subsidy AED 4 on orders with
+                 a pre-voucher value >= AED 25 for the first 12 months after
+                 each shop opened (keetaSubsidy; first Keeta orders: Motor City
+                 28 Sep 2026, Jaddaf 16 Nov 2026). POS AED 500/device: not applied.
+     Take Away / Pickup / Dine in / Phone Order - 0% (no aggregator).
 
-   Full-channel verification pass (2026-10-11): every CHANNEL_RATES entry
-   above was re-read line-by-line against each portal's actual signed
-   contract on file (Talabat/Careem/Noon/Keeta via pdftotext/visual OCR of
-   the scanned pages, Deliveroo via its 86-site Service Fee table). Talabat,
-   Careem, Noon and Keeta 2.0 were already correct; Deliveroo's tier dates
-   were wrong (fixed this pass, see git history). Per-channel source and
-   verification date are also shown in RATE_CARD below for the in-app audit
-   trail (Portal Rate Card panel). */
+   PLATFORM COST per order = commission + Keeta subsidy + Careem marketing
+   (platformCostForOrder). Fixed monthly fees (FIXED_FEES, fixedFees()) are
+   prorated by days and counted in profit alongside. Aggregator commission
+   bills in Zoho are left out of expenses elsewhere, so nothing counts twice.
+   Amounts are ex-VAT; FoodHive reclaims the 5% VAT on these fees. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.FHCommission = factory();
@@ -78,22 +64,35 @@
   const DUBAI_OFFSET_MS = 4 * 3600 * 1000;
   const D = (y, m, d) => Date.UTC(y, m - 1, d);
 
+  const BASE_VAT = 1.05;
   const DELIVEROO_TIERS = [
     { from: -Infinity, to: D(2026, 9, 23), rate: 0.00 },
     { from: D(2026, 9, 23), to: D(2026, 10, 24), rate: 0.10 },
     { from: D(2026, 10, 24), to: Infinity, rate: 0.28 }
   ];
 
+  // rate = commission, feeRate = payment / processing / bank fee, both on the base.
   const CHANNEL_RATES = {
-    'Talabat': { rate: 0.28 },
+    'Talabat': { rate: 0.24, feeRate: 0.02 },
     'Deliveroo': { tiers: DELIVEROO_TIERS },
-    'Careem': { rate: 0.3045 },
-    'Noon': { rate: 0.22 },
+    'Careem': { rate: 0.23, feeRate: 0.02 },
+    'Noon': { rate: 0.19, feeRate: 0.02 },
     // AED 6 is the minimum for the 25% commission; the 2% bank fee is charged on top.
     'Keeta 2.0': { rate: 0.25, feeRate: 0.02, minFee: 6 }
   };
+  const CAREEM_MARKETING = 0.04;
+  const KEETA_SUBSIDY = { amount: 4, minValue: 25, months: 12, open: { 'Motor City': '2026-09-28', 'Jaddaf': '2026-11-16' } };
+  // Monthly fees, ex-VAT, by kitchen (every contracted site is Motor City / Sports City).
+  const FIXED_FEES = [
+    { channel: 'Deliveroo', label: 'Platform fee (AED 50 × 86 sites)', location: 'Motor City', perMonth: 50 * 86, from: '2026-12-01' },
+    { channel: 'Talabat', label: 'Monthly subscription (AED 262.50 incl. VAT)', location: 'Motor City', perMonth: 250, from: '2026-10-21' }
+  ];
 
-  function rateForChannel(channel, atMs) {
+  const dubaiDay = ms => new Date(ms + DUBAI_OFFSET_MS).toISOString().slice(0, 10);
+  const baseOf = o => (o.netSales || 0) * BASE_VAT;
+
+  // Contract rate on the base (commission + fee).
+  function contractRate(channel, atMs) {
     const cfg = CHANNEL_RATES[channel];
     if (!cfg) return 0;
     if (cfg.tiers) {
@@ -103,6 +102,8 @@
     }
     return (cfg.rate || 0) + (cfg.feeRate || 0);
   }
+  // Effective rate on ex-VAT net sales (what callers multiply netSales by).
+  function rateForChannel(channel, atMs) { return contractRate(channel, atMs) * BASE_VAT; }
 
   function minFeeForChannel(channel) {
     const cfg = CHANNEL_RATES[channel];
@@ -110,31 +111,68 @@
   }
 
   function commissionForOrder(order) {
-    const net = order.netSales || 0;
-    if (net <= 0) return 0;
-    const rate = rateForChannel(order.channel, order.receivedAt);
+    const b = baseOf(order);
+    if (b <= 0) return 0;
+    const rate = contractRate(order.channel, order.receivedAt);
     if (rate <= 0) return 0;
     const cfg = CHANNEL_RATES[order.channel] || {};
     // A per-order minimum floors the commission part only; a separate
     // processing/bank fee (feeRate) is charged on top of it, not inside it.
     const feeRate = cfg.feeRate || 0;
-    return Math.max((rate - feeRate) * net, minFeeForChannel(order.channel)) + feeRate * net;
+    return Math.max((rate - feeRate) * b, minFeeForChannel(order.channel)) + feeRate * b;
+  }
+  // Keeta: AED 4 on orders with a pre-voucher value >= AED 25, for 12 months
+  // from the shop's first trading day.
+  function keetaSubsidy(o) {
+    if (o.channel !== 'Keeta 2.0' || o.cancelled || !((o.receiptTotal || 0) >= KEETA_SUBSIDY.minValue)) return 0;
+    const open = KEETA_SUBSIDY.open[o.location];
+    if (!open) return 0;
+    const d = dubaiDay(o.receivedAt);
+    const end = new Date(Date.UTC(+open.slice(0, 4), +open.slice(5, 7) - 1 + KEETA_SUBSIDY.months, +open.slice(8, 10))).toISOString().slice(0, 10);
+    return d >= open && d < end ? KEETA_SUBSIDY.amount : 0;
+  }
+  function careemMarketing(o) { return o.channel === 'Careem' ? Math.max(0, baseOf(o)) * CAREEM_MARKETING : 0; }
+  function platformCostForOrder(o) { return commissionForOrder(o) + keetaSubsidy(o) + careemMarketing(o); }
+  function platformParts(o) { const c = commissionForOrder(o), s = keetaSubsidy(o), m = careemMarketing(o); return { commission: c, subsidy: s, marketing: m, total: c + s + m }; }
+
+  // Fixed monthly fees for the days from..to (inclusive, YYYY-MM-DD), prorated
+  // by day. locs: kitchens to include (null = all); channels: likewise.
+  function fixedFees(from, to, locs, channels) {
+    const out = { total: 0, byChannel: {}, rows: [] };
+    if (!from || !to || from > to) return out;
+    FIXED_FEES.forEach(f => {
+      if (locs && !locs.includes(f.location)) return;
+      if (channels && !channels.includes(f.channel)) return;
+      let amt = 0;
+      for (let t = Date.parse(from + 'T00:00:00Z'), e = Date.parse(to + 'T00:00:00Z'); t <= e; t += DAY) {
+        const d = new Date(t).toISOString().slice(0, 10);
+        if (d < f.from) continue;
+        const y = +d.slice(0, 4), m = +d.slice(5, 7);
+        amt += f.perMonth / new Date(Date.UTC(y, m, 0)).getUTCDate();
+      }
+      amt = Math.round(amt * 100) / 100;
+      if (!amt) return;
+      out.total += amt; out.byChannel[f.channel] = (out.byChannel[f.channel] || 0) + amt;
+      out.rows.push({ channel: f.channel, label: f.label, location: f.location, amount: amt, perMonth: f.perMonth, from: f.from });
+    });
+    out.total = Math.round(out.total * 100) / 100;
+    return out;
   }
 
   function ebitda(netSales, commission, otherCosts) {
     return netSales - commission - (otherCosts || 0);
   }
 
-  // Static reference table for the Portal Rate Card panel - display only,
-  // not used in any calculation.
+  // Portal Rate Card panel (display only).
+  const SRC = '~/Documents/Work/Reports, re-read 5 Dec 2026';
   const RATE_CARD = [
-    { channel: 'Talabat', structure: '28% all-in (user rate sheet, 2026-11-03); contract LOA lists 24% TGO Basic + 2% Credit Card Fee', note: 'Also: 2% Cash Handling, 2% Bank Charges (not applied, payment-type not tracked); AED 262.50/mo subscription + AED 525 one-time registration (not applied, fixed overhead); tPro AED 4/order ≥30 AED (not applied, loyalty flag not tracked)', verified: '2026-11-03 — rate sheet from user; LOA OQ-0010978599 on file (2026-10-11)' },
-    { channel: 'Deliveroo', structure: 'Core Services Fee on GMV: 0% → 10% (23 Sep 2026) → 28% (24 Oct 2026)', note: 'Platform Fee AED 50/site/mo from 1 Dec 2026 (not applied, outside current data window)', verified: '2026-10-11 — Stamped/signed Service Pack contract (dates corrected this pass)' },
-    { channel: 'Careem', structure: '30.45% all-in (user rate sheet, 2026-11-03); contract lists 23% Standard Commission + 2% Processing Fee', note: 'Careem Plus AED 3/order (not applied, loyalty flag not tracked); 4%/mo Marketing Commitment is merchant ad spend, excluded entirely', verified: '2026-11-03 — rate sheet from user; Restaurant Enrollment Agreement on file (2026-10-11)' },
-    { channel: 'Noon', structure: '22% all-in (user rate sheet, 2026-11-03); contract lists 19% Noon Food Fee + 2% Payment Processing Fee', note: 'noon one loyalty AED 3/order (not applied, loyalty flag not tracked); 2.8%/3.4% intl/Amex card variance not tracked', verified: '2026-11-03 — rate sheet from user; Noon Food Merchant Agreement + Annex on file (2026-10-11)' },
-    { channel: 'Keeta 2.0', structure: '25% Commission Rate (AED 6/order minimum) + 2% Bank Fee Rate on top = 27%', note: 'AED 500/device one-time POS fee not applied (fixed overhead); AED 4 merchant-funded delivery subsidy (orders >= AED 25) not applied', verified: '2026-11-03 — re-read Merchant Agreement No. AEWM-SE-E3-20028083 (rate unchanged)' },
-    { channel: 'Take Away / Direct', structure: '0% — no aggregator', note: 'Pickup, Dine in, and any other non-aggregator channel default to 0%', verified: 'n/a — no contract (no aggregator involved)' }
+    { channel: 'Talabat', structure: '24% TGO Basic commission + 2% payment fee = 26% of the VAT-inclusive order value after your discount; AED 250 a month subscription (AED 262.50 incl. VAT) from 21 Oct 2026', note: 'tPro AED 4/order ≥ AED 30 (Pro customers not marked on orders); AED 525 registration (one-off)', verified: `LOA OQ-0010978599 (${SRC})` },
+    { channel: 'Deliveroo', structure: 'Core Services Fee on GMV incl. VAT after your discounts: 0% to 22 Sep, 10% 23 Sep–23 Oct, 28% from 24 Oct 2026 (all 86 sites); Platform Fee AED 50 per site a month from 1 Dec 2026 (86 sites = AED 4,300)', note: 'Deliveroo-funded discounts stay in the base (orders carry your discount only)', verified: `Signed Service Pack (${SRC})` },
+    { channel: 'Careem', structure: '23% commission + 2% processing = 25% of the order value after your promotions; plus a 4% monthly marketing commitment (shown as its own line)', note: 'Careem Plus AED 3/order (Plus customers not marked on orders)', verified: `Restaurant Enrollment Agreement + Schedule 1 (${SRC})` },
+    { channel: 'Noon', structure: '19% Noon Food Fee + 2% payment processing = 21% of Item Revenue (incl. VAT, after your discounts)', note: 'noon one AED 3/order; 2% cancellation fee on orders you cancel after accepting; AED 4 over 15 km; 2.8% / 3.4% international / Amex cards (none of these on orders)', verified: `Noon Food Merchant Agreement + Annex (${SRC})` },
+    { channel: 'Keeta 2.0', structure: '25% commission (AED 6 minimum per order) + 2% bank fee on top; AED 4 merchant-funded delivery subsidy on orders ≥ AED 25 before vouchers, first 12 months of each shop', note: 'POS AED 500 per device (one-off, if supplied)', verified: `Merchant Agreement AEWM-SE-E3-20028083 (${SRC})` },
+    { channel: 'Take Away / Direct', structure: '0%: no aggregator', note: 'Pickup, Dine in, Phone Order and any other own channel', verified: 'No contract' }
   ];
 
-  return { CHANNEL_RATES, rateForChannel, minFeeForChannel, commissionForOrder, ebitda, RATE_CARD };
+  return { CHANNEL_RATES, BASE_VAT, FIXED_FEES, KEETA_SUBSIDY, CAREEM_MARKETING, contractRate, rateForChannel, minFeeForChannel, commissionForOrder, keetaSubsidy, careemMarketing, platformCostForOrder, platformParts, fixedFees, ebitda, RATE_CARD };
 });

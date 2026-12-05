@@ -556,6 +556,8 @@ nav a.on { background: #fff; border-color: var(--k); }
 .a-commchan { grid-column: span 6; height: 285px; }
 .a-commbar { grid-column: span 6; height: 285px; }
 .a-ratecard { grid-column: span 12; }
+.a-commtbl { grid-column: span 12; }
+.a-commtbl .tbl-wrap { height: auto; }
 .a-ratecard table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .a-ratecard th, .a-ratecard td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .a-ratecard th { background: var(--y); color: var(--k); font-weight: 700; }
@@ -1954,3 +1956,5 @@ nav a:focus-visible, .nav-sec-h:focus-visible, .tg:focus-visible, .pp-btn:focus-
 .hr-paycell { cursor: text; }
 .hr-paycell:hover { outline: 1px dashed #b0b0b0; outline-offset: -3px; }
 select.hr-edited, td.hr-edited { box-shadow: inset 3px 0 0 #1b2a9b; }
+
+@media (max-width: 900px) { .g-commission .a-commtbl, .g-commission .a-ratecard { height: auto !important; } }

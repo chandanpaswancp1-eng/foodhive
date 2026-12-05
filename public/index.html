@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FOOD HIVE · Operations &amp; Sales Dashboard</title>
 <link rel="icon" href="assets/favicon.png">
-<link rel="stylesheet" href="style.css?v=3.65">
+<link rel="stylesheet" href="style.css?v=3.66">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 <!-- xlsx-js-style: a drop-in SheetJS fork (same XLSX.* API used for CSV/XLSX import)
@@ -293,29 +293,28 @@
     <!-- PAGE 7 : COMMISSION -->
     <section class="page" id="page-commission">
       <header class="filters" id="filters-commission"></header>
-      <div class="kpis" id="kpi-commission">
-        <div class="kpi"><div class="kh">Total Commission</div><div class="kv">–</div></div>
-        <div class="kpi"><div class="kh">Blended Commission %</div><div class="kv">–</div></div>
-        <div class="kpi"><div class="kh">Commission % of Gross Sales</div><div class="kv">–</div></div>
-        <div class="kpi wide"><div class="kh">Highest-Commission Channel</div><div class="kv">–</div></div>
-      </div>
+      <div class="kpis" id="kpi-commission"><div class="kpi"><div class="kh">Net after Platform Costs</div><div class="kv">–</div></div><div class="kpi"><div class="kh">Total Platform Cost</div><div class="kv">–</div></div><div class="kpi"><div class="kh">Blended Cost % of Net Sales</div><div class="kv">–</div></div><div class="kpi"><div class="kh">Commission</div><div class="kv">–</div></div><div class="kpi"><div class="kh">Keeta Delivery Subsidy</div><div class="kv">–</div></div><div class="kpi"><div class="kh">Careem Marketing Commitment</div><div class="kv">–</div></div><div class="kpi"><div class="kh">Fixed Platform Fees</div><div class="kv">–</div></div><div class="kpi"><div class="kh">Commission % of Gross Sales</div><div class="kv">–</div></div><div class="kpi"><div class="kh">Highest-Cost Channel</div><div class="kv">–</div></div></div>
       <div class="grid g-commission">
         <div class="panel a-commchan">
-          <div class="ph">Commission by Channel</div>
+          <div class="ph">Platform Cost by Channel</div>
           <div class="pb">
             <canvas id="c-commchan"></canvas>
             <div class="donut-total">
-              <span>Total Commission</span>
+              <span>Total Platform Cost</span>
               <b id="commTotal">–</b>
             </div>
           </div>
         </div>
         <div class="panel a-commbar">
-          <div class="ph">Effective Commission Rate % by Channel</div>
+          <div class="ph">Platform Cost % of Net Sales by Channel</div>
           <div class="pb"><canvas id="c-commbar"></canvas></div>
         </div>
+        <div class="panel a-commtbl">
+          <div class="ph">Platform Cost by Channel <span class="muted small">(signed contract terms; click a channel to filter)</span></div>
+          <div class="tbl-wrap"><table class="fe-table" id="commChanTable"></table></div>
+        </div>
         <div class="panel a-ratecard">
-          <div class="ph">Portal Rate Card <span class="muted small">(contracted terms, for reference)</span></div>
+          <div class="ph">Portal Rate Card <span class="muted small">(from the signed contracts: rates are charged on the VAT-inclusive order value after your discounts)</span></div>
           <div class="tbl-wrap"><table id="rateCardTable"></table></div>
         </div>
       </div>
@@ -721,17 +720,17 @@
 </div>
 
 <script src="normalize.js?v=3.15"></script>
-<script src="commission.js?v=3.13"></script>
+<script src="commission.js?v=3.14"></script>
 <script src="sources.js?v=1.8"></script>
 <script src="ratings.js?v=1.0"></script>
 <script src="atlas.js?v=1.6"></script>
-<script src="growth.js?v=1.6"></script>
+<script src="growth.js?v=1.7"></script>
 <script src="ops-review.js?v=1.1"></script>
 <script src="finance-entries.js?v=2.1"></script>
 <script src="hr.js?v=1.7"></script>
 <script src="hr-deck.js?v=1.2"></script>
 <script src="hr-ocr.js?v=1.0"></script>
 <script src="hr-crop.js?v=1.2"></script>
-<script src="app.js?v=4.40"></script>
+<script src="app.js?v=4.41"></script>
 </body>
 </html>
