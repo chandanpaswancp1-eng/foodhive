@@ -1934,3 +1934,6 @@ nav a:focus-visible, .nav-sec-h:focus-visible, .tg:focus-visible, .pp-btn:focus-
 .fe-po-tile b { font-size: 16px; }
 .fe-po-tile small { color: #6b7280; }
 .fe-sec-head .fe-btn { white-space: nowrap; flex-shrink: 0; }
+/* The report tabs hold more than one table: size each to its rows. */
+#fe-sec-proc-suppliers .tbl-wrap, #fe-sec-proc-pos .tbl-wrap { height: auto; }
+#fe-sec-proc-pos .hr-h { margin-top: 10px; }
