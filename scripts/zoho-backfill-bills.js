@@ -8,6 +8,7 @@
  *   node scripts/zoho-backfill-bills.js            local files (data/zoho_finance/, what node server.js reads)
  *   node scripts/zoho-backfill-bills.js --prod     the live database (DATABASE_URL), same documents the Vercel sync writes
  *   --max N                                        stop after N bill reads this run
+ *   --pos-only                                     only refresh open purchase orders
  *   --payouts-only                                 only refresh payouts and daily sales (no bill reads)
  *
  * Reads Zoho only (GET); writes only the zoho_* finance documents. */
@@ -58,6 +59,13 @@ async function main() {
     };
   }
   console.log(`Target: ${PROD ? 'LIVE database' : 'local files (data/zoho_finance/)'}`);
+  // --pos-only: refresh open purchase orders now (needs ZohoBooks.purchaseorders.READ).
+  if (args.includes('--pos-only')) {
+    const r = await ZF.syncPurchaseOrders({ zget, io, force: true, log: m => console.log(m) });
+    const d = await io.readDoc(ZF.POS_KEY);
+    console.log('[Zoho POs]', JSON.stringify(r), '| open POs stored:', (d && d.pos || []).length, d && d.error ? '| error: ' + d.error : '');
+    return;
+  }
   // The bill list (all pages) and bank accounts, as the sync reads them.
   const allBills = [];
   for (let page = 1; ; page++) {
