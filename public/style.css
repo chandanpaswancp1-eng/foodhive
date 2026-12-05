@@ -2028,3 +2028,10 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 .fe-subtab.on .fe-tab-n { background: rgba(255,255,255,.22); }
 .fe-subtab:focus-visible { outline: 2px solid var(--y); outline-offset: 1px; }
 .fe-ch-sum { padding: 6px 10px; margin-bottom: 6px; background: #fafbfb; border-left: 3px solid var(--y); line-height: 1.6; }
+/* Procurement & Sales → Inventory (feRenderInventory) */
+.fe-inv-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 8px 0; }
+.fe-inv-bar label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 600; }
+.fe-inv-bar select, .fe-inv-bar input[type="month"] { padding: 5px 8px; border: 1px solid var(--line); border-radius: 4px; font: inherit; font-weight: 400; }
+.fe-inv-bar .btn-yellow { cursor: pointer; }
+.fe-inv-up { flex-direction: row !important; }
+.fe-inv-prev .fe-po-tiles { margin: 8px 0; }

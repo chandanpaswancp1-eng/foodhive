@@ -6,6 +6,7 @@ const FHEntries = require('../public/finance-entries.js');
 //   POST { book, month, section, op: 'upsert', rows } | { ..., op: 'delete', ids } -> { ok, doc, index }
 //   GET  ?settings=1 / POST { settings }          -> food-cost target and monthly payroll (+ refsAt)
 //   GET  ?ref=terms|prices / POST { ref, rows, fileName } -> supplier terms / approved price list
+//   GET  ?inv=index|YYYY-MM / POST { inv: { month, location, countedOn, fileName, rows } | { month, location, delete } } -> inventory counts
 // Each month is its own document, so a read only carries the months asked
 // for. Writes take one lock so two people saving at once never overwrite each
 // other. server.js reuses handle() with its data/ files.
@@ -23,6 +24,12 @@ async function handle({ method, query, body }, io) {
       // Save times of the supplier terms and price list, so open pages refetch them.
       out.refsAt = ((io.readDoc && (await io.readDoc(FHEntries.REF_INDEX_KEY))) || {});
       return { status: 200, json: out };
+    }
+    // Inventory counts (Procurement & Sales → Inventory): ?inv=index or ?inv=YYYY-MM.
+    if (query.inv) {
+      if (query.inv === 'index') return { status: 200, json: (await io.readDoc(FHEntries.INV_INDEX_KEY)) || { months: {}, updatedAt: 0 } };
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(query.inv)) return { status: 400, json: { ok: false, error: 'inv must be index or YYYY-MM' } };
+      return { status: 200, json: (await io.readDoc(FHEntries.invDocKey(query.inv))) || { month: query.inv, counts: {} } };
     }
     // Supplier terms and the approved price list (uploaded on Procurement & Sales).
     if (query.ref) {
@@ -65,6 +72,30 @@ async function handle({ method, query, body }, io) {
       const doc = FHEntries.cleanSettings(body.settings, Date.now());
       await io.writeSettings(doc);
       return { status: 200, json: { ok: true, settings: doc } };
+    });
+  }
+  if (body && body.inv) {
+    const e = FHEntries.validateInventory(body);
+    if (e) return { status: 400, json: { ok: false, error: e } };
+    const v = body.inv;
+    return io.withLock('entries', async () => {
+      const now = Date.now();
+      const doc = (await io.readDoc(FHEntries.invDocKey(v.month))) || { month: v.month, counts: {} };
+      if (!doc.counts) doc.counts = {};
+      if (v.delete) delete doc.counts[v.location]; else doc.counts[v.location] = FHEntries.cleanInventory(v, now);
+      doc.month = v.month; doc.updatedAt = now;
+      await io.writeDoc(FHEntries.invDocKey(v.month), doc);
+      const ix = (await io.readDoc(FHEntries.INV_INDEX_KEY)) || { months: {} };
+      if (!ix.months) ix.months = {};
+      const m = Object.assign({}, ix.months[v.month] || {});
+      if (v.delete) delete m[v.location]; else m[v.location] = { savedAt: now, items: doc.counts[v.location].rows.length, value: FHEntries.inventorySummary(doc.counts[v.location]).value, countedOn: v.countedOn };
+      if (Object.keys(m).length) ix.months[v.month] = m; else delete ix.months[v.month];
+      ix.updatedAt = now;
+      await io.writeDoc(FHEntries.INV_INDEX_KEY, ix);
+      // Open pages refetch when this stamp moves (settings refsAt).
+      const rx = Object.assign({}, (await io.readDoc(FHEntries.REF_INDEX_KEY)) || {}, { inventory: now });
+      await io.writeDoc(FHEntries.REF_INDEX_KEY, rx);
+      return { status: 200, json: { ok: true, month: v.month, location: v.location, deleted: !!v.delete, summary: v.delete ? null : FHEntries.inventorySummary(doc.counts[v.location]), savedAt: now } };
     });
   }
   if (body && body.ref) {

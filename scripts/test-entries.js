@@ -696,6 +696,74 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.deepStrictEqual(p.unused.map(t => t.supplier), ['Baalbak Castle']);
     assert.strictEqual(E.payables(bills, terms, '2026-12-05', ['Jaddaf']).open, 300, 'branch from the Zoho location');
   });
+  await t('inventory: count file read, location and month found, waste skipped', () => {
+    const sheets = [
+      { name: 'November Inventory', rows: [['FoodHive  |  November 2026 Inventory'], ['Select the UOM'], ['Main Code', 'SKU', 'Item Name', 'Category', 'UOM', 'Opening Stock', 'Physical Count', 'Jaddaf Sheet Name'], ['5011', '5011-001', 'BEEF TOPSIDE', 'Meat', 'GM', '', 30000, ''], ['5011', '5011-002', 'NOT COUNTED', 'Meat', 'GM', '', '', '']] },
+      { name: 'Waste ', rows: [['Item Name', 'Physical Count'], ['mint', 500]] },
+      { name: 'Notes', rows: [['hello']] }
+    ];
+    const p = E.parseInventory(sheets, 'FoodHive_November_2026_Inventory.xlsx');
+    assert.strictEqual(p.rows.length, 1);                 // blank count = not counted
+    assert.deepStrictEqual(p.sheets, ['November Inventory']);
+    assert.ok(p.skipped.some(x => /waste/i.test(x)));
+    assert.strictEqual(p.month, '2026-11');
+    assert.strictEqual(p.location, null);                 // "Jaddaf Sheet Name" is a header, not the location
+    assert.strictEqual(E.parseInventory([{ name: 'S', rows: [['FoodHive | Motor City | Dec 2026 Inventory'], ['Item Name', 'UOM', 'Unit cost (AED)', 'Physical Count'], ['X', 'kg', 4, 2]] }], 'x.xlsx').location, 'Motor City');
+    assert.strictEqual(E.parseInventory([{ name: 'S', rows: [['Item Name', 'Physical Count'], ['X', 2]] }], 'Jaddaf stock.xlsx').location, 'Jaddaf');
+    assert.ok(E.parseInventory([{ name: 'S', rows: [['a', 'b']] }], 'f.xlsx').error);
+    const c = E.parseInventory([{ name: 'S', rows: [['Item Name', 'UOM', 'Price per', 'Unit cost (AED)', 'Physical Count'], ['X', 'kg', 'kg', 4, 2]] }], 'f.xlsx');
+    assert.strictEqual(c.rows[0].cost, 4, 'unit cost column, not "Price per"');
+  });
+  await t('inventory: valued at the last price paid with units converted, packs never mistaken', () => {
+    const P = (item, unit, unitCost, date, supplier = 'S') => ({ item, unit, unitCost, qty: 1, date, supplier, category: 'Dairy', location: 'Motor City' });
+    const items = E.itemCatalog([
+      P('MOZZARELLA CHEESE SHREDDED', 'kg', 20, '2026-10-01'), P('MOZZARELLA CHEESE SHREDDED', 'kg', 22, '2026-12-05'),
+      P('HEINZ KETCHUP SACHET- 9G', 'box', 85, '2026-11-01'), P('OLIVE OIL EXTRA VIRGIN 5Ltr X 2', 'box', 190, '2026-11-01'),
+      P('CINNAMON BAGEL', 'unit', 89, '2026-11-01'), P('KRAFT BOX', 'pcs', 0.5, '2026-11-01')
+    ]).items;
+    const v = E.valueInventory([
+      { item: 'MOZZARELLA CHEESE SHREDDED', qty: 5000, uom: 'GM', category: 'Dairy' },
+      { item: 'HEINZ KETCHUP SACHET- 9G', qty: 2, uom: 'kg' },
+      { item: 'OLIVE OIL EXTRA VIRGIN 5Ltr X 2', qty: 5000, uom: 'ML' },
+      { item: 'CINNAMON BAGEL', qty: 60, uom: 'pcs' },
+      { item: 'KRAFT BOX', qty: 400, uom: 'Pcs', category: 'Packaging' },
+      { item: 'UNKNOWN THING', qty: 3, uom: 'kg' },
+      { item: 'UNKNOWN THING', qty: 3, uom: 'kg', cost: 7 }
+    ], items, '2026-11-30', null);
+    assert.strictEqual(v[0].value, 100);           // 5 kg x 20 (the Dec price is after the count)
+    assert.strictEqual(v[0].priceDate, '2026-10-01');
+    assert.strictEqual(v[1].status, 'unit');       // 9 g is a sachet, not the box
+    assert.strictEqual(v[2].value, 95);            // 5 l of a 10 l box at 190
+    assert.strictEqual(v[3].status, 'unit');       // a "unit" bought is a pack of unknown size
+    assert.strictEqual(v[4].value, 200); assert.strictEqual(v[4].stockCategory, 'Packaging');
+    assert.strictEqual(v[5].status, 'no-match');
+    assert.strictEqual(v[6].value, 21); assert.strictEqual(v[6].basis, 'sheet');
+    const same = E.valueInventory([{ item: 'MOZZARELLA CHEESE SHREDDED', qty: 2, uom: 'kg', cost: 20 }], items, '2026-11-30', null)[0];
+    assert.strictEqual(same.basis, 'last', 'an unchanged prefilled cost keeps the purchase it came from');
+    const list = { rows: [{ item: 'STRAW', pack: '1X1000PCS', lowest: 170, recommended: 'X' }, { item: 'ARM SLEEVES', pack: '1X10 KG', lowest: 100 }] };
+    const a = E.valueInventory([{ item: 'STRAW', qty: 20000, uom: 'Pcs' }, { item: 'ARM SLEEVES', qty: 2000, uom: 'Pcs' }], [], '2026-11-30', list);
+    assert.strictEqual(a[0].value, 3400);          // 20 cartons of 1000, not 20,000 x 170
+    assert.strictEqual(a[1].status, 'no-match');   // pieces vs a 10 kg pack: not priced
+  });
+  await t('inventory: saved through the API, becomes closing stock, replaced and deleted', async () => {
+    const mem = {};
+    const io = { readDoc: async k => mem[k] || null, writeDoc: async (k, d) => { mem[k] = JSON.parse(JSON.stringify(d)); }, withLock: (n, fn) => fn(), readSettings: async () => null };
+    const rows = [{ item: 'A', qty: 2, uom: 'kg', value: 40, price: 20, basis: 'last', status: 'valued', stockCategory: 'Dairy', secret: 'x' }, { item: 'B', qty: 1, status: 'no-match', stockCategory: 'Dry Goods' }];
+    assert.strictEqual((await handle({ method: 'POST', body: { inv: { month: '2026-11', location: 'Nowhere', countedOn: '2026-11-30', rows } } }, io)).status, 400);
+    assert.strictEqual((await handle({ method: 'POST', body: { inv: { month: '2026-11', location: 'Motor City', countedOn: '2026-11-30', rows: [{ item: 'A', qty: 'x' }] } } }, io)).status, 400);
+    const ok = await handle({ method: 'POST', body: { inv: { month: '2026-11', location: 'Motor City', countedOn: '2026-11-30', fileName: 'f.xlsx', rows } } }, io);
+    assert.strictEqual(ok.status, 200); assert.strictEqual(ok.json.summary.value, 40);
+    const g = await handle({ method: 'GET', query: { inv: '2026-11' } }, io);
+    assert.strictEqual(g.json.counts['Motor City'].rows[0].secret, undefined, 'fields whitelisted');
+    assert.deepStrictEqual(E.inventoryStock(g.json).map(r => [r.location, r.category, r.closingValue]), [['Motor City', 'Dairy', 40]]);
+    const ix = await handle({ method: 'GET', query: { inv: 'index' } }, io);
+    assert.strictEqual(ix.json.months['2026-11']['Motor City'].value, 40);
+    assert.ok((await handle({ method: 'GET', query: { settings: '1' } }, io)).json.refsAt.inventory > 0);
+    await handle({ method: 'POST', body: { inv: { month: '2026-11', location: 'Motor City', countedOn: '2026-11-30', rows: [Object.assign({}, rows[0], { value: 60 })] } } }, io);
+    assert.strictEqual(E.inventoryStock((await handle({ method: 'GET', query: { inv: '2026-11' } }, io)).json)[0].closingValue, 60);
+    await handle({ method: 'POST', body: { inv: { month: '2026-11', location: 'Motor City', delete: true } } }, io);
+    assert.deepStrictEqual((await handle({ method: 'GET', query: { inv: 'index' } }, io)).json.months, {});
+  });
   await t('ref documents: GET and POST through the entries API, save times in settings', async () => {
     const mem = {};
     const io = { readDoc: async k => mem[k] || null, writeDoc: async (k, d) => { mem[k] = d; }, withLock: (n, fn) => fn(), readSettings: async () => null };
