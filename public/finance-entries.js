@@ -1058,6 +1058,226 @@
     return out.sort((a, b) => b.change - a.change);
   }
 
+  // ---------- inventory counts (Procurement & Sales → Inventory) ----------
+  // The team counts stock in Excel (item, unit, physical count; no prices).
+  // An upload is read in the browser: location and month from the file name,
+  // title row or sheet names (confirmed before saving), every counted item
+  // matched to what the dashboard bought (itemCatalog) and valued at the last
+  // price paid on or before the count date, else the approved price list.
+  // The valued count is saved per month and location (inventory_YYYY-MM.json)
+  // and becomes that month's closing stock per category (inventoryStock).
+  const INV_INDEX_KEY = 'inventory_index.json';
+  const invDocKey = month => `inventory_${month}.json`;
+  const INV_MAX = 5000;
+  const MONTHS_RE = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s_\-.,]*(20\d\d)\b/i;
+  const MON_IX = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  function invLocationOf(texts) {
+    const t = (texts || []).filter(Boolean).join(' | ');
+    const j = /jaddaf|\bjd\b|\s-\s*j\b/i.test(t), m = /motor\s*city|\bmc\b|\bdmc\b/i.test(t);
+    return j && !m ? 'Jaddaf' : m && !j ? 'Motor City' : null;
+  }
+  function invMonthOf(texts) {
+    for (const t of (texts || []).filter(Boolean)) {
+      const m = MONTHS_RE.exec(String(t));
+      if (m) return `${m[2]}-${String(MON_IX[m[1].slice(0, 3).toLowerCase()]).padStart(2, '0')}`;
+      const d = /\b(20\d\d)-(0[1-9]|1[0-2])\b/.exec(String(t));
+      if (d) return `${d[1]}-${d[2]}`;
+    }
+    return null;
+  }
+  // sheets: [{ name, rows (arrays) }]. Sheets without an item and a count
+  // column, and waste sheets, are skipped; a blank count is "not counted".
+  function parseInventory(sheets, fileName) {
+    const ITEM = /^(item( name)?|item description|description|product( name)?|name)$/i;
+    const COUNT = /physical\s*count|closing\s*(stock|qty|count)|^count(ed)?( qty)?$|^qty$|^quantity$|stock\s*count/i;
+    const out = [], used = [], skipped = [];
+    const titles = [fileName];
+    for (const sh of sheets || []) {
+      if (/waste/i.test(sh.name)) { skipped.push(sh.name + ' (waste)'); continue; }
+      const rows = sh.rows || [];
+      let h = -1, cols = null;
+      for (let i = 0; i < Math.min(rows.length, 15); i++) {
+        const r = rows[i].map(cellText);
+        const iItem = r.findIndex(c => ITEM.test(c)), iCount = r.findIndex(c => COUNT.test(c));
+        if (iItem >= 0 && iCount >= 0) {
+          h = i;
+          const find = re => r.findIndex(c => re.test(c));
+          cols = { item: iItem, count: iCount, sku: find(/^sku$|item code|^code$/i), main: find(/main code|account code/i), cat: find(/^category$|^group$|^type$/i),
+            uom: find(/^uom$|^unit$|unit of measure/i), opening: find(/opening/i), note: find(/^note|remark/i),
+          cost: find(/^unit cost|^cost per|^unit price|^cost \(aed\)/i) };
+          break;
+        }
+      }
+      if (h < 0) { skipped.push(sh.name); continue; }
+      rows.slice(0, h).forEach(r => titles.push(r.map(cellText).filter(Boolean).join(' ')));
+      titles.push(sh.name);
+      used.push(sh.name);
+      for (const r of rows.slice(h + 1)) {
+        const item = cellText(r[cols.item]);
+        const qty = cellNum(r[cols.count]);
+        if (!item || qty == null) continue;
+        out.push({
+          sheet: String(sh.name).slice(0, 60), item: item.slice(0, 160), qty,
+          sku: cols.sku >= 0 ? cellText(r[cols.sku]).slice(0, 40) : '', code: cols.main >= 0 ? cellText(r[cols.main]).slice(0, 20) : '',
+          category: cols.cat >= 0 ? cellText(r[cols.cat]).slice(0, 60) : '', uom: cols.uom >= 0 ? cellText(r[cols.uom]).slice(0, 20) : '',
+          opening: cols.opening >= 0 ? cellNum(r[cols.opening]) : null,
+          cost: cols.cost >= 0 ? cellNum(r[cols.cost]) : null
+        });
+      }
+    }
+    if (!used.length) return { error: 'No sheet with an item column and a count column (e.g. "Item Name" and "Physical Count")' };
+    if (!out.length) return { error: 'The count column is empty: nothing was counted in this file' };
+    return { rows: out, sheets: used, skipped, location: invLocationOf([fileName].concat(used, titles.slice(1))), month: invMonthOf(titles) };
+  }
+  // Units: mass in kg, volume in litres, count in pieces.
+  function invUnit(u) {
+    const s = String(u || '').toLowerCase().replace(/[^a-z]/g, '');
+    if (/^(g|gm|gms|gr|grm|grms|gram|grams)$/.test(s)) return { dim: 'mass', f: 0.001 };
+    if (/^(kg|kgs|kilo|kilos|kilogram|kilograms)$/.test(s)) return { dim: 'mass', f: 1 };
+    if (/^(ml|mls|millilitre|milliliter)$/.test(s)) return { dim: 'vol', f: 0.001 };
+    if (/^(l|lt|ltr|ltrs|litre|liter|litres|liters)$/.test(s)) return { dim: 'vol', f: 1 };
+    if (/^(pc|pcs|piece|pieces|ea|each|nos)$/.test(s)) return { dim: 'count', f: 1 };
+    return null; // "unit", "box", "ctn", "pack": size unknown, compared only by the same name
+  }
+  // A purchase unit "kg" or "unit · 500g" (unitPack) -> base size of one unit.
+  // Size of one pack from packOf tokens: "500g" / "5l" (mass, volume) or
+  // "1x500" / "x500" (pieces). "20x30" is a bag size, not a count: ignored.
+  // "1X10 KG" reads as 1x10 then kg: the unit after it decides.
+  function invPackSize(text) {
+    const t0 = String(text || '');
+    if (/\d\s*\/\s*\d/.test(t0)) return null; // "24/500 GMS": 24 packs of 500 g, too loose to read
+    const kgPack = /\b1\s*[x×*]\s*(\d+(?:\.\d+)?)\s*(kgs?|g|gms?|grams?|l|ltrs?|litres?|liters?|ml)\b/i.exec(t0);
+    if (kgPack) { const pu = invUnit(kgPack[2]); if (pu) return { dim: pu.dim, f: +kgPack[1] * pu.f }; }
+    let mass = null, n = 1;
+    for (const t of packOf(t0).split(' ').filter(Boolean)) {
+      const m = /^(\d+(?:\.\d+)?)(kg|g|l|ml)$/.exec(t);
+      if (m && !mass) { const pu = invUnit(m[2]); mass = { dim: pu.dim, f: +m[1] * pu.f }; continue; }
+      const c = /^(?:1x|x)(\d+)$/.exec(t);
+      if (c && +c[1] > 1) n *= +c[1];
+    }
+    if (mass) return { dim: mass.dim, f: mass.f * n };   // "5l x2" = 10 l
+    if (n > 1) return { dim: 'count', f: n };            // "1x500" = 500 pieces
+    return null;
+  }
+  function invPurchaseUnit(unitLabel) {
+    const [u, pack] = String(unitLabel || '').split(' · ');
+    const base = invUnit(u);
+    if (base && base.dim !== 'count') return base;
+    const ps = pack ? invPackSize(pack) : null;
+    // "box · 9g": the size of one piece inside a box, not of the box.
+    if (ps && ps.dim !== 'count' && ps.f < 0.1 && /^(box|boxes|ctn|carton|case|pack|pkt)$/i.test(String(u).trim())) return null;
+    return ps || base;
+  }
+  const INV_CAT_RULES = [
+    ['Packaging', /packag|container|disposable cup|\bbags?\b/i], ['Cleaning & Disposables', /clean|chemical|hygiene|sanit/i],
+    ['Meat & Poultry', /meat|poultry|chicken|beef|lamb/i], ['Seafood', /sea ?food|fish/i], ['Dairy', /dairy|egg|cheese/i],
+    ['Vegetables & Fruit', /produce|vegetable|fruit|herb/i], ['Beverages', /beverage|drink|juice/i],
+    ['Dry Goods', /dry|bakery|bread|flour|sauce|spice|condiment|frozen|grocer|oil/i]
+  ];
+  function invCategory(countCat, matchedCat, item) {
+    const hit = INV_CAT_RULES.find(([, re]) => re.test(countCat || ''));
+    if (hit) return hit[0];
+    if (matchedCat && PURCHASE_CATS.includes(matchedCat)) return matchedCat;
+    const w = FOOD_WORDS.find(([, re]) => re.test(item || ''));
+    return w ? w[0] : 'Other Food';
+  }
+  // Value counted rows at the dashboard's prices.
+  //   items: itemCatalog(...).items (all purchases for the location)
+  //   prices: approved price list document (optional)
+  // Each row: matched item, price per purchase unit and its date/supplier,
+  // value = qty in the purchase unit x price, status valued | no-match |
+  // unit (count unit cannot be turned into the purchase unit).
+  function valueInventory(rows, items, countedOn, prices) {
+    const ix = priceIndex({ rows: (items || []).flatMap(it => (it.names || [{ name: it.name }]).map(n => ({ item: n.name, lowest: 1, it }))) });
+    const pix = prices ? priceIndex(prices) : null;
+    const lastBy = (it, unit) => (it.history || []).filter(h => h.unit === unit && (!countedOn || h.date <= countedOn))[0] || null; // history is newest first
+    return (rows || []).map(r => {
+      const m = approvedFor(r.item, ix);
+      const cu = invUnit(r.uom);
+      const out = Object.assign({}, r, { matched: null, price: null, priceUnit: '', priceDate: '', supplier: '', basis: '', value: null, status: 'no-match' });
+      if (m) {
+        const it = m.it;
+        out.matched = it.name;
+        // The purchase unit the count unit converts to; else the main unit when the count has none.
+        const units = (it.units || []).map(u => u.unit);
+        let pick = null, factor = 1;
+        // A "unit" or "box" bought is a pack of unknown size: a count is
+        // priced from it only in the same unit name.
+        const same = a => String(a || '').toLowerCase().replace(/[^a-z]/g, '').replace(/s$/, '');
+        for (const u of units) {
+          const pu = invPurchaseUnit(u);
+          if (cu && pu && pu.dim === cu.dim) { pick = u; factor = cu.f / pu.f; break; }
+          if (r.uom && same(u.split(' \u00b7 ')[0]) === same(r.uom) && !u.includes(' \u00b7 ')) { pick = u; factor = 1; break; }
+        }
+        const last = pick ? lastBy(it, pick) : null;
+        if (last) Object.assign(out, { price: last.price, priceUnit: pick, priceDate: last.date, supplier: last.supplier, basis: 'last', value: round2(r.qty * factor * last.price), status: 'valued', qtyInUnit: round2(r.qty * factor * 1000) / 1000, catalogCategory: it.category });
+        else Object.assign(out, { status: 'unit', catalogCategory: it.category, unitsBought: units.join(', ') });
+      }
+      if (out.status !== 'valued' && pix) {
+        const a = approvedFor(r.item, pix);
+        // The list quotes per pack ("1X1000PCS", "1X10 KG"): priced only when
+        // the pack size is known in the count's own dimension.
+        const ps = a ? invPackSize(a.pack + ' ' + a.item) : null;
+        if (a && cu && ps && ps.dim === cu.dim) {
+          const factor = cu.f / ps.f;
+          Object.assign(out, { matched: out.matched || a.item, price: a.lowest, priceUnit: a.pack || 'pack', priceDate: '', supplier: a.recommended || '', basis: 'approved', value: round2(r.qty * factor * a.lowest), status: 'valued', qtyInUnit: round2(r.qty * factor * 1000) / 1000 });
+        }
+      }
+      // A unit cost in the sheet (per counted unit; the dashboard's sheet
+      // prefills the last price) wins when it differs: the team knows the pack.
+      if (r.cost > 0 && !(out.status === 'valued' && Math.abs(out.value - r.qty * r.cost) < 0.01)) {
+        Object.assign(out, { price: r.cost, priceUnit: r.uom || 'unit', priceDate: '', supplier: '', basis: 'sheet', value: round2(r.qty * r.cost), status: 'valued', qtyInUnit: r.qty });
+      }
+      out.stockCategory = invCategory(r.category, out.catalogCategory, r.item);
+      return out;
+    });
+  }
+  function validateInventory(b) {
+    const v = b && b.inv;
+    if (!v || typeof v !== 'object') return 'inv required';
+    if (!isMonth(v.month)) return 'month must be YYYY-MM';
+    if (!BRANCHES.includes(v.location)) return 'location must be ' + BRANCHES.join(' or ');
+    if (v.delete) return null;
+    if (!isDate(v.countedOn)) return 'countedOn must be YYYY-MM-DD';
+    if (!Array.isArray(v.rows) || !v.rows.length) return 'rows required';
+    if (v.rows.length > INV_MAX) return `at most ${INV_MAX} rows`;
+    for (const r of v.rows) {
+      if (!r || typeof r.item !== 'string' || !r.item.trim()) return 'every row needs an item';
+      if (!Number.isFinite(r.qty)) return `count for "${String(r.item).slice(0, 40)}" is not a number`;
+      if (r.value != null && !(Number.isFinite(r.value) && r.value >= 0)) return `value for "${String(r.item).slice(0, 40)}" is not valid`;
+      if (r.stockCategory && !PURCHASE_CATS.includes(r.stockCategory)) return 'unknown stock category';
+    }
+    return null;
+  }
+  const INV_FIELDS = { sheet: 60, item: 160, sku: 40, code: 20, category: 60, uom: 20, matched: 160, priceUnit: 40, priceDate: 10, supplier: 120, basis: 10, status: 10, stockCategory: 40 };
+  function cleanInventory(v, now) {
+    const rows = v.rows.map(r => {
+      const o = {};
+      Object.entries(INV_FIELDS).forEach(([k, n]) => { if (r[k] != null && r[k] !== '') o[k] = String(r[k]).slice(0, n); });
+      o.qty = +r.qty;
+      ['value', 'price', 'opening', 'qtyInUnit', 'cost'].forEach(k => { if (Number.isFinite(r[k])) o[k] = +r[k]; });
+      if (!o.stockCategory) o.stockCategory = invCategory(o.category, null, o.item);
+      return o;
+    });
+    return { location: v.location, countedOn: v.countedOn, fileName: String(v.fileName || '').slice(0, 160), savedAt: now, rows };
+  }
+  // Saved counts of one month -> closing stock rows per location and category
+  // (read-only, source 'inventory'); unvalued items add nothing.
+  function inventoryStock(doc) {
+    const out = [];
+    Object.entries((doc && doc.counts) || {}).forEach(([loc, c]) => {
+      const by = {};
+      (c.rows || []).forEach(r => { if (r.value > 0) by[r.stockCategory] = (by[r.stockCategory] || 0) + r.value; });
+      Object.entries(by).forEach(([cat, v]) => out.push({ id: `inv-${doc.month}-${loc}-${cat}`, source: 'inventory', readOnly: true, countedOn: c.countedOn, location: loc, category: cat, closingValue: round2(v), fileName: c.fileName }));
+    });
+    return out;
+  }
+  function inventorySummary(c) {
+    const rows = (c && c.rows) || [];
+    const v = rows.filter(r => r.status === 'valued');
+    return { items: rows.length, valued: v.length, noMatch: rows.filter(r => r.status === 'no-match').length, unit: rows.filter(r => r.status === 'unit').length, value: round2(v.reduce((a, r) => a + (r.value || 0), 0)) };
+  }
+
   // ---------- Zoho Books -> rows (api/_lib/zoho-finance.js stores the raw data) ----------
   // A bill line is a purchase when its account is a cost of goods, packaging
   // or stock (Inventory Asset) account; equipment, services and other
@@ -1324,7 +1544,7 @@
   }
 
   return {
-    zohoLineCategory, zohoBillToPurchases, zohoBranch, zohoNoKitchen, supplierCategories, applySupplierCategory, poUnbilled, poIsDraft, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows, zohoReconRows, zohoReconLastDay,
+    zohoLineCategory, zohoBillToPurchases, zohoBranch, zohoNoKitchen, INV_INDEX_KEY, invDocKey, parseInventory, invLocationOf, invMonthOf, invUnit, invPackSize, invPurchaseUnit, invCategory, valueInventory, validateInventory, cleanInventory, inventoryStock, inventorySummary, supplierCategories, applySupplierCategory, poUnbilled, poIsDraft, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows, zohoReconRows, zohoReconLastDay,
     SETTINGS_KEY, ESTIMATE_CAT, defaultSettings, validateSettings, cleanSettings, payrollFor, payrollCost,
     BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,
     PAYOUT_DUE_DAYS, PAYOUT_GRACE_DAYS, PRICE_RISE, MAX_POST_ROWS, INDEX_KEY,

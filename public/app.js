@@ -6451,6 +6451,7 @@ async function feRefresh() {
     FE.zoho.state = st;
     if (set && set.refsAt) {
       ['terms', 'prices'].forEach(k => { if (FE.refsAt && (set.refsAt[k] || 0) !== (FE.refsAt[k] || 0) && FE.ref[k]) { FE.ref[k] = null; FE.priceIx = null; changed = true; } });
+      if (FE.refsAt && (set.refsAt.inventory || 0) !== (FE.refsAt.inventory || 0) && FE.inv.index) { feInvReset(); changed = true; }
       FE.refsAt = set.refsAt;
     }
     if (set && Array.isArray(set.payroll) && JSON.stringify(set) !== JSON.stringify(FE.settings)) { FE.settings = set; changed = true; }
@@ -6470,7 +6471,8 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 let feMergedKey = '', feMerged = null;
 FE.dupTyped = [];
 function feProcDocs() {
-  const key = FE.ver + '|' + Object.keys(FE.docs.proc).length + '|' + Object.keys(FE.zoho.proc).length;
+  feLoadInv();
+  const key = FE.ver + '|' + Object.keys(FE.docs.proc).length + '|' + Object.keys(FE.zoho.proc).length + '|' + FE.inv.ver;
   if (key === feMergedKey && feMerged) return feMerged;
   const norm = x => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
   const zohoKeys = new Set();
@@ -6494,8 +6496,10 @@ function feProcDocs() {
       if (dup) FE.dupTyped.push(p);
       return !dup;
     });
-    out[m] = { month: m, purchases: typed.concat(zrows[m] || []), stock: d.stock || [] };
+    out[m] = { month: m, purchases: typed.concat(zrows[m] || []), stock: feStockWithInventory(m, d.stock || []) };
   });
+  // Months with an uploaded inventory count but nothing else loaded.
+  Object.keys(FE.inv.months).forEach(m => { if (!out[m]) out[m] = { month: m, purchases: [], stock: feStockWithInventory(m, []) }; });
   feMergedKey = key; feMerged = out;
   return out;
 }
@@ -6966,7 +6970,7 @@ function feTab(book, section, scroll) {
   if (scroll) feScroll(`fe-entries-${book}`)();
 }
 // Report tabs after the entry tabs (Procurement & Sales): not entry sections.
-const FE_EXTRA_TABS = { proc: { suppliers: 'Suppliers by Location', pos: 'Open POs', payables: 'Payables & Terms' } };
+const FE_EXTRA_TABS = { proc: { inventory: 'Inventory', suppliers: 'Suppliers by Location', pos: 'Open POs', payables: 'Payables & Terms' } };
 function feShowTab(book) {
   const secs = Object.keys(FHEntries.SECTIONS[book]).concat(Object.keys(FE_EXTRA_TABS[book] || {}));
   secs.forEach(s => { const el = $(`#fe-sec-${book}-${s}`); if (el) el.hidden = s !== FE.tab[book]; });
@@ -7116,7 +7120,7 @@ function renderProcSales() {
   feChips('procsales');
   {
     const [a, b] = feRange();
-    feTabs('proc', { purchases: feRows('proc', 'purchases', { from: a, to: b }).length, stock: feRows('proc', 'stock', { from: FHEntries.addMonths(a.slice(0, 7), -1) + '-01', to: b }).length , suppliers: feSupplierData().suppliers.length, pos: feOpenPos().length, payables: (fePayables() || { rows: [] }).rows.length });
+    feTabs('proc', { purchases: feRows('proc', 'purchases', { from: a, to: b }).length, stock: feRows('proc', 'stock', { from: FHEntries.addMonths(a.slice(0, 7), -1) + '-01', to: b }).length , suppliers: feSupplierData().suppliers.length, pos: feOpenPos().length, payables: (fePayables() || { rows: [] }).rows.length, inventory: feInvCountTab() });
   }
   const sel = FE.sel.procsales;
   // Tiles follow the selection (f); charts and tables use the whole range (fAll).
@@ -7200,6 +7204,7 @@ function renderProcSales() {
   feRenderSuppliers();
   feRenderPos();
   feRenderPayables();
+  feRenderInventory();
 }
 
 // ---------- suppliers by location (Procurement & Sales tab) ----------
@@ -7483,6 +7488,258 @@ function feVsApproved(price, a) {
   const d = r - 1;
   return Math.abs(d) <= FHEntries.ABOVE_TOL ? '<span class="fe-ok small">at list</span>' : `<span class="${d > 0 ? 'fe-bad' : 'fe-ok'} small">${d > 0 ? '+' : ''}${pc(d, 0)}</span>`;
 }
+// ---------- inventory counts (Procurement & Sales → Inventory) ----------
+// Rules in FHEntries (parseInventory, valueInventory, inventoryStock). The
+// team's Excel count is read in the browser, its location and month are read
+// from the file and confirmed, every item is valued at the dashboard's prices
+// (last price paid up to the count date, else the approved list, else the
+// sheet's own Unit cost), and the saved count becomes that month's closing
+// stock per category, so Cost of Goods uses it. Uploading again replaces it.
+FE.inv = { index: null, months: {}, ver: 0, loading: false, loc: null, month: null, view: 'all', open: null };
+function feInvReset() { FE.inv.index = null; FE.inv.months = {}; FE.inv.ver++; feMergedKey = ''; }
+function feLoadInv() {
+  const I = FE.inv;
+  if (I.loading || I.failedAt > Date.now() - 30000) return;
+  if (!I.index) {
+    I.loading = true;
+    pinFetch('/api/entries?inv=index', { cache: 'no-store' }).then(r => r.json()).then(j => { I.index = j && j.months ? j : { months: {} }; })
+      .catch(() => { I.failedAt = Date.now(); })
+      .finally(() => { I.loading = false; I.ver++; if (I.index) feLoadInv(); if (S.page === 'procsales' || S.page === 'acctsales' || S.page === 'ebitda' || S.page === 'accounting') render(); });
+    return;
+  }
+  const need = Object.keys(I.index.months).filter(m => !I.months[m]);
+  if (!need.length) return;
+  I.loading = true;
+  Promise.all(need.map(m => pinFetch(`/api/entries?inv=${m}`, { cache: 'no-store' }).then(r => r.json()).then(j => { I.months[m] = j && j.counts ? j : { month: m, counts: {} }; })))
+    .catch(() => { I.failedAt = Date.now(); })
+    .finally(() => { I.loading = false; I.ver++; if (['procsales', 'acctsales', 'ebitda', 'accounting'].includes(S.page)) render(); });
+}
+// A typed stock row for the same location and category wins over the count.
+function feStockWithInventory(m, typed) {
+  const inv = FHEntries.inventoryStock(FE.inv.months[m]);
+  const have = new Set(typed.map(r => r.location + '|' + r.category));
+  return typed.concat(inv.filter(r => !have.has(r.location + '|' + r.category)));
+}
+function feInvCountTab() {
+  const I = FE.inv;
+  if (!I.index) return null;
+  return Object.values(I.index.months).reduce((a, m) => a + Object.keys(m).length, 0);
+}
+// Every purchase line for one location, all months (Items Bought's source).
+function feInvCatalog(loc) {
+  const rows = Object.values(feProcDocs()).flatMap(d => d.purchases || []).filter(r => r.location === loc);
+  return FHEntries.itemCatalog(rows);
+}
+const feMonthEnd = m => { const [y, mo] = m.split('-').map(Number); return new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10); };
+const feInvBasis = r => r.basis === 'last' ? `last paid ${r.priceDate ? shortDay(r.priceDate) : ''}${r.supplier ? ' · ' + esc(r.supplier) : ''}` : r.basis === 'approved' ? 'approved price list' : r.basis === 'sheet' ? 'unit cost in the sheet' : '';
+const feInvStatus = r => r.status === 'valued' ? '' : r.status === 'unit' ? `<span class="fe-warn" title="Bought as ${esc(r.unitsBought || '')}">unit differs</span>` : '<span class="fe-warn">no price</span>';
+function feRenderInventory() {
+  const el = $('#fe-sec-proc-inventory');
+  if (!el) return;
+  feLoadInv();
+  const I = FE.inv;
+  const ks = feKitchens();
+  if (!I.loc || !ks.includes(I.loc)) I.loc = ks[0] || 'Motor City';
+  if (!I.monthPicked) I.month = feRange()[1].slice(0, 7);
+  const months = I.index ? Object.keys(I.index.months).sort().reverse() : [];
+  const saved = months.flatMap(m => Object.entries(I.index.months[m]).filter(([loc]) => ks.includes(loc)).map(([loc, x]) => Object.assign({ month: m, loc }, x)));
+  const cur = I.months[I.month] && I.months[I.month].counts && I.months[I.month].counts[I.loc];
+  const sm = cur ? FHEntries.inventorySummary(cur) : null;
+  const rows = cur ? cur.rows.filter(r => I.view === 'all' || (I.view === 'valued' ? r.status === 'valued' : r.status !== 'valued')) : [];
+  const byCat = {};
+  if (cur) cur.rows.forEach(r => { if (r.value > 0) byCat[r.stockCategory] = (byCat[r.stockCategory] || 0) + r.value; });
+  const locOpts = FHEntries.BRANCHES.map(l => `<option${l === I.loc ? ' selected' : ''}>${esc(l)}</option>`).join('');
+  el.innerHTML = `<p class="muted small">Stock counted at each location. <b>⤓ Inventory sheet</b> gives a month-end count sheet for the branch: every item FoodHive has bought in the last 6 months (the same list for both branches) by category, with unit, last price paid, opening (last count) and received this month, a yellow Physical Count column, value and usage formulas, category subtotals, a Summary with sign-off, a New Items sheet and counting instructions; only the count, unit cost and remarks can be typed in. Fill it in and upload it (or the team's own count file) with <b>⤒ Upload count</b>. The location and month are read from the file and shown for you to confirm. Each counted item is valued at the last price paid up to the count date (Zoho bills and typed purchases), else the approved price list, else the sheet's Unit cost. The saved count becomes that month's closing stock per category, used by Cost of Goods; uploading again replaces it. A typed Month-end stock count row for the same location and category wins.</p>
+    <div class="fe-inv-bar">
+      <label>Location <select id="fe-inv-loc">${locOpts}</select></label>
+      <label>Month <input type="month" id="fe-inv-month" value="${esc(I.month)}"></label>
+      <button type="button" class="btn-yellow" id="fe-inv-dl">⤓ Inventory sheet (.xlsx)</button>
+      <label class="btn-yellow fe-inv-up">⤒ Upload count<input type="file" id="fe-inv-file" accept=".xlsx,.xls,.csv" hidden></label>
+      <span id="fe-inv-msg" class="small"></span>
+    </div>
+    ${saved.length ? `<div class="hr-h">Saved counts</div><div class="tbl-wrap"><table class="fe-table" id="fe-inv-saved"><thead><tr><th>Month</th><th>Location</th><th>Counted on</th><th class="num">Items</th><th class="num">Closing value (AED)</th><th>Saved</th><th></th></tr></thead><tbody>${saved.map((x, i) => `<tr class="fe-click${x.month === I.month && x.loc === I.loc ? ' fe-on' : ''}" data-i="${i}"><td>${esc(feMonthName(x.month))}</td><td>${esc(x.loc)}</td><td>${x.countedOn ? hrDate(x.countedOn) : ''}</td><td class="num">${cnt(x.items || 0)}</td><td class="num">${feAmt(x.value || 0)}</td><td>${x.savedAt ? new Date(x.savedAt).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</td><td class="fe-act"><button type="button" class="fe-ico" data-del="${i}" title="Delete this count">🗑</button></td></tr>`).join('')}</tbody></table></div>` : `<div class="fe-empty-box"><p><b>No inventory count uploaded yet${I.index ? '' : ' (loading…)'}.</b> Download the inventory sheet for a location, count, and upload it here.</p></div>`}
+    ${cur ? `<div class="hr-h">${esc(I.loc)} · ${esc(feMonthName(I.month))} · counted ${hrDate(cur.countedOn)} · ${esc(cur.fileName || '')}</div>
+      <div class="fe-po-tiles">
+        <div class="fe-po-tile"><span>Closing stock value</span><b>AED ${feAmt(sm.value)}</b><small>${cnt(sm.valued)} of ${cnt(sm.items)} items valued</small></div>
+        <div class="fe-po-tile"><span>Needs a price</span><b>${cnt(sm.noMatch + sm.unit)}</b><small>${cnt(sm.noMatch)} not bought on the dashboard · ${cnt(sm.unit)} counted in another unit</small></div>
+        ${Object.entries(byCat).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([c, v]) => `<div class="fe-po-tile"><span>${esc(c)}</span><b>AED ${feAmt(v)}</b></div>`).join('')}
+      </div>
+      <div class="fe-subtabs">${[['all', 'All', sm.items], ['valued', 'Valued', sm.valued], ['need', 'Needs a price', sm.items - sm.valued]].map(([k, l, n]) => `<button type="button" class="fe-subtab${I.view === k ? ' on' : ''}" data-v="${k}">${l} <span class="fe-tab-n">${cnt(n)}</span></button>`).join('')}</div>
+      ${sm.items - sm.valued ? `<p class="muted small">To price the rest: download the inventory sheet (it carries this count), fill <b>Unit cost (AED)</b> per counted unit for those items, and upload it again.</p>` : ''}
+      <div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Item</th><th>Sheet</th><th>Stock category</th><th class="num">Count</th><th>Unit</th><th>Matched purchase</th><th class="num">Price</th><th>Price per</th><th>Priced from</th><th class="num">Value (AED)</th></tr></thead><tbody>${rows.slice(0, 1500).map(r => `<tr><td><b>${esc(r.item)}</b></td><td class="muted small">${esc(r.sheet || '')}</td><td>${esc(r.stockCategory)}</td><td class="num">${feQty(r.qty)}</td><td>${esc(r.uom || '')}</td><td>${esc(r.matched || '')}</td><td class="num">${r.price != null ? fePrice(r.price) : ''}</td><td>${esc(r.priceUnit || '')}</td><td class="small">${feInvBasis(r)}${feInvStatus(r)}</td><td class="num">${r.value != null ? feAmt(r.value) : '–'}</td></tr>`).join('')}</tbody></table></div>` : (I.index ? `<p class="muted small">No count saved for ${esc(I.loc)} in ${esc(feMonthName(I.month))}.</p>` : '')}`;
+  $('#fe-inv-loc', el).onchange = e => { I.loc = e.target.value; feRenderInventory(); };
+  $('#fe-inv-month', el).onchange = e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { I.month = e.target.value; I.monthPicked = true; feRenderInventory(); } };
+  $('#fe-inv-dl', el).onclick = () => feInvSheet(I.loc, I.month);
+  $('#fe-inv-file', el).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) feInvUpload(f); };
+  $$('#fe-inv-saved tr[data-i]', el).forEach(tr => { tr.onclick = e => { if (e.target.closest('[data-del]')) return; const x = saved[+tr.dataset.i]; I.month = x.month; I.monthPicked = true; I.loc = x.loc; feRenderInventory(); }; });
+  $$('[data-del]', el).forEach(b => { b.onclick = () => feInvDelete(saved[+b.dataset.del], b); });
+  $$('.fe-subtab[data-v]', el).forEach(b => { b.onclick = () => { I.view = b.dataset.v; feRenderInventory(); }; });
+}
+// Waits for every month's purchases (prices) before valuing.
+function feInvReady() {
+  return new Promise((resolve, reject) => {
+    const t0 = Date.now();
+    const tick = () => { if (feAllProcReady()) resolve(); else if (Date.now() - t0 > 45000) reject(new Error('Purchase history did not load; try again')); else setTimeout(tick, 400); };
+    tick();
+  });
+}
+async function feInvUpload(file) {
+  const msg = t => { const m = $('#fe-inv-msg'); if (m) m.innerHTML = t; };
+  try {
+    if (typeof XLSX === 'undefined') throw new Error('The spreadsheet reader has not loaded; reload the page');
+    msg(`Reading ${esc(file.name)}…`);
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+    const parsed = FHEntries.parseInventory(wb.SheetNames.map(n => ({ name: n, rows: XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, blankrows: false, defval: '' }) })), file.name);
+    if (parsed.error) throw new Error(parsed.error);
+    msg('Loading purchase prices…');
+    await feInvReady();
+    if (!FE.ref.prices) feLoadRef('prices');
+    msg('');
+    feInvPreview(parsed, file.name);
+  } catch (e) { msg(`<span class="fe-bad">${esc(e.message)}</span>`); }
+}
+// Preview: location and month as read from the file, to confirm or change.
+function feInvPreview(parsed, fileName) {
+  const I = FE.inv;
+  const st = { loc: parsed.location || '', month: parsed.month || I.month };
+  const draw = () => {
+    const countedOn = feMonthEnd(st.month);
+    const valued = st.loc ? FHEntries.valueInventory(parsed.rows, feInvCatalog(st.loc).items, countedOn, FE.ref.prices) : [];
+    const v = valued.filter(r => r.status === 'valued');
+    const by = {}; v.forEach(r => { by[r.stockCategory] = (by[r.stockCategory] || 0) + r.value; });
+    const exists = st.loc && I.index && I.index.months[st.month] && I.index.months[st.month][st.loc];
+    const body = $('#kpiModalBody');
+    body.innerHTML = `<div class="fe-inv-prev">
+      <p class="small">Read <b>${cnt(parsed.rows.length)}</b> counted items from ${parsed.sheets.map(n => `"${esc(n)}"`).join(', ')}${parsed.skipped.length ? ` · skipped ${parsed.skipped.map(esc).join(', ')}` : ''}.</p>
+      <div class="fe-inv-bar">
+        <label>Location ${parsed.location ? '<span class="fe-ok small">read from the file</span>' : '<span class="fe-warn small">not in the file: pick one</span>'}<select id="fe-invp-loc"><option value="">Choose…</option>${FHEntries.BRANCHES.map(l => `<option${l === st.loc ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+        <label>Month ${parsed.month ? '<span class="fe-ok small">read from the file</span>' : '<span class="fe-warn small">not in the file</span>'}<input type="month" id="fe-invp-month" value="${esc(st.month)}"></label>
+        <span class="small muted">Counted on ${hrDate(countedOn)} (month end)</span>
+      </div>
+      ${st.loc ? `<div class="fe-po-tiles"><div class="fe-po-tile"><span>Closing stock value</span><b>AED ${feAmt(v.reduce((a, r) => a + r.value, 0))}</b><small>${cnt(v.length)} of ${cnt(valued.length)} items valued</small></div>${Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([c, x]) => `<div class="fe-po-tile"><span>${esc(c)}</span><b>AED ${feAmt(x)}</b></div>`).join('')}</div>
+        <p class="small muted">${cnt(valued.filter(r => r.basis === 'last').length)} at the last price paid · ${cnt(valued.filter(r => r.basis === 'approved').length)} at the approved list price · ${cnt(valued.filter(r => r.basis === 'sheet').length)} at the sheet's unit cost · ${cnt(valued.filter(r => r.status === 'unit').length)} counted in another unit than bought · ${cnt(valued.filter(r => r.status === 'no-match').length)} not bought on the dashboard (no value until priced).</p>
+        <div class="tbl-wrap" style="max-height:300px"><table class="fe-table"><thead><tr><th>Item</th><th class="num">Count</th><th>Unit</th><th>Matched purchase</th><th class="num">Price</th><th>Price per</th><th class="num">Value</th></tr></thead><tbody>${valued.slice().sort((a, b) => (b.value || 0) - (a.value || 0)).slice(0, 60).map(r => `<tr><td>${esc(r.item)}</td><td class="num">${feQty(r.qty)}</td><td>${esc(r.uom || '')}</td><td>${esc(r.matched || '')}${feInvStatus(r) ? ' ' + feInvStatus(r) : ''}</td><td class="num">${r.price != null ? fePrice(r.price) : ''}</td><td>${esc(r.priceUnit || '')}</td><td class="num">${r.value != null ? feAmt(r.value) : '–'}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      ${exists ? `<p class="fe-warn small">A count for ${esc(st.loc)} · ${esc(feMonthName(st.month))} is already saved: saving replaces it.</p>` : ''}
+      <div class="fe-inv-bar"><button type="button" class="btn-yellow" id="fe-invp-save"${st.loc ? '' : ' disabled'}>Save count for ${esc(st.loc || '…')} · ${esc(feMonthName(st.month))}</button><span id="fe-invp-msg" class="small"></span></div>
+    </div>`;
+    $('#fe-invp-loc').onchange = e => { st.loc = e.target.value; draw(); };
+    $('#fe-invp-month').onchange = e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { st.month = e.target.value; draw(); } };
+    $('#fe-invp-save').onclick = async () => {
+      const b = $('#fe-invp-save'); b.disabled = true; $('#fe-invp-msg').textContent = 'Saving…';
+      try {
+        const res = await pinFetch('/api/entries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inv: { month: st.month, location: st.loc, countedOn, fileName, rows: valued } }) });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(j.error || 'HTTP ' + res.status);
+        I.loc = st.loc; I.month = st.month; I.monthPicked = true; I.view = 'all';
+        feInvReset();
+        $('#kpiModal').hidden = true;
+        render();
+        const m = $('#fe-inv-msg'); if (m) m.innerHTML = `<span class="fe-ok">✓ Saved ${cnt(j.summary.items)} items for ${esc(st.loc)} · ${esc(feMonthName(st.month))}: AED ${feAmt(j.summary.value)}.</span>`;
+      } catch (e) { b.disabled = false; $('#fe-invp-msg').innerHTML = `<span class="fe-bad">${esc(e.message)}</span>`; }
+    };
+  };
+  openKpiModal(`Inventory count · ${fileName}`, 'Check the location and month, then save. Nothing is saved until you press Save.');
+  draw();
+}
+async function feInvDelete(x, btn) {
+  if (btn.dataset.armed !== '1') { btn.dataset.armed = '1'; btn.textContent = 'Delete?'; btn.title = 'Click again to delete this count'; setTimeout(() => { if (btn.isConnected) { btn.dataset.armed = ''; btn.textContent = '🗑'; } }, 4000); return; }
+  try {
+    const res = await pinFetch('/api/entries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inv: { month: x.month, location: x.loc, delete: true } }) });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'HTTP ' + res.status);
+    feInvReset(); render();
+  } catch (e) { const m = $('#fe-inv-msg'); if (m) m.innerHTML = `<span class="fe-bad">${esc(e.message)}</span>`; }
+}
+// The inventory sheet for one location and month: every item bought there
+// (unit and last price paid), plus anything in its latest earlier count. The
+// title names the location and month, so the upload reads them back.
+// Professional count sheet (public/inventory-sheet.js): ExcelJS loads on the first click only.
+function feLoadExcelJS() {
+  if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
+  if (!FE.excelLib) FE.excelLib = new Promise((ok, fail) => {
+    const el = document.createElement('script');
+    el.src = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+    el.onload = () => (window.ExcelJS ? ok(window.ExcelJS) : fail(new Error('Excel library did not load')));
+    el.onerror = () => { FE.excelLib = null; fail(new Error('Could not load the Excel library')); };
+    document.head.appendChild(el);
+  });
+  return FE.excelLib;
+}
+async function feInvSheet(loc, month) {
+  const msg = t => { const m = $('#fe-inv-msg'); if (m) m.innerHTML = t; };
+  let ExcelJS = null;
+  try { ExcelJS = typeof FHInvSheet !== 'undefined' ? await feLoadExcelJS() : null; } catch (_) { ExcelJS = null; }
+  if (!ExcelJS) return feInvSheetPlain(loc, month);
+  try {
+    msg('Loading purchase history…');
+    await feInvReady();
+    // One item list for both branches (the user's choice): every purchase of either kitchen.
+    const items = FHEntries.itemCatalog(Object.values(feProcDocs()).flatMap(d => d.purchases || []).filter(r => r.location !== 'Group')).items;
+    // Each branch's latest saved count before this month gives the opening quantities.
+    const counts = {};
+    FHEntries.BRANCHES.forEach(b => {
+      const pm = Object.keys(FE.inv.months).filter(m => m < month && FE.inv.months[m].counts && FE.inv.months[m].counts[b]).sort().pop();
+      if (pm) counts[b] = FE.inv.months[pm].counts[b].rows;
+    });
+    const model = FHInvSheet.model({ items, counts, branch: loc, month, today: dkey(Date.now()) });
+    const wb = FHInvSheet.build(ExcelJS, model);
+    const buf = await wb.xlsx.writeBuffer();
+    if (FE.invCapture) { FE.invCapture({ buf, model }); FE.invCapture = null; }
+    else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      a.download = model.fileName; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    }
+    msg(`<span class="fe-ok">✓ ${cnt(model.items)} items in ${model.sections.length} categories (${cnt(model.priced)} with a last price).</span>`);
+  } catch (e) { msg(`<span class="fe-bad">${esc(e.message)}</span>`); }
+}
+async function feInvSheetPlain(loc, month) {
+  const msg = t => { const m = $('#fe-inv-msg'); if (m) m.innerHTML = t; };
+  try {
+    if (typeof XLSX === 'undefined') throw new Error('The spreadsheet writer has not loaded; reload the page');
+    msg('Loading purchase history…');
+    await feInvReady();
+    const end = feMonthEnd(month);
+    const cat = feInvCatalog(loc).items.filter(it => (it.history || []).some(h => h.date <= end));
+    // Latest count of this location up to this month.
+    const prevM = Object.keys(FE.inv.months).filter(m => m <= month && FE.inv.months[m].counts && FE.inv.months[m].counts[loc]).sort().pop();
+    const prev = prevM ? FE.inv.months[prevM].counts[loc].rows : [];
+    // Each earlier counted row sits on the purchase it was matched to (else its own name).
+    const prevBy = new Map(prev.map(r => [FHEntries.itemKey(r.matched || r.item), r]));
+    const rows = cat.map(it => {
+      const u = it.mainUnit;
+      const last = (it.history || []).find(h => h.unit === u && h.date <= end);
+      // An earlier count joins this row only when it was counted (or converted) in this unit.
+      let p = prevBy.get(it.key);
+      const unit = String(u || 'unit').split(' · ')[0];
+      if (p && !(p.priceUnit === u || (p.basis === 'sheet' && p.priceUnit === unit))) p = null;
+      if (p) prevBy.delete(it.key);
+      const lastQty = p ? (p.basis === 'sheet' || p.qtyInUnit == null ? p.qty : p.qtyInUnit) : '';
+      return [p && p.sku || '', it.name, FHEntries.invCategory('', it.category, it.name), unit, last ? last.price : '', u || '', last ? last.date : '', last ? last.supplier : '', lastQty, p && p.basis === 'sheet' ? p.price : (last ? last.price : ''), '', ''];
+    }).sort((a, b) => String(a[2]).localeCompare(String(b[2])) || String(a[1]).localeCompare(String(b[1])));
+    // Counted before but never bought on the dashboard: kept with their own unit and cost.
+    prevBy.forEach(p => rows.push([p.sku || '', p.item, p.stockCategory || '', p.uom || '', '', '', '', '', p.qty, p.basis === 'sheet' ? p.price : '', '', 'Not bought on the dashboard: fill Unit cost']));
+    const head = ['SKU', 'Item Name', 'Category', 'UOM', 'Last price (AED ex-VAT)', 'Price per', 'Last bought', 'Supplier', `Last count${prevM ? ' (' + feMonthName(prevM) + ')' : ''}`, 'Unit cost (AED)', 'Physical Count', 'Note'];
+    const ws = {};
+    const put = (r, c, cell) => { ws[XLSX.utils.encode_cell({ r, c })] = cell; };
+    put(0, 0, { t: 's', v: `FoodHive | ${loc} | ${feMonthName(month)} Inventory`, s: { font: { bold: true, sz: 13 }, fill: { fgColor: { rgb: 'FDCB3C' } } } });
+    put(1, 0, { t: 's', v: `Count in the UOM shown. Unit cost is per UOM (ex-VAT), prefilled with the last price paid; change it if the unit or price differs. Leave Physical Count blank for items not counted. Upload on Procurement & Sales → Inventory.`, s: { font: { italic: true, sz: 9 } } });
+    head.forEach((h, c) => put(2, c, { t: 's', v: h, s: XLS_HEADER_STYLE }));
+    rows.forEach((row, i) => row.forEach((v, c) => {
+      if (v === '' || v == null) return;
+      const num = typeof v === 'number';
+      put(3 + i, c, num ? { t: 'n', v, z: c === 4 || c === 9 ? '#,##0.00##' : '#,##0.###' } : { t: 's', v: String(v) });
+    }));
+    ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: 2 + Math.max(rows.length, 1), c: head.length - 1 } });
+    ws['!cols'] = [10, 46, 20, 8, 12, 16, 12, 28, 12, 12, 13, 30].map(w => ({ wch: w }));
+    ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: head.length - 1 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: head.length - 1 } }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, `${loc} ${month}`.slice(0, 31));
+    XLSX.writeFile(wb, `FoodHive-Inventory-${loc.replace(/\s+/g, '')}-${month}.xlsx`);
+    msg(`<span class="fe-ok">✓ ${cnt(rows.length)} items in the sheet.</span>`);
+  } catch (e) { msg(`<span class="fe-bad">${esc(e.message)}</span>`); }
+}
+
 function feAllProcReady() {
   feLoadIndex();
   if (!FE.zoho.state || !FE.index) return false; // both arrive with the page's first loads
@@ -7635,7 +7892,7 @@ function feSection(book, section, rows, extra = [], { onRow, rowTitle, cells = {
     <p class="fe-help muted small">${esc(spec.help)}${onRow && rows.length ? ' ' + esc(rowTitle || '') + '.' : ''}</p>
     <div class="tbl-wrap fe-tw"><table class="fe-table">
       <thead><tr>${spec.fields.map(fd => `<th${fd.type === 'num' ? ' class="num"' : ''}>${esc(head(fd.label))}</th>`).join('')}${extra.map(x => `<th class="num">${esc(x.label)}</th>`).join('')}<th class="fe-act"></th></tr></thead>
-      <tbody>${shown.length ? shown.map(r => `<tr data-id="${esc(r.id)}"${onRow ? ` class="fe-click" title="${esc(rowTitle || '')}"` : ''}>${spec.fields.map(fd => cell(fd, r)).join('')}${extra.map(x => `<td class="num">${x.val(r)}</td>`).join('')}<td class="fe-act">${r.readOnly ? (r.source === 'zoho' ? `<span class="fe-ro fe-ro-z" title="${esc('From Zoho Books' + (r.invoiceNo ? ': bill ' + r.invoiceNo : r.account ? ': ' + r.account : ''))}">Zoho</span>` : '<span class="fe-ro" title="Set under ⚙ Targets &amp; payroll">auto</span>') : '<button type="button" class="fe-ico" data-act="edit" title="Edit" aria-label="Edit">✎</button><button type="button" class="fe-ico" data-act="del" title="Delete" aria-label="Delete">✕</button>'}</td></tr>`).join('')
+      <tbody>${shown.length ? shown.map(r => `<tr data-id="${esc(r.id)}"${onRow ? ` class="fe-click" title="${esc(rowTitle || '')}"` : ''}>${spec.fields.map(fd => cell(fd, r)).join('')}${extra.map(x => `<td class="num">${x.val(r)}</td>`).join('')}<td class="fe-act">${r.readOnly ? (r.source === 'zoho' ? `<span class="fe-ro fe-ro-z" title="${esc('From Zoho Books' + (r.invoiceNo ? ': bill ' + r.invoiceNo : r.account ? ': ' + r.account : ''))}">Zoho</span>` : r.source === 'inventory' ? `<span class="fe-ro" title="${esc('From the inventory count' + (r.fileName ? ' ' + r.fileName : '') + ' (Inventory tab)')}">count</span>` : '<span class="fe-ro" title="Set under ⚙ Targets &amp; payroll">auto</span>') : '<button type="button" class="fe-ico" data-act="edit" title="Edit" aria-label="Edit">✎</button><button type="button" class="fe-ico" data-act="del" title="Delete" aria-label="Delete">✕</button>'}</td></tr>`).join('')
         + (rows.length > 1 && total.length ? `<tr class="fe-total">${spec.fields.map((fd, i) => (total.includes(fd) ? `<td class="num">${feAmt(sum(rows, x => x[fd.key] || 0))}</td>` : `<td>${i === 0 ? 'Total' : ''}</td>`)).join('')}${extra.map(x => (x.sum ? `<td class="num">${feAmt(sum(rows, x.sum))}</td>` : '<td></td>')).join('')}<td></td></tr>` : '')
         : `<tr><td colspan="${spec.fields.length + extra.length + 1}" class="fe-empty">${narrowed ? 'Nothing matches the selection. Clear it above the tiles.' : 'Nothing entered for this range yet. Use + Add, or Upload / paste from Excel.'}</td></tr>`}</tbody>
     </table>${rows.length > FE_LIMIT ? `<p class="muted small fe-more">Showing the latest ${FE_LIMIT} of ${cnt(rows.length)}. Export CSV for all of them.</p>` : ''}</div>`;
