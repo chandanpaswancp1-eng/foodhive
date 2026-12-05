@@ -7943,23 +7943,17 @@ function feEbitdaLabor() {
 // is sent: bank, passport, Emirates ID, MOL and mobile numbers never leave
 // the computer (each becomes "on file" + its last 4 characters).
 const HR = { roster: null, state: 'locked', error: '', month: null, loading: false };
-// The HR PIN is remembered on this browser for 30 days, or until Lock.
-const HR_PIN_KEY = 'fh_hr_pin_v2', HR_PIN_DAYS = 30;
-const hrPin = () => {
-  try {
-    const old = sessionStorage.getItem('fh_hr_pin');
-    if (old) { sessionStorage.removeItem('fh_hr_pin'); hrSetPin(old); }
-    const v = JSON.parse(localStorage.getItem(HR_PIN_KEY) || 'null');
-    if (v && v.pin && v.until > Date.now()) return v.pin;
-    if (v) localStorage.removeItem(HR_PIN_KEY);
-  } catch (_) { /* storage blocked */ }
-  return '';
-};
-const hrSetPin = p => { try { if (p) localStorage.setItem(HR_PIN_KEY, JSON.stringify({ pin: p, until: Date.now() + HR_PIN_DAYS * 86400000 })); else { localStorage.removeItem(HR_PIN_KEY); sessionStorage.removeItem('fh_hr_pin'); } } catch (_) {} };
+// The PIN is kept in this page's memory only (user, 5 Dec 2026): every
+// refresh, new tab or Lock asks for it again. PINs older versions saved in
+// the browser are wiped on load.
+let hrPinMem = '';
+try { localStorage.removeItem('fh_hr_pin_v2'); sessionStorage.removeItem('fh_hr_pin'); } catch (_) { /* storage blocked */ }
+const hrPin = () => hrPinMem;
+const hrSetPin = p => { hrPinMem = p ? String(p) : ''; };
 // ---------- Dashboard PIN lock ----------
 // Finance, HR (except Attendance & Salary), Reports and Data pages need the
-// PIN (the HR PIN, env HR_PIN). One unlock opens them all for this browser
-// for 30 days (hrPin). The APIs behind them (/api/entries, /api/accounting,
+// PIN (the HR PIN, env HR_PIN). One unlock opens them all until the page is
+// refreshed or locked (hrPin, memory only). The APIs behind them (/api/entries, /api/accounting,
 // /api/ops-review, /api/hr) check it too (api/_lib/pin.js), so the lock is
 // not only on screen.
 const PIN_PAGES = new Set(['commission', 'ebitda', 'accounting', 'acctsales', 'procsales', 'hr', 'hrdocs', 'exec', 'weekly', 'hrdeck', 'sources', 'export']);
@@ -8002,7 +7996,7 @@ function renderPinGate() {
   const g = $('#pin-gate');
   if (!g) return;
   g.innerHTML = `<div class="pin-card"><div class="pin-ico" aria-hidden="true">🔒</div><h3>${esc(PIN_TITLES[S.page] || 'This page')} is locked</h3>
-    <p class="muted small">Finance, HR, Reports and Data pages need the dashboard PIN. This browser remembers it for 30 days; use <b>Lock</b> in the menu on a shared computer. Attendance &amp; Salary stays open.</p>
+    <p class="muted small">Finance, HR, Reports and Data pages need the dashboard PIN. It is asked again after every refresh; <b>Lock</b> in the menu locks at once. Attendance &amp; Salary stays open.</p>
     <form class="hr-pin" id="pinForm"><input type="password" inputmode="numeric" autocomplete="off" placeholder="PIN" aria-label="PIN" required minlength="6"><button type="submit" class="btn-yellow">Unlock</button></form>
     <p class="small" id="pinMsg"></p></div>`;
   const f = $('#pinForm'), msg = $('#pinMsg');
@@ -8915,7 +8909,7 @@ function hrLockInto(lock) {
   lock.hidden = false;
   lock.innerHTML = HR.state === 'unset'
     ? `<h3>HR</h3><p>The HR PIN is not set on the server yet. In Vercel → Project → Settings → Environment Variables, add <b>HR_PIN</b> (at least 6 characters) and redeploy.</p>`
-    : `<h3>HR · staff and payroll</h3><p class="muted small">Staff names and salaries. Enter the HR PIN to open. This browser remembers it for 30 days; press Lock on a shared computer.</p>
+    : `<h3>HR · staff and payroll</h3><p class="muted small">Staff names and salaries. Enter the HR PIN to open. It is asked again after every refresh.</p>
       <form class="hr-pin"><input type="password" inputmode="numeric" autocomplete="off" placeholder="HR PIN" aria-label="HR PIN" required minlength="6"><button type="submit" class="btn-yellow">Open</button></form>
       ${HR.error ? `<p class="fe-bad small">${esc(HR.error)}</p>` : ''}`;
   const f = lock.querySelector('.hr-pin');
