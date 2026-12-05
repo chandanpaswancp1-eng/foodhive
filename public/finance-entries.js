@@ -763,9 +763,9 @@
   // supplier_terms.json / price_list.json (REF_KEYS), with ref_index.json
   // holding their save times. Cheque numbers are never kept: only the
   // security cheque's amount and whether a PDC was given.
-  const REF_KEYS = { terms: 'supplier_terms.json', prices: 'price_list.json' };
+  const REF_KEYS = { terms: 'supplier_terms.json', prices: 'price_list.json', items: 'inventory_master.json' };
   const REF_INDEX_KEY = 'ref_index.json';
-  const REF_MAX = { terms: 500, prices: 3000 };
+  const REF_MAX = { terms: 500, prices: 3000, items: 1000 };
   // Supplier names differ between Zoho, the tracker and the price list
   // ("M.H. ENTERPRISES (L.L.C.)", "MH Enterprises L.L.C", "MH"): dots are
   // dropped, then legal and trade words, then plurals.
@@ -838,22 +838,85 @@
     });
     return out.length ? { rows: out } : { error: 'No items under the header' };
   }
-  // POST { ref: 'terms'|'prices', rows, fileName } -> error text or null.
+  // The procurement team's Inventory Valuation workbook ("Item Purchase
+  // Master"): one row per item as purchased, with the SKU, category, purchase
+  // UOM and pack, the count unit (KG / LTR / PCS), how many count units one
+  // purchase pack holds, and the ex-VAT price of the pack and of the count
+  // unit. The pack numbers are typed by hand and some are the capacity of one
+  // piece instead of the pack, so inventoryMasterPack() verifies them against
+  // the pack written in the item name before the count sheet uses them.
+  const invCountUnit = u => {
+    const s = String(u || '').toUpperCase().replace(/[^A-Z]/g, '');
+    if (/^(KG|KGS|KILO|KILOS|KILOGRAM|KILOGRAMS)$/.test(s)) return 'KG';
+    if (/^(L|LT|LTR|LTRS|LITRE|LITER|LITRES|LITERS)$/.test(s)) return 'LTR';
+    if (/^(PC|PCS|PIECE|PIECES|EA|EACH|NOS|UNIT|UNITS)$/.test(s)) return 'PCS';
+    return '';
+  };
+  function parseInventoryMaster(rows) {
+    const h = headerOf(rows, [/item \(as purchased\)/i, /sku/i, /count unit/i]) || headerOf(rows, [/^item/i, /qty per pack/i, /count unit/i]);
+    if (!h) return { error: 'No header row with Item (as purchased), SKU and Count unit' };
+    const c = {
+      item: h.col(/item \(as purchased\)|^item$/i), code: h.col(/^code$/i), cls: h.col(/^class$/i), cat: h.col(/^category$/i), sub: h.col(/^sub-?category$/i),
+      sku: h.col(/^sku(?! status)/i), skuStatus: h.col(/sku status/i), supplier: h.col(/^supplier$/i),
+      purchaseUom: h.col(/purchase uom/i), purchasePack: h.col(/purchase pack/i), countUnit: h.col(/count unit/i),
+      qtyPerPack: h.col(/qty per pack/i), pricePerPack: h.col(/unit price per pack/i), pricePerCount: h.col(/unit price per count/i),
+      avg: h.col(/weighted avg pack price/i), firstLast: h.col(/first[\s\/]*last|first purchase|last purchase/i), lines: h.col(/^lines$/i), packs: h.col(/packs bought/i), spend: h.col(/spend ex-vat/i), suppliers: h.col(/^suppliers$/i), branches: h.col(/^branches$/i),
+      flags: h.col(/flags/i), novQty: h.col(/nov-26 count qty/i), novValue: h.col(/nov-26 stock value/i)
+    };
+    if (c.item < 0) return { error: 'No Item (as purchased) column under the header' };
+    const out = [];
+    rows.slice(h.at + 1).forEach(r => {
+      const item = cellText(r[c.item]);
+      if (!item || /^(total|grand total|filtered)/i.test(item) || /^total \(/i.test(item)) return;
+      if (!/[a-z]/i.test(item)) return;
+      const g = k => (c[k] >= 0 ? cellText(r[c[k]]) : '');
+      const n = k => (c[k] >= 0 ? cellNum(r[c[k]]) : null);
+      const countUnit = invCountUnit(g('countUnit'));
+      const qtyPerPack = n('qtyPerPack');
+      const pricePerPack = n('pricePerPack');
+      const pricePerCount = n('pricePerCount');
+      out.push({
+        item: item.slice(0, 160), code: g('code').slice(0, 20), cls: g('cls').slice(0, 30), cat: g('cat').slice(0, 60), sub: g('sub').slice(0, 60),
+        sku: g('sku').slice(0, 40), skuStatus: g('skuStatus').slice(0, 60), supplier: g('supplier').slice(0, 120),
+        purchaseUom: g('purchaseUom').slice(0, 30), purchasePack: g('purchasePack').slice(0, 80), countUnit,
+        qtyPerPack: qtyPerPack > 0 ? qtyPerPack : null, pricePerPack: pricePerPack > 0 ? pricePerPack : null,
+        pricePerCount: pricePerCount > 0 ? pricePerCount : null, avgPackPrice: n('avg') > 0 ? n('avg') : null,
+        firstPurchase: g('firstLast').slice(0, 10), lastPurchase: g('firstLast').slice(0, 10), lines: n('lines'), packsBought: n('packs'),
+        spend: n('spend'), suppliers: n('suppliers'), branches: g('branches').slice(0, 120), flags: g('flags').slice(0, 200),
+        novQty: n('novQty'), novValue: n('novValue')
+      });
+    });
+    return out.length ? { rows: out } : { error: 'No items under the header' };
+  }
+  // POST { ref: 'terms'|'prices'|'items', rows, fileName } -> error text or null.
+  const REF_ROW = { terms: ['supplier', 'supplier'], prices: ['item', 'item'], items: ['item', 'item'] };
   function validateRef(body) {
-    if (!body || !REF_KEYS[body.ref]) return 'ref must be terms or prices';
+    if (!body || !REF_KEYS[body.ref]) return 'ref must be ' + Object.keys(REF_KEYS).join(', ');
     if (!Array.isArray(body.rows) || !body.rows.length) return 'No rows';
     if (body.rows.length > REF_MAX[body.ref]) return `At most ${REF_MAX[body.ref]} rows`;
-    const bad = body.rows.findIndex(r => !r || typeof r !== 'object' || !String(body.ref === 'terms' ? r.supplier : r.item || '').trim());
-    if (bad >= 0) return `Row ${bad + 1} has no ${body.ref === 'terms' ? 'supplier' : 'item'}`;
+    const [field, label] = REF_ROW[body.ref];
+    const bad = body.rows.findIndex(r => !r || typeof r !== 'object' || !String(r[field] || '').trim());
+    if (bad >= 0) return `Row ${bad + 1} has no ${label}`;
     return null;
   }
   // Whitelisted fields only (a cheque number never gets stored).
   const num = v => (typeof v === 'number' && isFinite(v) ? Math.round(v * 10000) / 10000 : null);
   const str = (v, n) => String(v == null ? '' : v).slice(0, n);
+  const cleanItemMaster = r => ({
+    item: str(r.item, 160).trim(), code: str(r.code, 20), cls: str(r.cls, 30), cat: str(r.cat, 60), sub: str(r.sub, 60),
+    sku: str(r.sku, 40), skuStatus: str(r.skuStatus, 60), supplier: str(r.supplier, 120),
+    purchaseUom: str(r.purchaseUom, 30), purchasePack: str(r.purchasePack, 80), countUnit: invCountUnit(r.countUnit),
+    qtyPerPack: num(r.qtyPerPack), pricePerPack: num(r.pricePerPack), pricePerCount: num(r.pricePerCount), avgPackPrice: num(r.avgPackPrice),
+    firstPurchase: str(r.firstPurchase, 10), lastPurchase: str(r.lastPurchase, 10), lines: num(r.lines), packsBought: num(r.packsBought),
+    spend: num(r.spend), suppliers: num(r.suppliers), branches: str(r.branches, 120), flags: str(r.flags, 200),
+    novQty: num(r.novQty), novValue: num(r.novValue)
+  });
   function cleanRef(body, now) {
     const rows = body.ref === 'terms'
       ? body.rows.map(r => ({ supplier: str(r.supplier, 120).trim(), terms: str(r.terms, 80), creditLimit: num(r.creditLimit), creditDays: num(r.creditDays), basis: ['soa', 'month-end', 'delivery', 'invoice'].includes(r.basis) ? r.basis : null, security: num(r.security), pdc: !!r.pdc, status: str(r.status, 40) }))
-      : body.rows.map(r => ({ code: str(r.code, 30), item: str(r.item, 160).trim(), pack: str(r.pack, 60), category: str(r.category, 40), quotes: (Array.isArray(r.quotes) ? r.quotes : []).slice(0, 3).map(x => ({ supplier: str(x && x.supplier, 80), price: num(x && x.price) })).filter(x => x.supplier && x.price > 0), lowest: num(r.lowest), recommended: str(r.recommended, 80), status: str(r.status, 60) }));
+      : body.ref === 'items'
+        ? body.rows.map(cleanItemMaster)
+        : body.rows.map(r => ({ code: str(r.code, 30), item: str(r.item, 160).trim(), pack: str(r.pack, 60), category: str(r.category, 40), quotes: (Array.isArray(r.quotes) ? r.quotes : []).slice(0, 3).map(x => ({ supplier: str(x && x.supplier, 80), price: num(x && x.price) })).filter(x => x.supplier && x.price > 0), lowest: num(r.lowest), recommended: str(r.recommended, 80), status: str(r.status, 60) }));
     return { rows, fileName: str(body.fileName, 120), savedAt: now };
   }
 
@@ -1103,7 +1166,7 @@
           h = i;
           const find = re => r.findIndex(c => re.test(c));
           cols = { item: iItem, count: iCount, sku: find(/^sku$|item code|^code$/i), main: find(/main code|account code/i), cat: find(/^category$|^group$|^type$/i),
-            uom: find(/^uom$|^unit$|unit of measure/i), opening: find(/opening/i), note: find(/^note|remark/i),
+            uom: find(/^uom$|^unit$|unit of measure/i), pack: find(/^pack( size)?$|^packing$/i), opening: find(/opening/i), note: find(/^note|remark/i),
           cost: find(/^unit cost|^cost per|^unit price|^cost \(aed\)/i) };
           break;
         }
@@ -1119,7 +1182,7 @@
         out.push({
           sheet: String(sh.name).slice(0, 60), item: item.slice(0, 160), qty,
           sku: cols.sku >= 0 ? cellText(r[cols.sku]).slice(0, 40) : '', code: cols.main >= 0 ? cellText(r[cols.main]).slice(0, 20) : '',
-          category: cols.cat >= 0 ? cellText(r[cols.cat]).slice(0, 60) : '', uom: cols.uom >= 0 ? cellText(r[cols.uom]).slice(0, 20) : '',
+          category: cols.cat >= 0 ? cellText(r[cols.cat]).slice(0, 60) : '', uom: cols.uom >= 0 ? cellText(r[cols.uom]).slice(0, 20) : '', pack: cols.pack >= 0 ? cellText(r[cols.pack]).slice(0, 40) : '',
           opening: cols.opening >= 0 ? cellNum(r[cols.opening]) : null,
           cost: cols.cost >= 0 ? cellNum(r[cols.cost]) : null
         });
@@ -1137,9 +1200,183 @@
     if (/^(ml|mls|millilitre|milliliter)$/.test(s)) return { dim: 'vol', f: 0.001 };
     if (/^(l|lt|ltr|ltrs|litre|liter|litres|liters)$/.test(s)) return { dim: 'vol', f: 1 };
     if (/^(pc|pcs|piece|pieces|ea|each|nos)$/.test(s)) return { dim: 'count', f: 1 };
+    if (/^(oz|ounce|ounces)$/.test(s)) return { dim: 'mass', f: 0.0283495 };
+    if (/^(lb|lbs|pound|pounds)$/.test(s)) return { dim: 'mass', f: 0.45359237 };
+    if (/^(gal|gals|gallon|gallons|gln)$/.test(s)) return { dim: 'vol', f: 3.785411784 };
+    if (/^(cc)$/.test(s)) return { dim: 'vol', f: 0.001 };
     return null; // "unit", "box", "ctn", "pack": size unknown, compared only by the same name
   }
-  // A purchase unit "kg" or "unit · 500g" (unitPack) -> base size of one unit.
+  // Pack arithmetic for the pack written in an item name or purchase pack:
+  // "12 x 1 ltr", "24/500 GMS", "5kg*4", "10PKTS X 100PCS", "300 PCS/CTN",
+  // "1.3 kg 1X6", "80MMX80MTS (65GMS)(50 ROLLS/CTN)". Returns the total mass
+  // (kg), volume (litres) and pieces in one pack, or null where unknown.
+  // A bare capacity in a container name ("7UP CASE 300ML", "12 OZ CUP") is the
+  // size of one piece, not the pack: consumers must check `cont` before
+  // multiplying it by the piece count. Dimensions ("20x30", "80MM x 80MTS")
+  // are never pack sizes.
+  const PACK_UNIT = {
+    g: ['mass', 0.001], gm: ['mass', 0.001], gms: ['mass', 0.001], gr: ['mass', 0.001], grm: ['mass', 0.001], grms: ['mass', 0.001], gram: ['mass', 0.001], grams: ['mass', 0.001],
+    kg: ['mass', 1], kgs: ['mass', 1], kilo: ['mass', 1], kilos: ['mass', 1], kilogram: ['mass', 1], kilograms: ['mass', 1],
+    ml: ['vol', 0.001], mls: ['vol', 0.001], millilitre: ['vol', 0.001], milliliter: ['vol', 0.001],
+    l: ['vol', 1], lt: ['vol', 1], ltr: ['vol', 1], ltrs: ['vol', 1], litre: ['vol', 1], liter: ['vol', 1], litres: ['vol', 1], liters: ['vol', 1],
+    oz: ['mass', 0.0283495], ounce: ['mass', 0.0283495], ounces: ['mass', 0.0283495],
+    lb: ['mass', 0.45359237], lbs: ['mass', 0.45359237], pound: ['mass', 0.45359237], pounds: ['mass', 0.45359237],
+    gal: ['vol', 3.785411784], gals: ['vol', 3.785411784], gallon: ['vol', 3.785411784], gallons: ['vol', 3.785411784], gln: ['vol', 3.785411784], cc: ['vol', 0.001]
+  };
+  const PACK_PIECE = new Set(['pc', 'pcs', 'piece', 'pieces', 'ea', 'each', 'nos', 'no', 'roll', 'rolls', 'tab', 'tabs', 'tablet', 'tablets', 'can', 'cans', 'bottle', 'bottles', 'jar', 'jars', 'tin', 'tins']);
+  const PACK_BOX = new Set(['pkt', 'pkts', 'pack', 'packs', 'packet', 'packets', 'box', 'boxes', 'case', 'cases', 'ctn', 'ctns', 'carton', 'cartons', 'bag', 'bags']);
+  const PACK_CONT = /container|cup|bowl|jar|bottle|can\b|lid|tray|\btub\b|sleeve|pizza box/i;
+  const PACK_BULK = /roll|film|foil|paper|sheet|wrap|liner|glove|napkin|tissue|straw|cutlery/i;
+  const packAlt = o => Object.keys(o).sort((a, b) => b.length - a.length).map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const PACK_ALT = packAlt(PACK_UNIT);
+  const PACK_COUNT_ALT = [...PACK_PIECE].concat([...PACK_BOX]).sort((a, b) => b.length - a.length).join('|');
+  function invPackMath(text) {
+    const s = String(text || '').toLowerCase().replace(/,/g, '').replace(/[×✕✖]/g, 'x').replace(/\*/g, 'x')
+      .replace(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/g, '$1 x $2')
+      .replace(/([a-z])x(?=\d)/g, '$1 x ')
+      .replace(/\s+/g, ' ').trim();
+    const toks = [];
+    const re = new RegExp('(\\d+(?:\\.\\d+)?)\\s*(' + PACK_ALT + ')(?![a-z])|(\\d+(?:\\.\\d+)?)\\s*(mm|cm|mts|mt|m|inch|in|ft)(?![a-z])|(\\d+(?:\\.\\d+)?)\\s*(' + PACK_COUNT_ALT + ')(?![a-z])|(\\d+(?:\\.\\d+)?)|(x|/)', 'g');
+    let m;
+    while ((m = re.exec(s))) {
+      if (m[1] != null) toks.push({ t: 'size', n: +m[1], u: m[2], dim: PACK_UNIT[m[2]][0], f: PACK_UNIT[m[2]][1] });
+      else if (m[3] != null) toks.push({ t: 'dim', n: +m[3], u: m[4] });
+      else if (m[5] != null) toks.push({ t: 'cnt', n: +m[5], u: m[6], piece: PACK_PIECE.has(m[6]), box: PACK_BOX.has(m[6]) });
+      else if (m[7] != null) toks.push({ t: 'num', n: +m[7] });
+      else if (m[8]) toks.push({ t: m[8] });
+    }
+    const bulk = PACK_BULK.test(s);
+    const cont = PACK_CONT.test(s) || (!bulk && /\bbox\b|\bcase\b|\bctn\b|carton|\bbag\b|packaging/i.test(s));
+    const sep = (i) => i >= 0 && i < toks.length && (toks[i].t === 'x' || toks[i].t === '/');
+    const numAt = i => (i >= 0 && i < toks.length && toks[i].t === 'num' ? toks[i].n : null);
+    const cntAt = i => (i >= 0 && i < toks.length && toks[i].t === 'cnt' ? toks[i] : null);
+    let pieces = null, boxes = null;
+    for (let i = 0; i < toks.length; i++) {
+      const c = cntAt(i); if (!c) continue;
+      let n = c.n, j = i + 1, chained = false;
+      while (j < toks.length) {
+        if (toks[j].t === 'x') {
+          if (numAt(j + 1) != null) { n *= numAt(j + 1); j += 2; chained = true; continue; }
+          const c2 = cntAt(j + 1); if (c2) { n *= c2.n; j += 2; chained = true; continue; }
+        }
+        break;
+      }
+      if (i >= 2 && toks[i - 1].t === 'x' && toks[i - 2].t === 'num') { n *= toks[i - 2].n; chained = true; }
+      if (c.piece) pieces = pieces == null ? n : Math.max(pieces, n);
+      else if (c.box && (chained || pieces == null)) { if (chained && pieces == null) pieces = n; boxes = boxes == null ? c.n : Math.max(boxes, c.n); }
+    }
+    const sizes = [];
+    for (let i = 0; i < toks.length; i++) {
+      const z = toks[i]; if (z.t !== 'size') continue;
+      let mult = 1, how = 'one';
+      if (i >= 2 && sep(i - 1) && toks[i - 2].t === 'num') { mult *= toks[i - 2].n; how = 'before'; }
+      const j = i + 1;
+      if (j < toks.length && toks[j].t === 'x' && numAt(j + 1) != null) { mult *= numAt(j + 1); how = 'after'; }
+      else if (j < toks.length && toks[j].t === 'x' && cntAt(j + 1)) {
+        const c = cntAt(j + 1);
+        let n = c.n, k = j + 2, more = false;
+        while (k < toks.length && toks[k].t === 'x' && numAt(k + 1) != null) { n *= numAt(k + 1); k += 2; more = true; }
+        mult *= n; how = more ? 'after' : 'count';
+      } else if (j < toks.length && toks[j].t === 'num' && toks[j + 1] && toks[j + 1].t === 'x' && numAt(j + 2) != null) {
+        // "1.3 kg 1x6": the count after the size is the case count.
+        if (!cont) { mult *= numAt(j + 2); how = 'after'; }
+      } else if (j < toks.length && cntAt(j) && !cont) {
+        // "65 g 50 rolls": a size followed by a piece count, only for bulk goods.
+        mult *= cntAt(j).n; how = 'count';
+      }
+      sizes.push({ dim: z.dim, f: z.n * z.f * mult, mult, how, size: z.n * z.f, u: z.u });
+    }
+    if (pieces == null && !toks.some(x => x.t === 'size')) {
+      for (let i = 0; i < toks.length; i++) {
+        if (toks[i].t !== 'x') continue;
+        const a = numAt(i - 1), b = numAt(i + 1);
+        if (b != null && (a == null || a === 1)) { pieces = b; break; }
+      }
+    }
+    const pick = dim => sizes.filter(x => x.dim === dim).sort((a, b) => b.f - a.f || (b.how !== 'one') - (a.how !== 'one'))[0] || null;
+    return {
+      mass: pick('mass') ? pick('mass').f : null, vol: pick('vol') ? pick('vol').f : null,
+      count: pieces, boxes, cont, bulk, sizes
+    };
+  }
+  // ---------- Inventory Valuation master (item master) ----------
+  // One row per item as purchased. itemKey strips sizes/counts/plurals; compact
+  // matching removes noise words so "BRAZIL BEEF TOPSIDE" matches "BEEF TOPSIDE".
+  const MASTER_NOISE = new Set(['the','and','of','with','sliced','sliced','whole','fresh','frozen','chilled','frzn','choice','prime','regular','plain','standard','original','natural','extra','premium','brand']);
+  const masterKey = (s, compact) => {
+    const k = itemKey(s);
+    if (!compact) return k;
+    return k.split(/\s+/).filter(w => !MASTER_NOISE.has(w)).join(' ');
+  };
+  function inventoryMasterIndex(rows) {
+    const exact = new Map(), compact = new Map(), bySku = new Map();
+    (rows || []).forEach(r => { if (!r.item) return;
+      const k = masterKey(r.item, false);
+      if (!exact.has(k) || !exact.get(k).sku) exact.set(k, r);
+      const ck = masterKey(r.item, true);
+      if (ck && ck !== k && !compact.has(ck)) compact.set(ck, r);
+      if (r.sku && !bySku.has(r.sku)) bySku.set(r.sku, r);
+    });
+    return { exact, compact, bySku, count: rows.length };
+  }
+  // Find the master row for a catalog/bill name: exact, then compact (noise-word
+  // ignoring), then by SKU when the name is a code. Null when nothing matches.
+  function inventoryMasterFor(name, ix) {
+    if (!ix || !name) return null;
+    const exact = ix.exact.get(itemKey(name));
+    if (exact) return exact;
+    const ck = masterKey(name, true);
+    if (ck) {
+      const hit = ix.compact.get(ck);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  // Verify/correct the master's qty per pack against the pack written in the
+  // item/purchase names. Returns { qtyPerPack, countUnit, cost, note } where
+  // qtyPerPack is in count units, countUnit is KG/LTR/PCS, cost per count unit,
+  // and a human note for the sheet remarks.
+  //   row: master row { purchasePack, countUnit, qtyPerPack, pricePerPack, pricePerCount, item, sku }
+  //   packTexts: pack strings seen in bill/name (e.g. '12/510 GMS', '50 ROLLS/CTN')
+  function inventoryMasterPack(row, packTexts) {
+    const note = [];
+    let qpp = row.qtyPerPack, cu = row.countUnit || '', cost = row.pricePerPack && qpp > 0 ? row.pricePerPack / qpp : row.pricePerCount;
+    if (!cu || qpp == null) qpp = null;
+    const perPiece = /^(pc|pcs|piece|pieces|ea|each|nos|unit|units)$/i.test(String(row.purchaseUom || '').toLowerCase().replace(/[^a-z]/g, ''));
+    // Is any pack string a container? If so, only a piece count is a reliable
+    // pack total; a bare capacity ("300ML case", "12 oz cup") is one piece's
+    // size and must never be adopted as the pack total.
+    const isContainer = (packTexts || []).some(pt => { const p = invPackMath(pt); return p && p.cont; });
+    // Compute a reliable pack total from every pack string seen.
+    let total = null, totalDim = '', tnote = '', bestNonContainer = null;
+    for (const pt of packTexts || []) {
+      const p = invPackMath(pt);
+      if (!p) continue;
+      if (isContainer) {
+        if (p.count != null) { total = p.count; totalDim = 'count'; cu = 'PCS'; tnote = `pack total from "${pt}"`; break; }
+      } else {
+        const v = p.mass != null ? p.mass : p.vol != null ? p.vol : p.count;
+        if (v != null && (bestNonContainer == null || v > bestNonContainer.v)) bestNonContainer = { v, dim: p.mass != null ? 'mass' : p.vol != null ? 'vol' : 'count', pt };
+      }
+    }
+    if (total == null && bestNonContainer) { total = bestNonContainer.v; totalDim = bestNonContainer.dim; tnote = `pack total from "${bestNonContainer.pt}"`; cu = cu || (totalDim === 'mass' ? 'KG' : totalDim === 'vol' ? 'LTR' : 'PCS'); }
+    if (isContainer && total == null && qpp != null) note.push(`pack is a container capacity only ("${packTexts.join(', ')}"): master ${qpp} ${cu} not verified`);
+    // A per-piece purchase (UOM = PC/PCS/ea) is one piece per pack: do not
+    // inflate to the carton count written on the container.
+    if (perPiece && totalDim === 'count' && total > 1) { total = 1; totalDim = 'count'; cu = 'PCS'; tnote = `purchase is per piece: 1 ${cu} per pack`; }
+    if (!cu && total != null) cu = totalDim === 'mass' ? 'KG' : totalDim === 'vol' ? 'LTR' : 'PCS';
+    if (total != null && qpp != null && Math.abs(total - qpp) / Math.max(total, qpp) > 0.05) {
+      note.push(`master pack ${qpp} ${cu} vs ${total} ${cu} on ${packTexts.join(', ')}: using computed total`);
+      qpp = total; cost = row.pricePerPack && qpp > 0 ? row.pricePerPack / qpp : null;
+    }
+    if (!qpp && total != null) {
+      note.push(`master qty/pack missing; computed ${total} ${cu} from ${packTexts.join(', ')}`);
+      qpp = total; cost = row.pricePerPack && qpp > 0 ? row.pricePerPack / qpp : null;
+    }
+    if (!qpp) cost = null;
+    if (!qpp && !note.length) note.push(`master pack not verified for ${row.item}`);
+    return { qtyPerPack: qpp && round2(qpp * 1000) / 1000, countUnit: cu, cost: cost && round2(cost * 100) / 100, note: note.join('; ') };
+  }
   // Size of one pack from packOf tokens: "500g" / "5l" (mass, volume) or
   // "1x500" / "x500" (pieces). "20x30" is a bag size, not a count: ignored.
   // "1X10 KG" reads as 1x10 then kg: the unit after it decides.
@@ -1249,7 +1486,7 @@
     }
     return null;
   }
-  const INV_FIELDS = { sheet: 60, item: 160, sku: 40, code: 20, category: 60, uom: 20, matched: 160, priceUnit: 40, priceDate: 10, supplier: 120, basis: 10, status: 10, stockCategory: 40 };
+  const INV_FIELDS = { sheet: 60, item: 160, sku: 40, code: 20, category: 60, uom: 20, pack: 40, matched: 160, priceUnit: 40, priceDate: 10, supplier: 120, basis: 10, status: 10, stockCategory: 40 };
   function cleanInventory(v, now) {
     const rows = v.rows.map(r => {
       const o = {};
@@ -1552,6 +1789,7 @@
     emptyDoc, emptyIndex, cleanRow, validate, merge, touchIndex, rowCount, newId,
     parseTable, parseDate, parseNum, matchOption, mapHeaders, rowsFromTable, templateCsv, dupKey,
     tenderOf, paidOf, systemByTender, reconcile, expectedPayout, receivables, cogs, priceChanges, itemKey, isGenericLine, itemCatalog, packOf, supplierMatrix, supplierKey, recurringEstimates, isRecurringAccount, CONTRACT_COSTS,
-    REF_KEYS, REF_INDEX_KEY, partyKey, sameParty, parseSupplierTerms, parsePriceList, validateRef, cleanRef, payables, priceIndex, approvedFor, priceCheck, ABOVE_TOL
+    REF_KEYS, REF_INDEX_KEY, partyKey, sameParty, parseSupplierTerms, parsePriceList, validateRef, cleanRef, payables, priceIndex, approvedFor, priceCheck, ABOVE_TOL,
+    invPackMath, inventoryMasterIndex, inventoryMasterFor, inventoryMasterPack, parseInventoryMaster
   };
 });

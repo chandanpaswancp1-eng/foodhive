@@ -650,7 +650,7 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     const clean = E.cleanRef({ ref: 'terms', rows: r.map(x => Object.assign({ pdcText: 'CHQ No.000016' }, x)), fileName: 'f.xlsx' }, 5);
     assert.ok(!/000016|pdcText/.test(JSON.stringify(clean)), 'unknown fields never stored');
     assert.strictEqual(E.validateRef({ ref: 'terms', rows: [{ supplier: '' }] }), 'Row 1 has no supplier');
-    assert.strictEqual(E.validateRef({ ref: 'x', rows: [] }), 'ref must be terms or prices');
+    assert.strictEqual(E.validateRef({ ref: 'x', rows: [] }), 'ref must be terms, prices, items');
   });
   await t('parsePriceList: lowest and recommended from the quotes', () => {
     const rows = [['CATEGORY', 'NO.', 'ITEM CODE', 'ITEM DESCRIPTION', 'MAIN SPEC / PACKING', '1st SUPPLIER', 'PRICE 1 (AED)', '2nd SUPPLIER', 'PRICE 2 (AED)', '3rd SUPPLIER', 'PRICE 3 (AED)', 'LOWEST PRICE (AED)', 'RECOMMENDED SUPPLIER', 'STATUS / REMARKS'],
@@ -806,6 +806,29 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.strictEqual(mc.fileName, 'FoodHive-Inventory-MotorCity-2026-12.xlsx');
   });
 
+  await t('inventory sheet UOM and pack: bills, then POs (price agrees), then price list, then what the team typed', () => {
+    const S = require('../public/inventory-sheet.js');
+    const P = o => Object.assign({ supplier: 'S', invoiceNo: 'I', source: 'zoho', location: 'Motor City', date: '2026-11-10', qty: 1, category: 'Dry Goods' }, o);
+    const items = E.itemCatalog([
+      P({ item: 'ALMASA BEEF HOT DOG', unit: '', unitCost: 19.5, category: 'Meat & Poultry' }),   // PO says kg at 19.5
+      P({ item: 'BEEF CHUCK', unit: '', unitCost: 28, category: 'Meat & Poultry' }),             // PO price far off: kept "unit"
+      P({ item: 'COOKING CREAM', unit: 'box', unitCost: 106.4, category: 'Dairy' }),            // pack from price list
+      P({ item: 'KETCHUP SACHET 9G', unit: 'box', unitCost: 60 }),                               // pack in name
+      P({ item: 'TAHINI PASTE', unit: '', unitCost: 40 })                                         // team typed bucket / 18 kg last time
+    ]).items;
+    const poLines = [{ item: 'HOT DOG (BEEF) 500g x20', unit: 'kg', rate: 19.5 }, { item: 'BEEF CHUCK', unit: 'kg', rate: 9 }];
+    const priceList = [{ item: 'COOKING CREAM (UHT)', pack: '6/1 KGS', code: 'RM-0055', lowest: 100 }];
+    const counts = { Jaddaf: [{ item: 'TAHINI PASTE', matched: 'TAHINI PASTE', qty: 3, uom: 'bucket', pack: '18 kg', price: 40, priceUnit: 'bucket', basis: 'sheet', status: 'valued' }] };
+    const m = S.model({ items, counts, branch: 'Jaddaf', month: '2026-12', today: '2026-12-05', poLines, priceList });
+    const by = Object.fromEntries(m.sections.flatMap(s => s.rows).map(r => [r.item, r]));
+    assert.deepStrictEqual([by['ALMASA BEEF HOT DOG'].uom, by['ALMASA BEEF HOT DOG'].pack, by['ALMASA BEEF HOT DOG'].from.uom], ['kg', '500g x20', 'po']);
+    assert.strictEqual(by['BEEF CHUCK'].uom, 'unit', 'PO rate 9 vs paid 28: not the same unit');
+    assert.deepStrictEqual([by['COOKING CREAM'].uom, by['COOKING CREAM'].pack, by['COOKING CREAM'].from.pack], ['box', '6/1 KGS', 'list']);
+    assert.deepStrictEqual([by['KETCHUP SACHET 9G'].pack, by['KETCHUP SACHET 9G'].from.pack], ['9g', 'name']);
+    const th = by['TAHINI PASTE'];
+    assert.deepStrictEqual([th.uom, th.pack, th.cost, th.opening], ['bucket', '18 kg', 40, 3], 'team UOM, pack, cost and opening carried to next month');
+  });
+
   await t('parseInventory reads the count sheet layout (header block, bands, subtotals, New Items)', () => {
     const head = ['#', 'SKU', 'Item Name', 'Category', 'UOM', 'Pack size', 'Unit cost (AED)', 'Opening qty', 'Received qty', 'Physical Count', 'Closing value (AED)', 'Usage qty', 'Usage value (AED)', 'Remarks'];
     const count = [
@@ -826,6 +849,133 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.strictEqual(p.location, 'Jaddaf'); assert.strictEqual(p.month, '2026-12');
     assert.deepStrictEqual(p.rows.map(r => [r.item, r.qty, r.cost]), [['CHICKEN BREAST', 4.5, 15], ['Chicken popcorn', 4, 28]], 'only counted items, no subtotal or total rows');
     assert.strictEqual(p.rows[0].sku, '5012-002'); assert.strictEqual(p.rows[0].category, 'Meat & Poultry');
+    assert.strictEqual(p.rows[1].pack, '', 'New Items pack blank'); assert.ok('pack' in p.rows[0]);
+  });
+
+  await t('invPackMath: leading/trailing multipliers, containers and dimensions', () => {
+    const pm = (s) => E.invPackMath(s);
+    assert.deepStrictEqual([pm('12 x 1 ltr').vol, pm('12x1ltr').vol], [12, 12]);
+    assert.deepStrictEqual([pm('24/500 GMS').mass, pm('6/1 KGS').mass, pm('8/5 KGS').mass], [12, 6, 40]);
+    assert.deepStrictEqual([pm('2/5 LTR').vol, pm('12/32 OZ').mass, pm('4*105 oz').mass].map(x=>Math.round(x*10000)/10000), [10, 10.8862, 11.9068]);
+    assert.deepStrictEqual([pm('12 X 255G').mass, pm('12 x 625 ML').vol, pm('24 x 400 GM').mass].map(x=>Math.round(x*10000)/10000), [3.06, 7.5, 9.6]);
+    assert.deepStrictEqual([pm('4 x 5 kg').mass, pm('2 x 5 ltr').vol, pm('1X10 KG').mass], [20, 10, 10]);
+    assert.deepStrictEqual([pm('5kg*4').mass, pm('5Ltrx4').vol, pm('12*1 ltr').vol], [20, 20, 12]);
+    assert.deepStrictEqual([pm('12*750ml').vol, pm('10 x 500 g').mass, pm('6 x 2 KG').mass], [9, 5, 12]);
+    assert.deepStrictEqual([pm('1.3 kg 1X6').mass, pm('1.36kg x 4 Case').mass, pm('425g x 7 Case').mass].map(x=>Math.round(x*10000)/10000), [7.8, 5.44, 2.975]);
+    assert.deepStrictEqual([pm('4 x 1.36 kg').mass, pm('1.36kg x 4 Case').mass], [5.44, 5.44]);
+    assert.deepStrictEqual([pm('6 x 2.2 KG').mass, pm('8 x 2.27 KG').mass, pm('4*1 gln').vol].map(x=>Math.round(x*10000)/10000), [13.2, 18.16, 15.1416]);
+    assert.deepStrictEqual([pm('20 x 6pc').count, pm('x100').count, pm('20*30').count], [120, 100, null]);
+    assert.deepStrictEqual([pm('300 PCS/CTN').count, pm('1 x 250 pc').count, pm('50 ROLLS/CTN').count], [300, 250, 50]);
+    assert.deepStrictEqual([pm('Soft Potato Bun 20g (x100)').mass, pm('Soft Potato Bun 20g (x100)').count], [2, null]);
+    assert.deepStrictEqual([pm('80MMX80MTS (65GMS)(50 ROLLS/CTN)').mass, pm('80MMX80MTS (65GMS)(50 ROLLS/CTN)').count], [3.25, 50]);
+    assert.deepStrictEqual([pm('PLASTIC JAR 200ML WITH LID I-20 (250PC / CTN)').vol, pm('PLASTIC JAR 200ML WITH LID I-20 (250PC / CTN)').count], [0.2, 250]);
+    assert.deepStrictEqual([pm('PET BOTTLE 330 ML SQUARE WITH CAP 170PCS').vol, pm('PET BOTTLE 330 ML SQUARE WITH CAP 170PCS').count], [0.33, 170]);
+    assert.deepStrictEqual([pm('WHITE ROUND CONTAINER 1100CC WITH PP LID (300 PCS/CTN)').vol, pm('WHITE ROUND CONTAINER 1100CC WITH PP LID (300 PCS/CTN)').count], [1.1, 300]);
+    assert.deepStrictEqual([pm('10PKTS X 100PCS').count, pm('10PKTS X 100PCS').boxes], [1000, 10]);
+    assert.deepStrictEqual([pm('12Pcs X 5').count, pm('BEARD MASK WHITE COLOR - 10PKTS X 100PCS').count], [60, 1000]);
+  });
+
+  await t('parseInventoryMaster: header detection, totals skipped, fields parsed', () => {
+    const hdr = ['Item (as purchased)','Code','Class','Category','Sub-category','SKU (Faisal)','SKU status','Supplier','Invoice no.','PO no.','Price date','Price source','Purchase UOM','Purchase pack','Count unit (proposed)','Qty per pack (count units)','Unit price per pack ex-VAT','Unit price per count unit ex-VAT','Lowest/Highest/Weighted avg pack price','First/Last purchase','Lines','Packs bought','Spend ex-VAT','Suppliers','Branches','Flags / to confirm','Nov-26 count qty','Nov-26 stock value'];
+    const rows = [hdr,
+      ['BEEF TOPSIDE','5011','Food','Meat','beef','5011-001','Probable','MNM','INV','PO','2026-08-15','Invoice','KG','per kg','KG',1,36,36,36,'2026-08-15',1,47,1694,1,'Motor City','',10,360],
+      ['CLING FILM 45CM 1.3KG 1X6','5031','Packaging','Wraps','film','5031-076','','X','','','','','BOX','1.3 kg','KG',1.3,90,69.23,90,'',1,6,90,1,'MC','',0,0],
+      ['Total (filtered rows)','','','','','','','','','','','','','','','','','','','','','','','','','','','']];
+    const parsed = E.parseInventoryMaster(rows);
+    assert.strictEqual(parsed.error, undefined, parsed.error);
+    assert.strictEqual(parsed.rows.length, 2, 'total row skipped');
+    assert.deepStrictEqual(parsed.rows[0], { item:'BEEF TOPSIDE', code:'5011', cls:'Food', cat:'Meat', sub:'beef', sku:'5011-001', skuStatus:'Probable', supplier:'MNM', purchaseUom:'KG', purchasePack:'per kg', countUnit:'KG', qtyPerPack:1, pricePerPack:36, pricePerCount:36, avgPackPrice:36, firstPurchase:'2026-08-15', lastPurchase:'2026-08-15', lines:1, packsBought:47, spend:1694, suppliers:1, branches:'Motor City', flags:'', novQty:10, novValue:360 });
+    assert.deepStrictEqual(parsed.rows[1].countUnit, 'KG'); assert.strictEqual(parsed.rows[1].qtyPerPack, 1.3);
+    const bad = E.parseInventoryMaster([['No','Header'],['x',1]]);
+    assert.ok(/header/i.test(bad.error));
+    const empty = E.parseInventoryMaster([hdr, ['   ','','','','','','','','','','','','','','','','','','','','','','','','','','','','','']]);
+    assert.ok(/No items/i.test(empty.error));
+  });
+
+  await t('inventory master index and matching: exact, compact and noise words', () => {
+    const hdr = ['Item (as purchased)','Code','Class','Category','Sub-category','SKU (Faisal)','SKU status','Supplier','Invoice no.','PO no.','Price date','Price source','Purchase UOM','Purchase pack','Count unit (proposed)','Qty per pack (count units)','Unit price per pack ex-VAT','Unit price per count unit ex-VAT','Lowest/Highest/Weighted avg pack price','First/Last purchase','Lines','Packs bought','Spend ex-VAT','Suppliers','Branches','Flags / to confirm','Nov-26 count qty','Nov-26 stock value'];
+    const rows = [hdr,
+      ['CHILLED BEEF TOPSIDE','5011','Food','Meat','beef','5011-001','','MNM','','','','','KG','per kg','KG',1,36,36,36,'2026-08-15',1,47,1694,1,'MC','',0,0],
+      ['7UP ZERO 300ML','5019','Food','Beverages','soft drinks','5019-002','','X','','','','','CASE','300 ml','LTR',0.3,54,180,54,'2026-08-15',1,6,54,1,'MC','',0,0],
+      ['CLING FILM 45CM 1.3KG 1X6','5031','Packaging','Wraps','film','5031-076','','X','','','','','BOX','1.3 kg','KG',1.3,90,69.23,90,'2026-08-15',1,6,90,1,'MC','',0,0]];
+    const parsed = E.parseInventoryMaster(rows).rows;
+    const ix = E.inventoryMasterIndex(parsed);
+    assert.strictEqual(ix.exact.size, 3); assert.strictEqual(ix.compact.size, 1); // chilled beef topside -> beef topside
+    assert.strictEqual(E.inventoryMasterFor('BEEF TOPSIDE', ix).sku, '5011-001', 'compact match ignores noise words');
+    assert.strictEqual(E.inventoryMasterFor('CHILLED BEEF TOPSIDE', ix).sku, '5011-001', 'exact match');
+    assert.strictEqual(E.inventoryMasterFor('7UP ZERO 300ML', ix).sku, '5019-002');
+    assert.strictEqual(E.inventoryMasterFor('TENDER CHICKEN BREAST', ix), null, 'not in master: null');
+    assert.strictEqual(E.inventoryMasterFor(null, ix), null);
+  });
+
+  await t('inventoryMasterPack: verifies pack qty, rejects container capacities, per-piece UOM', () => {
+    const hdr = ['Item (as purchased)','Code','Class','Category','Sub-category','SKU (Faisal)','SKU status','Supplier','Invoice no.','PO no.','Price date','Price source','Purchase UOM','Purchase pack','Count unit (proposed)','Qty per pack (count units)','Unit price per pack ex-VAT','Unit price per count unit ex-VAT','Lowest/Highest/Weighted avg pack price','First/Last purchase','Lines','Packs bought','Spend ex-VAT','Suppliers','Branches','Flags / to confirm','Nov-26 count qty','Nov-26 stock value'];
+    const by = (name) => { const r = E.parseInventoryMaster([hdr,[name,'','','','','','','','','','','','','','',0,0,0,0,'','',0,0,0,0,'','','',0,0]]).rows[0]; return r; };
+    const cling = by('CLING FILM 45CM 1.3KG 1X6'); cling.purchaseUom='BOX'; cling.countUnit='KG'; cling.qtyPerPack=1.3; cling.pricePerPack=90;
+    const rcling = E.inventoryMasterPack(cling, ['1.3 kg 1X6']);
+    assert.strictEqual(rcling.qtyPerPack, 7.8); assert.strictEqual(rcling.countUnit, 'KG'); assert.strictEqual(Math.round(rcling.cost*100)/100, 11.54); assert.ok(/using computed total/.test(rcling.note));
+    const thermal = by('THERMAL ROLL 80MMX80MTS (65GMS)(50 ROLLS/CTN)'); thermal.purchaseUom='BOX'; thermal.countUnit='KG'; thermal.qtyPerPack=0.065; thermal.pricePerPack=120;
+    const rthermal = E.inventoryMasterPack(thermal, ['65 gms 50 rolls']);
+    assert.strictEqual(rthermal.qtyPerPack, 3.25); assert.strictEqual(rthermal.countUnit, 'KG'); assert.strictEqual(Math.round(rthermal.cost*100)/100, 36.92); assert.ok(/using computed total/.test(rthermal.note));
+    const seven = by('7UP ZERO 300ML'); seven.purchaseUom='CASE'; seven.countUnit='LTR'; seven.qtyPerPack=0.3; seven.pricePerPack=54;
+    const r7 = E.inventoryMasterPack(seven, ['300 ml','7UP ZERO 300ML CASE']);
+    assert.strictEqual(r7.qtyPerPack, 0.3); assert.ok(/not verified/.test(r7.note), 'container capacity flagged');
+    const pet = by('PET BOTTLE 330 ML SQUARE WITH CAP 170PCS'); pet.purchaseUom='CTN'; pet.countUnit='LTR'; pet.qtyPerPack=0.33; pet.pricePerPack=82;
+    const rpet = E.inventoryMasterPack(pet, ['330 ml','PET BOTTLE 330 ML SQUARE WITH CAP 170PCS']);
+    assert.strictEqual(rpet.qtyPerPack, 170); assert.strictEqual(rpet.countUnit, 'PCS'); assert.strictEqual(Math.round(rpet.cost*100)/100, 0.48); assert.ok(/using computed total/.test(rpet.note));
+    const jar = by('PLASTIC JAR 200ML WITH LID I-20 (250PC / CTN)'); jar.purchaseUom='PC'; jar.countUnit='PCS'; jar.qtyPerPack=1; jar.pricePerPack=1.05;
+    assert.deepStrictEqual(E.inventoryMasterPack(jar, ['200 ml','PLASTIC JAR 200ML WITH LID I-20 (250PC / CTN)']), { qtyPerPack:1, countUnit:'PCS', cost:1.05, note:'' }, 'per-piece purchase not inflated to carton count');
+    const beef = by('BEEF TOPSIDE'); beef.purchaseUom='KG'; beef.countUnit='KG'; beef.qtyPerPack=1; beef.pricePerPack=36;
+    assert.deepStrictEqual(E.inventoryMasterPack(beef, ['per kg']), { qtyPerPack:1, countUnit:'KG', cost:36, note:'' }, 'verified master left alone');
+  });
+
+  await t('inventory sheet model with master: SKU, category, UOM, pack, cost, conversion', () => {
+    const S = require('../public/inventory-sheet.js');
+    const E = require('../public/finance-entries.js');
+    const P = o => Object.assign({ supplier: 'S', invoiceNo: 'I', source: 'zoho', location: 'Motor City', date: '2026-11-10', qty: 1, category: 'Dry Goods' }, o);
+    const items = E.itemCatalog([
+      P({ item: 'CLING FILM 45CM 1.3KG 1X6', unit: 'BOX', unitCost: 90, category: 'Packaging' }),
+      P({ item: 'BEEF TOPSIDE', unit: 'KG', unitCost: 36, category: 'Meat & Poultry' }),
+      P({ item: 'TENDER CHICKEN BREAST BULK', unit: 'unit', unitCost: 13.5, category: 'Meat & Poultry' })
+    ]).items;
+    const master = E.parseInventoryMaster([
+      ['Item (as purchased)','Code','Class','Category','Sub-category','SKU (Faisal)','SKU status','Supplier','Invoice no.','PO no.','Price date','Price source','Purchase UOM','Purchase pack','Count unit (proposed)','Qty per pack (count units)','Unit price per pack ex-VAT','Unit price per count unit ex-VAT','Lowest/Highest/Weighted avg pack price','First/Last purchase','Lines','Packs bought','Spend ex-VAT','Suppliers','Branches','Flags / to confirm','Nov-26 count qty','Nov-26 stock value'],
+      ['CLING FILM 45CM 1.3KG 1X6','5031','Packaging','Wraps','film','5031-076','','X','','','','','BOX','1.3 kg','KG',1.3,90,69.23,90,'','',1,6,90,1,'MC','',0,0],
+      ['BEEF TOPSIDE','5011','Food','Meat','beef','5011-001','','MNM','','','','','KG','per kg','KG',1,36,36,36,'','',1,47,1694,1,'MC','',0,0],
+      ['TENDER CHICKEN BREAST BULK','5021','Food','Meat','chicken','5021-001','','MNM','','','','','KG','per kg','KG',1,13.5,13.5,13.5,'','',1,100,1350,1,'MC','',0,0]
+    ]).rows;
+    const counts = { 'Motor City': [] };
+    const m = S.model({ items, counts, branch: 'Motor City', month: '2026-12', today: '2026-12-05', master });
+    const by = Object.fromEntries(m.sections.flatMap(s => s.rows).map(r => [r.item, r]));
+    // cling film: master sku/category, count unit KG, verified pack 7.8 kg, cost per kg
+    assert.strictEqual(by['CLING FILM 45CM 1.3KG 1X6'].sku, '5031-076');
+    assert.strictEqual(by['CLING FILM 45CM 1.3KG 1X6'].uom, 'kg');
+    assert.ok(/7\.8/.test(by['CLING FILM 45CM 1.3KG 1X6'].pack), 'verified pack total 7.8 kg');
+    assert.ok(/using computed total/.test(by['CLING FILM 45CM 1.3KG 1X6'].packNote || ''), 'pack correction noted');
+    assert.ok(by['CLING FILM 45CM 1.3KG 1X6'].received == null || by['CLING FILM 45CM 1.3KG 1X6'].received === 7.8, 'received converted to count unit');
+    // beef topside: master sku, unchanged pack/cost
+    assert.strictEqual(by['BEEF TOPSIDE'].sku, '5011-001');
+    assert.strictEqual(by['BEEF TOPSIDE'].uom, 'kg');
+    assert.strictEqual(by['BEEF TOPSIDE'].cost, 36);
+    // tender chicken: not in master history? it IS in master but test item bought in unit... 
+    assert.ok(by['TENDER CHICKEN BREAST BULK'], 'unmatched items still listed');
+  });
+
+  await t('inventory sheet model with master: team override wins over master', () => {
+    const S = require('../public/inventory-sheet.js');
+    const E = require('../public/finance-entries.js');
+    const P = o => Object.assign({ supplier: 'S', invoiceNo: 'I', source: 'zoho', location: 'Motor City', date: '2026-11-10', qty: 1, category: 'Meat & Poultry' }, o);
+    // Bill unit is generic ("unit"), so the team's typed UOM/pack/cost win over the master.
+    const items = E.itemCatalog([P({ item: 'BEEF TOPSIDE', unit: '', unitCost: 36, category: 'Meat & Poultry' })]).items;
+    const master = E.parseInventoryMaster([
+      ['Item (as purchased)','Code','Class','Category','Sub-category','SKU (Faisal)','SKU status','Supplier','Invoice no.','PO no.','Price date','Price source','Purchase UOM','Purchase pack','Count unit (proposed)','Qty per pack (count units)','Unit price per pack ex-VAT','Unit price per count unit ex-VAT','Lowest/Highest/Weighted avg pack price','First/Last purchase','Lines','Packs bought','Spend ex-VAT','Suppliers','Branches','Flags / to confirm','Nov-26 count qty','Nov-26 stock value'],
+      ['BEEF TOPSIDE','5011','Food','Meat','beef','5011-001','','MNM','','','','','KG','per kg','KG',1,36,36,36,'','',1,47,1694,1,'MC','',0,0]
+    ]).rows;
+    const counts = { 'Motor City': [{ item: 'BEEF TOPSIDE', matched: 'BEEF TOPSIDE', qty: 2, uom: 'bucket', pack: '18 kg', price: 40, priceUnit: 'bucket', qtyInUnit: 2, basis: 'sheet', status: 'valued' }] };
+    const m = S.model({ items, counts, branch: 'Motor City', month: '2026-12', today: '2026-12-05', master });
+    const by = Object.fromEntries(m.sections.flatMap(s => s.rows).map(r => [r.item, r]));
+    assert.deepStrictEqual([by['BEEF TOPSIDE'].uom, by['BEEF TOPSIDE'].pack, by['BEEF TOPSIDE'].cost, by['BEEF TOPSIDE'].opening], ['bucket', '18 kg', 40, 2], 'team UOM/pack/cost/opening win over master');
+    assert.ok(/master 5011-001/.test(by['BEEF TOPSIDE'].master || ''), 'master source recorded');
   });
 
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

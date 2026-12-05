@@ -33,7 +33,7 @@ async function handle({ method, query, body }, io) {
     }
     // Supplier terms and the approved price list (uploaded on Procurement & Sales).
     if (query.ref) {
-      if (!FHEntries.REF_KEYS[query.ref]) return { status: 400, json: { ok: false, error: 'ref must be terms or prices' } };
+      if (!FHEntries.REF_KEYS[query.ref]) return { status: 400, json: { ok: false, error: 'ref must be terms, prices or items' } };
       return { status: 200, json: (await io.readDoc(FHEntries.REF_KEYS[query.ref])) || { rows: [], savedAt: 0 } };
     }
     // Zoho Books data for the finance pages (written by the Zoho sync,
