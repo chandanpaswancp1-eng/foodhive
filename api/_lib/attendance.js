@@ -3,7 +3,7 @@ const FHHR = require('../../public/hr.js');
 
 // Attendance (Attendance & Salary page, #hrattend). The ONE HR route without
 // the HR PIN: the dashboard is public, so it returns only what marking days
-// needs (FHHR.publicStaff: id, names, team, joining date) and never pay, role,
+// needs (FHHR.publicStaff: id, names, team, location, joining date) and never pay, role,
 // nationality, documents, scans or photos.
 //   GET                       -> { staff, months, log }
 //   POST { month, staffId, set: { date: code|null }, note? }
@@ -69,7 +69,7 @@ async function save(io, { p, u, dev, undoOf, prevCheck }) {
 
 async function handleAttendance({ method, body, ip = '', headers = {} }, io) {
   const roster = await io.readDoc(FHHR.DOC_KEY);
-  const staff = (roster && roster.staff) || [];
+  const staff = ((roster && FHHR.applyLocations(roster)) || {}).staff || [];
   if (method === 'GET') {
     const log = (await io.readDoc(LOG_KEY)) || { entries: [] };
     return { status: 200, json: { ok: true, staff: staff.map(FHHR.publicStaff), months: await readMonths(io), log: (log.entries || []).slice(-LOG_SHOW).reverse() } };

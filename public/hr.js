@@ -33,6 +33,38 @@
   const MAX_STAFF = 500;
   const SPLIT = { basic: 0.4, housing: 0.3, travel: 0.2, other: 0.1 };
   const TEAMS = ['Motor City', 'Jaddaf', 'Central Kitchen', 'Head Office'];
+  // Where a person works: one of the two kitchens (user, 5 Dec 2026). Picked on
+  // the dashboard and kept in the roster's `locations` (staff id -> kitchen),
+  // which a new salary sheet never overwrites; without a pick, the team sheet's
+  // kitchen team gives it. Central Kitchen / Head Office staff have none until
+  // one is picked.
+  const LOCATIONS = ['Motor City', 'Jaddaf'];
+  const teamLocation = t => (LOCATIONS.includes(t) ? t : '');
+  function cleanLocations(m, ids) {
+    const out = {};
+    Object.entries(m || {}).forEach(([id, loc]) => { if (ids.has(id) && LOCATIONS.includes(loc)) out[id] = loc; });
+    return out;
+  }
+  // Each person gets `location` (picked, else from the team) and `locationSet`.
+  function applyLocations(roster) {
+    if (!roster || !roster.staff) return roster;
+    const m = roster.locations || {};
+    return Object.assign({}, roster, { staff: roster.staff.map(p => Object.assign({}, p, { location: m[p.id] || teamLocation(p.team), locationSet: !!m[p.id] })) });
+  }
+  // null when fine: { staffIds: [...], location: 'Motor City' | 'Jaddaf' | '' ('' = back to the team sheet) }.
+  function validateLocationUpdate(u, roster) {
+    if (!u || !Array.isArray(u.staffIds) || !u.staffIds.length) return 'Pick at least one person';
+    if (u.staffIds.length > MAX_STAFF) return `At most ${MAX_STAFF} staff`;
+    if (u.location !== '' && !LOCATIONS.includes(u.location)) return `Location must be ${LOCATIONS.join(' or ')}`;
+    const ids = new Set(((roster && roster.staff) || []).map(p => p.id));
+    const bad = u.staffIds.filter(id => !ids.has(String(id)));
+    return bad.length ? `Not on the roster: ${bad.slice(0, 5).join(', ')}` : null;
+  }
+  function setLocations(locations, u) {
+    const out = Object.assign({}, locations || {});
+    u.staffIds.forEach(id => { if (u.location) out[String(id)] = u.location; else delete out[String(id)]; });
+    return out;
+  }
   const DOCS = ['iban', 'passport', 'eid', 'mol', 'companyMol', 'mobile'];
   const DOC_LABEL = { iban: 'Bank IBAN', passport: 'Passport', eid: 'Emirates ID', mol: 'MOL number', companyMol: 'Company MOL ID', mobile: 'Mobile' };
   const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -310,8 +342,10 @@
     const unmatched = ((doc && doc.unmatched) || []).slice(0, 100).map(cu).filter(u => !gone.has(u.name.toLowerCase()));
     const st = doc && doc.sheetTotals;
     const sheetTotals = st ? { package: num(st.package), paid: Object.fromEntries(months.map(m => [m, st.paid ? num(st.paid[m]) : null])) } : null;
-    const fromScans = cleanScans(doc && doc.fromScans, new Set(staff.map(p => p.id)));
-    return { version: 1, fileName: str(doc && doc.fileName, 120), months, staff, unmatched, removedUnmatched, sheetTotals, fromScans };
+    const ids = new Set(staff.map(p => p.id));
+    const fromScans = cleanScans(doc && doc.fromScans, ids);
+    const locations = cleanLocations(doc && doc.locations, ids);
+    return { version: 1, fileName: str(doc && doc.fileName, 120), months, staff, unmatched, removedUnmatched, sheetTotals, fromScans, locations };
   }
   // null when fine, else the reason it is refused.
   function validateRoster(doc) {
@@ -465,7 +499,7 @@
   }
   // What the open Attendance page may see of a person (no PIN): never pay,
   // role, nationality, documents, scans or photos.
-  const PUBLIC_STAFF = ['id', 'firstName', 'lastName', 'team', 'joiningDate'];
+  const PUBLIC_STAFF = ['id', 'firstName', 'lastName', 'team', 'location', 'joiningDate'];
   const publicStaff = p => Object.fromEntries(PUBLIC_STAFF.map(k => [k, p[k] == null ? '' : p[k]]));
   // "Chrome on iPhone": a short label for the change log (no version numbers).
   function deviceLabel(ua) {
@@ -671,6 +705,7 @@
     cleanRoster, validateRoster, leaks, isMonth,
     ABSENCE_INDEX, absenceKey, mergeAbsence, ABSENCE, PUBLIC_STAFF, publicStaff, deviceLabel, monthDays, sickBands, leaveEarned, monthSalary, validateAbsenceUpdate, applyAbsence, serviceYearStart,
     SCAN_DOCS, cleanScans, validateScanUpdate, addScan, dropScan, applyScans,
+    LOCATIONS, teamLocation, applyLocations, validateLocationUpdate, setLocations,
     DOCS_KEY, DOC_TYPES, DOC_TYPE, DOC_STATUS, docStatus, docSummary, docNeeded, daysLeft, validateDocMeta
   };
 });

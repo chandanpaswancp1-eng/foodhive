@@ -23,8 +23,9 @@
   function context(roster, { month, team = 'All', netByMonth = {}, firstSalesDay = null, docs: scans = null } = {}) {
     const all = !team || team === 'All' || (Array.isArray(team) && !team.length);
     const r = Object.assign({}, roster, {
-      staff: (roster.staff || []).filter(p => inTeam(team, p.team)),
-      unmatched: (roster.unmatched || []).filter(u => inTeam(team, u.team)),
+      // Branch = where people work (location picked on the dashboard, else the team sheet's kitchen).
+      staff: (roster.staff || []).filter(p => inTeam(team, p.location != null ? p.location : HR.teamLocation(p.team))),
+      unmatched: (roster.unmatched || []).filter(u => inTeam(team, HR.teamLocation(u.team))),
       sheetTotals: all ? roster.sheetTotals : null
     });
     const months = r.months || [];
@@ -83,7 +84,7 @@
     return {
       r, all, team, months, M, mLabel: HR.monthLabel(M), asOf, s, totals, checks, active, payPct, partialMonth, firstSalesDay, net: netByMonth,
       errs: checks.filter(c => c.severity === 'error').length, warns: checks.filter(c => c.severity === 'warn').length,
-      roles: countBy(active, p => p.role || '(no role)'), teams: countBy(active, p => p.team || 'Not on team sheet'), nats: countBy(active, p => p.nationality || '–'),
+      roles: countBy(active, p => p.role || '(no role)'), teams: countBy(active, p => (p.location != null ? p.location : HR.teamLocation(p.team)) || 'No location'), nats: countBy(active, p => p.nationality || '–'),
       kitchenShare: active.length ? active.filter(p => /chef|baker|helper|kitchen/i.test(p.role)).length / active.length : null,
       comp, bands, odd, months3, growth, joiners, flagged, liab, issues, noTeam, unmatched: r.unmatched, totalRowOff, actions,
       fileName: r.fileName || 'the salary sheet', range: months.length ? (months.length > 1 ? `${HR.monthLabel(months[0])} – ${HR.monthLabel(months[months.length - 1])}` : HR.monthLabel(months[0])) : ''
@@ -150,9 +151,9 @@
     }
     // 3. Headcount & teams.
     {
-      const sl = slide('People', 'Headcount by role and team');
+      const sl = slide('People', 'Headcount by role and location');
       if (c.roles.length) sl.addChart(px.ChartType.bar, [{ name: 'Staff', labels: c.roles.map(x => x[0]), values: c.roles.map(x => x[1]) }], { x: 0.6, y: 1.5, w: 6.2, h: 5.3, barDir: 'bar', chartColors: [Y], catAxisLabelFontSize: 10, valAxisHidden: true, valGridLine: { style: 'none' }, showValue: true, dataLabelFontSize: 10, catAxisOrientation: 'maxMin', showTitle: true, title: 'By role', titleFontSize: 12 });
-      if (c.teams.length) sl.addChart(px.ChartType.doughnut, [{ name: 'Team', labels: c.teams.map(x => x[0]), values: c.teams.map(x => x[1]) }], { x: 7, y: 1.5, w: 3.6, h: 3.4, chartColors: [Y, K, '1E88E5', 'FF7043', '8E24AA'], showLegend: true, legendPos: 'b', legendFontSize: 9, showValue: true, showPercent: false, dataLabelColor: 'FFFFFF', dataLabelFontSize: 10, holeSize: 55, showTitle: true, title: 'By team', titleFontSize: 12 });
+      if (c.teams.length) sl.addChart(px.ChartType.doughnut, [{ name: 'Location', labels: c.teams.map(x => x[0]), values: c.teams.map(x => x[1]) }], { x: 7, y: 1.5, w: 3.6, h: 3.4, chartColors: [Y, K, '1E88E5', 'FF7043', '8E24AA'], showLegend: true, legendPos: 'b', legendFontSize: 9, showValue: true, showPercent: false, dataLabelColor: 'FFFFFF', dataLabelFontSize: 10, holeSize: 55, showTitle: true, title: 'By team', titleFontSize: 12 });
       table(sl, ['Nationality', 'Staff'], c.nats.map(([k, v]) => [cell(k), cell(v, { align: 'right' })]), { x: 10.8, y: 1.6, w: 2, colW: [1.4, 0.6] });
       bullets(sl, T.people, { x: 7, y: 5.1, w: 5.8, h: 1.7, fontSize: 12 });
     }
@@ -226,7 +227,7 @@
   // Words shared by the PowerPoint and the HTML slides.
   function SLIDE_TEXT(c) {
     const s = c.s, M = c.mLabel;
-    const noTeamN = (c.teams.find(t => t[0] === 'Not on team sheet') || [0, 0])[1];
+    const noTeamN = c.noTeam.length;
     return {
       glanceTitle: `${M}: ${s.headcount} ${s.headcount === 1 ? 'person' : 'people'}, ${fmt0(s.paid)} paid`,
       cards: [
