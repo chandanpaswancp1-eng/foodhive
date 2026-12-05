@@ -47,5 +47,25 @@ t('fixed monthly fees prorated by day, by kitchen and channel', () => {
   close(C.fixedFees('2026-12-01', '2026-12-31', null, ['Talabat']).total, 250);
   close(C.fixedFees('2026-12-05', '2026-12-01').total, 0);
 });
+t('base is menu items only: delivery / packaging charges (Jaddaf) are left out', () => {
+  // net 100 incl. charges 10.50 (VAT-incl.): base = 105 - 10.50 = 94.50
+  close(C.commissionForOrder(O('Noon', '2026-11-20', 100, { charges: 10.5, location: 'Jaddaf' })), 94.5 * 0.21);
+  close(C.commissionForOrder(O('Talabat', '2026-11-20', 100, { charges: 10.5, location: 'Jaddaf' })), 94.5 * 0.26);
+  // Keeta subsidy threshold on items before vouchers: receipt 30 with 7 charges -> 23 < 25
+  assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2026-11-20', 20, { receiptTotal: 30, charges: 7, location: 'Jaddaf' })), 0);
+  assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2026-11-20', 30, { receiptTotal: 32, charges: 7, location: 'Jaddaf' })), 4);
+});
+t('Deliveroo 6 Jul contract brands have their own dates', () => {
+  close(C.commissionForOrder(O('Deliveroo', '2026-08-13', 100, { brand: 'Highway Burger' })), 0);
+  close(C.commissionForOrder(O('Deliveroo', '2026-08-14', 100, { brand: 'Highway Burger' })), 10.5);
+  close(C.commissionForOrder(O('Deliveroo', '2026-09-15', 100, { brand: 'Bagel Bloom' })), 10.5);
+  close(C.commissionForOrder(O('Deliveroo', '2026-09-16', 100, { brand: 'Highway Burger' })), 29.4);
+  close(C.commissionForOrder(O('Deliveroo', '2026-09-27', 100, { brand: 'Highway Burger' })), 29.4);
+  close(C.commissionForOrder(O('Deliveroo', '2026-09-27', 100, { brand: 'Alfredo Pasta' })), 10.5, 'August contract brand');
+});
+t('Careem marketing commitment starts in the second month (Sep 2026)', () => {
+  close(C.careemMarketing(O('Careem', '2026-08-31', 100)), 0);
+  close(C.careemMarketing(O('Careem', '2026-09-01', 100)), 4.2);
+});
 console.log(`\n${pass} passed${fail ? `, ${fail} FAILED` : ''}`);
 process.exit(fail ? 1 : 0);
