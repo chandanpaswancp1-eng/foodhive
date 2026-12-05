@@ -81,6 +81,8 @@ async function readJsonBody(req) {
 
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  // Finance pages are behind the dashboard PIN (api/_lib/pin.js).
+  if (!require('./_lib/pin').guard(req, res)) return;
   const store = require('./_lib/store');
   const io = {
     read: (book, month) => store.readEntries(book, month),

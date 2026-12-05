@@ -2006,3 +2006,16 @@ select.hr-edited, td.hr-edited { box-shadow: inset 3px 0 0 #1b2a9b; }
 #fe-recv th, #fe-recv td { white-space: nowrap; }
 #fe-recv td.fe-recv-note { white-space: normal; }
 #fe-recv th:first-child, #fe-recv td:first-child { position: sticky; left: 0; background: #fff; z-index: 1; }
+
+/* Dashboard PIN lock (pinLocked in public/app.js). */
+.pin-gate { display: flex; justify-content: center; padding: 60px 16px; }
+.pin-card { background: #fff; border: 1px solid var(--line, #e3e7e8); border-radius: 12px; padding: 28px 32px; max-width: 420px; width: 100%; text-align: center; box-shadow: 0 2px 10px rgba(0,0,0,.05); }
+.pin-card h3 { margin: 6px 0 8px; }
+.pin-card .pin-ico { font-size: 34px; }
+.pin-card .hr-pin { justify-content: center; margin-top: 14px; }
+/* A small badge on the icon, so labels keep their full width (PR #67). */
+#nav a.pin-page { position: relative; }
+body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; left: 30px; top: 50%; margin-top: -14px; font-size: 10px; line-height: 1; }
+#nav .nav-lock { display: block; margin: 10px 8px 0; padding: 7px 10px; border-radius: 8px; font-size: 12.5px; font-weight: 700; color: var(--k, #1d1d1d); background: rgba(255,255,255,.55); text-decoration: none; text-align: center; }
+#nav .nav-lock[hidden] { display: none; }
+#nav .nav-lock:hover { background: #fff; }
