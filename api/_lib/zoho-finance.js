@@ -11,6 +11,8 @@
  *  - syncPayouts(): aggregator payouts = transfers from each aggregator's
  *    Zoho bank account to the main bank, at most every PAYOUT_EVERY_MS.
  *    Stored in zoho_payouts.json.
+ *  - syncPurchaseOrders(): open purchase orders (read-only), hourly, into
+ *    zoho_pos.json (needs ZohoBooks.purchaseorders.READ).
  * Turning these into purchase, expense and payout rows is in
  * public/finance-entries.js (zohoLineToPurchase, zohoAccountCategory). */
 
@@ -201,4 +203,71 @@ async function syncPayouts({ zget, io, bankAccounts, force = false, log = () => 
   return { transfers: transfers.length, declared: daily.length };
 }
 
-module.exports = { plAccounts, syncBillLines, syncPayouts, slimBill, STATE_KEY, PAYOUTS_KEY, monthDocKey, PER_RUN, PER_DAY };
+// ---------- open purchase orders (read-only) ----------
+// Procurement & Sales → Open POs. Needs the Zoho scope
+// ZohoBooks.purchaseorders.READ; without it Zoho answers 401 (code 57) and
+// the document says 'not-authorised', keeping any earlier list. Only the
+// fields below are kept: never vendor contact details or addresses (the
+// delivery address is read only to tell the branch).
+const POS_KEY = 'zoho_pos.json';
+const PO_EVERY_MS = 3600 * 1000;
+const PO_DETAIL_PER_RUN = 40, PO_DETAIL_PER_DAY = 300;
+const PO_CLOSED = new Set(['billed', 'closed', 'cancelled', 'void']);
+const isAuthError = e => /Zoho 401|not authori[sz]ed|code 57|scope/i.test(String(e && e.message || e));
+const addrText = a => (a && typeof a === 'object' ? Object.values(a).filter(v => typeof v === 'string').join(' ') : String(a || ''));
+function slimPo(list, det) {
+  const d = det || {};
+  const lines = (d.line_items || []).map(l => ({
+    item: String(l.name || l.description || '(no description)').slice(0, 160), qty: +l.quantity || 0, unit: l.unit || '',
+    rate: +l.rate || 0, total: Math.round((+l.item_total || (+l.quantity || 0) * (+l.rate || 0)) * 100) / 100,
+    received: l.quantity_received == null ? null : +l.quantity_received, billed: l.quantity_billed == null ? null : +l.quantity_billed,
+    account: l.account_name || ''
+  }));
+  const where = [list.location_name, d.location_name, d.branch_name, list.branch_name, addrText(d.delivery_address), d.attention].join(' ');
+  const branch = /jaddaf/i.test(where) || lines.some(l => /jaddaf/i.test(l.account)) ? 'Jaddaf' : 'Motor City';
+  return {
+    id: String(list.purchaseorder_id), number: list.purchaseorder_number || '', date: list.date || '', deliveryDate: list.delivery_date || d.delivery_date || '',
+    vendor: list.vendor_name || '', status: list.status || '', received: list.received_status || d.received_status || '', billedStatus: list.billed_status || d.billed_status || '',
+    total: Math.round((+list.total || +d.total || 0) * 100) / 100, currency: list.currency_code || d.currency_code || 'AED',
+    branch, modified: list.last_modified_time || '', lines: det ? lines : null
+  };
+}
+async function syncPurchaseOrders({ zget, io, force = false, log = () => {} }) {
+  const doc = (await io.readDoc(POS_KEY)) || { pos: [], checkedAt: 0, error: null };
+  if (!force && Date.now() - (doc.checkedAt || 0) < PO_EVERY_MS) return { skipped: true };
+  const today = dubaiDay();
+  const calls = doc.callsDay === today ? doc.calls || 0 : 0;
+  let list = [];
+  try {
+    for (let page = 1; page <= 10; page++) {
+      const j = await zget('/purchaseorders', { per_page: 200, page, sort_column: 'date', sort_order: 'D' });
+      list = list.concat(j.purchaseorders || []);
+      if (!j.page_context || !j.page_context.has_more_page) break;
+    }
+  } catch (e) {
+    const error = isAuthError(e) ? 'not-authorised' : String(e.message || e).slice(0, 200);
+    await io.writeDoc(POS_KEY, Object.assign({}, doc, { checkedAt: Date.now(), error }));
+    log(`[Zoho POs] ${error}`);
+    return { error };
+  }
+  const open = list.filter(p => !PO_CLOSED.has(String(p.status || '').toLowerCase()) && String(p.received_status || '').toLowerCase() !== 'received');
+  const prev = new Map((doc.pos || []).map(p => [p.id, p]));
+  let used = 0;
+  const pos = [];
+  for (const p of open) {
+    const id = String(p.purchaseorder_id);
+    const old = prev.get(id);
+    if (old && old.lines && old.modified === (p.last_modified_time || '')) { pos.push(Object.assign(slimPo(p, null), { lines: old.lines, branch: old.branch })); continue; }
+    if (used < PO_DETAIL_PER_RUN && calls + used < PO_DETAIL_PER_DAY) {
+      used++;
+      try { const j = await zget('/purchaseorders/' + encodeURIComponent(id)); pos.push(slimPo(p, j.purchaseorder || {})); continue; } catch (e) { if (isAuthError(e)) break; }
+    }
+    pos.push(old ? Object.assign(slimPo(p, null), { lines: old.lines, branch: old.branch }) : slimPo(p, null));
+  }
+  const out = { pos, listed: list.length, checkedAt: Date.now(), error: null, callsDay: today, calls: calls + used };
+  await io.writeDoc(POS_KEY, out);
+  log(`[Zoho POs] ${pos.length} open of ${list.length}; ${used} detail calls`);
+  return { open: pos.length, details: used };
+}
+
+module.exports = { plAccounts, syncBillLines, syncPayouts, syncPurchaseOrders, slimPo, slimBill, STATE_KEY, PAYOUTS_KEY, POS_KEY, monthDocKey, PER_RUN, PER_DAY };

@@ -319,7 +319,9 @@ async function syncOnceInner() {
     const zg = (p, q) => zget(p, q, session);
     const bills = await ZohoFinance.syncBillLines({ zget: zg, io, allBills, perRun: 25, deadline: startedAt + 35 * 1000 });
     const payouts = await ZohoFinance.syncPayouts({ zget: zg, io, bankAccounts: bankResp.bankaccounts });
-    finance = { bills, payouts };
+    let pos;
+    try { pos = await ZohoFinance.syncPurchaseOrders({ zget: zg, io }); } catch (e) { pos = { error: e.message }; }
+    finance = { bills, payouts, pos };
   } catch (e) {
     finance = { error: e.message };
   }
