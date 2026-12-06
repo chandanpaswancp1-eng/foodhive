@@ -2029,9 +2029,31 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 .fe-subtab:focus-visible { outline: 2px solid var(--y); outline-offset: 1px; }
 .fe-ch-sum { padding: 6px 10px; margin-bottom: 6px; background: #fafbfb; border-left: 3px solid var(--y); line-height: 1.6; }
 /* Procurement & Sales → Inventory (feRenderInventory) */
+.fe-inv-wrap { padding: 0 2px; }
+.fe-inv-head { display: flex; gap: 16px; align-items: flex-end; justify-content: space-between; margin: 6px 0 10px; padding-bottom: 8px; border-bottom: 2px solid var(--k); }
+.fe-inv-head-left { min-width: 220px; }
+.fe-inv-branch { color: var(--blue); font-weight: 800; }
+.fe-inv-sub { opacity: 0.85; }
+.fe-inv-head-act { display: flex; gap: 8px; flex-wrap: wrap; }
+.fe-inv-head-act .btn-yellow { padding: 8px 14px; font-size: 12.5px; font-weight: 700; }
 .fe-inv-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 8px 0; }
 .fe-inv-bar label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 600; }
+.fe-inv-bar-label { font-size: 11px; color: #6b7280; }
 .fe-inv-bar select, .fe-inv-bar input[type="month"] { padding: 5px 8px; border: 1px solid var(--line); border-radius: 4px; font: inherit; font-weight: 400; }
 .fe-inv-bar .btn-yellow { cursor: pointer; }
 .fe-inv-up { flex-direction: row !important; }
 .fe-inv-prev .fe-po-tiles { margin: 8px 0; }
+/* KPI tiles */
+.fe-inv-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 6px 0 10px; }
+.fe-inv-kpi { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; }
+.fe-inv-kpi span { font-size: 11px; color: #6b7280; text-transform: uppercase; letter-spacing: .03em; margin-bottom: 2px; }
+.fe-inv-kpi b { font-size: 17px; color: var(--k); }
+.fe-inv-kpi small { font-size: 11px; color: #6b7280; margin-top: 2px; }
+/* Count plan: how the branch will count */
+.fe-inv-plan { margin: 10px 0 6px; }
+.fe-inv-plan-head { margin-bottom: 6px; }
+.fe-inv-plan-title { color: var(--k); }
+.fe-inv-plan-note { opacity: 0.85; }
+.fe-inv-cat td { background: #fff8e1; font-weight: 700; font-size: 12px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.fe-inv-subtotal td { background: #f1f3f4; font-weight: 700; border-top: 1px solid var(--line); }
+.fe-empty-cell { text-align: center; color: #6b7280; padding: 16px; }

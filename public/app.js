@@ -7536,6 +7536,35 @@ function feInvCatalog(loc) {
   return FHEntries.itemCatalog(rows);
 }
 const feMonthEnd = m => { const [y, mo] = m.split('-').map(Number); return new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10); };
+// Count plan: how the branch will count in the inventory sheet this month.
+// Built from the catalog (items bought) plus the last saved count (opening)
+// and this month's purchases (received). Synchronous once purchases load.
+function feInvCountPlan(loc, month) {
+  const start = month + '-01';
+  const end = feMonthEnd(month);
+  const items = (feInvCatalog(loc) && feInvCatalog(loc).items || []).filter(it => (it.history || []).some(x => x.date <= end));
+  const prevM = Object.keys(FE.inv.months).filter(m => m < month && FE.inv.months[m].counts && FE.inv.months[m].counts[loc]).sort().pop();
+  const prev = prevM ? FE.inv.months[prevM].counts[loc].rows : [];
+  const prevBy = new Map(prev.map(r => [FHEntries.itemKey(r.matched || r.item), r]));
+  const catOrder = ['Meat & Poultry','Seafood','Dairy','Vegetables & Fruit','Dry Goods','Beverages','Other Food','Packaging','Cleaning & Disposables'];
+  const byCat = {};
+  let totalReceived = 0;
+  items.forEach(it => {
+    const u = it.mainUnit;
+    const [unit] = String(u || 'unit').split(' · ');
+    const received = (it.history || []).filter(h => h.location === loc && h.date >= start && h.date <= end && h.unit === u).reduce((a, h) => a + h.qty, 0);
+    const p = prevBy.get(FHEntries.itemKey(it.name));
+    let opening = null;
+    if (p) opening = p.basis === 'sheet' || p.qtyInUnit == null ? p.qty : p.qtyInUnit;
+    const cat = it.category || 'Other Food';
+    if (!byCat[cat]) byCat[cat] = [];
+    byCat[cat].push({ item: it.name, uom: unit, pack: FHEntries.packOf(it.name) || '', opening: opening == null ? null : Math.round(opening * 1000) / 1000, received: received ? Math.round(received * 1000) / 1000 : null });
+    totalReceived += received;
+  });
+  const categories = Object.entries(byCat).map(([cat, rows]) => ({ cat, rows }))
+    .sort((a, b) => catOrder.indexOf(a.cat) - catOrder.indexOf(b.cat) || a.cat.localeCompare(b.cat));
+  return { categories, totalItems: items.length, totalReceived: Math.round(totalReceived * 1000) / 1000 };
+}
 const feInvBasis = r => r.basis === 'last' ? `last paid ${r.priceDate ? shortDay(r.priceDate) : ''}${r.supplier ? ' · ' + esc(r.supplier) : ''}` : r.basis === 'approved' ? 'approved price list' : r.basis === 'sheet' ? 'unit cost in the sheet' : '';
 const feInvStatus = r => r.status === 'valued' ? '' : r.status === 'unit' ? `<span class="fe-warn" title="Bought as ${esc(r.unitsBought || '')}">unit differs</span>` : '<span class="fe-warn">no price</span>';
 function feRenderInventory() {
@@ -7557,26 +7586,78 @@ function feRenderInventory() {
   const byCat = {};
   if (cur) cur.rows.forEach(r => { if (r.value > 0) byCat[r.stockCategory] = (byCat[r.stockCategory] || 0) + r.value; });
   const locOpts = FHEntries.BRANCHES.map(l => `<option${l === I.loc ? ' selected' : ''}>${esc(l)}</option>`).join('');
-  el.innerHTML = `<p class="muted small">Stock counted at each location. <b>⤓ Inventory sheet</b> gives a month-end count sheet for the branch: every item FoodHive has bought in the last 6 months (the same list for both branches) by category, with unit, last price paid, opening (last count) and received this month, a yellow Physical Count column, value and usage formulas, category subtotals, a Summary with sign-off, a New Items sheet and counting instructions; only the count, unit cost and remarks can be typed in. Fill it in and upload it (or the team's own count file) with <b>⤒ Upload count</b>. The location and month are read from the file and shown for you to confirm. Each counted item is valued at the last price paid up to the count date (Zoho bills and typed purchases), else the approved price list, else the sheet's Unit cost. The saved count becomes that month's closing stock per category, used by Cost of Goods; uploading again replaces it. A typed Month-end stock count row for the same location and category wins.</p>
+  const plan = feInvCountPlan(I.loc, I.month);
+  const countedOn = feMonthEnd(I.month);
+  const locLabel = esc(I.loc);
+  const monLabel = esc(feMonthName(I.month));
+  el.innerHTML = `<div class="fe-inv-wrap">
+    <!-- Header: branch, month, count date -->
+    <div class="fe-inv-head">
+      <div class="fe-inv-head-left">
+        <h2 class="fe-inv-title" style="margin:0 0 2px 0; font-size:16px;">Inventory Count · <span class="fe-inv-branch">${locLabel}</span></h2>
+        <p class="fe-inv-sub" style="margin:0; color:#6b7280; font-size:12px;">Counting period <b>${monLabel}</b> · count on <b>${hrDate(countedOn)}</b> (month end) · count in the UOM shown on each row</p>
+      </div>
+      <div class="fe-inv-head-act">
+        <button type="button" class="btn-yellow" id="fe-inv-dl" title="Download the Excel count sheet for ${locLabel} · ${monLabel}">⤓ Inventory sheet</button>
+        <label class="btn-yellow fe-inv-up" title="Upload a filled count file (Excel/CSV)">⤒ Upload count<input type="file" id="fe-inv-file" accept=".xlsx,.xls,.csv" hidden></label>
+        <label class="btn-yellow fe-inv-up" style="margin-left:6px" title="Upload the Inventory Valuation item master (SKU, UOM, pack, cost)">⤒ Item master<input type="file" id="fe-inv-master" accept=".xlsx,.xls" hidden></label>
+      </div>
+    </div>
+
     <div class="fe-inv-bar">
-      <label>Location <select id="fe-inv-loc">${locOpts}</select></label>
-      <label>Month <input type="month" id="fe-inv-month" value="${esc(I.month)}"></label>
-      <button type="button" class="btn-yellow" id="fe-inv-dl">⤓ Inventory sheet (.xlsx)</button>
-      <label class="btn-yellow fe-inv-up">⤒ Upload count<input type="file" id="fe-inv-file" accept=".xlsx,.xls,.csv" hidden></label>
-      <label class="btn-yellow fe-inv-up" style="margin-left:6px">⤒ Item master<input type="file" id="fe-inv-master" accept=".xlsx,.xls" hidden></label>
+      <label><span class="fe-inv-bar-label">Location</span><select id="fe-inv-loc">${locOpts}</select></label>
+      <label><span class="fe-inv-bar-label">Month</span><input type="month" id="fe-inv-month" value="${esc(I.month)}"></label>
       <span id="fe-inv-msg" class="small"></span>
       <span id="fe-inv-master-msg" class="small muted">Item master${savedState}</span>
     </div>
-    ${saved.length ? `<div class="hr-h">Saved counts</div><div class="tbl-wrap"><table class="fe-table" id="fe-inv-saved"><thead><tr><th>Month</th><th>Location</th><th>Counted on</th><th class="num">Items</th><th class="num">Closing value (AED)</th><th>Saved</th><th></th></tr></thead><tbody>${saved.map((x, i) => `<tr class="fe-click${x.month === I.month && x.loc === I.loc ? ' fe-on' : ''}" data-i="${i}"><td>${esc(feMonthName(x.month))}</td><td>${esc(x.loc)}</td><td>${x.countedOn ? hrDate(x.countedOn) : ''}</td><td class="num">${cnt(x.items || 0)}</td><td class="num">${feAmt(x.value || 0)}</td><td>${x.savedAt ? new Date(x.savedAt).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</td><td class="fe-act"><button type="button" class="fe-ico" data-del="${i}" title="Delete this count">🗑</button></td></tr>`).join('')}</tbody></table></div>` : `<div class="fe-empty-box"><p><b>No inventory count uploaded yet${I.index ? '' : ' (loading…)'}.</b> Download the inventory sheet for a location, count, and upload it here.</p></div>`}
-    ${cur ? `<div class="hr-h">${esc(I.loc)} · ${esc(feMonthName(I.month))} · counted ${hrDate(cur.countedOn)} · ${esc(cur.fileName || '')}</div>
+
+    <!-- KPI tiles: what the count looks like -->
+    <div class="fe-inv-kpis">
+      <div class="fe-inv-kpi"><span>Items to count</span><b>${plan.totalItems}</b><small>in ${plan.categories.length} categories</small></div>
+      <div class="fe-inv-kpi"><span>Received this month</span><b>${plan.totalReceived ? feQty(plan.totalReceived) : '–'}</b><small>purchases in ${monLabel}</small></div>
+      <div class="fe-inv-kpi"><span>Valued items</span><b>${sm ? sm.valued : 0}</b><small>${sm ? sm.items : 0} total · with a price</small></div>
+      <div class="fe-inv-kpi"><span>Needs a price</span><b>${sm ? sm.items - sm.valued : 0}</b><small>fill Unit cost on the sheet</small></div>
+      ${cur ? `<div class="fe-inv-kpi"><span>Closing stock value</span><b>AED ${feAmt(sm.value)}</b><small>${cnt(sm.valued)} of ${cnt(sm.items)} valued</small></div>` : ''}
+    </div>
+
+    <!-- Count plan: how the branch will count in the inventory sheet -->
+    <div class="fe-inv-plan">
+      <div class="fe-inv-plan-head">
+        <h3 class="fe-inv-plan-title" style="margin:0 0 2px 0; font-size:13px;">How ${locLabel} will count · ${monLabel}</h3>
+        <p class="fe-inv-plan-note" style="margin:0; color:#6b7280; font-size:11px;">Preview of the count sheet: every item bought, grouped by category, with opening (last count) and received this month. Type the Physical Count in the sheet.</p>
+      </div>
+      <div class="tbl-wrap">
+        <table class="fe-table">
+          <thead>
+            <tr><th>Category</th><th>Item</th><th class="num">Opening</th><th class="num">Received</th><th>UOM</th><th>Pack</th></tr>
+          </thead>
+          <tbody>
+            ${plan.categories.map(cat => {
+              const subtotalOpen = cat.rows.reduce((a, r) => a + (r.opening || 0), 0);
+              const subtotalRec = cat.rows.reduce((a, r) => a + (r.received || 0), 0);
+              return `<tr class="fe-inv-cat"><td colspan="6">${esc(cat.cat)} &nbsp;·&nbsp; <b>${cat.rows.length}</b> item${cat.rows.length === 1 ? '' : 's'}</td></tr>` +
+                cat.rows.map(r => `<tr><td>${esc(cat.cat)}</td><td><b>${esc(r.item)}</b></td><td class="num">${r.opening == null ? '–' : feQty(r.opening)}</td><td class="num">${r.received == null || r.received === 0 ? '–' : feQty(r.received)}</td><td>${esc(r.uom)}</td><td class="muted small">${esc(r.pack)}</td></tr>`).join('') +
+                `<tr class="fe-inv-subtotal"><td></td><td><b>Subtotal · ${esc(cat.cat)}</b></td><td class="num"><b>${subtotalOpen ? feQty(subtotalOpen) : '–'}</b></td><td class="num"><b>${subtotalRec ? feQty(subtotalRec) : '–'}</b></td><td></td><td></td></tr>`;
+            }).join('') || `<tr><td colspan="6" class="fe-empty-cell">No items to count for ${locLabel} in ${monLabel}. Download the sheet once purchases exist for this branch.</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Saved counts -->
+    ${saved.length ? `<div class="hr-h">Saved counts</div><div class="tbl-wrap"><table class="fe-table" id="fe-inv-saved"><thead><tr><th>Month</th><th>Location</th><th>Counted on</th><th class="num">Items</th><th class="num">Closing value (AED)</th><th>Saved</th><th></th></tr></thead><tbody>${saved.map((x, i) => `<tr class="fe-click${x.month === I.month && x.loc === I.loc ? ' fe-on' : ''}" data-i="${i}"><td>${esc(feMonthName(x.month))}</td><td>${esc(x.loc)}</td><td>${x.countedOn ? hrDate(x.countedOn) : ''}</td><td class="num">${cnt(x.items || 0)}</td><td class="num">${feAmt(x.value || 0)}</td><td>${x.savedAt ? new Date(x.savedAt).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</td><td class="fe-act"><button type="button" class="fe-ico" data-del="${i}" title="Delete this count">🗑</button></td></tr>`).join('')}</tbody></table></div>` : `<div class="fe-empty-box"><p><b>No inventory count uploaded yet${I.index ? '' : ' (loading…)'}.</b> Download the inventory sheet for a location, count it, and upload it here.</p></div>`}
+
+    <!-- Current count detail -->
+    ${cur ? `<div class="hr-h">${locLabel} · ${monLabel} · counted ${hrDate(cur.countedOn)} · ${esc(cur.fileName || '')}</div>
       <div class="fe-po-tiles">
         <div class="fe-po-tile"><span>Closing stock value</span><b>AED ${feAmt(sm.value)}</b><small>${cnt(sm.valued)} of ${cnt(sm.items)} items valued</small></div>
-        <div class="fe-po-tile"><span>Needs a price</span><b>${cnt(sm.noMatch + sm.unit)}</b><small>${cnt(sm.noMatch)} not bought on the dashboard · ${cnt(sm.unit)} counted in another unit</small></div>
+        <div class="fe-po-tile"><span>Needs a price</span><b>${cnt(sm.noMatch + sm.unit)}</b><small>${cnt(sm.noMatch)} not bought · ${cnt(sm.unit)} another unit</small></div>
         ${Object.entries(byCat).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([c, v]) => `<div class="fe-po-tile"><span>${esc(c)}</span><b>AED ${feAmt(v)}</b></div>`).join('')}
       </div>
       <div class="fe-subtabs">${[['all', 'All', sm.items], ['valued', 'Valued', sm.valued], ['need', 'Needs a price', sm.items - sm.valued]].map(([k, l, n]) => `<button type="button" class="fe-subtab${I.view === k ? ' on' : ''}" data-v="${k}">${l} <span class="fe-tab-n">${cnt(n)}</span></button>`).join('')}</div>
-      ${sm.items - sm.valued ? `<p class="muted small">To price the rest: download the inventory sheet (it carries this count), fill <b>Unit cost (AED)</b> per counted unit for those items, and upload it again.</p>` : ''}
-      <div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Item</th><th>Sheet</th><th>Stock category</th><th class="num">Count</th><th>Unit</th><th>Matched purchase</th><th class="num">Price</th><th>Price per</th><th>Priced from</th><th class="num">Value (AED)</th></tr></thead><tbody>${rows.slice(0, 1500).map(r => `<tr><td><b>${esc(r.item)}</b></td><td class="muted small">${esc(r.sheet || '')}</td><td>${esc(r.stockCategory)}</td><td class="num">${feQty(r.qty)}</td><td>${esc(r.uom || '')}</td><td>${esc(r.matched || '')}</td><td class="num">${r.price != null ? fePrice(r.price) : ''}</td><td>${esc(r.priceUnit || '')}</td><td class="small">${feInvBasis(r)}${feInvStatus(r)}</td><td class="num">${r.value != null ? feAmt(r.value) : '–'}</td></tr>`).join('')}</tbody></table></div>` : (I.index ? `<p class="muted small">No count saved for ${esc(I.loc)} in ${esc(feMonthName(I.month))}.</p>` : '')}`;
+      ${sm.items - sm.valued ? `<p class="muted small">To price the rest: download the inventory sheet (it carries this count), fill <b>Unit cost (AED)</b> per counted unit, and upload it again.</p>` : ''}
+      <div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Item</th><th>Sheet</th><th>Stock category</th><th class="num">Count</th><th>Unit</th><th>Matched purchase</th><th class="num">Price</th><th>Price per</th><th>Priced from</th><th class="num">Value (AED)</th></tr></thead><tbody>${rows.slice(0, 1500).map(r => `<tr><td><b>${esc(r.item)}</b></td><td class="muted small">${esc(r.sheet || '')}</td><td>${esc(r.stockCategory)}</td><td class="num">${feQty(r.qty)}</td><td>${esc(r.uom || '')}</td><td>${esc(r.matched || '')}</td><td class="num">${r.price != null ? fePrice(r.price) : ''}</td><td>${esc(r.priceUnit || '')}</td><td class="small">${feInvBasis(r)}${feInvStatus(r)}</td><td class="num">${r.value != null ? feAmt(r.value) : '–'}</td></tr>`).join('')}</tbody></table></div>` : (I.index ? `<p class="muted small">No count saved for ${locLabel} in ${monLabel}.</p>` : '')}
+  </div>`;
   $('#fe-inv-loc', el).onchange = e => { I.loc = e.target.value; feRenderInventory(); };
   $('#fe-inv-month', el).onchange = e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { I.month = e.target.value; I.monthPicked = true; feRenderInventory(); } };
   $('#fe-inv-dl', el).onclick = () => feInvSheet(I.loc, I.month);
