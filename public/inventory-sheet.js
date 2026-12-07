@@ -21,13 +21,8 @@
   const addMonths = (m, n) => { const [y, mo] = m.split('-').map(Number); const d = new Date(Date.UTC(y, mo - 1 + n, 1)); return d.toISOString().slice(0, 7); };
   const r3 = n => Math.round(n * 1000) / 1000;
 
-  // Pack size as written in a name: "500g x20", "13kg", "x36", "360 pcs".
-  const packText = name => {
-    const pk = E.packOf(name);
-    if (pk) return pk;
-    const c = /(\d+)\s*(pcs|pieces|pc)\b/i.exec(String(name || ''));
-    return c ? c[1] + ' pcs' : '';
-  };
+  // Pack text, UOM/pack and name indexes are shared with the Inventory Valuation (FHEntries).
+  const packText = E.invPackText;
   // Pack strings seen for an item: its own name and the names it was bought under.
   const packTextsOf = it => {
     const seen = new Set(), out = [];
@@ -38,35 +33,8 @@
   };
   const GENERIC = /^(unit|units|nos|no|each|ea|)$/i;
   const same = a => String(a || '').toLowerCase().replace(/[^a-z]/g, '').replace(/s$/, '');
-  // UOM and pack for the sheet, from the dashboard's own records:
-  //  1. the bill line's unit and the pack in the item name;
-  //  2. a purchase order line for the same item (matched by name like the
-  //     approved price list) whose rate is within 25% of the price paid, so
-  //     the unit cost on the row stays per that UOM; its name gives the pack;
-  //  3. the approved price list's pack (marked, since the list's packs are typed by hand).
-  function uomPack(it, last, poIx, listIx) {
-    const [u0, pk0] = String(it.mainUnit || 'unit').split(' \u00b7 ');
-    let uom = u0, pack = pk0 || '';
-    const from = { uom: 'bill', pack: pk0 ? 'name' : '' };
-    const po = poIx && E.approvedFor(it.name, poIx);
-    const agrees = po && last && last.price > 0 && Math.abs(po.lowest - last.price) / last.price <= 0.25;
-    if (agrees) {
-      const pu = String(po.unit || '').trim().toLowerCase();
-      if (GENERIC.test(uom) && pu && !GENERIC.test(pu)) { uom = pu; from.uom = 'po'; from.poItem = po.item; }
-      if (!pack && (from.uom === 'po' || pu === uom)) { const pp = packText(po.item); if (pp) { pack = pp; from.pack = 'po'; from.poItem = po.item; } }
-    }
-    if (!pack && listIx) {
-      const a = E.approvedFor(it.name, listIx);
-      if (a && a.pack) { pack = String(a.pack).trim(); from.pack = 'list'; from.listItem = a.item; from.listCode = a.code || ''; }
-    }
-    return { uom, pack, from };
-  }
-  // Name indexes for purchase-order lines and the approved price list (every row, priced or not).
-  const indexOf = rows => {
-    const seen = new Set();
-    const uniq = (rows || []).filter(r => r && r.item && !seen.has(E.itemKey(r.item)) && seen.add(E.itemKey(r.item)));
-    return uniq.length ? E.priceIndex({ rows: uniq.map(r => Object.assign({}, r, { lowest: r.lowest > 0 ? r.lowest : 1 })) }) : null;
-  };
+  const uomPack = E.invUomPack;
+  const indexOf = E.invNameIndex;
 
   function model({ items, counts, branch, month, today, poLines, priceList, master }) {
     const poIx = indexOf((poLines || []).filter(l => l.unit && l.rate > 0).map(l => ({ item: l.item, unit: l.unit, lowest: l.rate })));

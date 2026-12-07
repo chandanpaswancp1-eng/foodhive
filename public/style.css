@@ -3068,3 +3068,11 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 .mg-cs small { font-size: 11px; color: #666; }
 .a-contracts { grid-column: span 12; }
 .g-commission .a-contracts, .a-contracts .tbl-wrap { height: auto !important; }
+/* Inventory tab: Inventory Valuation (feRenderInvValuation) */
+.iv-wrap { margin-top: 18px; border-top: 1px solid #e6eaec; padding-top: 14px; }
+.iv-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.fe-inv-kpi.iv-warn b { color: #b45309; }
+.iv-tbl { max-height: 560px; }
+.iv-tbl td, .iv-tbl th { white-space: nowrap; }
+.iv-tbl tr.iv-review td { background: #fff7ed; }
+.iv-flags { max-width: 320px; overflow: hidden; text-overflow: ellipsis; color: #92400e; }
