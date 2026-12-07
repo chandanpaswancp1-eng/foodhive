@@ -457,6 +457,17 @@ async function syncOnce(from, to) {
 // each other's fields.
 const LI_META_KEY = 'li_meta.json';
 const readLiMeta = () => readBlobJson(LI_META_KEY, { lastSync: 0, liClosedThrough: null });
+// A pulled day counts as whole (liClosedThrough) only once the kitchen has
+// closed: from 02:00 Dubai for yesterday (opening hours 11:00-02:00). The
+// first pull after midnight missed orders still being prepared (3 Motor
+// City orders after 23:30 on 7 Dec 2026), and the day was never re-pulled
+// except by the nightly cron.
+const LI_CLOSE_HOUR = 2;
+function closesDay(day, todayKey, yesterdayKey, nowMs = Date.now()) {
+  if (day >= todayKey) return false;
+  if (day < yesterdayKey) return true;
+  return new Date(nowMs + DUBAI_OFFSET_MS).getUTCHours() >= LI_CLOSE_HOUR;
+}
 async function syncLineItems(opts = {}) {
   if (!configured()) return { skipped: true, reason: 'not configured' };
   const li = await readLiMeta();
@@ -488,7 +499,7 @@ async function syncLineItems(opts = {}) {
   const existing = await readOrderItems();
   const next = existing.filter(x => hasValidDate(x) && dubaiDateKey(x.at) !== day).concat(fresh);
   await writeOrderItems(next);
-  const closed = day < todayKey && day > (li.liClosedThrough || '') ? day : li.liClosedThrough;
+  const closed = closesDay(day, todayKey, yesterday) && day > (li.liClosedThrough || '') ? day : li.liClosedThrough;
   await writeBlobJson(LI_META_KEY, { lastSync: Date.now(), lastAttempt: Date.now(), lastDay: day, lines: fresh.length, liClosedThrough: closed || null, lastError: null });
   return { ok: true, day, lines: fresh.length, total: next.length };
 }
@@ -612,4 +623,4 @@ function liveNormalize(rawSales, rawCancels, official) {
     (!official || (o.brand && official.has(String(o.brand).toLowerCase().trim()))));
 }
 
-module.exports = { CFG, LIMITS, withDeadline, fetchOnePage, configured, ensureSession, findPartnerId, fetchPaged, syncOnce, syncLineItems, readLiMeta, syncItems, readItemsMeta, liveToday, liveNormalize, readOrders, writeOrders, readItems, readOrderItems, writeOrderItems, readMeta, dubaiDateKey };
+module.exports = { CFG, LIMITS, withDeadline, fetchOnePage, closesDay, configured, ensureSession, findPartnerId, fetchPaged, syncOnce, syncLineItems, readLiMeta, syncItems, readItemsMeta, liveToday, liveNormalize, readOrders, writeOrders, readItems, readOrderItems, writeOrderItems, readMeta, dubaiDateKey };
