@@ -80,7 +80,7 @@ function findPartnerId(claims) {
 //    same backoff. Without this, a single dropped connection failed a whole
 //    day, and with a 45-day x 4-report pull that turned a ~2-minute sync
 //    into a 20+ minute retry crawl.
-async function gt(method, base, p, query, body, session, retries = 3) {
+async function gt(method, base, p, query, body, session, retries = 3, timeoutMs = 45_000) {
   const url = base.replace(/\/$/, '') + '/' + p.replace(/^\//, '') + (query ? '?' + new URLSearchParams(query) : '');
   for (let attempt = 0; attempt < retries; attempt++) {
     let r, text;
@@ -92,7 +92,7 @@ async function gt(method, base, p, query, body, session, retries = 3) {
         // A stalled connection would otherwise sit here until the function
         // itself is killed, holding the whole sync open. The retry loop
         // below treats the abort like any other network error.
-        signal: AbortSignal.timeout(45_000)
+        signal: AbortSignal.timeout(timeoutMs)
       });
       text = await r.text();
     } catch (err) {
@@ -120,16 +120,35 @@ const rowsOf = d => Array.isArray(d) ? d : (d && (d.rows || d.data || d.items ||
 const bounds = (from, to) => ({ timezone: CFG.timezone, from: `${from}T00:00:00.000Z`, to: `${to}T23:59:59.999Z` });
 
 // Fetch one single page of a day range from a specific base, with retries.
-async function fetchOnePage(base, pathPart, pid, query, session) {
+// opts { attempts, retries, timeoutMs }: the live view passes short ones so
+// it answers inside its 30 s (8 Dec 2026: a slow GrubCENTER held 45 s
+// requests × retries and Vercel killed /api/live at 30 s).
+async function fetchOnePage(base, pathPart, pid, query, session, opts = {}) {
+  const attempts = opts.attempts || 3;
   let lastErr;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     try {
-      const d = await gt('POST', base, `${pathPart.replace(/\/$/, '')}/${pid}`, query, {}, session);
+      const d = await gt('POST', base, `${pathPart.replace(/\/$/, '')}/${pid}`, query, {}, session, opts.retries || 3, opts.timeoutMs || 45_000);
       return rowsOf(d);
-    } catch (e) { lastErr = e; if (attempt < 2) await new Promise(res => setTimeout(res, 1000 * (attempt + 1))); }
+    } catch (e) { lastErr = e; if (attempt < attempts - 1) await new Promise(res => setTimeout(res, 1000 * (attempt + 1))); }
   }
   throw lastErr;
 }
+
+// Settle `promise` within `ms`, else reject with code DEADLINE. The work
+// itself is not cancelled; callers simply ignore its late result.
+function withDeadline(promise, ms, what) {
+  let timer;
+  const t = new Promise((_, rej) => { timer = setTimeout(() => { const e = new Error(`${what} took over ${Math.round(ms / 1000)} s`); e.code = 'DEADLINE'; rej(e); }, ms); });
+  return Promise.race([promise, t]).finally(() => clearTimeout(timer));
+}
+// Deadlines (mutable so tests can shorten them).
+const LIMITS = {
+  liveMs: 22_000, // /api/live runs for at most 30 s
+  livePage: { attempts: 1, retries: 2, timeoutMs: 9_000 },
+  liveStaleMs: 2 * 60_000, // a slow GrubCENTER may answer with data this old
+  lineItemsMs: 48_000 // the GrubCENTER pull inside /api/sync-line-items (60 s; saving changed days to Neon takes a few seconds)
+};
 
 // Dedupe key for paginated rows. Order-level reports (order-details, ops,
 // cancellations) carry one row per order, so the order id is the natural
@@ -446,8 +465,20 @@ async function syncLineItems(opts = {}) {
   // Claim the run first: other instances skip it for 10 minutes, and a run
   // that dies is not retried on every page load.
   await writeBlobJson(LI_META_KEY, { ...li, lastAttempt: Date.now() });
-  const session = await ensureSession((await readMeta()).session);
-  const raw = await fetchPaged(CFG.orderItemsPath, day, day, 25, session);
+  // The pull alone took 20-40 s and sometimes over 60 s, and Vercel killed
+  // the run with nothing recorded (7 runs on 7 Dec 2026). Stop it in time,
+  // keep the stored lines and say why on Data Sources (li_meta lastError).
+  let raw;
+  try {
+    raw = await withDeadline((async () => {
+      const session = await ensureSession((await readMeta()).session);
+      return fetchPaged(CFG.orderItemsPath, day, day, 25, session);
+    })(), LIMITS.lineItemsMs, `GrubCENTER line items for ${day}`);
+  } catch (e) {
+    const error = `${String(e.message || e).slice(0, 160)}; stored lines kept, retrying in 10 min`;
+    await writeBlobJson(LI_META_KEY, { ...li, lastAttempt: Date.now(), lastError: error });
+    return { ok: false, day, error };
+  }
   if ((raw.failedDays || []).includes(day)) {
     await writeBlobJson(LI_META_KEY, { ...li, lastAttempt: Date.now(), lastError: `GrubCENTER did not return ${day}` });
     return { ok: false, day, error: `GrubCENTER did not return ${day}; stored lines kept` };
@@ -528,7 +559,7 @@ async function liveOfficialBrands() {
 async function liveFetchDay(pathPart, day, session, pid) {
   const LIMIT = 500, all = [], seen = new Set();
   for (let offset = 0; offset < 5 * LIMIT; offset += LIMIT) {
-    const rows = await fetchOnePage(CFG.apiBases[0], pathPart, pid, { ...bounds(day, day), limit: LIMIT, offset }, session);
+    const rows = await fetchOnePage(CFG.apiBases[0], pathPart, pid, { ...bounds(day, day), limit: LIMIT, offset }, session, LIMITS.livePage);
     let added = 0;
     for (const r of rows) { const k = pagedRowKey(pathPart, r); if (!seen.has(k)) { seen.add(k); all.push(r); added++; } }
     if (rows.length < LIMIT * 0.8 || !added) break;
@@ -539,7 +570,7 @@ async function liveFetchDay(pathPart, day, session, pid) {
 async function liveToday() {
   if (live.data && Date.now() - live.at < LIVE_TTL_MS) return live.data;
   if (live.promise) return live.promise;
-  live.promise = (async () => {
+  live.promise = withDeadline((async () => {
     const session = await liveSession();
     const pid = findPartnerId(session.claims);
     const day = today();
@@ -550,7 +581,11 @@ async function liveToday() {
     const data = { day, at: Date.now(), orders: liveNormalize(rawSales, rawCancels, await liveOfficialBrands()) };
     live.data = data; live.at = data.at;
     return data;
-  })().finally(() => { live.promise = null; });
+  })(), LIMITS.liveMs, 'GrubCENTER live orders')
+    // A slow GrubCENTER: the last live data if recent (the client keeps its
+    // list either way), else the error, answered inside the 30 s limit.
+    .catch(e => { if (live.data && Date.now() - live.at < LIMITS.liveStaleMs) return Object.assign({}, live.data, { stale: true }); throw e; })
+    .finally(() => { live.promise = null; });
   return live.promise;
 }
 
@@ -577,4 +612,4 @@ function liveNormalize(rawSales, rawCancels, official) {
     (!official || (o.brand && official.has(String(o.brand).toLowerCase().trim()))));
 }
 
-module.exports = { CFG, configured, ensureSession, findPartnerId, fetchPaged, syncOnce, syncLineItems, readLiMeta, syncItems, readItemsMeta, liveToday, liveNormalize, readOrders, writeOrders, readItems, readOrderItems, writeOrderItems, readMeta, dubaiDateKey };
+module.exports = { CFG, LIMITS, withDeadline, fetchOnePage, configured, ensureSession, findPartnerId, fetchPaged, syncOnce, syncLineItems, readLiMeta, syncItems, readItemsMeta, liveToday, liveNormalize, readOrders, writeOrders, readItems, readOrderItems, writeOrderItems, readMeta, dubaiDateKey };
