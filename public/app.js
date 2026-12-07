@@ -7825,35 +7825,51 @@ function feRenderProcConsolidated() {
   const poLate = pos.filter(p => p.late).reduce((a, p) => a + p.balance, 0);
 
   const kpiHtml = `
-    <div class="fe-consolidated-kpi">
-      <div class="ck-label">Total PO Value</div>
-      <div class="ck-value">${money(poTotal)}</div>
-      <div class="ck-sub">${pos.length} open PO${pos.length === 1 ? '' : 's'}</div>
-      <div class="ck-badge ${poUnbilled > 0 ? 'warn' : 'ok'}">${poUnbilled > 0 ? `AED ${money(poUnbilled)} unbilled` : 'All billed'}</div>
+    <div class="fe-consolidated-main-kpis">
+      <div class="fe-cons-main-kpi">
+        <div class="cmk-label">Purchase Orders</div>
+        <div class="cmk-value">${money(poTotal)}</div>
+        <div class="cmk-row">
+          <span class="cmk-stat"><b>${pos.length}</b> open PO${pos.length === 1 ? '' : 's'}</span>
+          <span class="cmk-divider">·</span>
+          <span class="cmk-stat"><b>${money(poUnbilled)}</b> unbilled</span>
+        </div>
+        <div class="cmk-row">
+          <span class="cmk-stat${poLate > 0 ? ' cmk-bad' : ''}">${poLate > 0 ? `${pos.filter(p => p.late).length} late` : 'On schedule'}</span>
+        </div>
+      </div>
+      <div class="fe-cons-main-kpi">
+        <div class="cmk-label">Supplier Invoices</div>
+        <div class="cmk-value">${money(invTotal)}</div>
+        <div class="cmk-row">
+          <span class="cmk-stat"><b>${invs.length}</b> open bill${invs.length === 1 ? '' : 's'}</span>
+          <span class="cmk-divider">·</span>
+          <span class="cmk-stat"><b>${money(invBalance)}</b> outstanding</span>
+        </div>
+        <div class="cmk-row">
+          <span class="cmk-stat${invOverdue > 0 ? ' cmk-bad' : ''}">${invOverdue > 0 ? `${invs.filter(i => i.late).length} overdue` : 'Current'}</span>
+        </div>
+      </div>
     </div>
-    <div class="fe-consolidated-kpi">
-      <div class="ck-label">Total Invoice Value</div>
-      <div class="ck-value">${money(invTotal)}</div>
-      <div class="ck-sub">${invs.length} open bill${invs.length === 1 ? '' : 's'}</div>
-      <div class="ck-badge ${invBalance > 0 ? 'warn' : 'ok'}">${invBalance > 0 ? `AED ${money(invBalance)} outstanding` : 'All paid'}</div>
-    </div>
-    <div class="fe-consolidated-kpi">
-      <div class="ck-label">Unbilled PO</div>
-      <div class="ck-value">${money(poUnbilled)}</div>
-      <div class="ck-sub">Committed not yet invoiced</div>
-      <div class="ck-badge ${poLate > 0 ? 'bad' : 'neutral'}">${poLate > 0 ? `${pos.filter(p => p.late).length} late delivery` : 'On schedule'}</div>
-    </div>
-    <div class="fe-consolidated-kpi">
-      <div class="ck-label">Overdue Invoices</div>
-      <div class="ck-value">${money(invOverdue)}</div>
-      <div class="ck-sub">${invs.filter(i => i.late).length} past due</div>
-      <div class="ck-badge ${invOverdue > 0 ? 'bad' : 'ok'}">${invOverdue > 0 ? 'Action needed' : 'Current'}</div>
-    </div>
-    <div class="fe-consolidated-kpi">
-      <div class="ck-label">Combined Commitment</div>
-      <div class="ck-value">${money(poUnbilled + invBalance)}</div>
-      <div class="ck-sub">PO unbilled + invoice balance</div>
-      <div class="ck-badge neutral">Cash outflow</div>
+    <div class="fe-consolidated-kpis">
+      <div class="fe-consolidated-kpi">
+        <div class="ck-label">Unbilled PO</div>
+        <div class="ck-value">${money(poUnbilled)}</div>
+        <div class="ck-sub">Committed not yet invoiced</div>
+        <div class="ck-badge ${poLate > 0 ? 'bad' : 'neutral'}">${poLate > 0 ? `${pos.filter(p => p.late).length} late delivery` : 'On schedule'}</div>
+      </div>
+      <div class="fe-consolidated-kpi">
+        <div class="ck-label">Overdue Invoices</div>
+        <div class="ck-value">${money(invOverdue)}</div>
+        <div class="ck-sub">${invs.filter(i => i.late).length} past due</div>
+        <div class="ck-badge ${invOverdue > 0 ? 'bad' : 'ok'}">${invOverdue > 0 ? 'Action needed' : 'Current'}</div>
+      </div>
+      <div class="fe-consolidated-kpi">
+        <div class="ck-label">Combined Commitment</div>
+        <div class="ck-value">${money(poUnbilled + invBalance)}</div>
+        <div class="ck-sub">PO unbilled + invoice balance</div>
+        <div class="ck-badge neutral">Cash outflow</div>
+      </div>
     </div>
   `;
 
@@ -7910,6 +7926,7 @@ function feRenderProcConsolidated() {
           <button type="button" class="btn-yellow" id="fe-cons-export">⤓ Export CSV</button>
         </div>
       </div>
+      <div class="fe-consolidated-main-kpis">${mainKpiHtml}</div>
       <div class="fe-consolidated-kpis">${kpiHtml}</div>
       <div class="fe-consolidated-panel">
         <div class="fe-consolidated-panel-head">
