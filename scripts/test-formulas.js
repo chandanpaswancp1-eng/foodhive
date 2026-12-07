@@ -1,0 +1,124 @@
+// Formula audit (restructure part 4, Dec 2026): each check takes a figure's
+// definition from public/metrics.js (FHMetrics), works it out by hand on
+// small made-up data, and compares it with what the shared code returns.
+// A definition that no longer matches its code fails here.
+// Run: node scripts/test-formulas.js
+const assert = require('assert');
+const M = require('../public/metrics.js');
+const P = require('../public/pnl.js');
+const E = require('../public/finance-entries.js');
+const C = require('../public/commission.js');
+const G = require('../public/growth.js');
+const H = require('../public/hr.js');
+
+let pass = 0, fail = 0;
+const close = (a, b, eps = 0.01) => assert.ok(a != null && Math.abs(a - b) <= eps, `${a} ≠ ${b}`);
+function check(label, fn) {
+  try {
+    assert.ok(M.get(label), `no definition for "${label}"`);
+    fn(M.get(label).formula);
+    pass++; console.log('ok  ', label);
+  } catch (e) { fail++; console.log('FAIL', label, '-', e.message); }
+}
+const at = (d, h = 14) => Date.parse(`${d}T${String(h - 4).padStart(2, '0')}:00:00Z`); // Dubai local hour
+
+// ---------- Profit & Loss (FHPnl) ----------
+// Net 1,000; food 250; packaging 50; platform 200 (incl. card 20); labour 150;
+// rent 80 + utilities 20; marketing 30; other 40; depreciation 10; 50 orders.
+const st = P.fromDashboard({ net: 1000, orders: 50, food: 250, packaging: 50, platformTotal: 200, card: 20, byCat: { 'Salaries & Staff': 150, Rent: 80, Utilities: 20, Marketing: 30, Other: 40 }, depreciation: 10 });
+const L = st.lines, R = st.ratios;
+check('Gross Profit %', f => { assert.match(f, /packaging/); close(R.gpPct, (1000 - 250 - 50) / 1000); });
+check('Contribution %', f => { assert.match(f, /card/); close(R.cmPct, (700 - 180 - 20) / 1000); });
+check('Prime Cost %', f => { assert.match(f, /labour/); close(R.primePct, (250 + 50 + 150) / 1000); });
+check('EBITDA', () => close(L.ebitda, 500 - 150 - 100 - 30 - 40));
+check('EBITDA Margin %', () => close(R.ebitdaPct, 180 / 1000));
+check('Net Result', f => { assert.match(f, /depreciation/); close(L.netResult, 170); });
+check('Food Cost %', f => { assert.match(f, /no packaging/); close(R.foodPct, 0.25); });
+check('COGS %', () => close(R.cogsPct, 0.3));
+check('Platform Cost %', () => close(R.platformPct, 0.2));
+check('Labour %', () => close(R.labourPct, 0.15));
+check('Contribution / Order', () => close(R.perOrder.contribution, 500 / 50));
+check('Break-even Sales', f => { assert.match(f, /contribution margin/); close(R.breakEven, (150 + 100 + 30 + 40) / 0.5); });
+check('Break-even Gap', () => close(R.breakEven - L.net, 640 - 1000));
+check('Operating Profit', f => { assert.match(f, /EBITDA/); close(L.ebitda, 1000 - 200 - 300 - 320); });
+
+// ---------- Platform costs (FHCommission) ----------
+const ord = (channel, netSales, extra) => Object.assign({ channel, netSales, receiptTotal: netSales * 1.05, discount: 0, receivedAt: at('2026-11-15'), brand: 'Bagel Bloom', location: 'Motor City' }, extra);
+check('Commission', f => {
+  assert.match(f, /less charges/);
+  close(C.commissionForOrder(ord('Talabat', 100)), 0.26 * 105);
+  close(C.commissionForOrder(ord('Talabat', 100, { charges: 5 })), 0.26 * 100);
+  close(C.commissionForOrder(ord('Keeta 2.0', 10)), 6 + 0.02 * 10.5); // AED 6 floor on the 25%, 2% on top
+  close(C.commissionForOrder(ord('Deliveroo', 100, { receivedAt: at('2026-11-15') })), 0.28 * 105);
+  close(C.commissionForOrder(ord('Deliveroo', 100, { receivedAt: at('2026-09-01') })), 0);
+});
+check('Careem Marketing Commitment', () => { close(C.careemMarketing(ord('Careem', 100)), 0.04 * 105); close(C.careemMarketing(ord('Careem', 100, { receivedAt: at('2026-08-20') })), 0); });
+check('Keeta Delivery Subsidy', f => {
+  assert.match(f, /AED 4/);
+  close(C.keetaSubsidy(ord('Keeta 2.0', 30, { receiptTotal: 30 })), 4);
+  close(C.keetaSubsidy(ord('Keeta 2.0', 20, { receiptTotal: 24 })), 0);
+});
+
+// ---------- Cash & receivables (FHEntries) ----------
+check('Recon Variance', f => {
+  assert.match(f, /Declared − system/);
+  const orders = [
+    { receivedAt: at('2026-11-02'), location: 'Motor City', channel: 'Take Away', payment: 'CASH', receiptTotal: 105, discount: 5 },
+    { receivedAt: at('2026-11-02'), location: 'Motor City', channel: 'Take Away', payment: 'CARD', receiptTotal: 50, discount: 0 },
+    { receivedAt: at('2026-11-02'), location: 'Motor City', channel: 'Take Away', payment: 'CASH', receiptTotal: 40, discount: 0, cancelled: true }
+  ];
+  const r = E.reconcile([{ date: '2026-11-02', location: 'Motor City', tender: 'Cash', declared: 95 }], orders, ms => new Date(ms + 4 * 3600e3).toISOString().slice(0, 10));
+  close(r.variance, 95 - 100); // card has no declared line, so it is not compared
+  close(r.cashVariance, -5);
+  assert.strictEqual(r.daysReconciled, 1);
+});
+check('Days Sales Outstanding', f => { assert.match(f, /per day/); close(E.daysOutstanding(14000, 30000, 30), 14); });
+
+// ---------- Expenses & budget ----------
+check('Expenses vs Budget', f => {
+  assert.match(f, /days in month/);
+  const b = E.budgetVsActual({ Rent: 5000, Marketing: 1200 }, { Rent: 9000 }, [{ Marketing: 3000 }, { Marketing: 0 }, { Marketing: 1500 }], '2026-11-01', '2026-11-15');
+  const rent = b.rows.find(x => x.category === 'Rent'), mk = b.rows.find(x => x.category === 'Marketing');
+  close(rent.budget, 4500); assert.strictEqual(rent.basis, 'budget');
+  close(mk.monthly, 1500); assert.strictEqual(mk.basis, 'baseline'); close(mk.budget, 750);
+  close(b.actual / b.budget, 6200 / 5250);
+});
+check('Budget Variance', f => { assert.match(f, /positive = over/); const b = E.budgetVsActual({ Rent: 5000 }, { Rent: 9000 }, [], '2026-11-01', '2026-11-15'); close(b.variance, 500); assert.ok(b.rows[0].over); });
+
+// ---------- Procurement ----------
+check('Stock Turnover', () => { const s = E.stockTurns(36000, 10000, 14000, 30); close(s.turns, 3); close(s.annual, 36.5); });
+check('Stock Days on Hand', () => close(E.stockTurns(36000, 10000, 14000, 30).daysOnHand, 14000 / 1200));
+check('PO Match %', f => {
+  assert.match(f, /30 days/); assert.match(f, /10%/);
+  const r = E.poMatch([{ bill_id: 1, date: '2026-11-10', vendor_name: 'Fresh Co', total: 950, status: 'paid' }, { bill_id: 2, date: '2026-11-11', vendor_name: 'Fresh Co', total: 50, status: 'paid' }], [{ number: 'PO-1', date: '2026-11-01', vendor: 'Fresh Co LLC', total: 1000, status: 'billed' }], '2026-11-01', '2026-11-30');
+  close(r.pct, 0.95);
+});
+check('Price Inflation (like-for-like)', () => {
+  const p = (date, item, qty, unitCost) => ({ date, item, qty, unitCost, unit: 'kg' });
+  const r = E.priceInflation([p('2026-10-03', 'Onion', 10, 2), p('2026-11-03', 'Onion', 30, 2.2), p('2026-10-04', 'Rice', 5, 10), p('2026-11-04', 'Rice', 5, 10)], ['2026-11-01', '2026-11-30'], ['2026-10-01', '2026-10-31']);
+  close(r.pct, (2.2 * 10 + 10 * 5) / (2 * 10 + 10 * 5) - 1, 1e-6);
+});
+check('Purchase Price Variance', () => {
+  const r = E.priceCheck([{ item: 'Onion', qty: 10, unitCost: 2.2, supplier: 'A' }, { item: 'Onion', qty: 10, unitCost: 1.9, supplier: 'B' }], { rows: [{ item: 'Onion', lowest: 2, recommended: 'B' }] });
+  close(r.ppv, 2 - 1);
+});
+check('Paid Above Approved Price', f => { assert.match(f, /2%/); const r = E.priceCheck([{ item: 'Onion', qty: 10, unitCost: 2.03, supplier: 'A' }, { item: 'Onion', qty: 10, unitCost: 2.2, supplier: 'A' }], { rows: [{ item: 'Onion', lowest: 2 }] }); close(r.above, 2); });
+check('Days Payable', f => { assert.match(f, /incl\. VAT/); close(E.daysOutstanding(42000, 30000 * 1.05, 30), 40); });
+
+// ---------- Targets (FHGrowth) ----------
+check('Achievement %', f => { assert.match(f, /whole target/); const a = G.achievement({ achieved: 40000, target: 100000, elapsedDays: 10, totalDays: 30 }); close(a.pct, 0.4); });
+check('Gap to Target', f => { assert.match(f, /achieved to date/); close(G.achievement({ achieved: 40000, target: 100000, elapsedDays: 10, totalDays: 30 }).gap, 60000); });
+check('Status', f => {
+  assert.match(f, /98%/); assert.match(f, /90/);
+  const rag = (achieved, elapsed) => G.achievement({ achieved, target: 30000, elapsedDays: elapsed, totalDays: 30 }).rag;
+  assert.strictEqual(rag(9800, 10), 'on'); assert.strictEqual(rag(9500, 10), 'risk'); assert.strictEqual(rag(8900, 10), 'off');
+  assert.strictEqual(G.projectedRag(29400, 30000), 'on'); assert.strictEqual(G.projectedRag(26000, 30000), 'off');
+});
+
+// ---------- HR (FHHR) ----------
+const staff = { basic: 3000, housing: 2250, travel: 1500, other: 750, total: 7500, joiningDate: '2025-12-01' };
+check('Gratuity Accrued', f => { assert.match(f, /21 days/); close(H.gratuity(staff, '2026-11-30'), 3000 / 30 * 21, 0.01); /* service days count the joining day: one year to 30 Nov */ });
+check('In Probation', f => { assert.match(f, /6 months/); assert.strictEqual(H.probationEnd({ joiningDate: '2026-07-15' }), '2027-01-15'); });
+
+console.log(`\n${pass} passed${fail ? `, ${fail} failed` : ''}`);
+process.exit(fail ? 1 : 0);
