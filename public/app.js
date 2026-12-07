@@ -1313,7 +1313,7 @@ function openCommissionDrillModal() {
 function renderCommissionDrillBody() {
   const body = $('#kpiModalBody');
   if (!body) return;
-  const { net, commission: commissionVal, pcs, chanAgg } = commissionChannelAgg();
+  const { net, total: commission, chanAgg } = commissionChannelAgg();
   const rows = chanAgg.filter(r => r.total > 0 || r.netSales > 0).sort((a, b) => b.total - a.total);
   const totOrders = sum(rows, r => r.orders);
   body.innerHTML = `
@@ -1322,7 +1322,7 @@ function renderCommissionDrillBody() {
         <thead><tr><th>Channel</th><th style="text-align:right">Orders</th><th style="text-align:right">Net Sales</th><th style="text-align:right">Commission</th><th style="text-align:right">Eff. Rate</th><th style="text-align:center">Cross-Filter</th></tr></thead>
         <tbody>
           <tr style="background:#1d1d1d;color:#FCD258;font-weight:700">
-            <td>TOTAL</td><td style="text-align:right">${cnt(totOrders)}</td><td style="text-align:right">${money(net)}</td><td style="text-align:right">${money(commissionVal)}</td><td style="text-align:right">${net ? pc(commissionVal / net, 1) : '0%'}</td><td style="text-align:center">–</td>
+            <td>TOTAL</td><td style="text-align:right">${cnt(totOrders)}</td><td style="text-align:right">${money(net)}</td><td style="text-align:right">${money(commission)}</td><td style="text-align:right">${net ? pc(commission / net, 1) : '0%'}</td><td style="text-align:center">–</td>
           </tr>
           ${rows.map(r => {
             const isActive = S.f.channel === r.k;
@@ -1330,7 +1330,7 @@ function renderCommissionDrillBody() {
               <td style="font-weight:600;${isActive ? 'color:#b38600' : ''}">${isActive ? '● ' : ''}${esc(r.k)}</td>
               <td style="text-align:right">${cnt(r.orders)}</td>
               <td style="text-align:right">${money(r.netSales)}</td>
-              <td style="text-align:right;font-weight:600" title="Commission ${money(r.commission)}${r.subsidy ? ' · Keeta subsidy ' + money(r.subsidy) : ''}${r.marketing ? ' · Careem marketing ' + money(r.marketing) : ''}${r.fixed ? ' · fixed fees ' + money(r.fixed) : ''}">${money(r.commission)}</td>
+              <td style="text-align:right;font-weight:600" title="Commission ${money(r.commission)}${r.subsidy ? ' · Keeta subsidy ' + money(r.subsidy) : ''}${r.marketing ? ' · Careem marketing ' + money(r.marketing) : ''}${r.fixed ? ' · fixed fees ' + money(r.fixed) : ''}">${money(r.total)}</td>
               <td style="text-align:right">${(r.effRate * 100).toFixed(1)}%</td>
               <td style="text-align:center"><button class="btn-yellow" style="padding:2px 8px;font-size:10px">${isActive ? 'Clear' : 'Filter'}</button></td>
             </tr>`;
@@ -7883,8 +7883,7 @@ function feRenderProcConsolidated() {
           <button type="button" class="btn-yellow" id="fe-cons-export">⤓ Export CSV</button>
         </div>
       </div>
-      <div class="fe-consolidated-main-kpis">${mainKpiHtml}</div>
-      <div class="fe-consolidated-kpis">${kpiHtml}</div>
+      ${kpiHtml}
       <div class="fe-consolidated-panel">
         <div class="fe-consolidated-panel-head">
           <div class="fe-consolidated-panel-title">PO &amp; Invoice Line Items</div>
@@ -8021,6 +8020,8 @@ function feInvCountPlan(loc, month) {
 }
 const feInvBasis = r => r.basis === 'last' ? `last paid ${r.priceDate ? shortDay(r.priceDate) : ''}${r.supplier ? ' · ' + esc(r.supplier) : ''}` : r.basis === 'approved' ? 'approved price list' : r.basis === 'sheet' ? 'unit cost in the sheet' : '';
 const feInvStatus = r => r.status === 'valued' ? '' : r.status === 'unit' ? `<span class="fe-warn" title="Bought as ${esc(r.unitsBought || '')}">unit differs</span>` : '<span class="fe-warn">no price</span>';
+// The tab's status line survives the redraws that loading POs or counts cause.
+function feInvMsg(t) { FE.inv.msg = t; const m = $('#fe-inv-msg'); if (m) m.innerHTML = t; }
 function feRenderInventory() {
   const el = $('#fe-sec-proc-inventory');
   if (!el) return;
@@ -8061,7 +8062,7 @@ function feRenderInventory() {
     <div class="fe-inv-bar">
       <label><span class="fe-inv-bar-label">Location</span><select id="fe-inv-loc">${locOpts}</select></label>
       <label><span class="fe-inv-bar-label">Month</span><input type="month" id="fe-inv-month" value="${esc(I.month)}"></label>
-      <span id="fe-inv-msg" class="small"></span>
+      <span id="fe-inv-msg" class="small">${FE.inv.msg || ''}</span>
       <span id="fe-inv-master-msg" class="small muted">Item master${savedState}</span>
     </div>
 
@@ -8130,7 +8131,7 @@ function feInvReady() {
   });
 }
 async function feInvUpload(file) {
-  const msg = t => { const m = $('#fe-inv-msg'); if (m) m.innerHTML = t; };
+  const msg = feInvMsg;
   try {
     if (typeof XLSX === 'undefined') throw new Error('The spreadsheet reader has not loaded; reload the page');
     msg(`Reading ${esc(file.name)}…`);
@@ -8180,7 +8181,7 @@ function feInvPreview(parsed, fileName) {
         feInvReset();
         $('#kpiModal').hidden = true;
         render();
-        const m = $('#fe-inv-msg'); if (m) m.innerHTML = `<span class="fe-ok">✓ Saved ${cnt(j.summary.items)} items for ${esc(st.loc)} · ${esc(feMonthName(st.month))}: AED ${feAmt(j.summary.value)}.</span>`;
+        feInvMsg(`<span class="fe-ok">✓ Saved ${cnt(j.summary.items)} items for ${esc(st.loc)} · ${esc(feMonthName(st.month))}: AED ${feAmt(j.summary.value)}.</span>`);
       } catch (e) { b.disabled = false; $('#fe-invp-msg').innerHTML = `<span class="fe-bad">${esc(e.message)}</span>`; }
     };
   };
@@ -8193,7 +8194,7 @@ async function feInvDelete(x, btn) {
     const res = await pinFetch('/api/entries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inv: { month: x.month, location: x.loc, delete: true } }) });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'HTTP ' + res.status);
     feInvReset(); render();
-  } catch (e) { const m = $('#fe-inv-msg'); if (m) m.innerHTML = `<span class="fe-bad">${esc(e.message)}</span>`; }
+  } catch (e) { feInvMsg(`<span class="fe-bad">${esc(e.message)}</span>`); }
 }
 // The inventory sheet for one location and month: every item bought there
 // (unit and last price paid), plus anything in its latest earlier count. The
@@ -8211,7 +8212,7 @@ function feLoadExcelJS() {
   return FE.excelLib;
 }
 async function feInvSheet(loc, month) {
-  const msg = t => { const m = $('#fe-inv-msg'); if (m) m.innerHTML = t; };
+  const msg = feInvMsg;
   let ExcelJS = null;
   try { ExcelJS = typeof FHInvSheet !== 'undefined' ? await feLoadExcelJS() : null; } catch (_) { ExcelJS = null; }
   if (!ExcelJS) return feInvSheetPlain(loc, month);
@@ -8246,7 +8247,7 @@ async function feInvSheet(loc, month) {
   } catch (e) { msg(`<span class="fe-bad">${esc(e.message)}</span>`); }
 }
 async function feInvSheetPlain(loc, month) {
-  const msg = t => { const m = $('#fe-inv-msg'); if (m) m.innerHTML = t; };
+  const msg = feInvMsg;
   try {
     if (typeof XLSX === 'undefined') throw new Error('The spreadsheet writer has not loaded; reload the page');
     msg('Loading purchase history…');
