@@ -18,6 +18,16 @@ const names = new Set();
 ok(names.size > 100, `found ${names.size} tiles`);
 names.forEach(n => ok(!!M.get(n), `tile "${n}" has a definition`));
 M.LIST.forEach(m => ok(m.formula && m.area && M.AREAS.includes(m.area) && m.pages.length, `"${m.label}" is complete`));
+// Every page a definition names is a real page (RENDER in app.js).
+const renderBlock = src.slice(src.indexOf('const RENDER = {'), src.indexOf('};', src.indexOf('const RENDER = {')));
+const pagesOk = new Set((renderBlock.match(/\b([a-z]+):\s*render/g) || []).map(x => x.split(':')[0]));
+ok(pagesOk.size > 20, `found ${pagesOk.size} pages`);
+M.LIST.forEach(m => m.pages.forEach(pg => ok(pagesOk.has(pg), `"${m.label}" names page "${pg}", which exists`)));
+// The procurement officer board's tiles (feProcBoard T('…')) have definitions too.
+const board = src.slice(src.indexOf('function feProcBoard('), src.indexOf('\n}\n', src.indexOf('function feProcBoard(')));
+const boardTiles = (board.match(/\bT\('([^']+)'/g) || []).map(x => x.slice(3, -1));
+ok(boardTiles.length > 30, `found ${boardTiles.length} board tiles`);
+boardTiles.forEach(n => ok(!!M.get(n), `board tile "${n}" has a definition`));
 const labels = M.LIST.map(m => m.label.toLowerCase());
 ok(labels.length === new Set(labels).size, 'labels are unique');
 ok(/Net Sales/.test(M.tip('Net Sales')), 'tooltip text');

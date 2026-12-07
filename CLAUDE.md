@@ -43,7 +43,7 @@ FoodHive Operations & Sales Analytics Dashboard — an exact visual and function
 6. **Delayed Orders (`#delayed`)**: an order is delayed when its prep runs more than 10 min (`DELAY_LIMIT`) past its estimated prep (`EST_DEFAULT` 15 min when the platform sends none). Avg Delay = minutes past that allowance over delayed orders only, on the tile and in the table. Motor City prep is Started → Prepared; Jaddaf has no Started time, so its prep is Accepted → Ready. Delayed orders %, Vendor Prep vs Estimated Prep times, Color-coded Delay table.
 
 ## Tests before committing
-- `npm test` runs the pure tests (commission, finance entries, HR, UrbanPiper webhook; no network). Run it before committing any change to `public/commission.js`, `public/finance-entries.js`, `public/hr.js` or `api/_lib/up-webhooks.js`. On 7 Dec 2026 a commit to `commission.js` that failed 4 of 8 commission tests went live and crashed Accounts & Sales, EBITDA, Accounting and the Executive Summary (`order is not defined`).
+- `npm test` runs the pure tests (commission, finance entries, HR, UrbanPiper webhook, finance workbooks, inventory valuation, P&L, metric definitions, formula audit; no network). Run it before committing any change to `public/commission.js`, `public/finance-entries.js`, `public/hr.js` or `api/_lib/up-webhooks.js`. On 7 Dec 2026 a commit to `commission.js` that failed 4 of 8 commission tests went live and crashed Accounts & Sales, EBITDA, Accounting and the Executive Summary (`order is not defined`).
 
 ## Quick Start
 ```bash
@@ -214,6 +214,11 @@ http://localhost:3000
   - **Price Inflation (like-for-like)** (`priceInflation`): items bought in both this and the previous period of the same length (item key + unit + pack), Laspeyres at the earlier quantities; ratios outside 0.5–2× left out (pack size). Nov 2026: +3.5%.
   - **Purchase Price Variance** and **Bought from Recommended Supplier** (`priceCheck` `ppv`, `recPct`): Σ (paid − approved) × qty, signed; spend with the recommended supplier ÷ spend on items that have one.
   - **Opening Stock**, **Stock Turnover** (`stockTurns`: food COGS ÷ average of opening and closing counts, also per year) and **Count Coverage** (priced ÷ counted items in the latest counts, `inventorySummary`). `cogs` now returns `opening`.
+
+## Formula audit (restructure part 4, 7 Dec 2026)
+- `scripts/test-formulas.js` (in `npm test`) takes figures from `FHMetrics`, works each out by hand on made-up data and compares with the shared code (FHPnl, FHCommission, FHEntries, FHGrowth, FHHR). A definition that stops matching its code fails there; when a formula changes, change its `FHMetrics` text and this test together.
+- `scripts/test-metrics.js` also checks that every page a definition names exists (`RENDER`) and that every procurement board tile (`feProcBoard` `T('…')`) has a definition.
+- Audit fixes to definitions (7 Dec 2026): Commission % of Gross Sales is contract commission ÷ Gross Sales ex-VAT; Week-over-Week is week to date vs the same span last week; Total Equity is Zoho's own figure; Achievement % divides by the whole month's target (Status uses the pro-rated one); Gap to Target is target − projected before the month starts, target − achieved after. HR service days count the joining day (one year = joining day to the day before its anniversary).
 
 ## Executive Summary (`#exec`, nav Reports)
 - A monthly slide deck in the shape of the ops "Executive Summary" PowerPoint, built from order data (`renderExec` and the `ex*` functions in `public/app.js`, styles `.ex-*` in `public/style.css`). Slides are laid out at 1280×720 and scaled (`exScale`); ▶ Present goes full screen (arrows/click to move), Save as PDF prints one slide per page (`body.ex-print`).
