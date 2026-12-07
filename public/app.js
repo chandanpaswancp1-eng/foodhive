@@ -5047,6 +5047,133 @@ function renderSources() {
       ${s.atlas ? '<button class="btn-yellow src-atlas" style="margin-top:8px;padding:4px 12px;font-size:12px">Update from Atlas</button>' : ''}
     </div>`).join('');
   $$('.src-atlas', grid || document).forEach(b => { b.onclick = () => openAtlasModal(); });
+  renderFinBooks();
+}
+
+// ---------- Finance workbooks (public/fin-workbooks.js, FHBooks) ----------
+// The finance team's three workbooks: management accounts, bank settlements
+// with contract dates, verified rates. Read in the browser (only cleaned
+// figures are sent), checked, compared with the saved copy, and saved only
+// when every check passes. Pages read them through fbDoc(kind); the copy is
+// dropped when its save time (settings refsAt fin_<kind>) moves.
+const FB = { docs: {}, req: {}, pending: [], msg: '' };
+function fbLoad(kind) {
+  if (FB.docs[kind] !== undefined || FB.req[kind]) return FB.req[kind] || Promise.resolve();
+  FB.req[kind] = pinFetch('/api/entries?fin=' + kind).then(r => r.json())
+    .then(j => { FB.docs[kind] = j && j.data ? j : null; })
+    .catch(() => { FB.docs[kind] = null; })
+    .finally(() => { FB.req[kind] = null; if (typeof render === 'function') setTimeout(() => { try { if (S.page) render(); } catch (_) {} }, 0); });
+  return FB.req[kind];
+}
+// The saved workbook's data, or null (starts loading it once).
+function fbDoc(kind) { if (FB.docs[kind] === undefined) { fbLoad(kind); return null; } return FB.docs[kind] && FB.docs[kind].data; }
+function fbRefsChanged(refsAt, old) {
+  let changed = false;
+  Object.keys(FHBooks.DOC_KEYS).forEach(k => { if (old && (refsAt['fin_' + k] || 0) !== (old['fin_' + k] || 0) && FB.docs[k] !== undefined) { delete FB.docs[k]; changed = true; } });
+  return changed;
+}
+// What a new upload changes against the saved copy, in words.
+function fbDiff(kind, d, old) {
+  const out = [];
+  const f = v => aed(v);
+  if (!old) return ['Nothing saved yet: everything is new.'];
+  if (kind === 'statements') {
+    Object.keys(d.months).sort().forEach(m => {
+      const a = d.months[m], b = old.months && old.months[m];
+      if (!b) out.push(`${m}: new month, net result ${f(a.net)}`);
+      else if (Math.abs(a.net - b.net) >= 1 || Math.abs(a.revenue.total - b.revenue.total) >= 1) out.push(`${m}: net result ${f(b.net)} → ${f(a.net)}, revenue ${f(b.revenue.total)} → ${f(a.revenue.total)}`);
+    });
+    const nd = (d.balance.dates || []).filter(x => !((old.balance && old.balance.dates) || []).includes(x));
+    if (nd.length) out.push(`Balance sheet: new date${nd.length > 1 ? 's' : ''} ${nd.join(', ')}`);
+  } else if (kind === 'settlements') {
+    FHBooks.PLATFORMS.forEach(p => {
+      const a = d.platforms[p], b = old.platforms && old.platforms[p];
+      if (!a) return;
+      const bRuns = b ? b.rows.length : 0;
+      if (!b || a.rows.length !== bRuns || Math.abs(a.totals.received - b.totals.received) >= 0.01) out.push(`${p}: ${a.rows.length - bRuns >= 0 ? '+' : ''}${a.rows.length - bRuns} settlement${Math.abs(a.rows.length - bRuns) === 1 ? '' : 's'}, received ${f(b ? b.totals.received : 0)} → ${f(a.totals.received)}`);
+    });
+    if ((d.contracts || []).length !== ((old.contracts || []).length)) out.push(`Contracts: ${(old.contracts || []).length} → ${d.contracts.length}`);
+  } else {
+    const card = FHBooks.cardFee(d), oc = FHBooks.cardFee(old);
+    if (card !== oc) out.push(`Card fee ${(oc * 100).toFixed(2)}% → ${(card * 100).toFixed(2)}%`);
+    if ((d.rows || []).length !== (old.rows || []).length) out.push(`Rates: ${(old.rows || []).length} → ${d.rows.length} rows`);
+  }
+  return out.length ? out : ['Same figures as the saved copy.'];
+}
+async function fbPick(files) {
+  FB.msg = '';
+  FB.pending = [];
+  for (const file of files) {
+    try {
+      if (typeof XLSX === 'undefined') throw new Error('The spreadsheet reader has not loaded; reload the page');
+      // raw serial dates (no cellDates): FHBooks reads Excel day numbers.
+      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+      const r = FHBooks.parse(FHBooks.sheetsFrom(XLSX, wb));
+      if (r.error) { FB.pending.push({ file: file.name, error: r.error }); continue; }
+      const data = FHBooks.clean(r.kind, r.data);
+      await fbLoad(r.kind);
+      const old = FB.docs[r.kind] && FB.docs[r.kind].data;
+      FB.pending.push({ file: file.name, kind: r.kind, data, checks: r.checks, ok: r.ok, summary: FHBooks.summaryOf(r.kind, data), asOf: FHBooks.asOfOf(r.kind, data), diff: fbDiff(r.kind, data, old) });
+    } catch (e) { FB.pending.push({ file: file.name, error: e.message }); }
+  }
+  // One workbook of each kind: the last picked wins.
+  const seen = new Set();
+  FB.pending = FB.pending.reverse().filter(p => !p.kind || (!seen.has(p.kind) && seen.add(p.kind))).reverse();
+  renderFinBooks();
+}
+async function fbSave() {
+  const todo = FB.pending.filter(p => p.kind && p.ok);
+  if (!todo.length) return;
+  const done = [];
+  for (const p of todo) {
+    try {
+      const res = await pinFetch('/api/entries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fin: p.kind, data: p.data, fileName: p.file }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'HTTP ' + res.status);
+      delete FB.docs[p.kind];
+      done.push(FHBooks.LABELS[p.kind]);
+    } catch (e) { FB.msg = `<span class="fe-bad">${esc(FHBooks.LABELS[p.kind])}: ${esc(e.message)}</span>`; renderFinBooks(); return; }
+  }
+  FB.pending = [];
+  FB.msg = `<span class="fe-ok">✓ Saved ${esc(done.join(', '))}. Every finance page now uses them.</span>`;
+  refreshSources();
+  renderFinBooks();
+}
+function renderFinBooks() {
+  const el = $('#finBooks');
+  if (!el) return;
+  Object.keys(FHBooks.DOC_KEYS).forEach(k => fbDoc(k));
+  const saved = Object.keys(FHBooks.DOC_KEYS).map(k => {
+    const d = FB.docs[k];
+    const st = d === undefined ? 'Loading…' : d ? `As of ${esc(FHBooks.asOfOf(k, d.data) || '–')} · ${esc(FHBooks.summaryOf(k, d.data))} · ${esc(d.fileName || '')}` : 'Not uploaded yet';
+    return `<tr><td><b>${esc(FHBooks.LABELS[k])}</b></td><td>${st}</td><td class="muted">${d && d.savedAt ? esc(agoText(Date.now() - d.savedAt)) : ''}</td></tr>`;
+  }).join('');
+  const pend = FB.pending.map(p => {
+    if (p.error) return `<div class="fb-file bad"><div class="fb-h"><b>${esc(p.file)}</b> <span class="fe-badge bad">not read</span></div><div class="fe-bad">${esc(p.error)}</div></div>`;
+    const failed = p.checks.filter(c => !c.ok);
+    return `<div class="fb-file ${p.ok ? 'ok' : 'bad'}">
+      <div class="fb-h"><b>${esc(p.file)}</b> <span class="fe-badge blue">${esc(FHBooks.LABELS[p.kind])}</span> <span class="fe-badge ${p.ok ? 'ok' : 'bad'}">${p.ok ? `${p.checks.length} checks passed` : `${failed.length} of ${p.checks.length} checks failed`}</span></div>
+      <div class="small">As of <b>${esc(p.asOf || '–')}</b> · ${esc(p.summary)}</div>
+      ${failed.length ? `<ul class="fb-list fe-bad">${failed.map(c => `<li>${esc(c.label)}${c.detail ? ` (${esc(c.detail)})` : ''}</li>`).join('')}</ul><div class="small">Fix these in the workbook and pick it again; nothing is saved while a check fails.</div>` : ''}
+      <div class="small muted" style="margin-top:4px">Changes against the saved copy:</div>
+      <ul class="fb-list">${p.diff.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    </div>`;
+  }).join('');
+  const canSave = FB.pending.some(p => p.kind && p.ok);
+  el.innerHTML = `<div class="ph">Finance workbooks</div>
+    <div class="pb">
+      <p class="small muted" style="margin:0 0 8px">Management accounts (P&amp;L, balance sheet, cash flow), aggregator bank settlements with contract dates, and the verified rates. Each workbook is read in this browser and checked (lines add up, the balance sheet balances, settlements match the sheet's totals); only figures, dates and contract numbers are saved, never notes, names or bank details.</p>
+      <table class="fb-saved"><tbody>${saved}</tbody></table>
+      <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">
+        <label class="btn-yellow" style="padding:4px 14px;font-size:12px;cursor:pointer">⤒ Pick workbooks<input type="file" id="fbFile" accept=".xlsx,.xls" multiple hidden></label>
+        ${canSave ? '<button class="btn-dark" id="fbSave" style="padding:4px 14px;font-size:12px">Save checked workbooks</button><button class="btn-dark" id="fbCancel" style="padding:4px 14px;font-size:12px">Cancel</button>' : ''}
+        <span id="fbMsg" class="small">${FB.msg}</span>
+      </div>
+      ${pend ? `<div class="fb-pending">${pend}</div>` : ''}
+    </div>`;
+  $('#fbFile').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) fbPick(f); };
+  if ($('#fbSave')) $('#fbSave').onclick = () => { $('#fbSave').disabled = true; fbSave(); };
+  if ($('#fbCancel')) $('#fbCancel').onclick = () => { FB.pending = []; FB.msg = ''; renderFinBooks(); };
 }
 
 // Jaddaf runs on UrbanPiper Atlas, which has no read API and no webhook set
@@ -6452,6 +6579,7 @@ async function feRefresh() {
     if (set && set.refsAt) {
       ['terms', 'prices'].forEach(k => { if (FE.refsAt && (set.refsAt[k] || 0) !== (FE.refsAt[k] || 0) && FE.ref[k]) { FE.ref[k] = null; FE.priceIx = null; changed = true; } });
       if (FE.refsAt && (set.refsAt.inventory || 0) !== (FE.refsAt.inventory || 0) && FE.inv.index) { feInvReset(); changed = true; }
+      if (fbRefsChanged(set.refsAt, FE.refsAt)) changed = true;
       FE.refsAt = set.refsAt;
     }
     if (set && Array.isArray(set.payroll) && JSON.stringify(set) !== JSON.stringify(FE.settings)) { FE.settings = set; changed = true; }

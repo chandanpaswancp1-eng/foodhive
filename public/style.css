@@ -3036,3 +3036,14 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 @media (max-width: 1000px) { .pob-board { grid-template-columns: 1fr; } }
 @media (max-width: 600px) { .pob-tiles, .pob-group:first-of-type .pob-tiles { grid-template-columns: 1fr 1fr; } .pob-wide { grid-column: span 2; } .pob-v { font-size: 18px; } }
 @media print { .pob-go:hover { background: none; } }
+
+/* Finance workbooks upload (Data Sources, renderFinBooks) */
+.fb-panel .pb { padding: 12px 14px; }
+.fb-saved { width: 100%; border-collapse: collapse; font-size: 12px; }
+.fb-saved td { text-align: left; padding: 5px 8px; border-top: 1px solid var(--line, #d9dfe1); vertical-align: top; }
+.fb-pending { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; margin-top: 12px; }
+.fb-file { border: 1px solid #d9dfe1; border-left: 4px solid #2e9d55; border-radius: 6px; padding: 10px 12px; font-size: 12px; background: #fff; }
+.fb-file.bad { border-left-color: #d93025; }
+.fb-h { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 4px; }
+.fb-list { margin: 4px 0 0 16px; padding: 0; }
+.fb-list li { margin: 2px 0; }

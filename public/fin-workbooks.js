@@ -1,0 +1,434 @@
+/* FoodHive finance workbooks (FHBooks), shared by the browser, server.js and
+   api/entries.js. Reads the three workbooks the finance team keeps:
+
+   - Financial statements ("FoodHive_Financial_Statements_..."): management
+     accounts on an accrual basis. P&L by month, balance sheet, cash flow and
+     rent by site. Official for the months they cover (the user, 7 Dec 2026).
+   - Contract terms and reconciliation ("FoodHive_Aggregator_Contract_Terms_
+     and_Reconciliation"): every bank (EIB) credit per platform with the period
+     it paid, the contract dates per platform and Talabat brand, and the
+     cancellation / refund claims.
+   - Rates verified ("FoodHive_Aggregator_Rates_Verified_..."): every rate
+     against the contracts, the card acquiring fee and VAT on fees.
+
+   Rows are found by their labels, never by cell positions, and every parse
+   runs the workbook's own checks (P&L lines add up, the balance sheet
+   balances, settlements add up to the sheet's total). Only figures, dates,
+   line labels, brands and contract numbers are kept: notes, people's names and
+   bank details never leave the browser (clean() whitelists on the server too).
+
+   Input everywhere is `sheets`: { sheetName: rows }, rows from SheetJS
+   sheet_to_json(ws, { header: 1, raw: true, defval: null, blankrows: true }).
+   sheetsFrom(XLSX, wb) builds it. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.FHBooks = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const DOC_KEYS = { statements: 'fin_statements.json', settlements: 'agg_settlements.json', rates: 'agg_rates.json' };
+  const LABELS = { statements: 'Financial statements', settlements: 'Aggregator settlements & contracts', rates: 'Aggregator rates (verified)' };
+  const PLATFORMS = ['Careem', 'Deliveroo', 'Noon', 'Talabat', 'Keeta'];
+  // Dashboard channel names (GrubCENTER) for the workbook platforms.
+  const CHANNEL = { Careem: 'Careem', Deliveroo: 'Deliveroo', Noon: 'Noon', Talabat: 'Talabat', Keeta: 'Keeta 2.0' };
+
+  const r2 = n => Math.round(n * 100) / 100;
+  const isNum = v => typeof v === 'number' && isFinite(v);
+  const txt = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  // Excel serial day (1900 system) -> YYYY-MM-DD.
+  const serialDay = v => (v instanceof Date && !isNaN(v) ? new Date(v.getTime() + 12 * 3600000).toISOString().slice(0, 10) : isNum(v) && v > 30000 && v < 80000 ? new Date(Math.round((v - 25569) * 86400000)).toISOString().slice(0, 10) : null);
+  const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  // "Jul-26" / "Nov-26" -> "2026-07"; anything else -> null.
+  const monthOf = v => { const m = /^([A-Za-z]{3})-(\d{2})$/.exec(txt(v)); return m && MON[m[1].toLowerCase()] ? `20${m[2]}-${String(MON[m[1].toLowerCase()]).padStart(2, '0')}` : null; };
+
+  function sheetsFrom(XLSX, wb) {
+    const out = {};
+    (wb.SheetNames || []).forEach(n => { out[n] = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null, blankrows: true }); });
+    return out;
+  }
+  function detect(sheets) {
+    const has = n => Array.isArray(sheets[n]);
+    if (has('P&L') && has('Balance Sheet')) return 'statements';
+    if (has('Contract Dates') && PLATFORMS.every(has)) return 'settlements';
+    if (has('Rates') && has('Contract Check')) return 'rates';
+    return null;
+  }
+  const findRow = (rows, pred, from = 0) => { for (let i = from; i < rows.length; i++) if (rows[i] && pred(rows[i], i)) return i; return -1; };
+  const col = (hdr, re) => hdr.findIndex(v => re.test(txt(v)));
+  const check = (label, ok, detail) => ({ label, ok: !!ok, detail: detail || '' });
+
+  // ---------- Financial statements ----------
+  const OPEX = [
+    ['payroll', /^salaries/i], ['visa', /^visa/i], ['aggregator', /^aggregator/i], ['rent', /^rent/i], ['utilities', /^utilities/i],
+    ['repairs', /^repairs/i], ['uniforms', /^uniforms/i], ['software', /^subscriptions|^software/i], ['professional', /^professional/i],
+    ['marketing', /^marketing/i], ['govFees', /^government|^licen/i], ['bank', /^bank charges/i], ['other', /^other expenses/i]
+  ];
+  const OPEX_LABEL = { payroll: 'Salaries & benefits', visa: 'Visa & labour', aggregator: 'Aggregator commissions & charges', rent: 'Rent & lease', utilities: 'Utilities', repairs: 'Repairs, maintenance & cleaning', uniforms: 'Uniforms', software: 'Subscriptions, IT & telecom', professional: 'Professional & legal', marketing: 'Marketing & design', govFees: 'Government fees & licences', bank: 'Bank charges', other: 'Other expenses' };
+  const REVENUE = [['careem', /careem/i], ['deliveroo', /deliveroo/i], ['noon', /noon/i], ['talabat', /talabat/i], ['keeta', /keeta/i], ['direct', /direct/i]];
+
+  function parseStatements(sheets) {
+    const checks = [];
+    const pl = sheets['P&L'];
+    const h = findRow(pl, r => r.some(v => monthOf(v)));
+    if (h < 0) return { error: 'P&L: no month columns (Jul-26 …) found' };
+    const cols = pl[h].map((v, j) => ({ j, m: monthOf(v) })).filter(x => x.m);
+    const pre = col(pl[h], /^pre/i);
+    const rowBy = re => findRow(pl, r => re.test(txt(r[0])));
+    const val = (i, j) => (i >= 0 && isNum(pl[i][j]) ? pl[i][j] : 0);
+    const sectionRows = (startRe, endRe) => {
+      const a = rowBy(startRe), b = findRow(pl, r => endRe.test(txt(r[0])), a + 1);
+      const out = [];
+      for (let i = a + 1; i < (b < 0 ? pl.length : b); i++) if (txt(pl[i][0])) out.push(i);
+      return out;
+    };
+    const revRows = sectionRows(/^REVENUE$/i, /^COST OF SALES/i).filter(i => /^revenue -/i.test(txt(pl[i][0])));
+    const cosRows = sectionRows(/^COST OF SALES/i, /^GROSS PROFIT/i);
+    const opxRows = sectionRows(/^OPERATING EXPENSES/i, /^EBITDA/i);
+    const iGp = rowBy(/^GROSS PROFIT/i), iEb = rowBy(/^EBITDA/i), iDep = rowBy(/^Depreciation/i), iNet = rowBy(/^NET RESULT/i), iOrd = rowBy(/^Net orders/i);
+    if ([iGp, iEb, iNet].some(i => i < 0)) return { error: 'P&L: GROSS PROFIT, EBITDA or NET RESULT row not found' };
+    const months = {};
+    const unknown = new Set();
+    cols.forEach(({ j, m }) => {
+      const revenue = { careem: 0, deliveroo: 0, noon: 0, talabat: 0, keeta: 0, direct: 0 };
+      revRows.forEach(i => { const k = (REVENUE.find(([, re]) => re.test(txt(pl[i][0]))) || [])[0]; if (k) revenue[k] += val(i, j); else unknown.add(txt(pl[i][0])); });
+      revenue.total = r2(Object.values(revenue).reduce((a, b) => a + b, 0));
+      const cogs = { food: 0, packaging: 0, inventory: 0 };
+      cosRows.forEach(i => { const l = txt(pl[i][0]); const k = /food/i.test(l) ? 'food' : /consumable|packag/i.test(l) ? 'packaging' : /inventory/i.test(l) ? 'inventory' : null; if (k) cogs[k] += -val(i, j); else unknown.add(l); });
+      cogs.total = r2(cogs.food + cogs.packaging + cogs.inventory);
+      const opex = {};
+      OPEX.forEach(([k]) => { opex[k] = 0; });
+      opxRows.forEach(i => { const l = txt(pl[i][0]); const k = (OPEX.find(([, re]) => re.test(l)) || [])[0]; if (k) opex[k] += -val(i, j); else unknown.add(l); });
+      Object.keys(opex).forEach(k => { opex[k] = r2(opex[k]); });
+      opex.total = r2(Object.values(opex).reduce((a, b) => a + b, 0));
+      const gp = val(iGp, j), eb = val(iEb, j), dep = -val(iDep, j), net = val(iNet, j);
+      months[m] = { orders: val(iOrd, j), revenue, cogs, grossProfit: r2(gp), opex, ebitda: r2(eb), depreciation: r2(dep), net: r2(net) };
+      const ok1 = Math.abs(revenue.total - cogs.total - gp) < 1, ok2 = Math.abs(gp - opex.total - eb) < 1, ok3 = Math.abs(eb - dep - net) < 1;
+      checks.push(check(`${m}: revenue − cost of sales = gross profit`, ok1, `${r2(revenue.total - cogs.total)} vs ${r2(gp)}`));
+      checks.push(check(`${m}: gross profit − expenses = EBITDA`, ok2, `${r2(gp - opex.total)} vs ${r2(eb)}`));
+      checks.push(check(`${m}: EBITDA − depreciation = net result`, ok3, `${r2(eb - dep)} vs ${r2(net)}`));
+    });
+    if (unknown.size) checks.push(check('Every P&L line is recognised', false, [...unknown].join('; ')));
+    const preOpening = pre >= 0 ? { ebitda: r2(val(iEb, pre)), net: r2(val(iNet, pre)) } : null;
+
+    // Balance sheet: one column per date (Excel serial dates in the header row).
+    const bs = sheets['Balance Sheet'] || [];
+    const bh = findRow(bs, r => r.filter(v => serialDay(v)).length >= 2);
+    const balance = { dates: [], lines: [] };
+    if (bh >= 0) {
+      const dcols = bs[bh].map((v, j) => ({ j, d: serialDay(v) })).filter(x => x.d);
+      balance.dates = dcols.map(x => x.d);
+      let section = '';
+      for (let i = bh + 1; i < bs.length; i++) {
+        const l = txt(bs[i][0]);
+        if (!l || /^check/i.test(l)) continue;
+        const vals = dcols.map(({ j }) => (isNum(bs[i][j]) ? r2(bs[i][j]) : null));
+        if (vals.every(v => v == null)) { if (/^(ASSETS|LIABILITIES|EQUITY)$/i.test(l)) section = l.toUpperCase(); continue; }
+        balance.lines.push({ label: l.slice(0, 80), section, total: /^total|^net book/i.test(l), values: vals });
+      }
+      const line = re => balance.lines.find(x => re.test(x.label));
+      const ta = line(/^TOTAL ASSETS/i), tle = line(/^TOTAL LIABILITIES AND EQUITY/i);
+      balance.dates.forEach((d, k) => checks.push(check(`Balance sheet balances at ${d}`, ta && tle && Math.abs(ta.values[k] - tle.values[k]) < 1, ta && tle ? `${ta.values[k]} vs ${tle.values[k]}` : 'totals not found')));
+    } else checks.push(check('Balance sheet dates found', false));
+
+    // Cash flow: 'Cash Flow' (Pre-Q3, Q3 2026, Oct-26) + the Nov sheet's month column.
+    const cashflow = { periods: [], lines: [] };
+    const addCf = (rows, pick) => {
+      if (!rows) return;
+      const ch = findRow(rows, r => r.some(v => pick(txt(v))));
+      if (ch < 0) return;
+      const pcols = rows[ch].map((v, j) => ({ j, p: txt(v) })).filter(x => pick(x.p));
+      pcols.forEach(x => { if (!cashflow.periods.includes(x.p)) cashflow.periods.push(x.p); });
+      for (let i = ch + 1; i < rows.length; i++) {
+        const lab = txt(rows[i][0]) || txt(rows[i][1]);
+        if (!lab || /^check/i.test(lab)) continue;
+        const vals = pcols.map(({ j }) => (isNum(rows[i][j]) ? r2(rows[i][j]) : null));
+        if (vals.every(v => v == null)) continue;
+        let ln = cashflow.lines.find(x => x.label === lab.slice(0, 80));
+        if (!ln) { ln = { label: lab.slice(0, 80), values: {} }; cashflow.lines.push(ln); }
+        pcols.forEach((x, k) => { if (vals[k] != null) ln.values[x.p] = vals[k]; });
+      }
+    };
+    addCf(sheets['Cash Flow'], p => /^(Pre-Q3|Q3 2026|[A-Z][a-z]{2}-\d{2})$/.test(p));
+    addCf(sheets['Cash Flow Nov-26'], p => /^[A-Z][a-z]{2}-\d{2}$/.test(p));
+
+    // Rent by site (Site View): "Rent: Motor City (...) / Al Jaddaf" inputs.
+    let rentBySite = null;
+    Object.keys(sheets).filter(n => /^Site View/i.test(n)).forEach(n => {
+      const rows = sheets[n];
+      const i = findRow(rows, r => /^rent:/i.test(txt(r[0])));
+      if (i >= 0) { const nums = rows[i].filter(isNum); if (nums.length >= 2) rentBySite = { 'Motor City': r2(nums[0]), Jaddaf: r2(nums[1]), sheet: n.slice(0, 40) }; }
+    });
+
+    const ms = Object.keys(months).sort();
+    if (!ms.length) return { error: 'P&L: no months with figures' };
+    return { kind: 'statements', data: { months, preOpening, balance, cashflow, rentBySite, firstMonth: ms[0], lastMonth: ms[ms.length - 1] }, checks };
+  }
+
+  // ---------- Settlements, contract dates, cancellations ----------
+  function parsePlatform(rows, name) {
+    const h = findRow(rows, r => /^settlement \(period\)$/i.test(txt(r[0])));
+    if (h < 0) return { error: `${name}: no "Settlement (period)" table` };
+    const H = rows[h];
+    const c = { from: col(H, /^from$/i), to: col(H, /^to$/i), credit: col(H, /^EIB credit date/i), orders: col(H, /^orders$/i), sales: col(H, /^sales after discounts/i), expected: col(H, /^expected net/i), received: col(H, /^received in EIB/i) };
+    if (Object.values(c).some(j => j < 0)) return { error: `${name}: settlement columns not found` };
+    const out = { rows: [], adjustments: [], accrued: null, totals: null };
+    let lastCredit = null;
+    for (let i = h + 1; i < rows.length; i++) {
+      const r = rows[i], l = txt(r[0]);
+      if (/^total settled/i.test(l)) { out.totals = { orders: +r[c.orders] || 0, sales: r2(+r[c.sales] || 0), expected: r2(+r[c.expected] || 0), received: r2(+r[c.received] || 0) }; break; }
+      if (/^accrued/i.test(l)) { out.accrued = { from: serialDay(r[c.from]), to: serialDay(r[c.to]), due: serialDay(r[c.credit]), orders: +r[c.orders] || 0, sales: r2(+r[c.sales] || 0), expected: r2(+r[c.expected] || 0) }; continue; }
+      const from = serialDay(r[c.from]), to = serialDay(r[c.to]);
+      if (from && to) {
+        lastCredit = serialDay(r[c.credit]);
+        out.rows.push({ label: l.slice(0, 40), from, to, credit: lastCredit, orders: +r[c.orders] || 0, sales: r2(+r[c.sales] || 0), expected: r2(+r[c.expected] || 0), received: r2(+r[c.received] || 0) });
+      } else if (l && isNum(r[c.expected]) && r[c.expected] !== 0) {
+        // One-off deductions between runs (Talabat registration fees, vendor charges).
+        out.adjustments.push({ label: l.slice(0, 60), amount: r2(-r[c.expected]), date: lastCredit });
+      } else if (l && isNum(r[c.received]) && !from) {
+        out.rows.push({ label: l.slice(0, 40), from: null, to: null, credit: serialDay(r[c.credit]), orders: 0, sales: 0, expected: 0, received: r2(r[c.received]) });
+      }
+    }
+    if (!out.totals) return { error: `${name}: "Total settled periods" row not found` };
+    return out;
+  }
+  function parseContractDates(rows) {
+    const h = findRow(rows, r => /^platform$/i.test(txt(r[0])) && r.some(v => /commencement/i.test(txt(v))));
+    if (h < 0) return [];
+    const H = rows[h];
+    const c = { name: col(H, /^contract/i), signed: col(H, /^signing date/i), start: col(H, /commencement/i), term: col(H, /^initial term/i), expiry: col(H, /^expiry/i) };
+    const out = [];
+    let platform = '';
+    for (let i = h + 1; i < rows.length; i++) {
+      const r = rows[i];
+      if (/^earliest/i.test(txt(r[0]))) break;
+      if (txt(r[0])) platform = txt(r[0]);
+      const nm = txt(r[c.name]);
+      if (!nm) continue;
+      const m = /^(.*?)\s*\(([A-Z]{2}-?[A-Z0-9-]+)\)\s*$/.exec(nm);
+      const plat = PLATFORMS.find(p => p.toUpperCase() === platform.toUpperCase()) || platform.slice(0, 20);
+      out.push({
+        platform: plat, name: (m ? m[1] : nm).slice(0, 80), ref: m ? m[2] : '',
+        signed: serialDay(r[c.signed]), start: serialDay(r[c.start]), expiry: serialDay(r[c.expiry]),
+        term: txt(r[c.term]).slice(0, 30), onFile: !/no loa on file/i.test(txt(r[c.signed]))
+      });
+    }
+    return out;
+  }
+  function parseCancels(rows) {
+    if (!rows) return null;
+    const sh = findRow(rows, r => /^platform$/i.test(txt(r[0])) && /^cancelled orders$/i.test(txt(r[1])));
+    const summary = [];
+    if (sh >= 0) {
+      const H = rows[sh];
+      const c = { cancelled: col(H, /^cancelled orders$/i), cancelValue: col(H, /^cancelled order value/i), refunded: col(H, /^refunded orders/i), refundValue: col(H, /^refund order value/i), charged: col(H, /^commission and fees charged/i), deducted: col(H, /^deducted for/i), credits: col(H, /^credits received/i), netCost: col(H, /^net cost/i), claim: col(H, /^claim owed/i) };
+      for (let i = sh + 1; i < rows.length; i++) {
+        const p = txt(rows[i][0]);
+        if (!PLATFORMS.includes(p)) break;
+        const o = { platform: p };
+        Object.entries(c).forEach(([k, j]) => { o[k] = j >= 0 && isNum(rows[i][j]) ? r2(rows[i][j]) : 0; });
+        summary.push(o);
+      }
+    }
+    const ch = findRow(rows, r => /^platform$/i.test(txt(r[0])) && /^brand/i.test(txt(r[1])));
+    const claims = [];
+    let claimTotal = null;
+    if (ch >= 0) {
+      const H = rows[ch];
+      const c = { brand: col(H, /^brand/i), order: col(H, /^order id/i), date: col(H, /^order date/i), type: col(H, /^type$/i), fault: col(H, /^cancelled by/i), value: col(H, /^order value/i), claim: col(H, /^claim owed/i), status: col(H, /^status$/i) };
+      for (let i = ch + 1; i < rows.length; i++) {
+        const r = rows[i], p = txt(r[0]);
+        if (/^total claim/i.test(p)) { claimTotal = isNum(r[c.claim]) ? r2(r[c.claim]) : null; break; }
+        if (!PLATFORMS.includes(p)) continue;
+        claims.push({ platform: p, brand: txt(r[c.brand]).slice(0, 60), order: txt(r[c.order]).slice(0, 30), date: serialDay(r[c.date]), type: txt(r[c.type]).slice(0, 20), fault: txt(r[c.fault]).slice(0, 30), value: isNum(r[c.value]) ? r2(r[c.value]) : 0, claim: isNum(r[c.claim]) ? r2(r[c.claim]) : 0, status: txt(r[c.status]).slice(0, 60) });
+      }
+    }
+    return { summary, claims, claimTotal };
+  }
+  function parseSettlements(sheets) {
+    const checks = [];
+    const platforms = {};
+    for (const p of PLATFORMS) {
+      const x = parsePlatform(sheets[p], p);
+      if (x.error) return { error: x.error };
+      const sum = r2(x.rows.reduce((a, r) => a + r.received, 0));
+      checks.push(check(`${p}: settlements add up to the sheet's received total`, Math.abs(sum - x.totals.received) < 0.05, `${sum} vs ${x.totals.received}`));
+      platforms[p] = x;
+    }
+    const contracts = parseContractDates(sheets['Contract Dates'] || []);
+    checks.push(check('Contract dates found', contracts.length > 0, `${contracts.length} contracts`));
+    const cancels = parseCancels(sheets['Cancels, Refunds & Disputes']);
+    const credits = PLATFORMS.flatMap(p => platforms[p].rows.map(r => r.credit)).filter(Boolean).sort();
+    return { kind: 'settlements', data: { platforms, contracts, cancels, asOf: credits[credits.length - 1] || null }, checks };
+  }
+
+  // ---------- Rates (verified) ----------
+  function parseRates(sheets) {
+    const rows = sheets.Rates;
+    const h = findRow(rows, r => r.some(v => /^name$/i.test(txt(v))));
+    if (h < 0) return { error: 'Rates: header row (NAME) not found' };
+    const H = rows[h];
+    const c = { name: col(H, /^name$/i), commission: col(H, /^commission/i), payFee: col(H, /^payment/i), marketing: col(H, /^marketing/i), vatOnFees: col(H, /^vat on fees/i), fixedPerOrder: col(H, /^fixed fee/i), aboveBase: col(H, /above the portal/i), status: col(H, /^status$/i) };
+    const out = [];
+    for (let i = h + 1; i < rows.length; i++) {
+      const r = rows[i], name = txt(r[c.name]);
+      if (!name) continue;
+      const n = k => (c[k] >= 0 && isNum(r[c[k]]) ? Math.round(r[c[k]] * 1e6) / 1e6 : 0);
+      out.push({ name: name.slice(0, 90), commission: n('commission'), payFee: n('payFee'), marketing: n('marketing'), vatOnFees: n('vatOnFees'), fixedPerOrder: n('fixedPerOrder'), aboveBase: n('aboveBase'), status: txt(r[c.status]).slice(0, 20) });
+    }
+    const title = rows.slice(0, h).map(r => txt(r[0])).join(' ');
+    const d = /(\d{1,2})-([A-Za-z]{3})-(\d{4})/.exec(title);
+    const asOf = d && MON[d[2].toLowerCase()] ? `${d[3]}-${String(MON[d[2].toLowerCase()]).padStart(2, '0')}-${d[1].padStart(2, '0')}` : null;
+    const card = out.find(x => /card/i.test(x.name) && x.payFee > 0);
+    const checks = [check('Rate rows found', out.length >= 5, `${out.length} rows`), check('Card acquiring fee found', !!card, card ? `${(card.payFee * 100).toFixed(2)}%` : '')];
+    return { kind: 'rates', data: { rows: out, asOf }, checks };
+  }
+
+  function parse(sheets) {
+    const kind = detect(sheets);
+    if (!kind) return { error: 'Not one of the finance workbooks (statements, aggregator reconciliation or verified rates)' };
+    const res = kind === 'statements' ? parseStatements(sheets) : kind === 'settlements' ? parseSettlements(sheets) : parseRates(sheets);
+    if (res.error) return Object.assign({ kind }, res);
+    res.ok = res.checks.every(x => x.ok);
+    return res;
+  }
+
+  // ---------- Storage: validation and whitelist (server side too) ----------
+  const day = v => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null);
+  const mon = v => (/^\d{4}-\d{2}$/.test(String(v || '')) ? String(v) : null);
+  const n2 = v => (isNum(v) ? Math.round(v * 100) / 100 : 0);
+  const s = (v, n) => txt(v).slice(0, n);
+  const pick = (o, keys) => { const x = {}; keys.forEach(k => { x[k] = n2(o && o[k]); }); return x; };
+  function clean(kind, d) {
+    if (kind === 'statements') {
+      const months = {};
+      Object.entries(d.months || {}).forEach(([m, x]) => {
+        if (!mon(m)) return;
+        months[m] = {
+          orders: n2(x.orders), revenue: pick(x.revenue, ['careem', 'deliveroo', 'noon', 'talabat', 'keeta', 'direct', 'total']),
+          cogs: pick(x.cogs, ['food', 'packaging', 'inventory', 'total']), grossProfit: n2(x.grossProfit),
+          opex: pick(x.opex, OPEX.map(([k]) => k).concat('total')), ebitda: n2(x.ebitda), depreciation: n2(x.depreciation), net: n2(x.net)
+        };
+      });
+      const b = d.balance || {};
+      const balance = { dates: (b.dates || []).map(day).filter(Boolean).slice(0, 24), lines: (b.lines || []).slice(0, 120).map(l => ({ label: s(l.label, 80), section: s(l.section, 20), total: !!l.total, values: (l.values || []).slice(0, 24).map(v => (isNum(v) ? n2(v) : null)) })) };
+      const c = d.cashflow || {};
+      const cashflow = { periods: (c.periods || []).map(p => s(p, 20)).slice(0, 24), lines: (c.lines || []).slice(0, 80).map(l => { const v = {}; Object.entries(l.values || {}).slice(0, 24).forEach(([k, x]) => { v[s(k, 20)] = n2(x); }); return { label: s(l.label, 80), values: v }; }) };
+      const rb = d.rentBySite;
+      return { months, preOpening: d.preOpening ? pick(d.preOpening, ['ebitda', 'net']) : null, balance, cashflow, rentBySite: rb ? { 'Motor City': n2(rb['Motor City']), Jaddaf: n2(rb.Jaddaf) } : null, firstMonth: mon(d.firstMonth), lastMonth: mon(d.lastMonth) };
+    }
+    if (kind === 'settlements') {
+      const platforms = {};
+      PLATFORMS.forEach(p => {
+        const x = (d.platforms || {})[p];
+        if (!x) return;
+        platforms[p] = {
+          rows: (x.rows || []).slice(0, 400).map(r => ({ label: s(r.label, 40), from: day(r.from), to: day(r.to), credit: day(r.credit), orders: n2(r.orders), sales: n2(r.sales), expected: n2(r.expected), received: n2(r.received) })),
+          adjustments: (x.adjustments || []).slice(0, 50).map(a => ({ label: s(a.label, 60), amount: n2(a.amount), date: day(a.date) })),
+          accrued: x.accrued ? { from: day(x.accrued.from), to: day(x.accrued.to), due: day(x.accrued.due), orders: n2(x.accrued.orders), sales: n2(x.accrued.sales), expected: n2(x.accrued.expected) } : null,
+          totals: pick(x.totals, ['orders', 'sales', 'expected', 'received'])
+        };
+      });
+      const cn = d.cancels || {};
+      return {
+        platforms, asOf: day(d.asOf),
+        contracts: (d.contracts || []).slice(0, 80).map(c => ({ platform: s(c.platform, 20), name: s(c.name, 80), ref: s(c.ref, 30), signed: day(c.signed), start: day(c.start), expiry: day(c.expiry), term: s(c.term, 30), onFile: c.onFile !== false })),
+        cancels: { summary: (cn.summary || []).slice(0, 10).map(x => Object.assign({ platform: s(x.platform, 20) }, pick(x, ['cancelled', 'cancelValue', 'refunded', 'refundValue', 'charged', 'deducted', 'credits', 'netCost', 'claim']))), claims: (cn.claims || []).slice(0, 300).map(x => ({ platform: s(x.platform, 20), brand: s(x.brand, 60), order: s(x.order, 30), date: day(x.date), type: s(x.type, 20), fault: s(x.fault, 30), value: n2(x.value), claim: n2(x.claim), status: s(x.status, 60) })), claimTotal: isNum(cn.claimTotal) ? n2(cn.claimTotal) : null }
+      };
+    }
+    if (kind === 'rates') {
+      return { asOf: day(d.asOf), rows: (d.rows || []).slice(0, 60).map(r => ({ name: s(r.name, 90), commission: isNum(r.commission) ? r.commission : 0, payFee: isNum(r.payFee) ? r.payFee : 0, marketing: isNum(r.marketing) ? r.marketing : 0, vatOnFees: isNum(r.vatOnFees) ? r.vatOnFees : 0, fixedPerOrder: n2(r.fixedPerOrder), aboveBase: isNum(r.aboveBase) ? r.aboveBase : 0, status: s(r.status, 20) })) };
+    }
+    return null;
+  }
+  // POST { fin: kind, data, fileName } -> error text or null.
+  function validate(body) {
+    if (!body || !DOC_KEYS[body.fin]) return 'fin must be ' + Object.keys(DOC_KEYS).join(', ');
+    const d = body.data;
+    if (!d || typeof d !== 'object') return 'No data';
+    if (JSON.stringify(d).length > 600000) return 'Too large';
+    if (body.fin === 'statements' && !Object.keys(d.months || {}).some(mon)) return 'No months';
+    if (body.fin === 'settlements' && !PLATFORMS.some(p => d.platforms && d.platforms[p] && (d.platforms[p].rows || []).length)) return 'No settlements';
+    if (body.fin === 'rates' && !(d.rows || []).length) return 'No rates';
+    // Nothing shaped like a bank account or ID number is ever stored.
+    if (/AE\d{21}|\b784-?\d{4}-?\d{7}-?\d\b/.test(JSON.stringify(d))) return 'Contains an account or ID number';
+    return null;
+  }
+
+  // ---------- Derived figures the pages use ----------
+  // Every dated settlement of a platform, oldest first.
+  const runsOf = (st, p) => ((st && st.platforms && st.platforms[p] && st.platforms[p].rows) || []).filter(r => r.from && r.to && r.sales > 0).sort((a, b) => a.from.localeCompare(b.from));
+  // VAT charged on the platform's fees (Rates sheet; Careem, Deliveroo, Noon 5%;
+  // Keeta fees are tax-inclusive and Talabat adds none). Recoverable, so the
+  // P&L cost of a deduction is deduction / (1 + vat).
+  function vatOnFees(rates, p) {
+    const rows = (rates && rates.rows) || [];
+    const r = rows.find(x => new RegExp('^' + p + '\\b', 'i').test(x.name) && !/plus|one|long|launch|after|all paid|to 22|23-sep/i.test(x.name));
+    if (r) return r.vatOnFees || 0;
+    return { Careem: 0.05, Deliveroo: 0.05, Noon: 0.05, Talabat: 0, Keeta: 0 }[p] || 0;
+  }
+  // Card acquiring fee on direct card sales (Network International).
+  function cardFee(rates) {
+    const r = ((rates && rates.rows) || []).find(x => /card/i.test(x.name) && x.payFee > 0);
+    return r ? r.payFee : 0;
+  }
+  // Platform cost rate on customer-paid sales (receipt − discount, incl. VAT),
+  // ex VAT on fees: for a day a settlement covers, (sales − received) / sales
+  // of that run; otherwise the last three paid runs. null = no settlements.
+  function costRate(st, rates, p, dayKey) {
+    const runs = runsOf(st, p);
+    if (!runs.length) return null;
+    const vat = 1 + vatOnFees(rates, p);
+    const run = runs.find(r => dayKey >= r.from && dayKey <= r.to);
+    if (run) return { rate: Math.max(0, (run.sales - run.received) / run.sales) / vat, actual: true, run };
+    if (dayKey < runs[0].from) return null;
+    const last = runs.slice(-3);
+    const sales = last.reduce((a, r) => a + r.sales, 0), rec = last.reduce((a, r) => a + r.received, 0);
+    return { rate: Math.max(0, (sales - rec) / sales) / vat, actual: false, basis: last.map(r => r.label).join(', ') };
+  }
+  // Last day each platform's settlements cover.
+  function coveredTo(st) {
+    const o = {};
+    PLATFORMS.forEach(p => { const r = runsOf(st, p); if (r.length) o[p] = r.reduce((a, x) => (x.to > a ? x.to : a), r[0].to); });
+    return o;
+  }
+  // Talabat brand subscriptions: AED 250 ex-VAT (262.50 incl.) a month per
+  // brand with a contract on file, from the second month of each contract.
+  function talabatBrands(st) {
+    return ((st && st.contracts) || []).filter(c => c.platform === 'Talabat' && c.onFile && c.start).map(c => {
+      const d = new Date(c.start + 'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + 1);
+      return { brand: c.name, ref: c.ref, start: c.start, subscriptionFrom: d.toISOString().slice(0, 10) };
+    });
+  }
+
+  // "As of" day of a saved workbook and a one-line summary (Data Sources).
+  function asOfOf(kind, d) {
+    if (!d) return null;
+    if (kind === 'statements') { if (!d.lastMonth) return null; const [y, m] = d.lastMonth.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); }
+    return d.asOf || null;
+  }
+  function summaryOf(kind, d) {
+    if (!d) return '';
+    if (kind === 'statements') return `P&L ${d.firstMonth} to ${d.lastMonth}, balance sheet at ${(d.balance && d.balance.dates || []).length} dates`;
+    if (kind === 'settlements') { const runs = PLATFORMS.reduce((a, p) => a + ((d.platforms[p] && d.platforms[p].rows.length) || 0), 0); return `${runs} bank settlements across ${PLATFORMS.length} platforms, ${(d.contracts || []).length} contracts`; }
+    return `${(d.rows || []).length} rates checked against the contracts`;
+  }
+  // Data Sources rows, from ref_index.json alone (finInfo is written on save),
+  // so /api/sources never reads the workbooks themselves. Settlements are
+  // weekly, so stale after 10 days; statements close monthly (45 days); the
+  // verified rates change only with a contract (90 days).
+  const STALE_DAYS = { statements: 45, settlements: 10, rates: 90 };
+  function sourceFacts(refIndex) {
+    const info = (refIndex && refIndex.finInfo) || {};
+    const out = {};
+    Object.keys(DOC_KEYS).forEach(k => {
+      const i = info[k];
+      const id = 'fin' + k[0].toUpperCase() + k.slice(1);
+      if (refIndex && refIndex.__error) { out[id] = { configured: true, error: refIndex.__error }; return; }
+      if (!i || !i.asOf) { out[id] = { configured: true, note: 'Not uploaded yet (Data Sources → Finance workbooks)' }; return; }
+      out[id] = { configured: true, lastSync: Date.parse(i.asOf + 'T23:59:59+04:00'), staleAfter: STALE_DAYS[k] * 86400000, note: `As of ${i.asOf} · ${i.summary || ''} · uploaded ${new Date(i.savedAt).toISOString().slice(0, 10)}`.slice(0, 200) };
+    });
+    return out;
+  }
+
+  return { DOC_KEYS, LABELS, asOfOf, summaryOf, sourceFacts, PLATFORMS, CHANNEL, OPEX_LABEL, sheetsFrom, detect, parse, parseStatements, parseSettlements, parseRates, clean, validate, serialDay, monthOf, runsOf, vatOnFees, cardFee, costRate, coveredTo, talabatBrands };
+});

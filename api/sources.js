@@ -1,4 +1,5 @@
 const { configured, readMeta, readItemsMeta } = require('./_lib/grubcenter');
+const FHBooks = require('../public/fin-workbooks.js');
 const { readUpMeta, readUpOrders, readUpConn, readZoho, readBrandRatings, readEntriesIndex, readDoc, storeStatus } = require('./_lib/store');
 const { upFacts } = require('./_lib/atlas-sync');
 const FHRatings = require('../public/ratings.js');
@@ -61,8 +62,8 @@ function ratingsFacts(doc) {
 
 module.exports = async (req, res) => {
   const safe = p => p.catch(e => ({ __error: e.message }));
-  const [meta, itemsMeta, upMeta, upOrders, upConn, zoho, ratings, entries, billState, hrDocs, posDoc] = await Promise.all([
-    safe(readMeta()), safe(readItemsMeta()), safe(readUpMeta()), safe(readUpOrders()), safe(readUpConn()), safe(readZoho()), safe(readBrandRatings()), safe(readEntriesIndex()), safe(readDoc('zoho_bills_state.json', null)), safe(readDoc('hr_docs.json', null)), safe(readDoc('zoho_pos.json', null))
+  const [meta, itemsMeta, upMeta, upOrders, upConn, zoho, ratings, entries, billState, hrDocs, posDoc, refIndex] = await Promise.all([
+    safe(readMeta()), safe(readItemsMeta()), safe(readUpMeta()), safe(readUpOrders()), safe(readUpConn()), safe(readZoho()), safe(readBrandRatings()), safe(readEntriesIndex()), safe(readDoc('zoho_bills_state.json', null)), safe(readDoc('hr_docs.json', null)), safe(readDoc('zoho_pos.json', null)), safe(readDoc('ref_index.json', null))
   ]);
   const zohoConfigured = !!(process.env.ZOHO_CLIENT_ID && process.env.ZOHO_CLIENT_SECRET && process.env.ZOHO_REFRESH_TOKEN && process.env.ZOHO_ORG_ID);
   const facts = {
@@ -73,6 +74,7 @@ module.exports = async (req, res) => {
     acctEntries: entriesFacts(entries, 'acct'),
     procEntries: entriesFacts(entries, 'proc'),
     hrDocs: hrDocsFacts(hrDocs),
+    ...FHBooks.sourceFacts(refIndex),
     zohoBills: zohoBillsFacts(billState, zohoConfigured, posDoc),
     zoho: { configured: zohoConfigured, lastSync: zoho && zoho.lastSync, error: zoho && zoho.__error },
     database: databaseFacts(storeStatus())

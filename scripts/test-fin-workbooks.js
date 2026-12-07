@@ -1,0 +1,105 @@
+// Tests for public/fin-workbooks.js (FHBooks). Synthetic sheets always run;
+// the three real workbooks are checked too when they are in ~/Downloads
+// (read-only parse, nothing written). Run: node scripts/test-fin-workbooks.js
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const B = require('../public/fin-workbooks.js');
+let pass = 0, fail = 0;
+const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL', m); } };
+const near = (a, b, m, tol = 0.01) => ok(Math.abs(a - b) <= tol, `${m}: ${a} vs ${b}`);
+const S = n => 46000 + n; // Excel serial days
+
+// ---- synthetic statements ----
+function plSheet(netOverride) {
+  return [
+    ['Food Hive'], [null, 'Pre-Q3', 'Oct-26', 'Nov-26'],
+    ['Net orders (number)', 0, 100, 120],
+    ['REVENUE'], ['   Revenue - Talabat', 0, 1000, 1200], ['   Revenue - Direct (take-away)', 0, 200, 300], [null, 0, 1200, 1500],
+    ['COST OF SALES'], ['   Food & beverage purchases', 0, -400, -500], ['   Kitchen consumables, packaging', 0, -100, -100], [null, 0, -500, -600],
+    ['GROSS PROFIT', 0, 700, 900],
+    ['OPERATING EXPENSES'], ['   Salaries & Benefits', -50, -300, -300], ['   Rent & lease costs', 0, -200, -200], [null, -50, -500, -500],
+    ['EBITDA', -50, 200, 400], ['   Depreciation', 0, -20, -20],
+    ['NET RESULT FOR THE PERIOD', -50, 180, netOverride == null ? 380 : netOverride]
+  ];
+}
+const bsSheet = [['Balance'], [null, S(300), S(331)], ['ASSETS'], ['Cash', 100, 150], ['TOTAL ASSETS', 100, 150], ['LIABILITIES'], ['Payables', 40, 60], ['EQUITY'], ['Capital', 60, 90], ['TOTAL LIABILITIES AND EQUITY', 100, 150]];
+let r = B.parse({ 'P&L': plSheet(), 'Balance Sheet': bsSheet });
+ok(r.kind === 'statements' && r.ok, 'synthetic statements parse and pass checks');
+near(r.data.months['2026-11'].net, 380, 'Nov net');
+near(r.data.months['2026-11'].revenue.talabat, 1200, 'Nov Talabat revenue');
+near(r.data.months['2026-11'].opex.rent, 200, 'Nov rent (positive cost)');
+ok(r.data.balance.dates.length === 2, 'two balance dates');
+r = B.parse({ 'P&L': plSheet(999), 'Balance Sheet': bsSheet });
+ok(r.ok === false && r.checks.some(c => !c.ok && /net result/.test(c.label)), 'a net result that does not add up is refused');
+const badBs = bsSheet.map(x => x.slice()); badBs[9][2] = 149;
+r = B.parse({ 'P&L': plSheet(), 'Balance Sheet': badBs });
+ok(r.ok === false, 'an unbalanced balance sheet is refused');
+
+// ---- synthetic settlements ----
+const H = ['Settlement (period)', 'From', 'To', 'EIB credit date', 'Orders', 'Gross before discounts', 'Discounts', 'Sales after discounts', 'Commission', 'Fees', 'Expected net payout', 'Received in EIB'];
+const plat = (rec, total) => [['x'], H,
+  ['1-7 Nov', S(327), S(333), S(335), 10, 500, 0, 400, 0, 0, 300, rec],
+  ['Registration fees deducted', null, null, null, null, null, null, null, null, null, -100, null],
+  ['8-14 Nov', S(334), S(340), S(342), 10, 500, 0, 600, 0, 0, 400, 420],
+  ['Accrued, not yet paid', S(341), S(345), S(350), 5, 200, 0, 200, 0, 0, 150, null],
+  ['Total settled periods', null, null, null, 20, 1000, 0, 1000, 0, 0, 700, total]];
+const contracts = [['Platform', 'Contract (LOA number)', 'Signing date', 'Commencement date', 'Initial term', 'Expiry date'],
+  ['Talabat', 'Bagel Bloom (OQ-0010978599)', S(270), S(270), '1 year', S(635)], [null, 'Simply Burger', 'No LOA on file', null, null, null]];
+const st = { 'Contract Dates': contracts };
+B.PLATFORMS.forEach(p => { st[p] = plat(280, 700); });
+r = B.parse(st);
+ok(r.kind === 'settlements' && r.ok, 'synthetic settlements parse and pass checks');
+ok(r.data.platforms.Talabat.rows.length === 2, 'two runs, accrued row kept apart');
+ok(r.data.platforms.Talabat.adjustments[0].amount === 100, 'registration fee deduction read as a one-off');
+ok(r.data.platforms.Talabat.accrued && r.data.platforms.Talabat.accrued.sales === 200, 'accrued period read');
+ok(r.data.contracts.length === 2 && r.data.contracts[0].ref === 'OQ-0010978599' && !r.data.contracts[1].onFile, 'contracts: number split off, "no LOA" kept as not on file');
+ok(B.talabatBrands(r.data).length === 1, 'only contracts on file pay a subscription');
+st.Careem = plat(280, 999);
+ok(B.parse(st).ok === false, 'settlements that do not add up to the sheet total are refused');
+st.Careem = plat(280, 700);
+// cost rates: Talabat no VAT on fees, Careem 5%.
+const cd = B.clean('settlements', r.data);
+const rt = { rows: [{ name: 'Careem', vatOnFees: 0.05 }, { name: 'Talabat', vatOnFees: 0 }, { name: 'Card acquiring (Network International)', payFee: 0.0162 }] };
+let c = B.costRate(cd, rt, 'Talabat', '2026-11-03');
+ok(c.actual && Math.abs(c.rate - 0.3) < 1e-9, 'settled day: (sales − received) / sales');
+c = B.costRate(cd, rt, 'Careem', '2026-11-03');
+ok(Math.abs(c.rate - 0.3 / 1.05) < 1e-9, 'VAT on fees taken out for Careem');
+c = B.costRate(cd, rt, 'Talabat', '2026-11-20');
+ok(!c.actual && Math.abs(c.rate - (1000 - 700) / 1000) < 1e-9, 'unpaid day: last runs');
+ok(B.costRate(cd, rt, 'Talabat', '2026-10-01') === null, 'before the first run: no rate (contract model)');
+ok(B.cardFee(rt) === 0.0162, 'card fee');
+ok(B.coveredTo(cd).Talabat === '2026-11-14', 'covered to');
+
+// ---- privacy ----
+ok(B.validate({ fin: 'settlements', data: Object.assign({}, cd, { note: 'AE070331234567890123456' }) }) !== null, 'an IBAN-shaped value is refused');
+const dirty = JSON.parse(JSON.stringify(r.data)); dirty.platforms.Talabat.rows[0].owner = 'someone'; dirty.secret = 'x';
+const cl = B.clean('settlements', dirty);
+ok(!('owner' in cl.platforms.Talabat.rows[0]) && !('secret' in cl), 'clean() keeps whitelisted fields only');
+ok(B.parse({ Sheet1: [[1]] }).error, 'an unrelated workbook is refused');
+
+// ---- the real workbooks (when present) ----
+const dl = path.join(os.homedir(), 'Downloads');
+const file = re => { try { const f = fs.readdirSync(dl).find(n => re.test(n)); return f && path.join(dl, f); } catch (_) { return null; } };
+let XLSX = null; try { XLSX = require('xlsx-js-style'); } catch (_) {}
+const real = XLSX && { st: file(/^FoodHive_Financial_Statements.*\.xlsx$/), se: file(/^FoodHive_Aggregator_Contract_Terms.*\.xlsx$/), ra: file(/^FoodHive_Aggregator_Rates_Verified.*\.xlsx$/) };
+if (real && real.st && real.se && real.ra) {
+  const read = f => B.parse(B.sheetsFrom(XLSX, XLSX.readFile(f)));
+  const a = read(real.st), b = read(real.se), d = read(real.ra);
+  ok(a.ok && b.ok && d.ok, 'real workbooks pass their own checks');
+  const n = a.data.months['2026-11'];
+  near(n.revenue.total, 245377.95, 'Nov revenue');
+  near(n.ebitda, -141159.09, 'Nov EBITDA');
+  near(n.net, -156110.82, 'Nov net result');
+  ok(a.data.balance.dates.length === 6, 'six balance sheet dates');
+  const want = { Careem: 42666.69, Deliveroo: 79807.21, Noon: 7876.22, Talabat: 94412.23, Keeta: 72193.95 };
+  Object.entries(want).forEach(([p, v]) => near(b.data.platforms[p].totals.received, v, `${p} received`));
+  near(Object.values(b.data.platforms).reduce((s, x) => s + x.totals.received, 0), 296956.30, 'all received');
+  ok(B.talabatBrands(b.data).length === 10, '10 Talabat LOAs on file');
+  near(B.cardFee(d.data), 0.0162, 'card fee 1.62%', 1e-9);
+  ok(B.validate({ fin: 'settlements', data: B.clean('settlements', b.data) }) === null, 'real settlements validate after clean');
+  ok(B.validate({ fin: 'statements', data: B.clean('statements', a.data) }) === null, 'real statements validate after clean');
+} else console.log('(real workbooks not in ~/Downloads: skipped)');
+
+console.log(`fin-workbooks: ${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
