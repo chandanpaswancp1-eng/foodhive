@@ -7288,13 +7288,13 @@ function renderProcSales() {
   `;
 
   // KPI cards band - professional, consistent heights, no truncation
-  html += `<div class="fe-proc-metrics">`;
+  html += `<div class="proc-kpis">`;
   kpiCards.forEach(card => {
     const ti = trendIcon(card.trend);
     const tc = trendCls(card.trend);
     const clickable = card.href ? ` style="cursor:pointer;" role="button" tabindex="0"` : '';
     html += `
-      <div class="fe-proc-card${clickable ? ' fe-click-card' : ''}"${clickable}>
+      <div class="proc-card${clickable ? ' proc-click' : ''}"${clickable}>
         <div class="pc-label">${card.label}</div>
         <div class="pc-value">${card.value}</div>
         ${card.sub ? `<div class="pc-sub">${card.sub}</div>` : ''}
@@ -7307,12 +7307,12 @@ function renderProcSales() {
 
   // Exception alerts - professional design
   if (exceptionAlerts.length > 0) {
-    html += `<div class="fe-proc-exceptions"><div class="fe-exception-group"><div class="eg-title">Needs Your Attention</div>`;
+    html += `<div class="proc-exceptions"><div class="eg-title">Needs Your Attention</div>`;
     exceptionAlerts.forEach((ex, i) => {
       const clickable = ex.handler ? ` style="cursor:pointer;" role="button" tabindex="0"` : '';
       html += `
-        <div class="fe-exception${clickable ? ' fe-click-exception' : ''}"${clickable}>
-          <div class="ex-icon ${ex.type}">${ex.type === 'bad' ? '⚠' : ex.type === 'warn' ? '⚡' : 'ℹ'}</div>
+        <div class="proc-exception${clickable ? ' proc-click' : ''}"${clickable}>
+          <div class="ex-icon ${ex.type}">${ex.type === 'bad' ? '⚠' : '⚡'}</div>
           <div class="ex-body">
             <div class="ex-title">${ex.title}</div>
             <div class="ex-sub">${ex.sub}</div>
@@ -7321,9 +7321,9 @@ function renderProcSales() {
         </div>
       `;
     });
-    html += `</div></div>`;
+    html += `</div>`;
   } else {
-    html += `<div class="fe-proc-empty"><div class="fe-icon">✓</div><h3>No exceptions</h3><p>All POs are on schedule, bills are current, no suppliers over credit limit, and no price variances detected.</p></div>`;
+    html += `<div class="proc-empty"><div class="fe-icon">✓</div><h3>No exceptions</h3><p>All POs are on schedule, bills are current, no suppliers over credit limit, and no price variances detected.</p></div>`;
   }
 
   // Main grid: charts + summary tables
@@ -7391,22 +7391,19 @@ function renderProcSales() {
   html += `</div>`; // close grid
 
   // Consolidated PO & Invoice Report section
-  html += `
-    <div class="fe-consolidated-wrap" id="fe-consolidated-placeholder"></div>
-  `;
+  html += `<div class="proc-consolidated-wrap" id="fe-consolidated-placeholder"></div>`;
 
-  // Replace page content (keep filters, status, sel)
+  // Replace page content
   const page = $('#page-procsales');
   if (page) {
-    // Keep only the first 3 children: filters, status, sel
     while (page.children.length > 3) page.removeChild(page.children[3]);
     page.insertAdjacentHTML('beforeend', html);
   }
 
-  // Wire up click handlers for cards
+  // Wire up click handlers for KPI cards
   kpiCards.forEach((card, i) => {
     if (card.href) {
-      const cards = document.querySelectorAll('.fe-proc-card.fe-click-card');
+      const cards = document.querySelectorAll('.proc-card.proc-click');
       const cardEl = cards[i];
       if (cardEl) {
         cardEl.onclick = (e) => { e.stopPropagation(); card.href(); };
@@ -7416,7 +7413,7 @@ function renderProcSales() {
   });
   exceptionAlerts.forEach((ex, i) => {
     if (ex.handler) {
-      const exEls = document.querySelectorAll('.fe-click-exception');
+      const exEls = document.querySelectorAll('.proc-exception.proc-click');
       const exEl = exEls[i];
       if (exEl) {
         exEl.onclick = (e) => { e.stopPropagation(); ex.handler(); };
