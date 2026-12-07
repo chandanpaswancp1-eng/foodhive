@@ -42,6 +42,25 @@ check('Break-even Sales', f => { assert.match(f, /contribution margin/); close(R
 check('Break-even Gap', () => close(R.breakEven - L.net, 640 - 1000));
 check('Operating Profit', f => { assert.match(f, /EBITDA/); close(L.ebitda, 1000 - 200 - 300 - 320); });
 
+// ---------- Flash estimate (FHBooks) ----------
+const B = require('../public/fin-workbooks.js');
+{
+  const m = (rev, food, rent, util) => { const opex = { payroll: 0, visa: 0, aggregator: 0, rent, utilities: util, repairs: 0, uniforms: 0, software: 0, professional: 0, marketing: 0, govFees: 0, bank: 0, other: 0 }; opex.total = rent + util; return { orders: 1, revenue: { talabat: rev, total: rev }, cogs: { food, packaging: 0, inventory: 0, total: food }, grossProfit: rev - food, opex, ebitda: rev - food - opex.total, depreciation: 300, net: rev - food - opex.total - 300 }; };
+  const stm = { months: { '2026-09': m(1000, 400, 3000, 100), '2026-10': m(2000, 800, 3000, 900), '2026-11': m(3000, 1200, 3000, 200) } };
+  check('Flash Estimate', f => {
+    assert.match(f, /median of the last 3/); assert.match(f, /days elapsed/);
+    const x = B.flashMonth(stm, '2026-12', { through: '2026-12-15', revenue: { talabat: 600 }, orders: 20 });
+    close(x.cogs.food, 600 * 2400 / 6000); // food share of revenue over the history
+    close(x.opex.utilities, 200 * 15 / 31); // median 200 (900 is a one-off), 15 of 31 days
+    close(x.depreciation, 300 * 15 / 31);
+  });
+  check('Projected Month-End EBITDA', f => {
+    assert.match(f, /projected by weekday/);
+    const x = B.flashMonth(stm, '2026-12', { through: '2026-12-15', revenue: { talabat: 600 }, orders: 20, projectedNet: 1240 }, { monthEnd: true });
+    close(x.ebitda, 1240 - 1240 * 0.4 - 3000 - 200);
+  });
+}
+
 // ---------- Platform costs (FHCommission) ----------
 const ord = (channel, netSales, extra) => Object.assign({ channel, netSales, receiptTotal: netSales * 1.05, discount: 0, receivedAt: at('2026-11-15'), brand: 'Bagel Bloom', location: 'Motor City' }, extra);
 check('Commission', f => {

@@ -179,6 +179,16 @@ http://localhost:3000
   - Jaddaf rent is a contract cost (`CONTRACT_COSTS`, account "Rent Expense-Al Jaddaf", AED 10,000 a month from Jul 2026, first year only; no lease on file), replacing the median estimate in months Zoho has not booked it.
 - `node scripts/import-fin-workbooks.js <files…> [--local|--prod]` does the same from the command line (dry run without a flag). Tests: `node scripts/test-fin-workbooks.js` (in `npm test`; also checks the real files when they are in ~/Downloads: Nov 2026 net −156,110.82, received total 296,956.30).
 
+## Flash estimate for months after the management accounts (8 Dec 2026)
+- The user asked to "calculate the data for Dec as well" and chose: the estimate is the **headline** (badge "flash est."), revenue = order Net Sales, both month to date and projected month-end.
+- `FHBooks.flashMonth(stm, month, dash, { monthEnd })` (`public/fin-workbooks.js`, pure) returns the month in the `monthsSum` shape (`estimate`, `partial`, `elapsed`, `dim`, `history`, `basis` per line), so `FHPnl.fromStatements`, `reconcileLines` and `costStructure` read it unchanged. History = last 3 statements months with revenue (`flashHistory`).
+  - Revenue: order Net Sales by statements line; month-end scales to the weekday projection (`weekdayProjection`), split in the to-date mix.
+  - Food and packaging: their share of revenue over the history, or bills & counts when higher. Platform: `platformCosts` total (bank & contracts).
+  - Salaries: HR sheet pay for the month (`payrollActual`), else the latest month. Other expenses: median of the history (one-offs ignored). Depreciation: latest month. Fixed lines × days elapsed ÷ days in month to date.
+  - Dec 2026 to date (8 days): EBITDA −39.13K; projected month-end −150.59K.
+- `fbHeadline(from, to, opts)` in `public/app.js`: official months (`fbOfficial`), or for a range starting on a 1st whose last month is the first one after the statements and ends at month end or today, those months plus the flash (`FHBooks.withFlash` + `monthsSum`); group level only (`fbGroupOk`: no Branch pick, brand or channel). Inputs from `fbFlashInput` (cached in `FIN.cache`). Used by Profit & Loss (tiles, "Mgmt accounts / flash est." column, Projected Month-End EBITDA / Net Result tiles, Management Accounts panel with "to date (est.)" and "month-end (est.)" columns and the reconciliation), Finance Overview (tiles, comparison, trend label "(flash est.)"), Cash & Receivables' Management Accounts tile, the Executive Summary snapshot and `KITCHEN_CALC.ebitda`. When the statements for that month are uploaded they replace it.
+- Tests: `scripts/test-fin-workbooks.js` (rules, identities, real files: Dec rent 27,222.22, utilities 19,778.99), `scripts/test-formulas.js` (Flash Estimate, Projected Month-End EBITDA).
+
 ## Profit & Loss, one statement, and Definitions (restructure part 1, 7 Dec 2026)
 - The user asked to restructure the dashboard with "experience of finance, account and procurement" and chose the **restaurant contribution P&L** everywhere and a **Finance + Procurement** menu split (plan: 4 PRs; this is part 1).
 - **`public/pnl.js` (`FHPnl`)** is the one statement shape: Net Sales − food & beverage − packaging = Gross Profit − platform commission & fees − card fees = Contribution − labour − occupancy − marketing − G&A = EBITDA − depreciation = Net Result.

@@ -128,6 +128,55 @@ ok(B.parse({ Sheet1: [[1]] }).error, 'an unrelated workbook is refused');
   ok(reg.missing.length === 1 && reg.rows.find(r => r.name === 'D').status === 'Dates not on file', 'no contract / no dates');
 }
 
+// ---- flash estimate (a month the statements do not cover yet) ----
+{
+  const P = require('../public/pnl.js');
+  const mo = (rev, food, pack, opex, dep) => {
+    const revenue = { careem: 0, deliveroo: 0, noon: 0, talabat: rev, keeta: 0, direct: 0, total: rev };
+    const cogs = { food, packaging: pack, inventory: 0, total: food + pack };
+    const o = Object.assign({ payroll: 0, visa: 0, aggregator: 0, rent: 0, utilities: 0, repairs: 0, uniforms: 0, software: 0, professional: 0, marketing: 0, govFees: 0, bank: 0, other: 0 }, opex);
+    o.total = Object.values(o).reduce((a, b) => a + b, 0);
+    const gp = rev - cogs.total, eb = gp - o.total;
+    return { orders: 100, revenue, cogs, grossProfit: gp, opex: o, ebitda: eb, depreciation: dep, net: eb - dep };
+  };
+  const stm = { months: {
+    '2026-08': mo(0, 0, 0, { rent: 9999 }, 0), // no revenue: not history
+    '2026-09': mo(10000, 4000, 1000, { payroll: 50000, rent: 31000, utilities: 9000, aggregator: 3000 }, 3100),
+    '2026-10': mo(20000, 9000, 2000, { payroll: 60000, rent: 31000, utilities: 40000, aggregator: 6000 }, 3100), // utilities one-off
+    '2026-11': mo(30000, 12000, 3000, { payroll: 62000, rent: 31000, utilities: 12000, aggregator: 9000 }, 3100)
+  } };
+  ok(B.flashHistory(stm, '2026-12').join() === '2026-09,2026-10,2026-11', 'history = last 3 months with revenue');
+  const dash = { through: '2026-12-10', revenue: { talabat: 8000, keeta: 2000 }, orders: 300, food: 1000, packaging: 1500, platform: 2500, projectedNet: 31000, projectedOrders: 930 };
+  const f = B.flashMonth(stm, '2026-12', dash);
+  ok(f && f.estimate && f.partial && f.elapsed === 10 && f.dim === 31, 'to date: 10 of 31 days');
+  near(f.revenue.total, 10000, 'revenue = order Net Sales');
+  near(f.cogs.food, 10000 * 25000 / 60000, 'food at the history share of revenue');
+  near(f.cogs.packaging, 1500, 'packaging: bills & counts when above the usual share');
+  ok(/bills & counts/.test(f.basis.packaging) && /%/.test(f.basis.food), 'cost bases named');
+  near(f.opex.aggregator, 2500, 'platform from the dashboard');
+  near(f.opex.payroll, 62000 * 10 / 31, 'salaries: latest month, prorated');
+  near(f.opex.utilities, 12000 * 10 / 31, 'utilities: median ignores the one-off');
+  near(f.opex.rent, 31000 * 10 / 31, 'rent: median, prorated');
+  near(f.depreciation, 3100 * 10 / 31, 'depreciation prorated');
+  near(f.grossProfit, f.revenue.total - f.cogs.total, 'flash: revenue − cost of sales = gross profit');
+  near(f.ebitda, f.grossProfit - f.opex.total, 'flash: gross profit − expenses = EBITDA');
+  near(f.net, f.ebitda - f.depreciation, 'flash: EBITDA − depreciation = net');
+  near(P.fromStatements(f).check.gap, 0, 'FHPnl reads the flash with no gap');
+  const hr = B.flashMonth(stm, '2026-12', Object.assign({}, dash, { payroll: 70000 }));
+  near(hr.opex.payroll, 70000 * 10 / 31, 'salaries: HR sheet first');
+  const me = B.flashMonth(stm, '2026-12', dash, { monthEnd: true });
+  ok(me.monthEnd && !me.partial, 'month-end is the whole month');
+  near(me.revenue.total, 31000, 'month-end revenue = projection');
+  near(me.revenue.talabat, 8000 * 3.1, 'projection split in the to-date mix');
+  near(me.opex.rent, 31000, 'month-end rent: full month');
+  near(me.opex.aggregator, 2500 * 3.1, 'month-end platform scaled');
+  ok(me.orders === 930, 'month-end orders projected');
+  ok(B.flashMonth(stm, '2026-11', dash) === null, 'no flash for a month the statements cover');
+  const sum = B.monthsSum(B.withFlash(stm, f), ['2026-11', '2026-12']);
+  near(sum.ebitda, stm.months['2026-11'].ebitda + f.ebitda, 'official month + flash sum');
+  ok(!B.monthsSum(stm, ['2026-12']), 'original statements unchanged');
+}
+
 // ---- the real workbooks (when present) ----
 const dl = path.join(os.homedir(), 'Downloads');
 const file = re => { try { const f = fs.readdirSync(dl).find(n => re.test(n)); return f && path.join(dl, f); } catch (_) { return null; } };
@@ -151,6 +200,9 @@ if (real && real.st && real.se && real.ra) {
   ok(B.validate({ fin: 'statements', data: B.clean('statements', a.data) }) === null, 'real statements validate after clean');
   const nov = B.monthsSum(B.clean('statements', a.data), ['2026-11']);
   near(B.reconcileLines({ net: 0, food: 0, packaging: 0, platform: 0, byCat: {} }, nov).unexplained, 0, 'every November statement line is mapped', 0.05);
+  const dec = B.flashMonth(B.clean('statements', a.data), '2026-12', { through: '2026-12-31', revenue: { talabat: 100000 }, orders: 3000, platform: 40000 });
+  near(dec.opex.rent, 27222.22, 'Dec flash rent = Sep–Nov median', 1);
+  near(dec.opex.utilities, 19778.99, 'Dec flash utilities = Sep–Nov median', 1);
 } else console.log('(real workbooks not in ~/Downloads: skipped)');
 
 console.log(`fin-workbooks: ${pass} passed, ${fail} failed`);
