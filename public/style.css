@@ -2997,3 +2997,42 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 @media (max-width: 900px) {
   .proc-main-kpis { grid-template-columns: 1fr; }
 }
+
+/* ---------- Procurement officer's KPI board (#procsales, feProcBoard) ---------- */
+#kpi-procsales { display: none; }
+.pob-board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0 0 14px; }
+.pob-legend { grid-column: 1 / -1; margin: -2px 0 -4px; }
+.pob-group { background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+.pob-group:first-of-type { grid-column: 1 / -1; }
+.pob-gh { display: flex; align-items: baseline; gap: 8px; padding: 9px 14px; background: var(--k); }
+.pob-gh h3 { margin: 0; font-size: 13px; font-weight: 700; color: var(--y); letter-spacing: .2px; }
+.pob-gh span { font-size: 11px; color: #c9c9c9; }
+.pob-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); flex: 1; }
+.pob-group:first-of-type .pob-tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.pob-tile { position: relative; padding: 11px 14px 12px; border-right: 1px solid #eef1f2; border-bottom: 1px solid #eef1f2; min-width: 0; }
+.pob-tile::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: transparent; }
+.pob-tile.pob-ok::before { background: #16a34a; }
+.pob-tile.pob-warn::before { background: #f59e0b; }
+.pob-tile.pob-bad::before { background: #dc2626; }
+.pob-wide { grid-column: span 2; }
+.pob-go { cursor: pointer; transition: background .12s; }
+.pob-go:hover, .pob-go:focus-visible { background: #fffbea; outline: none; }
+.pob-go:hover .pob-k::after, .pob-go:focus-visible .pob-k::after { content: ' →'; color: var(--blue); }
+.pob-k { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--g); }
+.pob-v { font-size: 20px; font-weight: 700; color: var(--k); margin: 3px 0 2px; line-height: 1.15; overflow-wrap: anywhere; }
+.pob-bad .pob-v { color: #b91c1c; }
+.pob-group:first-of-type .pob-v { font-size: 24px; }
+.pob-est { font-size: 11px; font-weight: 600; color: var(--g); }
+.pob-d { font-size: 11px; font-weight: 600; }
+.pob-d.ok { color: #15803d; }
+.pob-d.bad { color: #b91c1c; }
+.pob-d.neu, .pob-d.flat { color: var(--g); }
+.pob-sub { font-size: 11px; color: var(--g); margin-top: 2px; line-height: 1.35; }
+.pob-s { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; font-size: 10.5px; color: var(--k); }
+.pob-s span { background: #f3f5f6; border-radius: 4px; padding: 1px 6px; white-space: nowrap; }
+.pob-s i { display: none; }
+.pob-cnt { display: block; font-size: 13px; font-weight: 600; margin: 2px 0; }
+@media (max-width: 1280px) { .pob-group:first-of-type .pob-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1000px) { .pob-board { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .pob-tiles, .pob-group:first-of-type .pob-tiles { grid-template-columns: 1fr 1fr; } .pob-wide { grid-column: span 2; } .pob-v { font-size: 18px; } }
+@media print { .pob-go:hover { background: none; } }

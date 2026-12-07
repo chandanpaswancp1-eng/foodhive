@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FOOD HIVE · Operations &amp; Sales Dashboard</title>
 <link rel="icon" href="assets/favicon.png">
-<link rel="stylesheet" href="style.css?v=3.75">
+<link rel="stylesheet" href="style.css?v=3.77">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 <!-- xlsx-js-style: a drop-in SheetJS fork (same XLSX.* API used for CSV/XLSX import)
@@ -382,7 +382,8 @@
       <header class="filters" id="filters-procsales"></header>
       <div class="fe-status muted small" id="fe-status-procsales"></div>
       <div class="fe-sel" id="fe-sel-procsales" hidden></div>
-      <div class="kpis" id="kpi-procsales"></div>
+      <div id="proc-dash"></div>
+      <div class="kpis" id="kpi-procsales" hidden></div>
       <div class="grid fe-grid">
         <div class="panel fe-full fe-chart"><div class="ph">Purchases vs Net Sales by Day</div><div class="pb"><canvas id="c-fe-pvs"></canvas></div></div>
         <div class="panel fe-half fe-chart"><div class="ph">Purchases by Category</div><div class="pb"><canvas id="c-fe-pcat"></canvas></div></div>
@@ -737,6 +738,6 @@
 <script src="hr-deck.js?v=1.2"></script>
 <script src="hr-ocr.js?v=1.0"></script>
 <script src="hr-crop.js?v=1.2"></script>
-<script src="app.js?v=4.58"></script>
+<script src="app.js?v=4.62"></script>
 </body>
 </html>
