@@ -481,6 +481,96 @@
     return (zohoRows || []).filter(z => !(lastCredit[z.channel] && z.location === SETTLED_LOCATION && String(z.receivedOn || z.periodTo) <= lastCredit[z.channel])).concat(bank);
   }
 
+  // ---------- Flash estimate for a month the statements do not cover yet ----------
+  // Built the way the management accounts are (the user asked, 8 Dec 2026:
+  // "calculate the data for Dec as well"), in the same shape as monthsSum so
+  // every statements reader works on it. History = the last FLASH_HISTORY
+  // statements months before it with revenue.
+  //   revenue    order Net Sales by channel (both kitchens); month-end scales
+  //              them to the projected Net Sales
+  //   food, pack history share of revenue × revenue, or the dashboard's
+  //              actual cost (bills & counts) when that is higher
+  //   platform   the dashboard's platform costs (bank settlements and
+  //              contracts), else the history share of revenue
+  //   payroll    the HR sheet's pay for the month, else the latest month
+  //   other opex median of the history months (one-offs ignored)
+  //   depreciation  the latest month
+  // Fixed lines and depreciation × days elapsed ÷ days in month (to date);
+  // the whole month for month-end. dash: { through: 'YYYY-MM-DD', revenue:
+  // { talabat, keeta, deliveroo, careem, noon, direct }, orders, food,
+  // packaging, platform, payroll?, projectedNet?, projectedOrders? }.
+  const FLASH_HISTORY = 3;
+  const median = a => { const s = a.slice().sort((x, y) => x - y), n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : 0; };
+  const daysIn = m => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).getUTCDate();
+  const monthLabel = m => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7) - 1, 1)).toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' });
+  function flashHistory(stm, month) {
+    return Object.keys((stm && stm.months) || {}).filter(m => m < month && ((stm.months[m].revenue || {}).total || 0) > 0).sort().slice(-FLASH_HISTORY);
+  }
+  function flashMonth(stm, month, dash, opts) {
+    opts = opts || {};
+    if (!stm || !stm.months || stm.months[month] || !dash) return null;
+    const hist = flashHistory(stm, month);
+    if (!hist.length) return null;
+    const H = hist.map(m => stm.months[m]), last = H[H.length - 1];
+    const span = hist.length === 1 ? monthLabel(hist[0]) : `${monthLabel(hist[0])}–${monthLabel(hist[hist.length - 1])}`;
+    const dim = daysIn(month);
+    const day = +String(dash.through || '').slice(8, 10) || dim;
+    const elapsed = opts.monthEnd ? dim : Math.min(dim, Math.max(1, day));
+    const share = elapsed / dim;
+    const rev0 = dash.revenue || {};
+    const tot0 = REVENUE.reduce((a, [k]) => a + (rev0[k] || 0), 0);
+    const scale = opts.monthEnd && dash.projectedNet != null && tot0 > 0 ? dash.projectedNet / tot0 : 1;
+    const revenue = {};
+    REVENUE.forEach(([k]) => { revenue[k] = r2((rev0[k] || 0) * scale); });
+    revenue.total = r2(REVENUE.reduce((a, [k]) => a + revenue[k], 0));
+    const orders = opts.monthEnd && dash.projectedOrders != null ? Math.round(dash.projectedOrders) : Math.round((dash.orders || 0) * scale);
+    const basis = {};
+    const histRev = H.reduce((a, x) => a + x.revenue.total, 0);
+    const rate = f => (histRev ? H.reduce((a, x) => a + (f(x) || 0), 0) / histRev : 0);
+    const costLine = (key, f, actual) => {
+      const r = rate(f), est = r * revenue.total, act = actual == null ? null : actual * scale;
+      if (act != null && act > est) { basis[key] = opts.monthEnd && scale !== 1 ? 'bills & counts to date, scaled to the projection' : 'bills & counts (above the usual share)'; return r2(act); }
+      basis[key] = `${(r * 100).toFixed(1)}% of revenue (${span} statements)`;
+      return r2(est);
+    };
+    const cogs = {
+      food: costLine('food', x => x.cogs.food + (x.cogs.inventory || 0), dash.food),
+      packaging: costLine('packaging', x => x.cogs.packaging, dash.packaging),
+      inventory: 0
+    };
+    cogs.total = r2(cogs.food + cogs.packaging);
+    const opex = {};
+    OPEX.forEach(([k]) => {
+      if (k === 'aggregator') {
+        if (dash.platform != null) { opex[k] = r2(dash.platform * scale); basis[k] = scale !== 1 ? 'bank settlements & contracts to date, scaled to the projection' : 'bank settlements & contracts'; }
+        else { const r = rate(x => x.opex.aggregator); opex[k] = r2(r * revenue.total); basis[k] = `${(r * 100).toFixed(1)}% of revenue (${span} statements)`; }
+        return;
+      }
+      if (k === 'payroll') {
+        const hr = dash.payroll != null && isFinite(dash.payroll);
+        opex[k] = r2((hr ? +dash.payroll : last.opex.payroll || 0) * share);
+        basis[k] = (hr ? 'HR salary sheet for the month' : `${monthLabel(hist[hist.length - 1])} statements`) + (share < 1 ? `, ${elapsed} of ${dim} days` : '');
+        return;
+      }
+      opex[k] = r2(median(H.map(x => x.opex[k] || 0)) * share);
+      basis[k] = `median of ${span}` + (share < 1 ? `, ${elapsed} of ${dim} days` : '');
+    });
+    opex.total = r2(OPEX.reduce((a, [k]) => a + opex[k], 0));
+    const depreciation = r2((last.depreciation || 0) * share);
+    basis.depreciation = `${monthLabel(hist[hist.length - 1])} statements` + (share < 1 ? `, ${elapsed} of ${dim} days` : '');
+    const grossProfit = r2(revenue.total - cogs.total);
+    const ebitda = r2(grossProfit - opex.total);
+    return { orders, revenue, cogs, grossProfit, opex, ebitda, depreciation, net: r2(ebitda - depreciation), months: [month], estimate: true, monthEnd: !!opts.monthEnd, partial: elapsed < dim, elapsed, dim, history: hist, basis };
+  }
+  // The statements with a flash month added, so monthsSum can sum official
+  // months and the estimate together.
+  function withFlash(stm, flash) {
+    if (!stm || !flash) return stm;
+    const months = Object.assign({}, stm.months);
+    months[flash.months[0]] = flash;
+    return Object.assign({}, stm, { months });
+  }
+
   // ---------- Management accounts as the official figures ----------
   // The statements' figures for whole months, summed; null if any month is
   // not in them (the dashboard's own build-up applies then).
@@ -588,5 +678,5 @@
     return out;
   }
 
-  return { DOC_KEYS, LABELS, asOfOf, summaryOf, sourceFacts, PLATFORM_OF, SETTLED_LOCATION, bankCost, cardFeeFor, adjustmentsIn, feeCountsFrom, feeList, payoutRows, mergePayouts, monthsSum, reconcileLines, costStructure, contractsRegister, PLATFORMS, CHANNEL, OPEX_LABEL, sheetsFrom, detect, parse, parseStatements, parseSettlements, parseRates, clean, validate, serialDay, monthOf, runsOf, vatOnFees, cardFee, costRate, coveredTo, talabatBrands };
+  return { DOC_KEYS, LABELS, asOfOf, summaryOf, sourceFacts, PLATFORM_OF, SETTLED_LOCATION, bankCost, cardFeeFor, adjustmentsIn, feeCountsFrom, feeList, payoutRows, mergePayouts, monthsSum, flashMonth, flashHistory, withFlash, FLASH_HISTORY, reconcileLines, costStructure, contractsRegister, PLATFORMS, CHANNEL, OPEX_LABEL, sheetsFrom, detect, parse, parseStatements, parseSettlements, parseRates, clean, validate, serialDay, monthOf, runsOf, vatOnFees, cardFee, costRate, coveredTo, talabatBrands };
 });

@@ -78,6 +78,9 @@
     ['EBITDA', 'Profit & Loss', 'Contribution − labour − occupancy − marketing − G&A (management accounts for whole months they cover)', 'AED', 1, 'Orders, bank, Zoho, payroll; mgmt accounts', 'ebitda finance'],
     ['EBITDA Margin %', 'Profit & Loss', 'EBITDA ÷ Net Sales', '%', 1, 'As EBITDA', 'ebitda finance'],
     ['Net Result', 'Profit & Loss', 'EBITDA − depreciation (depreciation from the management accounts)', 'AED', 1, 'Mgmt accounts', 'ebitda'],
+    ['Flash Estimate', 'Profit & Loss', 'A month the management accounts do not cover yet, on their basis: revenue = order Net Sales by channel; food and packaging = their share of revenue over the last 3 statement months, or bills & counts when higher; platform = bank settlements & contracts; salaries = the HR sheet, else the latest month; other costs = median of the last 3 months; depreciation = the latest month; fixed lines × days elapsed ÷ days in month', 'AED', 1, 'Mgmt accounts + orders', 'ebitda finance'],
+    ['Projected Month-End EBITDA', 'Profit & Loss', 'The flash estimate for the whole month: Net Sales projected by weekday (as Projected Month-End), food, packaging and platform scaled with it, every fixed cost for the full month', 'AED', 1, 'Mgmt accounts + orders', 'ebitda finance'],
+    ['Projected Month-End Net Result', 'Profit & Loss', 'Projected Month-End EBITDA − the full month\'s depreciation (latest statements month)', 'AED', 1, 'Mgmt accounts + orders', 'ebitda'],
     ['Gross Profit %', 'Profit & Loss', '(Net Sales − food & beverage − packaging) ÷ Net Sales', '%', 1, 'Orders, Zoho bills, stock counts', 'ebitda finance'],
     ['Contribution %', 'Profit & Loss', '(Gross Profit − platform costs − card fees) ÷ Net Sales: what each dirham of sales leaves for fixed costs', '%', 1, 'Orders, bills, bank settlements', 'ebitda finance'],
     ['Prime Cost %', 'Profit & Loss', '(food & beverage + packaging + labour) ÷ Net Sales', '%', -1, 'Bills, counts, payroll', 'ebitda finance'],
@@ -239,6 +242,7 @@
     ['Prime cost', 'Food & beverage + packaging + labour.'],
     ['EBITDA', 'Contribution − labour − occupancy − marketing − G&A. For whole months the management accounts cover (both kitchens, no brand or channel filter) their EBITDA is the official figure.'],
     ['Net result', 'EBITDA − depreciation (management accounts).'],
+    ['Flash est.', 'A month after the last management accounts, estimated on their basis (orders, bank and contract platform costs, the usual food and packaging share, median fixed costs, depreciation). It is the headline until the statements for that month are uploaded, then they replace it.'],
     ['Income (Zoho)', 'Income as booked in Zoho Books; used only where Zoho\'s own figure is meant.'],
     ['Estimate', 'A figure marked est.: regular monthly costs not yet booked (median of the last 3 bookings), food cost at the target where nothing was bought, or platform cost after the last bank settlement.']
   ];

@@ -3113,3 +3113,8 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 .ex-bar-a { position: absolute; left: 0; top: 0; bottom: 0; background: var(--y); border-radius: 5px; }
 .ex-bar-a.over { background: #e57373; }
 .ex-bar-b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--k); }
+
+/* Flash estimate (a month the management accounts do not cover yet) */
+.kv-note.kv-flash { color: #b26a00; }
+.mg-tbl .mg-est { font-style: italic; color: #5c4a1f; }
+.mg-tbl th.mg-est { cursor: help; }
