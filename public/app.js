@@ -1313,7 +1313,7 @@ function openCommissionDrillModal() {
 function renderCommissionDrillBody() {
   const body = $('#kpiModalBody');
   if (!body) return;
-  const { net, commission: commissionVal, pcs, chanAgg } = commissionChannelAgg();
+  const { net, total: commission, chanAgg } = commissionChannelAgg();
   const rows = chanAgg.filter(r => r.total > 0 || r.netSales > 0).sort((a, b) => b.total - a.total);
   const totOrders = sum(rows, r => r.orders);
   body.innerHTML = `
@@ -1322,7 +1322,7 @@ function renderCommissionDrillBody() {
         <thead><tr><th>Channel</th><th style="text-align:right">Orders</th><th style="text-align:right">Net Sales</th><th style="text-align:right">Commission</th><th style="text-align:right">Eff. Rate</th><th style="text-align:center">Cross-Filter</th></tr></thead>
         <tbody>
           <tr style="background:#1d1d1d;color:#FCD258;font-weight:700">
-            <td>TOTAL</td><td style="text-align:right">${cnt(totOrders)}</td><td style="text-align:right">${money(net)}</td><td style="text-align:right">${money(commissionVal)}</td><td style="text-align:right">${net ? pc(commissionVal / net, 1) : '0%'}</td><td style="text-align:center">–</td>
+            <td>TOTAL</td><td style="text-align:right">${cnt(totOrders)}</td><td style="text-align:right">${money(net)}</td><td style="text-align:right">${money(commission)}</td><td style="text-align:right">${net ? pc(commission / net, 1) : '0%'}</td><td style="text-align:center">–</td>
           </tr>
           ${rows.map(r => {
             const isActive = S.f.channel === r.k;
@@ -1330,7 +1330,7 @@ function renderCommissionDrillBody() {
               <td style="font-weight:600;${isActive ? 'color:#b38600' : ''}">${isActive ? '● ' : ''}${esc(r.k)}</td>
               <td style="text-align:right">${cnt(r.orders)}</td>
               <td style="text-align:right">${money(r.netSales)}</td>
-              <td style="text-align:right;font-weight:600" title="Commission ${money(r.commission)}${r.subsidy ? ' · Keeta subsidy ' + money(r.subsidy) : ''}${r.marketing ? ' · Careem marketing ' + money(r.marketing) : ''}${r.fixed ? ' · fixed fees ' + money(r.fixed) : ''}">${money(r.commission)}</td>
+              <td style="text-align:right;font-weight:600" title="Commission ${money(r.commission)}${r.subsidy ? ' · Keeta subsidy ' + money(r.subsidy) : ''}${r.marketing ? ' · Careem marketing ' + money(r.marketing) : ''}${r.fixed ? ' · fixed fees ' + money(r.fixed) : ''}">${money(r.total)}</td>
               <td style="text-align:right">${(r.effRate * 100).toFixed(1)}%</td>
               <td style="text-align:center"><button class="btn-yellow" style="padding:2px 8px;font-size:10px">${isActive ? 'Clear' : 'Filter'}</button></td>
             </tr>`;
