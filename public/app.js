@@ -455,7 +455,10 @@ const FILTERS = {
   finance: [['dates', 'Received At'], ['location', 'Branch']],
   expenses: [['dates', 'Received At'], ['location', 'Branch']],
   acctsales: [['dates', 'Received At'], ['location', 'Branch']],
-  procsales: [['dates', 'Received At'], ['location', 'Branch']]
+  procsales: [['dates', 'Received At'], ['location', 'Branch']],
+  procpos: [['dates', 'Received At'], ['location', 'Branch']],
+  payables: [['location', 'Branch']],
+  inventory: [['dates', 'Received At'], ['location', 'Branch']]
 };
 
 function optionsFor(key) {
@@ -6511,7 +6514,10 @@ async function saveWkEdit(c, savedCard) {
 // are whole-kitchen figures, so the orders used here ignore brand, channel
 // and the other order filters.
 const FE = { docs: { acct: {}, proc: {} }, pending: new Set(), error: null, failedAt: 0 };
-const FE_PAGES = ['acctsales', 'procsales', 'ebitda', 'finance', 'expenses'];
+// Procurement group (restructure part 3): Purchasing (page id procsales,
+// address #purchasing), POs & Invoices, Payables & Terms, Inventory & COGS.
+const PROC_PAGES = ['procsales', 'procpos', 'payables', 'inventory'];
+const FE_PAGES = ['acctsales', 'ebitda', 'finance', 'expenses'].concat(PROC_PAGES);
 const feToday = () => dkey(Date.now());
 const feMonthNow = () => feToday().slice(0, 7);
 const feAmt = n => (n == null || !isFinite(n) ? '' : Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
@@ -6582,7 +6588,7 @@ function feEnsure(books) {
 // latest month that has entries (month to date for the current month); the
 // range it replaced comes back when you leave for another page, unless you
 // changed it meanwhile. A range picked by hand is never changed.
-const FE_RANGE_PAGES = ['acctsales', 'procsales', 'finance', 'expenses'];
+const FE_RANGE_PAGES = ['acctsales', 'finance', 'expenses', 'procsales', 'procpos', 'inventory'];
 FE.index = null;
 FE.auto = null; // { range: [from, to], prev: [from, to] }
 let feIndexReq = null;
@@ -6601,7 +6607,7 @@ function feLoadIndex() {
   return feIndexReq;
 }
 function feDefaultMonth(page) {
-  const book = page === 'procsales' ? 'proc' : 'acct';
+  const book = PROC_PAGES.includes(page) ? 'proc' : 'acct';
   const today = feToday(), cur = today.slice(0, 7);
   // Finance Overview opens on the month to date.
   if (page === 'finance') return [cur + '-01', today];
@@ -6644,7 +6650,7 @@ function feLoadPos() {
   FE.zoho.pending.add('pos');
   pinFetch('/api/entries?zoho=pos', { cache: 'no-store' }).then(r => r.json()).then(j => { FE.zoho.pos = j || { pos: [] }; })
     .catch(() => { FE.zoho.pos = { pos: [], error: 'Could not load open POs' }; })
-    .finally(() => { FE.zoho.pending.delete('pos'); FE.ver++; if (S.page === 'procsales') render(); });
+    .finally(() => { FE.zoho.pending.delete('pos'); FE.ver++; if (PROC_PAGES.includes(S.page)) render(); });
 }
 FE.ver = 0;
 function feLoadZoho(months) {
@@ -7037,8 +7043,8 @@ function feStatus(page, books, ready) {
   const lastRecon = FHEntries.zohoReconLastDay(FE.zoho.payouts);
   const payNote = page === 'acctsales' && lastPay && lastPay < to ? ` <span class="fe-warn">Zoho's bookkeeping stops on ${shortDay(lastPay)}: daily sales (the declared side of reconciliation${lastRecon ? `, booked up to ${shortDay(lastRecon)}` : ''}) and aggregator payouts after that are not in Zoho, so later days show as not reconciled, and aggregator sales after each channel's last booked payout are "not tracked" (left out of Outstanding, Overdue and Collection). Regular monthly costs Zoho has not booked (rent, depreciation, insurance, licences, software, utilities) are estimated from their last bookings (median of the last 3) and marked "est.". Type the missing days under Entries → Reconciliation or Aggregator payouts, or book them in Zoho.</span>` : '';
   const st = FE.zoho.state;
-  const billNote = page === 'procsales' && st && st.pending ? ` <span class="fe-warn">Reading Zoho bills: ${cnt(st.total - st.pending)} of ${cnt(st.total)} so far (newest first); older months fill in over the next syncs.</span>` : '';
-  const nk = page === 'procsales' && S.zoho ? FHEntries.zohoNoKitchen(S.zoho.bills) : { count: 0 };
+  const billNote = PROC_PAGES.includes(page) && st && st.pending ? ` <span class="fe-warn">Reading Zoho bills: ${cnt(st.total - st.pending)} of ${cnt(st.total)} so far (newest first); older months fill in over the next syncs.</span>` : '';
+  const nk = PROC_PAGES.includes(page) && S.zoho ? FHEntries.zohoNoKitchen(S.zoho.bills) : { count: 0 };
   const nkNote = nk.count ? ` <span class="fe-warn" title="${esc(nk.locations.join(', '))}">${cnt(nk.count)} Zoho bill${nk.count === 1 ? '' : 's'} (AED ${feAmt(nk.amount)}) name no kitchen in their location and count as Motor City; set "- MC" or "- J" in Zoho.</span>` : '';
   el.innerHTML = msg + (ready ? payNote + billNote + nkNote : '');
 }
@@ -7271,9 +7277,11 @@ function feTab(book, section, scroll) {
   if (scroll) feScroll(`fe-entries-${book}`)();
 }
 // Report tabs after the entry tabs (Procurement & Sales): not entry sections.
-const FE_EXTRA_TABS = { proc: { inventory: 'Inventory', suppliers: 'Suppliers by Location', pos: 'Open POs', payables: 'Payables & Terms' } };
+const FE_EXTRA_TABS = { proc: { suppliers: 'Suppliers by Location' } };
 // Entry sections shown on their own page rather than as a tab (Expenses & Budget).
-const FE_TAB_OFF = { acct: ['expenses'] };
+const FE_TAB_OFF = { acct: ['expenses'], proc: ['stock'] };
+// Procurement sections that live on their own page (restructure part 3).
+const FE_SEC_PAGE = { stock: 'inventory', inventory: 'inventory', pos: 'procpos', payables: 'payables' };
 const feTabSecs = book => Object.keys(FHEntries.SECTIONS[book]).filter(s => !(FE_TAB_OFF[book] || []).includes(s));
 function feShowTab(book) {
   if ((FE_TAB_OFF[book] || []).includes(FE.tab[book])) FE.tab[book] = feTabSecs(book)[0];
@@ -7361,8 +7369,8 @@ function renderFinance() {
     ['Cash at Bank', bank == null ? '–' : money(bank), false, zHas ? () => openAccountingCashDrillModal('bank') : null, false, FHMetrics.tip('Cash at Bank'), 'drill'],
     ['Aggregator Receivable', f.recv.expectedAll ? money(recvBal) : '–', false, () => show('acctsales'), false, FHMetrics.tip('Aggregator Receivable') + ' Click for Cash & Receivables.', 'nav'],
     ['Days Sales Outstanding', d.days == null ? '–' : `${d.days.toFixed(1)} days`, false, () => show('acctsales'), false, FHMetrics.tip('Days Sales Outstanding'), 'nav'],
-    ['Overdue to Suppliers', pay ? money(pay.overdue) : '–', false, () => { show('procsales'); setTimeout(() => feOpenTab && feOpenTab('payables'), 400); }, false, FHMetrics.tip('Overdue to Suppliers') + (pay ? ` ${money(pay.open)} open in all.` : ''), 'nav'],
-    ['Stock on Hand', f.cg.closing ? money(f.cg.closing) : '–', false, () => show('procsales'), false, FHMetrics.tip('Stock on Hand') + (f.cg.closing ? '' : ' No month-end count in the dates yet.'), 'nav']
+    ['Overdue to Suppliers', pay ? money(pay.overdue) : '–', false, () => show('payables'), false, FHMetrics.tip('Overdue to Suppliers') + (pay ? ` ${money(pay.open)} open in all.` : ''), 'nav'],
+    ['Stock on Hand', f.cg.closing ? money(f.cg.closing) : '–', false, () => show('inventory'), false, FHMetrics.tip('Stock on Hand') + (f.cg.closing ? '' : ' No month-end count in the dates yet.'), 'nav']
   ]);
 
   // Needs attention: one line each, worst first, each opening its page.
@@ -7377,8 +7385,8 @@ function renderFinance() {
   if (f.recv.dueUnrecorded > 0.5) add('warn', `${money(f.recv.dueUnrecorded)} of aggregator payouts are past their contract date but not recorded.`, 'acctsales');
   const unrec = f.branchDays - f.recon.daysReconciled;
   if (unrec > 0) add('warn', `${unrec} trading branch-day${unrec === 1 ? '' : 's'} not reconciled (no declared cash, card or aggregator figure).`, 'acctsales');
-  if (pay && pay.overLimit && pay.overLimit.length) add('bad', `${pay.overLimit.length} supplier${pay.overLimit.length === 1 ? '' : 's'} over the credit limit.`, 'procsales');
-  if (pay && pay.overdue > 0.5) add('warn', `${money(pay.overdue)} owed to suppliers is past its due date.`, 'procsales');
+  if (pay && pay.overLimit && pay.overLimit.length) add('bad', `${pay.overLimit.length} supplier${pay.overLimit.length === 1 ? '' : 's'} over the credit limit.`, 'payables');
+  if (pay && pay.overdue > 0.5) add('warn', `${money(pay.overdue)} owed to suppliers is past its due date.`, 'payables');
   const setl = fbDoc('settlements');
   if (setl) { const cr = FHBooks.contractsRegister(setl, feToday()); cr.soon.forEach(c => add('warn', `${c.platform}${c.name ? ' · ' + c.name : ''}: ${c.status}.`, 'commission')); if (cr.missing.length) add('warn', `${cr.missing.length} platform listing${cr.missing.length === 1 ? '' : 's'} with no contract on file.`, 'commission'); }
   const lastClosed = FHEntries.addMonths(feToday().slice(0, 7), -1);
@@ -7678,7 +7686,10 @@ async function feUploadPurchases(file) {
 // (feProcPrev, computed once its months are loaded); each figure shows the
 // Motor City | Jaddaf split under Branch = All. A tile with a `go` opens
 // the drill-down or tab behind it.
-function feOpenTab(s) { return () => { FE.tab.proc = s; feShowTab('proc'); feScroll('fe-entries-proc')(); }; }
+function feOpenTab(s) {
+  if (FE_SEC_PAGE[s]) return () => { if (S.page !== FE_SEC_PAGE[s]) show(FE_SEC_PAGE[s]); setTimeout(feScroll('fe-sec-proc-' + s), 350); };
+  return () => { if (S.page !== 'procsales') show('procsales'); FE.tab.proc = s; feShowTab('proc'); setTimeout(feScroll('fe-entries-proc'), 350); };
+}
 let feProcPrevCache = { key: '', f: null };
 const feProcPrevAsked = new Set();
 function feProcPrev(from, to, kitchen) {
@@ -7688,7 +7699,7 @@ function feProcPrev(from, to, kitchen) {
   // Request each month once; only a load that really finished redraws (a
   // redraw on every draw while nothing was left to load froze the page).
   const docMissing = ms.filter(m => !(m in FE.docs.proc));
-  if (docMissing.some(m => !FE.pending.has('proc' + m)) && Date.now() - FE.failedAt > 30000) feFetch('proc', docMissing).then(() => { if (S.page === 'procsales') render(); }, () => {});
+  if (docMissing.some(m => !FE.pending.has('proc' + m)) && Date.now() - FE.failedAt > 30000) feFetch('proc', docMissing).then(() => { if (PROC_PAGES.includes(S.page)) render(); }, () => {});
   const zFresh = ms.filter(m => !(m in FE.zoho.proc) && !feProcPrevAsked.has(m));
   if (zFresh.length) { zFresh.forEach(m => feProcPrevAsked.add(m)); feLoadZoho(zFresh); } // redraws itself when done
   const zReady = ms.every(m => m in FE.zoho.proc || (feProcPrevAsked.has(m) && !FE.zoho.pending.has(m)));
@@ -7737,9 +7748,17 @@ function feProcBoardData(f, prev) {
   feLoadInv();
   const invIx = (FE.inv.index && FE.inv.index.months) || {};
   const lastCount = ks.map(k => { const m = Object.keys(invIx).filter(x => invIx[x][k]).sort().pop(); return { k, m, c: m ? invIx[m][k] : null }; });
-  return { cg, pf, split, bills, sup, top, top5, supTotal, allReady, newSup, single, inflation, biggest, pcx, pos, live, late, oldest, pay, perDayInclVat, lastCount, today, prev };
+  // Like-for-like price inflation against the previous period of the same length.
+  const infl = pf ? FHEntries.priceInflation(cg.purchases.concat(pf.cg.purchases), [from, to], [prev.from, prev.to]) : null;
+  const poMatch = fePoMatch(from, to);
+  const turns = FHEntries.stockTurns(cg.foodCogs, cg.opening, cg.closing, f.days);
+  // Count coverage: share of the latest counts' items that carry a price.
+  const sums = lastCount.map(x => { const d = x.m && FE.inv.months[x.m]; return d && d.counts && d.counts[x.k] ? FHEntries.inventorySummary(d.counts[x.k]) : null; }).filter(Boolean);
+  const cItems = sums.reduce((a, x) => a + x.items, 0), cValued = sums.reduce((a, x) => a + x.valued, 0);
+  const coverage = cItems ? { items: cItems, valued: cValued, pct: cValued / cItems } : null;
+  return { cg, pf, split, bills, sup, top, top5, supTotal, allReady, newSup, single, inflation, biggest, pcx, pos, live, late, oldest, pay, perDayInclVat, lastCount, today, prev, infl, poMatch, turns, coverage };
 }
-function feProcBoard(f, prev) {
+function feProcBoard(f, prev, only) {
   const D = feProcBoardData(f, prev), cg = D.cg, pf = D.pf;
   const sp = (fn, fmt) => (D.split ? D.split.map(x => { const v = fn(x.f); return `<span>${x.k === 'Motor City' ? 'MC' : 'JD'} ${v == null || !isFinite(v) ? '–' : fmt(v)}</span>`; }).join('<i>|</i>') : '');
   // Change vs the previous period, stating the earlier value. good: 'down' | 'up' | null (neutral).
@@ -7787,6 +7806,9 @@ function feProcBoard(f, prev) {
     T('Cost of Price Rises', D.inflation ? M(D.inflation) : 'AED 0.00', { sub: 'paid in the dates above each item\'s earlier price', tone: D.inflation > 0 ? 'warn' : 'ok', go: () => feDrillPrices(f) }),
     T('Paid Above Approved', noList ? '–' : M(pcx.above), { sub: noList ? 'upload the approved price list (Payables & Terms)' : `${cnt(pcx.aboveLines.length)} bill lines over the list price`, tone: noList ? '' : pcx.above > 0 ? 'bad' : 'ok', go: noList ? feOpenTab('payables') : () => feDrillPriceCheck('above') }),
     T('Off-list Supplier Spend', noList ? '–' : M(pcx.offList), { sub: noList ? '' : `${pcx.checked ? pc(pcx.offList / pcx.checked, 0) : '–'} of listed-item spend not with the recommended supplier`, tone: noList ? '' : pcx.offList > 0 ? 'warn' : 'ok', go: noList ? null : () => feDrillPriceCheck('off') }),
+    T('Price Inflation (like-for-like)', D.infl && D.infl.pct != null ? (D.infl.pct > 0 ? '+' : '') + pc(D.infl.pct, 1) : '–', { sub: D.infl && D.infl.items ? `${cnt(D.infl.items)} items bought in both periods · AED ${money(D.infl.cost)} on this period's quantities` : pf ? 'no item bought in both periods' : 'loading the previous period', tone: D.infl && D.infl.pct != null ? (D.infl.pct > 0.02 ? 'bad' : D.infl.pct > 0 ? 'warn' : 'ok') : '', go: D.infl && D.infl.items ? () => feDrillInflation(D.infl) : null }),
+    T('Purchase Price Variance', noList ? '–' : (pcx.ppv > 0 ? '+' : '') + M(pcx.ppv), { sub: noList ? 'needs the approved price list' : 'Σ (paid − approved) × qty, net of lines bought below the list', tone: noList ? '' : pcx.ppv > 0 ? 'bad' : 'ok', go: noList ? null : () => feDrillPriceCheck('above') }),
+    T('Bought from Recommended Supplier', noList || pcx.recPct == null ? '–' : pc(pcx.recPct, 0), { sub: noList ? '' : `of AED ${money(pcx.withRec)} spent on items with a recommended supplier`, tone: noList || pcx.recPct == null ? '' : pcx.recPct < 0.7 ? 'warn' : 'ok', go: noList ? null : () => feDrillPriceCheck('off') }),
     T('Price-list Coverage', noList || !cg.total ? '–' : pc(Math.min(1, pcx.checked / cg.total), 0), { sub: noList ? '' : `AED ${money(pcx.checked)} of spend is on approved-list items`, tone: noList ? '' : pcx.checked / (cg.total || 1) < 0.5 ? 'warn' : '' })
   ] });
   const lateAed = D.late.reduce((a, p) => a + p.unbilled, 0), drafts = D.pos.filter(p => p.draft);
@@ -7798,6 +7820,12 @@ function feProcBoard(f, prev) {
     T('Late Deliveries', FE.zoho.pos ? cnt(D.late.length) : '…', { sub: D.late.length ? `AED ${money(lateAed)} past expected delivery` : 'none past expected delivery', tone: D.late.length ? 'bad' : 'ok', go: feOpenTab('pos') }),
     T('Oldest Open PO', D.oldest ? `${ageDays(D.oldest)} days` : '–', { sub: D.oldest ? `${esc(D.oldest.vendor || '')} · ${hrDate(D.oldest.date)}` : '', tone: D.oldest && ageDays(D.oldest) > 30 ? 'warn' : '', go: feOpenTab('pos') }),
     T('Drafts Not Sent', FE.zoho.pos ? cnt(drafts.length) : '…', { sub: drafts.length ? `AED ${money(drafts.reduce((a, p) => a + p.total, 0))} in drafts` : 'no drafts', tone: drafts.length ? 'warn' : '', go: feOpenTab('pos') })
+  ] });
+  const pm = D.poMatch;
+  groups.push({ t: 'Invoices & PO matching', note: 'Zoho bills dated in the range', tiles: [
+    T('PO Match %', pm && pm.pct != null ? pc(pm.pct, 0) : '–', { sub: pm ? `AED ${money(pm.matchedValue)} of AED ${money(pm.value)} billed matched a purchase order` : 'needs Zoho bills and the PO history', tone: pm && pm.pct != null ? (pm.pct < 0.5 ? 'bad' : pm.pct < 0.8 ? 'warn' : 'ok') : '', go: () => feScroll('poMatchPanel')() }),
+    T('Bills in Range', pm ? cnt(pm.bills) : '–', { sub: pm ? `AED ${money(pm.value)} incl. VAT` : '' }),
+    T('Bills Without a PO', pm ? cnt(pm.bills - pm.matched) : '–', { sub: pm ? `AED ${money(pm.value - pm.matchedValue)} · bought without a matching order` : '', tone: pm && pm.bills - pm.matched ? 'warn' : '', go: () => feScroll('poMatchPanel')() })
   ] });
   const pay = D.pay, dpo = pay && D.perDayInclVat > 0 ? pay.open / D.perDayInclVat : null;
   const overdueSup = pay ? pay.rows.filter(r => r.overdue > 0).sort((a, b) => b.overdue - a.overdue) : [];
@@ -7811,6 +7839,9 @@ function feProcBoard(f, prev) {
   const doh = f.daysOnHand;
   groups.push({ t: 'Stock', note: 'from saved counts and month-end stock', tiles: [
     T('Closing Stock', cg.closing != null ? M(cg.closing) : '–', { sub: cg.closing != null ? `counted ${cg.closingMonth ? feMonthName(cg.closingMonth) : ''}` : 'no count for the range\'s last month', s: sp(x => x.cg.closing, money), go: cg.closing != null ? () => feDrillStock(f) : feOpenTab('inventory') }),
+    T('Opening Stock', cg.opening != null ? M(cg.opening) : '–', { sub: cg.opening != null ? `counted ${feMonthName(FHEntries.addMonths(cg.closingMonth, -1))}` : 'no count for the month before', s: sp(x => x.cg.opening, money) }),
+    T('Stock Turnover', D.turns ? `${D.turns.turns.toFixed(1)}×` : '–', { sub: D.turns ? `cost of goods ÷ ${D.turns.basis === 'average' ? 'average' : 'closing'} stock · ${D.turns.annual.toFixed(0)}× a year` : 'needs a closing count and cost of goods', tone: D.turns ? (D.turns.annual < 12 ? 'warn' : 'ok') : '' }),
+    T('Count Coverage', D.coverage ? pc(D.coverage.pct, 0) : '–', { sub: D.coverage ? `${cnt(D.coverage.valued)} of ${cnt(D.coverage.items)} counted items priced (latest counts)` : 'no saved count', tone: D.coverage ? (D.coverage.pct < 0.8 ? 'warn' : 'ok') : '', go: feOpenTab('inventory') }),
     T('Stock Days on Hand', doh != null ? doh.toFixed(1) : '–', { sub: 'closing stock ÷ cost of goods per day', tone: doh == null ? '' : doh < 3 ? 'bad' : doh > 14 ? 'warn' : 'ok', s: sp(x => x.daysOnHand, v => v.toFixed(1)) }),
     T('Last Count', D.lastCount.map(x => `<span class="pob-cnt">${x.k === 'Motor City' ? 'MC' : 'JD'} ${x.m ? `${feMonthName(x.m)} · AED ${money(x.c.value || 0)} · ${cnt(x.c.items || 0)} items` : '<b class="fe-warn">not counted</b>'}</span>`).join(''), { sub: 'latest saved count per branch (Inventory tab)', wide: true, go: feOpenTab('inventory') })
   ] });
@@ -7819,9 +7850,100 @@ function feProcBoard(f, prev) {
       <div class="pob-k">${t.k}</div><div class="pob-v">${t.v}</div>${t.d}${t.sub ? `<div class="pob-sub">${t.sub}</div>` : ''}${t.s ? `<div class="pob-s">${t.s}</div>` : ''}</div>`;
   const html = `<div class="pob-board">
     <div class="pob-legend muted small">${pf ? `▲▼ compare with the previous ${f.days} day${f.days === 1 ? '' : 's'} (${prevLbl}); green is better, red worse.` : 'Loading the previous period for comparison…'}${D.split ? ' MC | JD = Motor City | Jaddaf.' : ''} Click a figure for the detail behind it.</div>
-    ${groups.map((g, gi) => `<section class="pob-group"><header class="pob-gh"><h3>${g.t}</h3><span>${g.note}</span></header><div class="pob-tiles">${g.tiles.map((t, ti) => tile(t, gi, ti)).join('')}</div></section>`).join('')}
+    ${groups.map((g, gi) => (only && !only.includes(g.t) ? '' : `<section class="pob-group"><header class="pob-gh"><h3>${g.t}</h3><span>${g.note}</span></header><div class="pob-tiles">${g.tiles.map((t, ti) => tile(t, gi, ti)).join('')}</div></section>`)).join('')}
   </div>`;
   return { html, wire: el => $$('.pob-go', el).forEach(n => { const [gi, ti] = n.dataset.g.split('.').map(Number); const go = groups[gi].tiles[ti].go; n.onclick = () => go(); n.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }; }) };
+}
+
+// ---------- Procurement group pages (restructure part 3, Dec 2026) ----------
+// Each page shows its groups of the officer board (feProcBoard) above its
+// own sections; the sections are the ones the old Procurement & Sales tabs
+// held, drawn by the same renderers.
+const PROC_BOARD = {
+  procsales: ['Cost of goods', 'Spend', 'Suppliers', 'Prices & compliance'],
+  procpos: ['Purchase orders', 'Invoices & PO matching'],
+  payables: ['Payables'],
+  inventory: ['Cost of goods', 'Stock']
+};
+function renderProcPage(page, title, sub) {
+  const ready = feEnsure(['proc']);
+  feStatus(page, ['proc'], ready);
+  const f = procFigures(null, { sel: false });
+  f.kitchenList = feKitchens();
+  const [from, to] = feRange();
+  const prev = feProcPrev(from, to, S.f.location);
+  const board = feProcBoard(f, prev, PROC_BOARD[page]);
+  const el = $('#proc-dash-' + page);
+  if (el) {
+    const loc = S.f.location === 'All' ? 'All Branches' : esc(Array.isArray(S.f.location) ? S.f.location.join(', ') : S.f.location);
+    el.innerHTML = `<div class="proc-head"><div class="proc-head-left"><h2 class="proc-title">${esc(title)} · ${loc}</h2><p class="proc-sub">${sub}</p></div></div>` + board.html;
+    board.wire(el);
+  }
+  return f;
+}
+function fePoMatch(from, to) {
+  const h = FE.zoho.pos && FE.zoho.pos.history;
+  if (!S.zoho || !Array.isArray(S.zoho.bills) || !Array.isArray(h)) return null;
+  const ks = feKitchens();
+  const key = [from, to, ks.join(','), FE.ver, S.zoho.lastSync, FE.zoho.pos.checkedAt].join('|');
+  if (FE.poMatchKey !== key) { FE.poMatchKey = key; FE.poMatchVal = FHEntries.poMatch(S.zoho.bills, h, from, to, ks); }
+  return FE.poMatchVal;
+}
+function feDrillInflation(infl) {
+  const [a, b] = feRange();
+  feModal('Price inflation, like for like', `${shortDay(a)} – ${shortDay(b)} vs the previous period of the same length · ${cnt(infl.items)} items bought in both · basket ${infl.pct > 0 ? '+' : ''}${pc(infl.pct, 1)} at the earlier quantities · AED ${feAmt(infl.cost)} on this period's quantities. Average price paid per period; a price ratio outside 0.5–2× is taken as a pack-size difference and left out.`, feTable([
+    { label: 'Item', html: r => `<a href="#" class="fe-ilink" data-item="${esc(r.item)}">${esc(r.item)}</a>` },
+    { label: 'Unit', val: r => r.unit || '' },
+    { label: 'Earlier price', num: true, val: r => fePrice(r.prevPrice) },
+    { label: 'Price now', num: true, val: r => fePrice(r.price) },
+    { label: 'Change', num: true, html: r => `<span class="${r.change > 0.005 ? 'fe-bad' : r.change < -0.005 ? 'fe-ok' : ''}">${r.change > 0 ? '+' : ''}${pc(r.change, 1)}</span>` },
+    { label: 'Qty now', num: true, val: r => feQty(r.qty) },
+    { label: 'Cost of change', num: true, html: r => `<span class="${r.cost > 0.5 ? 'fe-bad' : r.cost < -0.5 ? 'fe-ok' : ''}">${r.cost > 0 ? '+' : ''}${feAmt(r.cost)}</span>` }
+  ], infl.rows.slice(0, 500)));
+  $('#kpiModal').classList.add('fe-wide');
+  $$('#kpiModalBody .fe-ilink').forEach(x => { x.onclick = e => { e.preventDefault(); feDrillItem(x.dataset.item); }; });
+}
+function renderProcPos() {
+  renderProcPage('procpos', 'Purchase Orders & Invoices', 'Open purchase orders are as of today, whatever the dates. Bills and PO matching follow the dates and the Branch filter.');
+  const [from, to] = feRange();
+  const pm = fePoMatch(from, to);
+  const t = $('#poMatch');
+  if (t) {
+    if (!pm) t.innerHTML = `<tbody><tr><td class="fe-empty">${FE.zoho.pos && FE.zoho.pos.error ? esc(String(FE.zoho.pos.error)) : FE.zoho.pos && !FE.zoho.pos.history ? 'The PO history arrives with the next hourly Zoho PO sync.' : 'Loading Zoho bills and purchase orders…'}</td></tr></tbody>`;
+    else {
+      const rows = pm.bySupplier;
+      t.innerHTML = `<thead><tr><th>Supplier</th><th class="num">Bills</th><th class="num">Billed (incl. VAT)</th><th class="num">Matched to a PO</th><th class="num">Match %</th><th class="num">Without a PO</th></tr></thead><tbody>${
+        rows.length ? rows.map((r, i) => `<tr class="fe-click" data-i="${i}" title="List this supplier's bills"><td>${esc(r.vendor)}</td><td class="num">${cnt(r.bills)}</td><td class="num">${feAmt(r.value)}</td><td class="num">${feAmt(r.matchedValue)}</td><td class="num ${r.pct != null && r.pct < 0.5 ? 'fe-bad' : ''}">${r.pct == null ? '–' : pc(r.pct, 0)}</td><td class="num">${feAmt(r.value - r.matchedValue)}</td></tr>`).join('')
+          : '<tr><td colspan="6" class="fe-empty">No Zoho bills dated in the range.</td></tr>'
+      }${rows.length ? `<tr class="fe-total"><td>Total</td><td class="num">${cnt(pm.bills)}</td><td class="num">${feAmt(pm.value)}</td><td class="num">${feAmt(pm.matchedValue)}</td><td class="num">${pm.pct == null ? '–' : pc(pm.pct, 0)}</td><td class="num">${feAmt(pm.value - pm.matchedValue)}</td></tr>` : ''}</tbody>`;
+      $$('tr.fe-click', t).forEach(tr => { tr.onclick = () => { const r = rows[+tr.dataset.i]; const bills = pm.rows.filter(x => FHEntries.sameParty(x.vendor, r.vendor)); feModal(r.vendor, `${cnt(bills.length)} bills in ${shortDay(from)} – ${shortDay(to)}: matched by the PO number in the bill's reference, else a PO from the same supplier up to ${FHEntries.PO_MATCH_DAYS} days earlier within ${pc(FHEntries.PO_MATCH_TOL, 0)} of the amount.`, feTable([
+        { label: 'Date', val: x => hrDate(x.date) }, { label: 'Bill', val: x => x.number }, { label: 'Branch', val: x => x.branch }, { label: 'Total', num: true, val: x => feAmt(x.total) },
+        { label: 'PO', val: x => x.po || '—' }, { label: 'PO date', val: x => (x.poDate ? hrDate(x.poDate) : '') }, { label: 'PO total', num: true, val: x => (x.poTotal == null ? '' : feAmt(x.poTotal)) }, { label: 'Matched by', val: x => (x.how === 'reference' ? 'reference no.' : x.how === 'amount' ? 'supplier + amount' : '') }
+      ], bills)); }; });
+    }
+  }
+  feRenderProcConsolidated();
+  feRenderPos();
+}
+function renderPayablesPage() {
+  renderProcPage('payables', 'Payables & Terms', 'Open Zoho bills as of today against each supplier\'s credit terms, and the approved price list. Only the Branch filter applies.');
+  feRenderPayables();
+}
+function renderInventoryPage() {
+  const f = renderProcPage('inventory', 'Inventory & COGS', 'Cost of goods per branch and category (opening + purchases − closing where counted), month-end stock, the count plan and sheets, saved counts and the Inventory Valuation.');
+  const t = $('#invCogs');
+  if (t) {
+    const rows = (f.cg.detail || []).filter(r => r.category !== 'Cleaning & Disposables' && (r.bought || r.counted || r.basis === 'estimate')).sort((a, b) => a.location.localeCompare(b.location) || String(a.category).localeCompare(String(b.category)));
+    const sumK = k => rows.reduce((a, r) => a + (+r[k] || 0), 0);
+    const B = { stock: 'counts', purchases: 'purchases', mixed: 'counts + purchases', estimate: 'estimate at target' };
+    t.innerHTML = `<thead><tr><th>Branch</th><th>Category</th><th class="num">Opening</th><th class="num">+ Purchases</th><th class="num">− Closing</th><th class="num">= Cost of goods</th><th>Basis</th></tr></thead><tbody>${
+      rows.length ? rows.map(r => `<tr><td>${esc(r.location)}</td><td>${esc(r.category)}</td><td class="num">${r.counted ? feAmt(r.open) : '–'}</td><td class="num">${feAmt(r.bought)}</td><td class="num">${r.counted ? feAmt(r.close) : '–'}</td><td class="num"><b>${feAmt(r.used)}</b></td><td class="small muted">${esc(B[r.basis] || r.basis || '')}</td></tr>`).join('') + `<tr class="fe-total"><td>Total</td><td></td><td class="num">${feAmt(sumK('open'))}</td><td class="num">${feAmt(sumK('bought'))}</td><td class="num">${feAmt(sumK('close'))}</td><td class="num">${feAmt(sumK('used'))}</td><td></td></tr>`
+        : '<tr><td colspan="7" class="fe-empty">No purchases or counts for these dates.</td></tr>'
+    }</tbody>`;
+  }
+  const [from, to] = feRange();
+  feSection('proc', 'stock', feRows('proc', 'stock', { from: FHEntries.addMonths(from.slice(0, 7), -1) + '-01', to }), [], {});
+  feRenderInventory();
 }
 
 function renderProcSales() {
@@ -7861,7 +7983,7 @@ function renderProcSales() {
   const locLabel = S.f.location === 'All' ? 'All Branches' : esc(S.f.location);
   const monLabel = `${shortDay(from)} – ${shortDay(to)}`;
   const prev = feProcPrev(from, to, S.f.location);
-  const board = feProcBoard(f, prev);
+  const board = feProcBoard(f, prev, PROC_BOARD.procsales);
 
   const exceptionAlerts = [];
   if (latePos.length > 0) exceptionAlerts.push({ type: 'bad', title: `${latePos.length} purchase order${latePos.length === 1 ? '' : 's'} past expected delivery`, sub: `AED ${feAmt(latePos.reduce((a, p) => a + p.unbilled, 0))} not yet invoiced · ${latePos.map(p => esc(p.vendor)).slice(0, 3).join(', ')}${latePos.length > 3 ? '…' : ''}`, action: 'Review open POs', handler: feOpenTab('pos') });
@@ -7874,8 +7996,8 @@ function renderProcSales() {
   let html = `
     <div class="proc-head">
       <div class="proc-head-left">
-        <h2 class="proc-title">Procurement &amp; Sales · ${locLabel}</h2>
-        <p class="proc-sub">Cost of goods, spend, suppliers, prices, purchase orders, payables and stock for <b>${monLabel}</b>. Purchase orders and payables are as of today.</p>
+        <h2 class="proc-title">Purchasing · ${locLabel}</h2>
+        <p class="proc-sub">Cost of goods, spend, suppliers and prices for <b>${monLabel}</b>. Purchase orders, payables and stock have their own pages; the list below links to them.</p>
       </div>
       <div class="proc-head-act">
         <button type="button" class="btn-yellow" id="fe-proc-refresh" title="Reload the page with the latest Zoho data">↻ Refresh</button>
@@ -7887,7 +8009,6 @@ function renderProcSales() {
   html += exceptionAlerts.length
     ? `<div class="proc-exceptions"><div class="eg-title">Needs your attention</div>${exceptionAlerts.map(ex => `<div class="proc-exception proc-click" role="button" tabindex="0"><div class="ex-icon ${ex.type}">${ex.type === 'bad' ? '⚠' : '⚡'}</div><div class="ex-body"><div class="ex-title">${ex.title}</div><div class="ex-sub">${ex.sub}</div><div class="ex-action">${ex.action} →</div></div></div>`).join('')}</div>`
     : `<div class="proc-empty"><div class="fe-icon">✓</div><h3>No exceptions</h3><p>POs on schedule, bills current, no supplier over its credit limit and no price variances.</p></div>`;
-  html += `<div class="proc-consolidated-wrap" id="fe-consolidated-placeholder"></div>`;
 
   // The page's own sections (charts, price changes, kitchens, items bought
   // and the tabs incl. Inventory) stay in place below; only #proc-dash is redrawn.
@@ -7903,8 +8024,6 @@ function renderProcSales() {
   $('#fe-proc-pricelist-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) feUploadRef('prices', f); };
   $('#fe-proc-refresh').onclick = () => { location.reload(); };
 
-  // Purchase Orders and Supplier Invoices, two separate reports
-  feRenderProcConsolidated();
 
   // ---------- charts ----------
   const pDay = {}, sDay = {};
@@ -7950,12 +8069,7 @@ function renderProcSales() {
   // ---------- tabs section ----------
   const pRows = cgAll.purchases.filter(p => (!sel.day || p.date === sel.day) && (!sel.category || p.category === sel.category) && (!sel.supplier || p.supplier === sel.supplier) && (!sel.item || p.item === sel.item));
   feSection('proc', 'purchases', pRows, [{ label: 'Line total', val: p => feAmt(cgAll.lineTotal(p)), sum: p => cgAll.lineTotal(p) }], { onRow: p => feSelect('procsales', 'supplier', p.supplier), rowTitle: 'Click a row to show only its supplier, or an item name for its full detail', cells: { item: r => `<td><a href="#" class="fe-ilink" data-item="${esc(r.item)}" title="Open ${esc(r.item)}: every supplier, quantity and price">${esc(r.item)}</a></td>` } });
-  const stock = feRows('proc', 'stock', { from: FHEntries.addMonths(from.slice(0, 7), -1) + '-01', to }).filter(s => !sel.category || s.category === sel.category);
-  feSection('proc', 'stock', stock, [], { onRow: s => feSelect('procsales', 'category', s.category), rowTitle: 'Click to show only this category' });
   feRenderSuppliers();
-  feRenderPos();
-  feRenderPayables();
-  feRenderInventory();
 }// ---------- suppliers by location (Procurement & Sales tab) ----------
 // Every supplier's purchases in the dates, split by kitchen (Branch filter
 // applies), from FHEntries.supplierMatrix over the merged Zoho + typed lines.
@@ -8110,7 +8224,7 @@ function feLoadRef(kind) {
   feRefReq[kind] = pinFetch(`/api/entries?ref=${kind}`, { cache: 'no-store' }).then(r => r.json())
     .then(j => { FE.ref[kind] = j && Array.isArray(j.rows) ? j : { rows: [], savedAt: 0 }; })
     .catch(e => { FE.ref[kind] = { rows: [], savedAt: 0, error: e.message }; })
-    .finally(() => { feRefReq[kind] = null; FE.priceIx = null; FE.ver++; if (S.page === 'procsales') render(); });
+    .finally(() => { feRefReq[kind] = null; FE.priceIx = null; FE.ver++; if (PROC_PAGES.includes(S.page)) render(); });
 }
 // Open Zoho bills per supplier (Branch filter applies), or null until Zoho loads.
 function fePayables(locs) {
@@ -8139,7 +8253,7 @@ function fePriceCheck(locs) {
   return out;
 }
 const feTermsText = t => (t ? [t.terms || (t.creditDays ? t.creditDays + ' days' : ''), t.pdc ? 'PDC' : ''].filter(Boolean).join(' · ') : '');
-function feOpenPayables() { FE.tab.proc = 'payables'; feShowTab('proc'); feScroll('fe-sec-proc-payables')(); }
+function feOpenPayables() { feOpenTab('payables')(); }
 function feRenderPayables() {
   const el = $('#fe-sec-proc-payables');
   if (!el) return;
@@ -8840,7 +8954,7 @@ function feAllProcReady() {
   const ms = feAllProcMonths();
   feLoadZoho(ms);
   const need = ms.filter(m => !(m in FE.docs.proc) && !FE.pending.has('proc' + m));
-  if (need.length && Date.now() - FE.failedAt > 30000) feFetch('proc', need).then(() => { if (S.page === 'procsales') render(); }, () => {});
+  if (need.length && Date.now() - FE.failedAt > 30000) feFetch('proc', need).then(() => { if (PROC_PAGES.includes(S.page)) render(); }, () => {});
   return ms.every(m => m in FE.docs.proc && m in FE.zoho.proc);
 }
 let feItemsKey = '', feItemsCat = null;
@@ -9303,7 +9417,7 @@ const hrSetPin = p => { hrPinMem = p ? String(p) : ''; };
 // refreshed or locked (hrPin, memory only). The APIs behind them (/api/entries, /api/accounting,
 // /api/ops-review, /api/hr) check it too (api/_lib/pin.js), so the lock is
 // not only on screen.
-const PIN_PAGES = new Set(['finance', 'commission', 'ebitda', 'acctsales', 'expenses', 'procsales', 'hr', 'hrdocs', 'exec', 'weekly', 'hrdeck', 'sources', 'export']);
+const PIN_PAGES = new Set(['finance', 'commission', 'ebitda', 'acctsales', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'hr', 'hrdocs', 'exec', 'weekly', 'hrdeck', 'sources', 'export']);
 const pinLocked = page => PIN_PAGES.has(page) && !hrPin();
 // fetch with the PIN header. No PIN: rejects without a request. A 401 means
 // the stored PIN is wrong (changed on the server): it is forgotten and the
@@ -9338,7 +9452,7 @@ function pinUnlocked() {
   pinUi();
   show(S.page);
 }
-const PIN_TITLES = { finance: 'Finance Overview', commission: 'Platform Costs', ebitda: 'Profit & Loss', acctsales: 'Cash & Receivables', expenses: 'Expenses & Budget', procsales: 'Procurement & Sales', hr: 'Staff & Payroll', hrdocs: 'Staff Documents', exec: 'Executive Summary', weekly: 'Weekly Ops Metrics', hrdeck: 'HR Review', sources: 'Data Sources', export: 'Data Export' };
+const PIN_TITLES = { finance: 'Finance Overview', commission: 'Platform Costs', ebitda: 'Profit & Loss', acctsales: 'Cash & Receivables', expenses: 'Expenses & Budget', procsales: 'Purchasing', procpos: 'POs & Invoices', payables: 'Payables & Terms', inventory: 'Inventory & COGS', hr: 'Staff & Payroll', hrdocs: 'Staff Documents', exec: 'Executive Summary', weekly: 'Weekly Ops Metrics', hrdeck: 'HR Review', sources: 'Data Sources', export: 'Data Export' };
 function renderPinGate() {
   const g = $('#pin-gate');
   if (!g) return;
@@ -10974,10 +11088,10 @@ function renderDefs() {
   const inp = $('#defsQ', el);
   if (inp) inp.oninput = () => { DEFS.q = inp.value; const pos = inp.selectionStart; renderDefs(); const n = $('#defsQ'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } };
 }
-const RENDER = { hr: renderHr, hrdocs: renderHrDocs, hrattend: renderHrAttend, hrdeck: renderHrDeck, sources: renderSources, sales: renderSales, cancel: renderCancel, prep: renderPrep, ratings: renderRatings, items: renderItemsPage, delayed: renderDelayed, commission: renderCommission, ebitda: renderEbitda, targets: renderTargets, comparison: renderComparison, finance: renderFinance, expenses: renderExpenses, acctsales: renderAcctSales, procsales: renderProcSales, export: renderExport, exec: renderExec, weekly: renderWeekly, defs: renderDefs };
+const RENDER = { hr: renderHr, hrdocs: renderHrDocs, hrattend: renderHrAttend, hrdeck: renderHrDeck, sources: renderSources, sales: renderSales, cancel: renderCancel, prep: renderPrep, ratings: renderRatings, items: renderItemsPage, delayed: renderDelayed, commission: renderCommission, ebitda: renderEbitda, targets: renderTargets, comparison: renderComparison, finance: renderFinance, expenses: renderExpenses, procpos: renderProcPos, payables: renderPayablesPage, inventory: renderInventoryPage, acctsales: renderAcctSales, procsales: renderProcSales, export: renderExport, exec: renderExec, weekly: renderWeekly, defs: renderDefs };
 // Public names in the address bar (#pnl) for pages whose internal id kept
 // its old name; old links (#ebitda) still open them.
-const HASH_OF = { ebitda: 'pnl', acctsales: 'cash' };
+const HASH_OF = { ebitda: 'pnl', acctsales: 'cash', procsales: 'purchasing' };
 // Retired pages: Accounting became Finance Overview + Cash & Receivables (Dec 2026).
 const PAGE_OF_HASH = Object.assign({ accounting: 'finance' }, Object.fromEntries(Object.entries(HASH_OF).map(([p, h]) => [h, p])));
 const pageOfHash = h => PAGE_OF_HASH[h] || h;

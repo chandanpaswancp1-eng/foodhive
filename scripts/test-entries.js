@@ -1009,5 +1009,60 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.strictEqual(E.daysOutstanding(100, 0, 30), null);
   });
 
+  await t('poMatch: reference first, then supplier + amount within 10% in 30 days; one PO per bill', () => {
+    const pos = [
+      { number: 'PO-001', date: '2026-11-01', vendor: 'Gulf Bagel Trading LLC', total: 1000, status: 'billed' },
+      { number: 'PO-002', date: '2026-11-03', vendor: 'Saad Juma', total: 500, status: 'open' },
+      { number: 'PO-003', date: '2026-09-01', vendor: 'Saad Juma', total: 300, status: 'billed' },
+      { number: 'PO-004', date: '2026-11-04', vendor: 'Other Co', total: 200, status: 'draft' }
+    ];
+    const bills = [
+      { bill_id: 1, date: '2026-11-05', vendor_name: 'Gulf Bagel', total: 1050, status: 'paid', location_name: 'Smash & Stack - MC' },
+      { bill_id: 2, date: '2026-11-06', vendor_name: 'SAAD JUMA TRADING', total: 470, status: 'open', location_name: 'Smash & Stack - MC' },
+      { bill_id: 3, date: '2026-11-07', vendor_name: 'Saad Juma Trading', total: 480, status: 'open', location_name: 'Smash & Stack - MC' },
+      { bill_id: 4, date: '2026-11-08', vendor_name: 'Saad Juma', total: 300, status: 'open', location_name: 'Smash & Stack - MC' },
+      { bill_id: 5, date: '2026-11-08', vendor_name: 'Other Co', total: 200, status: 'open', reference_number: 'po 002', location_name: 'Smash & Stack - J' },
+      { bill_id: 6, date: '2026-11-09', vendor_name: 'X', total: 9, status: 'draft' }
+    ];
+    const r = E.poMatch(bills, pos, '2026-11-01', '2026-11-30');
+    assert.strictEqual(r.bills, 5);
+    const by = Object.fromEntries(r.rows.map(x => [x.id, x]));
+    assert.strictEqual(by[1].po, 'PO-001'); assert.strictEqual(by[1].how, 'amount');
+    assert.strictEqual(by[5].po, 'PO-002'); assert.strictEqual(by[5].how, 'reference');
+    assert.strictEqual(by[2].po, ''); assert.strictEqual(by[3].po, ''); // PO-002 taken by reference
+    assert.strictEqual(by[4].po, ''); // PO-003 is older than 30 days
+    close(r.pct, 1250 / 2500);
+    const mc = E.poMatch(bills, pos, '2026-11-01', '2026-11-30', ['Motor City']);
+    assert.strictEqual(mc.bills, 4);
+  });
+  await t('priceInflation: like-for-like basket at earlier quantities; pack-size jumps left out', () => {
+    const P = (date, item, qty, unitCost, unit = 'kg') => ({ date, item, qty, unitCost, unit, category: 'Meat & Poultry' });
+    const rows = [
+      P('2026-10-05', 'Beef Topside', 10, 40), P('2026-11-05', 'Beef Topside', 20, 44),
+      P('2026-10-06', 'Onion', 100, 2), P('2026-11-06', 'Onion', 50, 2),
+      P('2026-10-07', 'Cheese', 1, 10), P('2026-11-07', 'Cheese', 1, 50),
+      P('2026-11-08', 'Tomato', 5, 3)
+    ];
+    const r = E.priceInflation(rows, ['2026-11-01', '2026-11-30'], ['2026-10-01', '2026-10-31']);
+    assert.strictEqual(r.items, 2);
+    close(r.pct, (44 * 10 + 2 * 100) / (40 * 10 + 2 * 100) - 1);
+    close(r.cost, 80);
+  });
+  await t('stockTurns: COGS ÷ average stock, annualised; days on hand', () => {
+    const s = E.stockTurns(30000, 8000, 12000, 30);
+    close(s.turns, 3); close(s.annual, 36.5); close(s.daysOnHand, 12);
+    assert.strictEqual(E.stockTurns(30000, null, 10000, 30).basis, 'closing');
+    assert.strictEqual(E.stockTurns(0, 1, 1, 30), null);
+  });
+  await t('priceCheck: signed PPV and share bought from the recommended supplier', () => {
+    const list = { rows: [{ item: 'Beef Topside', lowest: 40, recommended: 'Al Meat', pack: 'kg' }] };
+    const r = E.priceCheck([
+      { item: 'Beef Topside', qty: 10, unitCost: 42, supplier: 'Al Meat LLC', unit: 'kg' },
+      { item: 'Beef Topside', qty: 5, unitCost: 38, supplier: 'Other', unit: 'kg' }
+    ], list);
+    close(r.ppv, 20 - 10);
+    close(r.recPct, 420 / 610);
+  });
+
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
 })();
