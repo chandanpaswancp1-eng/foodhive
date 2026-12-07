@@ -1,0 +1,128 @@
+/* FoodHive · one profit and loss statement for every page, deck and export.
+ * Restaurant contribution layout (the user chose it, 7 Dec 2026):
+ *   Net Sales − food & beverage − packaging = Gross Profit
+ *   − platform commission & fees − card fees = Contribution
+ *   − labour − occupancy − marketing − G&A = EBITDA − depreciation = Net Result
+ * Two sources, one shape: the dashboard's own build-up (orders, bank
+ * settlements, Zoho bills and expenses, payroll) and the management accounts
+ * (Finance workbooks), which are official for the whole months they cover.
+ * Pure: no DOM, no fetch. Shared by the browser and the tests. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.FHPnl = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  const r2 = v => Math.round((v || 0) * 100) / 100;
+
+  // Lines in order. kind: rev (revenue), cost (subtracted), sub (subtotal),
+  // total (EBITDA / net result). group: which subtotal the cost sits above.
+  const LINES = [
+    { k: 'net', label: 'Net Sales', kind: 'rev', note: 'Orders after discounts, ex-VAT; cancelled orders left out' },
+    { k: 'food', label: 'Food & beverage', kind: 'cost', group: 'cogs', note: 'Opening + purchases − closing stock per branch-month when counted, else purchases, else the food-cost target (estimate)' },
+    { k: 'packaging', label: 'Packaging & consumables', kind: 'cost', group: 'cogs', note: 'Packaging bought (or counted) for the period' },
+    { k: 'gp', label: 'Gross Profit', kind: 'sub' },
+    { k: 'platform', label: 'Platform commission & fees', kind: 'cost', group: 'platform', note: 'Contract commission, Keeta subsidy, Careem marketing, above-contract deductions from bank settlements, one-off deductions and monthly platform fees' },
+    { k: 'card', label: 'Card acquiring fees', kind: 'cost', group: 'platform', note: '1.62% of own-channel card sales' },
+    { k: 'contribution', label: 'Contribution', kind: 'sub' },
+    { k: 'labour', label: 'Labour', kind: 'cost', group: 'opex', note: 'Payroll (HR salary sheet, else salary booked in Zoho, else the payroll setting), visa and labour costs' },
+    { k: 'occupancy', label: 'Occupancy', kind: 'cost', group: 'opex', note: 'Rent (contract or Zoho) and utilities' },
+    { k: 'marketing', label: 'Marketing', kind: 'cost', group: 'opex', note: 'Own marketing; platform marketing is in platform fees' },
+    { k: 'ga', label: 'General & administrative', kind: 'cost', group: 'opex', note: 'Repairs, cleaning, uniforms, IT, professional, licences, bank charges, petty cash, other' },
+    { k: 'ebitda', label: 'EBITDA', kind: 'total' },
+    { k: 'depreciation', label: 'Depreciation', kind: 'cost', group: 'below', note: 'From the management accounts' },
+    { k: 'netResult', label: 'Net Result', kind: 'total' }
+  ];
+  const COSTS = LINES.filter(l => l.kind === 'cost').map(l => l.k);
+
+  // Dashboard expense category → P&L line (one table; replaces EBITDA_LINE).
+  const CATEGORY_LINE = {
+    'Salaries & Staff': 'labour',
+    Rent: 'occupancy', Utilities: 'occupancy',
+    Marketing: 'marketing',
+    'Repairs & Maintenance': 'ga', 'Petty Cash': 'ga', 'Licences & Fees': 'ga', Other: 'ga'
+  };
+  const lineOfCategory = c => CATEGORY_LINE[c] || 'ga';
+  // Management accounts operating-expense line → P&L line.
+  const STATEMENT_LINE = {
+    payroll: 'labour', visa: 'labour',
+    aggregator: 'platform',
+    rent: 'occupancy', utilities: 'occupancy',
+    marketing: 'marketing',
+    repairs: 'ga', uniforms: 'ga', software: 'ga', professional: 'ga', govFees: 'ga', bank: 'ga', other: 'ga'
+  };
+
+  // Subtotals, ratios and break-even from the base lines (any missing cost = 0;
+  // depreciation null = not known, so no net result).
+  function compute(v, meta) {
+    const x = {};
+    LINES.forEach(l => { if (l.kind === 'rev' || l.kind === 'cost') x[l.k] = r2(v[l.k]); });
+    x.depreciation = v.depreciation == null ? null : r2(v.depreciation);
+    x.gp = r2(x.net - x.food - x.packaging);
+    x.contribution = r2(x.gp - x.platform - x.card);
+    x.ebitda = r2(x.contribution - x.labour - x.occupancy - x.marketing - x.ga);
+    x.netResult = x.depreciation == null ? null : r2(x.ebitda - x.depreciation);
+    const net = x.net, orders = (meta && meta.orders) || 0;
+    const pct = a => (net ? a / net : null);
+    const fixed = x.labour + x.occupancy + x.marketing + x.ga;
+    const cmRate = pct(x.contribution);
+    const ratios = {
+      foodPct: pct(x.food), cogsPct: pct(x.food + x.packaging), gpPct: pct(x.gp),
+      platformPct: pct(x.platform + x.card), cmPct: cmRate,
+      labourPct: pct(x.labour), primePct: pct(x.food + x.packaging + x.labour),
+      occupancyPct: pct(x.occupancy), ebitdaPct: pct(x.ebitda), netPct: x.netResult == null ? null : pct(x.netResult),
+      perOrder: orders ? { net: r2(net / orders), contribution: r2(x.contribution / orders), variable: r2((net - x.contribution) / orders) } : null,
+      fixed: r2(fixed),
+      breakEven: cmRate != null && cmRate > 0 ? r2(fixed / cmRate) : null
+    };
+    return Object.assign({ lines: x, ratios, orders, source: {} }, meta || {});
+  }
+
+  // From the dashboard's build-up. d: { net, orders, food, packaging,
+  // platformTotal (every platform cost incl. card), card, byCat, depreciation? }.
+  // EBITDA here equals acctFigures' Operating Profit for the same dates:
+  // net − goods − platform total − every expense.
+  function fromDashboard(d, meta) {
+    const v = { net: d.net, food: d.food, packaging: d.packaging, card: d.card || 0, platform: (d.platformTotal || 0) - (d.card || 0), labour: 0, occupancy: 0, marketing: 0, ga: 0, depreciation: d.depreciation == null ? null : d.depreciation };
+    Object.entries(d.byCat || {}).forEach(([c, a]) => { v[lineOfCategory(c)] += a || 0; });
+    const s = compute(v, Object.assign({ orders: d.orders || 0, basis: 'dashboard' }, meta || {}));
+    s.source = Object.assign({ net: 'orders', food: 'bills & counts', packaging: 'bills & counts', platform: 'bank & contracts', card: 'contract rate', labour: 'payroll', occupancy: 'Zoho & contracts', marketing: 'Zoho & entries', ga: 'Zoho & entries', depreciation: d.depreciation == null ? null : 'mgmt accounts' }, (meta && meta.source) || {});
+    return s;
+  }
+
+  // From the management accounts for whole months (FHBooks.monthsSum).
+  // Card fees sit inside bank charges there, so the card line is 0.
+  function fromStatements(m, meta) {
+    if (!m) return null;
+    const pack = (m.cogs && m.cogs.packaging) || 0;
+    const v = { net: m.revenue.total, food: ((m.cogs && m.cogs.total) || 0) - pack, packaging: pack, card: 0, platform: 0, labour: 0, occupancy: 0, marketing: 0, ga: 0, depreciation: m.depreciation || 0 };
+    Object.entries(m.opex || {}).forEach(([k, a]) => { if (k === 'total') return; v[STATEMENT_LINE[k] || 'ga'] += a || 0; });
+    const s = compute(v, Object.assign({ orders: m.orders || 0, basis: 'statements', months: m.months }, meta || {}));
+    s.source = {}; LINES.forEach(l => { s.source[l.k] = 'mgmt accounts'; });
+    s.source.card = 'in bank charges (G&A)';
+    // The statements' own EBITDA, to show any line not mapped.
+    s.check = { ebitda: r2(m.ebitda), net: r2(m.net), gap: r2(m.ebitda - s.lines.ebitda) };
+    return s;
+  }
+
+  // Rows for a table: [{ k, label, kind, value, pct, note, source }].
+  function rows(s) {
+    return LINES.map(l => {
+      const v = s.lines[l.k];
+      return { k: l.k, label: l.label, kind: l.kind, value: v, pct: v == null || !s.lines.net ? null : v / s.lines.net, note: l.note || '', source: s.source[l.k] || '' };
+    });
+  }
+  // Sum statements (for a range made of several months or both kitchens).
+  function add(list) {
+    const ok = list.filter(Boolean);
+    if (!ok.length) return null;
+    const v = {}; let orders = 0, dep = 0, depKnown = true;
+    COSTS.concat(['net']).forEach(k => { v[k] = ok.reduce((a, s) => a + (s.lines[k] || 0), 0); });
+    ok.forEach(s => { orders += s.orders || 0; if (s.lines.depreciation == null) depKnown = false; else dep += s.lines.depreciation; });
+    v.depreciation = depKnown ? dep : null;
+    const out = compute(v, { orders, basis: uniqBasis(ok) });
+    out.source = ok[0].source;
+    return out;
+  }
+  const uniqBasis = ok => { const b = Array.from(new Set(ok.map(s => s.basis))); return b.length === 1 ? b[0] : 'mixed'; };
+
+  return { LINES, COSTS, CATEGORY_LINE, STATEMENT_LINE, lineOfCategory, compute, fromDashboard, fromStatements, rows, add };
+});

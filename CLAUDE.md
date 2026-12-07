@@ -179,6 +179,26 @@ http://localhost:3000
   - Jaddaf rent is a contract cost (`CONTRACT_COSTS`, account "Rent Expense-Al Jaddaf", AED 10,000 a month from Jul 2026, first year only; no lease on file), replacing the median estimate in months Zoho has not booked it.
 - `node scripts/import-fin-workbooks.js <files…> [--local|--prod]` does the same from the command line (dry run without a flag). Tests: `node scripts/test-fin-workbooks.js` (in `npm test`; also checks the real files when they are in ~/Downloads: Nov 2026 net −156,110.82, received total 296,956.30).
 
+## Profit & Loss, one statement, and Definitions (restructure part 1, 7 Dec 2026)
+- The user asked to restructure the dashboard with "experience of finance, account and procurement" and chose the **restaurant contribution P&L** everywhere and a **Finance + Procurement** menu split (plan: 4 PRs; this is part 1).
+- **`public/pnl.js` (`FHPnl`)** is the one statement shape: Net Sales − food & beverage − packaging = Gross Profit − platform commission & fees − card fees = Contribution − labour − occupancy − marketing − G&A = EBITDA − depreciation = Net Result.
+  - `fromDashboard` builds it from `acctFigures` (`pnlStatement(loc, from, to)` in `public/app.js`); its EBITDA equals Operating Profit.
+  - `fromStatements` maps the management accounts into the same lines (`STATEMENT_LINE`; card fees sit in their bank charges). `check.gap` must be 0.
+  - `CATEGORY_LINE` maps the dashboard's expense categories to lines (it replaced `EBITDA_LINE`). Salaries go to labour, rent and utilities to occupancy, marketing to marketing, the rest to G&A.
+  - `RECON_MAP` in `fin-workbooks.js` stays as the finer line-by-line reconciliation.
+- **Profit & Loss page** (internal page id `ebitda`, address `#pnl`; `HASH_OF`/`pageOfHash`, so `#ebitda` still opens it; nav renamed, Commission shown as "Platform Costs").
+  - **Statement table:** columns by kitchen (Motor City, Jaddaf, plus Head office = total − kitchens for group-level costs, so the columns add up) or by month (`PL.view`). Then the total, % of Net Sales, the management accounts and their % (whole months, group), and each line's source. Hovering a line shows its formula.
+  - **Tiles:** headline from the management accounts where they apply, else the build-up. Kitchen splits come from `KITCHEN_CALC.ebitda` via `pnlStatement`; there are none while the headline is official or an order filter is set.
+  - **Under a brand, channel or other order filter** (`plNarrowed`) the typed cost panel supplies the costs. The old `feEbitdaCogs`/`feEbitdaOpex`/`feEbitdaLabor` are gone.
+  - **Management accounts panel** (`renderAcctMgmt(…, '#plMgmt')`: P&L by month, reconciliation, break-even, balance sheet, cash flow) moved here from Accounting. `fbScrollMgmt` opens P&L.
+  - **Exports:** PDF, Excel and CSV exports and the Executive Summary's Financial Snapshot (Contribution and EBITDA) use the same lines (`lastPL.rows`).
+  - **Net Result** shows only where the management accounts give depreciation.
+- **Definitions page** (`#defs`, nav Data; no PIN, it holds no figures; `renderDefs`):
+  - **`public/metrics.js` (`FHMetrics`):** every KPI tile's formula, unit, better direction, source and pages, plus a glossary.
+  - **Naming:** Net Sales is ex-VAT after discounts; food cost is food & beverage only; COGS adds packaging; platform costs are everything the aggregators take, and commission is the contract % only.
+  - **Coverage:** `scripts/test-metrics.js` fails if a tile in `KPI_CLUSTERS`/`ACCOUNTING_GROUPS` has no entry, so **a new tile needs an FHMetrics entry**.
+- Tests: `node scripts/test-pnl.js` (and the real statements when saved locally), `node scripts/test-metrics.js`; both in `npm test`.
+
 ## Executive Summary (`#exec`, nav Reports)
 - A monthly slide deck in the shape of the ops "Executive Summary" PowerPoint, built from order data (`renderExec` and the `ex*` functions in `public/app.js`, styles `.ex-*` in `public/style.css`). Slides are laid out at 1280×720 and scaled (`exScale`); ▶ Present goes full screen (arrows/click to move), Save as PDF prints one slide per page (`body.ex-print`).
 - Defaults to the last complete calendar month (Dubai); the month in progress is compared with the same days of the month before. Only the Branch filter applies; Financial Snapshot is group-level (Zoho).

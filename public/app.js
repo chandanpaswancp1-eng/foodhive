@@ -1009,7 +1009,7 @@ const KPI_CLUSTERS = {
   items: [['Stock-outs', ["Currently 86'd", '86 per 100 Orders', '86 Items']], ['Hotspots', ['Brand with Most 86 Items', 'Location with Most 86 Items']]],
   delayed: [['Rates', ['Delayed %', 'Avg Delay (min)']], ['Delays', ['Delayed Orders', 'Total Orders']]],
   commission: [['Platform cost', ['Net after Platform Costs', 'Total Platform Cost', 'Blended Cost % of Net Sales']], ['Parts', ['Commission', 'Keeta Delivery Subsidy', 'Careem Marketing Commitment', 'Above Contract (bank)', 'Card Fees', 'One-off Deductions', 'Fixed Platform Fees']], ['Bank check', ['Bank vs Contract', 'Settlements Cover To']], ['Contracts', ['Next Contract Expiry']], ['Rates', ['Commission % of Gross Sales']], ['Top channel', ['Highest-Cost Channel']]],
-  ebitda: [['Profit', ['EBITDA', 'EBITDA Margin %', 'Net Sales']], ['Cost ratios', ['Prime Cost %', 'COGS %', 'Portal Commission %', 'Controllable Profit %']], ['Report', ['Download P&L (PDF)']]],
+  ebitda: [['Profit', ['EBITDA', 'EBITDA Margin %', 'Net Result']], ['Margins', ['Gross Profit %', 'Contribution %', 'Prime Cost %']], ['Cost ratios', ['Food Cost %', 'COGS %', 'Platform Cost %', 'Labour %']], ['Scale', ['Net Sales', 'Contribution / Order', 'Break-even Sales']], ['Report', ['Download P&L (PDF)']]],
   // Planning-mode and live-month tile names both listed; only one set shows at a time.
   targets: [['Target', ['Net Sales Target', 'Status']], ['Progress', ['Projected Net Sales', 'Achieved MTD', 'Projected % of Target', 'Achievement %', 'Gap to Target']], ['Pace', ['Target / Day vs Run-rate / Day', 'Need / Day vs Current / Day', 'Projected Month-End', 'Projected Orders', 'Orders vs Target']]],
   comparison: [['Sales', ['Net Sales Today', 'Net Sales Yesterday']], ['Change', ['Day-over-Day', 'Week-over-Week']], ['Brands', ['Top Gaining Brand', 'Top Declining Brand']]],
@@ -1105,10 +1105,17 @@ const KITCHEN_CALC = {
       'Commission % of Gross Sales': { v: gross ? com / (gross / 1.05) : null, f: x => pc(x, 1) }
     };
   },
+  // Per kitchen from the same statement (FHPnl). None while the management
+  // accounts are the headline (they are group-level), nor under an order
+  // filter (the typed costs are not split by kitchen).
   ebitda: loc => {
-    const O = base('ebitda', false, loc).filter(o => !o.cancelled);
-    const net = sum(O, o => o.netSales), com = platformCosts(O, ...pcRange(), { locs: loc && loc !== 'All' ? [loc] : pcList(S.f.location) }).total;
-    return { 'Net Sales': { v: net, f: money, add: true }, 'Portal Commission %': { v: net ? com / net : null, f: x => pc(x, 1) } };
+    const wm = fbWholeMonths(S.f.from, S.f.to);
+    if (plNarrowed() || (wm && fbOfficial(wm))) return {};
+    const x = pnlStatement(loc, S.f.from, S.f.to, null), r = x.ratios, p1 = v => pc(v, 1);
+    return {
+      'Net Sales': { v: x.lines.net, f: money, add: true }, 'Gross Profit %': { v: r.gpPct, f: p1 }, 'Contribution %': { v: r.cmPct, f: p1 },
+      'Food Cost %': { v: r.foodPct, f: p1 }, 'COGS %': { v: r.cogsPct, f: p1 }, 'Platform Cost %': { v: r.platformPct, f: p1 }, 'Contribution / Order': { v: r.perOrder && r.perOrder.contribution, f: money }
+    };
   },
   accounting: loc => {
     const g = grubCenterMonthFigures(loc);
@@ -1365,7 +1372,7 @@ function renderEbitdaDrillBody() {
           ${lastPL.rows.map(r => `<tr class="${r.cls}"><td>${esc(r.label)}</td><td class="cost-amt">${money(r.amount)}</td><td class="cost-amt">${net ? pc(r.amount / net, 1) : '–'}</td></tr>`).join('')}
         </tbody>
       </table>
-      <div class="pl-memo">Prime Cost (COGS + Labor): ${money(lastPL.primeCost)} — ${net ? pc(lastPL.primeCost / net, 1) : '0%'} of Net Sales</div>
+      <div class="pl-memo">Prime cost (food, packaging and labour): ${money(lastPL.primeCost)} — ${net ? pc(lastPL.primeCost / net, 1) : '0%'} of Net Sales</div>
     </div>`;
 }
 
@@ -3238,15 +3245,12 @@ function loadLogoDataUrl() {
 async function downloadPLPdf() {
   if (!lastPL) return;
   if (!window.jspdf || !window.jspdf.jsPDF) { alert('PDF library failed to load (offline?) -- use the CSV download instead.'); return; }
-  const { gross, disc, vat, net, cogs, grossProfit, labor, commission, controllable, occupancy, ga, eb, primeCost, from, to, channel, brand, location } = lastPL;
-  // Cost lines are shown as positive shares of Net Sales; profit lines keep
-  // their sign, so a loss prints as a negative % instead of a positive one.
+  const { net, primeCost, from, to, channel, brand, location } = lastPL;
+  // Cost lines print as positive shares of Net Sales; profit lines keep
+  // their sign, so a loss prints as a negative %.
   const pctOf = v => net ? (Math.abs(v) / net * 100).toFixed(1) + '%' : '0.0%';
   const pctSigned = v => net ? (v / net * 100).toFixed(1) + '%' : '0.0%';
   const fmtAmt = v => (v < 0 ? '(' + Math.abs(v).toFixed(2) + ')' : v.toFixed(2));
-  const ded = v => fmtAmt(-Math.abs(v));
-  const opexTotal = labor + commission + controllable + occupancy + ga;
-
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF();
   const pageW = doc.internal.pageSize.getWidth();
@@ -3270,26 +3274,18 @@ async function downloadPLPdf() {
   if (ctx.length) { y += 6; doc.text(ctx.join(' | '), 20, y); }
   y += 8;
 
-  const body = [
-    ['REVENUE', '', '', ''],
-    ['Revenue', 'Gross Sales (incl. VAT)', gross.toFixed(2), pctOf(gross)],
-    ['Revenue', '(-) Discounts', ded(disc), pctOf(disc)],
-    ['Revenue', '(-) VAT (5%)', ded(vat), pctOf(vat)],
-    ['Revenue', 'Net Sales (Total)', net.toFixed(2), '100.0%'],
-    ['COST OF GOODS SOLD (COGS)', '', '', ''],
-    ['COGS', 'Food & Beverage Cost', ded(cogs), pctOf(cogs)],
-    ['GROSS PROFIT', '', fmtAmt(grossProfit), pctSigned(grossProfit)],
-    ['OPERATING EXPENSES', '', '', ''],
-    ['Expenses', 'Labor Cost', ded(labor), pctOf(labor)],
-    ['Expenses', 'Portal / Aggregator Platform Cost', ded(commission), pctOf(commission)],
-    ['Expenses', 'Other Controllable Expenses', ded(controllable), pctOf(controllable)],
-    ['Expenses', 'Occupancy Costs', ded(occupancy), pctOf(occupancy)],
-    ['Expenses', 'General & Administrative', ded(ga), pctOf(ga)],
-    ['Expenses', 'Total', ded(opexTotal), pctOf(opexTotal)],
-    ['EBITDA', '', fmtAmt(eb), pctSigned(eb)]
-  ];
-  const sectionRows = [0, 5, 8], highlightRows = [7, 15], subtotalRows = [14];
-
+  // The statement on screen (FHPnl lines): bridge to Net Sales, then the
+  // contribution layout down to EBITDA (and net result when known).
+  const body = [], sectionRows = [], highlightRows = [], subtotalRows = [];
+  const SECTION = { net: 'REVENUE', food: 'COST OF GOODS', platform: 'PLATFORM & CARD COSTS', labour: 'OPERATING COSTS', depreciation: 'BELOW EBITDA' };
+  lastPL.rows.forEach((r, i) => {
+    if (i === 0) { sectionRows.push(body.length); body.push(['SALES', '', '', '']); }
+    if (r.k && SECTION[r.k] && r.k !== 'net') { sectionRows.push(body.length); body.push([SECTION[r.k], '', '', '']); }
+    const label = r.label.replace(/^(\(−\)|=)\s*/, '');
+    if (r.kind === 'total') { highlightRows.push(body.length); body.push([label.toUpperCase(), '', fmtAmt(r.amount), pctSigned(r.amount)]); }
+    else if (r.kind === 'sub' || r.k === 'net') { subtotalRows.push(body.length); body.push([label, '', fmtAmt(r.amount), r.k === 'net' ? '100.0%' : pctSigned(r.amount)]); }
+    else body.push(['', r.label, i < 3 && i > 0 ? fmtAmt(-Math.abs(r.amount)) : r.kind === 'cost' ? fmtAmt(-Math.abs(r.amount)) : fmtAmt(r.amount), pctOf(r.amount)]);
+  });
   doc.autoTable({
     startY: y,
     head: [['Category', 'Description', 'Amount (AED)', 'Percentage']],
@@ -3310,7 +3306,7 @@ async function downloadPLPdf() {
 
   let fy = doc.lastAutoTable.finalY + 8;
   doc.setFont('helvetica', 'italic'); doc.setFontSize(9); doc.setTextColor(90, 90, 90);
-  doc.text(`Memo: Prime Cost (COGS + Labor) ${primeCost.toFixed(2)} AED, ${pctOf(primeCost)} of Net Sales`, 20, fy);
+  doc.text(`Memo: Prime cost (food, packaging and labour) ${primeCost.toFixed(2)} AED, ${pctOf(primeCost)} of Net Sales${lastPL.official ? ' · management accounts official for these months' : ''}`, 20, fy);
   fy += 12;
   doc.setDrawColor(217, 223, 225); doc.line(20, fy - 5, pageW - 20, fy - 5);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(90, 90, 90);
@@ -3359,117 +3355,124 @@ function renderZohoCostBreakdownBody() {
   body.innerHTML = section('Cost of Goods Sold', b.cogs) + section('Operating Expense', b.operatingExpense);
 }
 
+// ---------- Profit & Loss (#pnl; internal page id 'ebitda') ----------
+// One statement in the restaurant contribution layout (public/pnl.js,
+// FHPnl). Without an order filter it is the dashboard's build-up from
+// acctFigures (orders, bank settlements, Zoho bills and expenses, payroll),
+// so it equals Operating Profit on Accounts & Sales; for whole months the
+// management accounts cover (both kitchens, no brand or channel filter)
+// their figures are official and shown beside it. Under a brand, channel or
+// other order filter the typed cost panel supplies the costs.
+const PL = { view: 'kitchen' };
+const plNarrowed = () => ['channel', 'brand', 'payment', 'partner', 'day', 'slot', 'hour', 'cuisine'].some(k => S.f[k] != null && S.f[k] !== 'All' && !(Array.isArray(S.f[k]) && !S.f[k].length));
+// The dashboard build-up for one kitchen (or the filter's) and dates.
+function pnlStatement(loc, from, to, depreciation) {
+  const f = acctFigures(loc, { sel: false, from, to });
+  const s = FHPnl.fromDashboard({ net: f.net, orders: f.orders.filter(o => !o.cancelled).length, food: f.cg.foodCogs, packaging: f.cg.packaging, platformTotal: f.platform.total, card: f.platform.card || 0, byCat: f.byCat, depreciation }, {});
+  s.est = { food: f.cg.estimated || 0, expenses: f.estExp || 0 };
+  s.pf = f;
+  return s;
+}
 function renderEbitda() {
+  feEnsure(['acct', 'proc']);
   const O = base('ebitda').filter(o => !o.cancelled);
   const gross = sum(O, o => o.receiptTotal), disc = sum(O, o => o.discount), net = sum(O, o => o.netSales);
-  // receiptTotal/discount are VAT-inclusive, netSales is VAT-exclusive (see
-  // normalize.js's VAT_RATE comment), so Gross - Discounts != Net Sales --
-  // the gap is the VAT amount, surfaced here as its own line so the
-  // waterfall foots exactly instead of silently not adding up.
+  // receiptTotal/discount include VAT, netSales does not: the gap is VAT,
+  // its own line so the bridge from Gross Sales foots.
   const vat = gross - disc - net;
-  // Everything the aggregator contracts charge (platformCosts): commission,
-  // Keeta subsidy, Careem marketing and fixed monthly fees for the dates.
   const pcE = platformCosts(O, ...pcRange());
-  const commission = pcE.total;
-  const costs = renderCostsBuilder(commission);
+  const costs = renderCostsBuilder(pcE.total);
   renderZohoCostRef();
-  // Cost of goods from the Procurement & Sales page when it has purchases
-  // for the range (feEbitdaCogs); otherwise the figure typed below.
-  const procCogs = feEbitdaCogs();
-  let cogsNote = 'Cost of Goods Sold / Net Sales. COGS is the figure typed in the cost panel below.';
-  if (procCogs && !procCogs.skipped) {
-    costs.total += procCogs.value - costs.cogs;
-    costs.cogs = procCogs.value;
-    cogsNote = `Cost of Goods Sold (food, beverage and packaging) / Net Sales; Procurement & Sales' Food Cost % is food and beverage only. COGS comes from the Procurement & Sales page (food, beverage and packaging; ${procCogs.basis === 'stock' ? 'opening + purchases − closing stock' : procCogs.basis === 'mixed' ? 'stock counts, purchases and estimates combined' : procCogs.basis === 'estimate' ? 'estimated' : 'purchases basis'}${procCogs.estimated ? `; ${money(procCogs.estimated)} estimated at the ${pc(FE.settings.foodCostTarget, 0)} target where no purchases are entered` : ''}); the COGS typed below is not used. Target ${pc(FE.settings.foodCostTarget, 1)} (food & beverage).`;
-  } else if (procCogs && procCogs.skipped) {
-    cogsNote = 'Cost of Goods Sold / Net Sales. COGS is the figure typed below: Procurement entries are per kitchen, so they are not used while a brand, channel or other order filter is set.';
+  const narrowed = plNarrowed();
+  const from = S.f.from, to = S.f.to;
+  const wm = fbWholeMonths(from, to);
+  const offE = wm && !narrowed ? fbOfficial(wm) : null;
+  const dep = offE ? offE.depreciation : null;
+  let st;
+  if (!narrowed) st = pnlStatement(S.f.location, from, to, dep);
+  else {
+    st = FHPnl.compute({ net, food: costs.cogs, packaging: 0, platform: pcE.total - (pcE.card || 0), card: pcE.card || 0, labour: costs.labor, occupancy: costs.occupancy, marketing: 0, ga: costs.controllable + costs.ga, depreciation: null }, { orders: O.length, basis: 'typed' });
+    st.source = { net: 'orders', food: 'typed below', packaging: 'typed below', platform: 'bank & contracts', card: 'contract rate', labour: 'typed below', occupancy: 'typed below', marketing: 'typed below', ga: 'typed below' };
   }
-  // Labour: monthly payroll (or Salaries & Staff entries) from Accounts & Sales.
-  const procLabor = feEbitdaLabor();
-  let laborNote = 'Labor is the figure typed in the cost panel below.';
-  if (procLabor && !procLabor.skipped) {
-    costs.total += procLabor.value - costs.labor;
-    costs.labor = procLabor.value;
-    laborNote = `Labor ${money(procLabor.value)} comes from Accounts & Sales (monthly payroll ${money(procLabor.payroll)}${procLabor.salaries ? ` + Salaries & Staff entries ${money(procLabor.salaries)}` : ''}); the Labor typed below is not used.`;
-  } else if (procLabor && procLabor.skipped) {
-    laborNote = 'Labor is the figure typed below: payroll is per kitchen, so it is not used while a brand, channel or other order filter is set.';
-  }
-  // Other expenses (Zoho expense accounts and typed expenses) on their EBITDA
-  // lines, so EBITDA equals Profit (all costs) on Accounting and Operating
-  // Profit on Accounts & Sales for the same dates. Before, only what was typed
-  // here counted, and EBITDA ran higher than both.
-  const procOpex = feEbitdaOpex();
-  let opexNote = '';
-  if (procOpex && !procOpex.skipped) {
-    ['controllable', 'occupancy', 'ga'].forEach(k => { costs.total += procOpex[k] - costs[k]; costs[k] = procOpex[k]; });
-    opexNote = ` Controllable, Occupancy and G&A come from Accounts & Sales (Zoho expense accounts and typed expenses: ${money(procOpex.controllable + procOpex.occupancy + procOpex.ga)}); the figures typed below are not used.`;
-  }
-
-  const grossProfit = net - costs.cogs;
-  const primeCost = costs.cogs + costs.labor;
-  const afterLabor = grossProfit - costs.labor;
-  const afterCommission = afterLabor - commission;
-  const controllableProfit = afterCommission - costs.controllable;
-  const afterOccupancy = controllableProfit - costs.occupancy;
-  const eb = afterOccupancy - costs.ga;
-  const wm = fbWholeMonths(S.f.from, S.f.to);
-  const offE = wm ? fbOfficial(wm) : null;
-
+  const off = offE ? FHPnl.fromStatements(offE) : null;
+  const H = off || st; // headline: official where it applies
+  const L = H.lines, R = H.ratios;
+  const badge = off ? ' ' + fbBadge : '';
+  const pcv = v => (v == null ? '–' : pc(v, 1));
+  const why = off ? ` Management accounts for ${fbMonthsLabel(offE.months)} (official); the dashboard build-up gives ${money(st.lines.ebitda)} EBITDA, reconciled below.` : narrowed ? ' Under a brand, channel or other order filter the costs are the figures typed in the cost panel below.' : '';
+  const est = !off && !narrowed && (st.est.food || st.est.expenses) ? ` Includes estimates: ${st.est.food ? `food ${money(st.est.food)} at the ${pc(FE.settings.foodCostTarget, 0)} target` : ''}${st.est.food && st.est.expenses ? ', ' : ''}${st.est.expenses ? `regular costs not yet booked ${money(st.est.expenses)}` : ''}.` : '';
+  const tipOf = l => FHMetrics.tip(l) + why;
+  const drill = () => openEbitdaDrillModal();
+  const toTable = () => { const el = $('#plTable'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
   kpis('kpi-ebitda', [
-    ['Net Sales', money(net), false, () => { openEbitdaDrillModal(); }, false, 'Net Sales for the current filter. Click to view the full P&L waterfall.', 'drill'],
-
-    ['COGS %', net ? pc(costs.cogs / net, 1) : '0%', false, () => {
-      const el = document.getElementById('costsBuilder'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, false, cogsNote, 'nav'],
-
-    ['Prime Cost %', net ? pc(primeCost / net, 1) : '0%', false, () => { openEbitdaDrillModal(); }, false, 'Prime Cost = COGS + Labor, as % of Net Sales. The single most-watched F&B health metric — most operators target ≤60-65%. ' + laborNote + ' Click to view the full P&L waterfall.', 'drill'],
-
-    ['Portal Commission %', net ? pc(commission / net, 1) : '0%', false, () => {
-      show('commission');
-    }, false, 'Commission / Net Sales. Click to see the full channel breakdown on the Commission page.', 'nav'],
-
-    ['Controllable Profit %', net ? pc(controllableProfit / net, 1) : '0%', false, () => { openEbitdaDrillModal(); }, false, 'Controllable Profit = Gross Profit − Labor − Commission − Other Controllable Expenses, as % of Net Sales.' + opexNote + ' Click to view the full P&L waterfall.', 'drill'],
-
-    offE ? ['EBITDA', money(offE.ebitda) + ' ' + fbBadge, false, () => { show('accounting'); setTimeout(fbScrollMgmt, 400); }, false, `EBITDA in the management accounts for ${fbMonthsLabel(offE.months)} (official for these months; net result after depreciation ${money(offE.net)}). The build-up on this page gives ${money(eb)}; Accounting reconciles them line by line. Click to open it.`, 'nav']
-      : ['EBITDA', money(eb), false, () => { openEbitdaDrillModal(); }, false, 'Net Sales − Commission − all Operating Costs (COGS, Labor, Controllable, Occupancy, G&A). Click to view the full P&L waterfall.' + (fbDoc('statements') ? ' Management accounts are used instead for whole months they cover (both kitchens, no brand or channel filter).' : ''), 'drill'],
-
-    ['EBITDA Margin %', offE ? pc(offE.ebitda / (offE.revenue.total || 1), 1) + ' ' + fbBadge : net ? pc(eb / net, 1) : '0%', false, () => { openEbitdaDrillModal(); }, false, offE ? 'EBITDA ÷ revenue in the management accounts.' : 'EBITDA / Net Sales. Click to view the full P&L waterfall.', 'drill'],
-
-    ['Download P&L (PDF)', '⬇ PDF', false, downloadPLPdf, false, 'Download the P&L Summary above as a formatted PDF report for the current date range and filters', 'download']
+    ['EBITDA', money(L.ebitda) + badge, false, drill, false, tipOf('EBITDA') + est, 'drill'],
+    ['EBITDA Margin %', pcv(R.ebitdaPct) + badge, false, drill, false, tipOf('EBITDA Margin %'), 'drill'],
+    ['Net Result', L.netResult == null ? '–' : money(L.netResult) + badge, false, () => fbScrollMgmt(), false, L.netResult == null ? 'Depreciation comes from the management accounts, so the net result shows for whole months they cover.' : tipOf('Net Result'), 'drill'],
+    ['Gross Profit %', pcv(R.gpPct) + badge, false, toTable, false, tipOf('Gross Profit %'), 'nav'],
+    ['Contribution %', pcv(R.cmPct) + badge, false, toTable, false, tipOf('Contribution %'), 'nav'],
+    ['Prime Cost %', pcv(R.primePct) + badge, false, toTable, false, tipOf('Prime Cost %') + ' Most operators aim for 60–65% or less.', 'nav'],
+    ['Food Cost %', pcv(R.foodPct) + badge, false, () => show('procsales'), false, tipOf('Food Cost %') + ` Target ${pc(FE.settings.foodCostTarget, 0)}. Click for Procurement.`, 'nav'],
+    ['COGS %', pcv(R.cogsPct) + badge, false, () => show('procsales'), false, tipOf('COGS %'), 'nav'],
+    ['Platform Cost %', pcv(R.platformPct) + badge, false, () => show('commission'), false, tipOf('Platform Cost %') + ' Click for Platform Costs.', 'nav'],
+    ['Labour %', pcv(R.labourPct) + badge, false, toTable, false, tipOf('Labour %'), 'nav'],
+    ['Net Sales', money(L.net) + badge, false, drill, false, tipOf('Net Sales') + why, 'drill'],
+    ['Contribution / Order', R.perOrder ? money(R.perOrder.contribution) + badge : '–', false, toTable, false, tipOf('Contribution / Order') + (R.perOrder ? ` Per order: Net Sales ${money(R.perOrder.net)}, variable costs ${money(R.perOrder.variable)}.` : ''), 'nav'],
+    ['Break-even Sales', R.breakEven == null ? 'not reachable' : money(R.breakEven) + badge, false, toTable, false, tipOf('Break-even Sales') + (R.breakEven == null ? ' Contribution is negative, so no sales level covers the fixed costs at this margin.' : ` For these dates; ${R.breakEven > L.net ? money(R.breakEven - L.net) + ' more Net Sales needed' : 'already above it'}.`), 'nav'],
+    ['Download P&L (PDF)', '⬇ PDF', false, downloadPLPdf, false, 'Download the statement below as a PDF for the current dates and filters', 'download']
   ]);
 
-  const plRows = [
-    { label: 'Gross Sales (incl. VAT)', amount: gross, cls: '' },
-    { label: '(−) Discounts', amount: disc, cls: '' },
-    { label: '(−) VAT (5%)', amount: vat, cls: '' },
-    { label: '= Net Sales', amount: net, cls: 'pl-sub' },
-    { label: '(−) Cost of Goods Sold', amount: costs.cogs, cls: '' },
-    { label: '= Gross Profit', amount: grossProfit, cls: 'pl-sub' },
-    { label: '(−) Labor Cost', amount: costs.labor, cls: '' },
-    { label: '(−) Portal / Aggregator Commission', amount: commission, cls: '' },
-    { label: '(−) Other Controllable Expenses', amount: costs.controllable, cls: '' },
-    { label: '= Controllable Profit', amount: controllableProfit, cls: 'pl-sub' },
-    { label: '(−) Occupancy Costs', amount: costs.occupancy, cls: '' },
-    { label: '(−) General & Administrative', amount: costs.ga, cls: '' },
-    { label: '= EBITDA', amount: eb, cls: 'pl-total' }
-  ];
-  lastPL = {
-    gross, disc, vat, net, cogs: costs.cogs, grossProfit,
-    labor: costs.labor, commission, controllable: costs.controllable, occupancy: costs.occupancy, ga: costs.ga,
-    eb, primeCost,
-    from: S.f.from, to: S.f.to, channel: S.f.channel, brand: S.f.brand, location: S.f.location,
-    rows: plRows
-  };
-
+  // Columns: kitchens (Branch = All, no order filter) or months; then the
+  // total, % of Net Sales, and the management accounts where they apply.
+  const multiKitchen = !narrowed && pcAll(S.f.location);
+  const months = FHEntries.monthsBetween(from.slice(0, 7), to.slice(0, 7));
+  const view = narrowed ? 'none' : PL.view === 'month' && months.length > 1 ? 'month' : multiKitchen ? 'kitchen' : 'none';
+  let cols = [];
+  if (view === 'kitchen') {
+    cols = FHEntries.BRANCHES.map(b => ({ h: b, s: pnlStatement(b, from, to, null) }));
+    // Costs booked to the group (head office, Branch "Group"), counted only
+    // under All: total − kitchens, so the columns add up to the total.
+    const ho = {}; let any = false;
+    FHPnl.LINES.forEach(l => { if (l.k === 'depreciation' || l.k === 'netResult') return; ho[l.k] = st.lines[l.k] - cols.reduce((a, c) => a + (c.s.lines[l.k] || 0), 0); if (l.kind === 'cost' && Math.abs(ho[l.k]) >= 0.5) any = true; });
+    if (any) cols.push({ h: 'Head office', s: { lines: ho }, ho: true });
+  }
+  if (view === 'month') cols = months.map(m => { const a = from > m + '-01' ? from : m + '-01', e = `${m}-${pad(FHEntries.daysInMonth(m))}`, b = to < e ? to : e; return { h: feMonthName(m) + (a.slice(8) !== '01' || b !== e ? '*' : ''), s: pnlStatement(S.f.location, a, b, null) }; });
+  const fmtV = (v, k) => (v == null ? '<span class="muted">–</span>' : `<span class="${v < 0 && (k === 'gp' || k === 'contribution' || k === 'ebitda' || k === 'netResult') ? 'kv-neg' : ''}">${money(v)}</span>`);
+  const rowsT = FHPnl.rows(st);
+  const offRows = off ? FHPnl.rows(off) : null;
+  const sign = r => (r.kind === 'cost' ? '(−) ' : r.kind === 'sub' || r.kind === 'total' ? '= ' : '');
+  const cls = r => (r.kind === 'sub' ? 'pl-sub' : r.kind === 'total' ? 'pl-total' : '');
   const pl = $('#plTable');
   if (pl) {
-    pl.innerHTML = `<thead><tr><th>Line</th><th>AED</th><th>% of Net Sales</th></tr></thead><tbody>
-      ${plRows.map(r => `<tr class="${r.cls}"><td>${esc(r.label)}</td><td class="cost-amt">${money(r.amount)}</td><td class="cost-amt">${net ? pc(r.amount / net, 1) : '–'}</td></tr>`).join('')}
+    pl.innerHTML = `<thead><tr><th>Line</th>${cols.map(c => `<th class="cost-amt">${esc(c.h)}</th>`).join('')}<th class="cost-amt">${cols.length ? 'Total' : 'AED'}${off ? ' (dashboard)' : ''}</th><th class="cost-amt">% of Net Sales</th>${off ? '<th class="cost-amt">Mgmt accounts</th><th class="cost-amt">%</th>' : ''}<th>Source</th></tr></thead><tbody>
+      ${rowsT.map((r, i) => `<tr class="${cls(r)}" title="${esc(r.note)}"><td>${sign(r)}${esc(r.label)}</td>${cols.map(c => `<td class="cost-amt">${fmtV(c.s.lines[r.k], r.k)}</td>`).join('')}<td class="cost-amt">${fmtV(r.value, r.k)}</td><td class="cost-amt">${r.pct == null ? '–' : pc(r.pct, 1)}</td>${off ? `<td class="cost-amt">${fmtV(offRows[i].value, r.k)}</td><td class="cost-amt">${offRows[i].pct == null ? '–' : pc(offRows[i].pct, 1)}</td>` : ''}<td class="muted small">${esc(r.source || '')}</td></tr>`).join('')}
     </tbody>`;
   }
   const memo = $('#plMemo');
-  if (memo) memo.textContent = `Prime Cost (COGS + Labor): ${money(primeCost)} — ${net ? pc(primeCost / net, 1) : '0%'} of Net Sales`;
+  if (memo) {
+    const sr = st.ratios;
+    memo.innerHTML = `Prime cost ${money(st.lines.food + st.lines.packaging + st.lines.labour)} (${pcv(sr.primePct)}) · contribution margin ${pcv(sr.cmPct)} · fixed costs ${money(sr.fixed)} · break-even ${sr.breakEven == null ? 'not reachable' : money(sr.breakEven)}${view === 'month' && cols.some(c => /\*$/.test(c.h)) ? ' · * part of the month' : ''}${est ? ' · ' + esc(est.trim()) : ''}`;
+  }
+  const vt = $('#plView');
+  if (vt) {
+    vt.hidden = narrowed;
+    vt.innerHTML = `<button type="button" class="pl-v${view !== 'month' ? ' on' : ''}" data-v="kitchen">By kitchen</button><button type="button" class="pl-v${view === 'month' ? ' on' : ''}" data-v="month"${months.length > 1 ? '' : ' disabled title="Pick dates across more than one month"'}>By month</button>`;
+    $$('.pl-v', vt).forEach(b => { b.onclick = () => { PL.view = b.dataset.v; render(); }; });
+  }
+  // Management accounts, reconciliation and break-even (moved from Accounting).
+  renderAcctMgmt(wm || months, off && st.pf, offE, '#plMgmt');
 
+  const bridge = [
+    { label: 'Gross Sales (incl. VAT)', amount: gross, cls: '' },
+    { label: '(−) Discounts', amount: disc, cls: '' },
+    { label: '(−) VAT (5%)', amount: vat, cls: '' }
+  ];
+  lastPL = {
+    gross, disc, vat, net: st.lines.net, eb: st.lines.ebitda, statement: st, official: off,
+    primeCost: st.lines.food + st.lines.packaging + st.lines.labour,
+    from, to, channel: S.f.channel, brand: S.f.brand, location: S.f.location,
+    rows: bridge.concat(rowsT.filter(r => r.value != null).map(r => ({ label: sign(r) + r.label, amount: r.value, cls: cls(r), kind: r.kind, k: r.k })))
+  };
+  const costs2 = { total: st.lines.food + st.lines.packaging + st.lines.labour + st.lines.occupancy + st.lines.marketing + st.lines.ga };
   const dates = uniq(O.map(o => dkey(o.receivedAt))).sort();
   const byDate = {};
   O.forEach(o => {
@@ -3483,7 +3486,7 @@ function renderEbitda() {
   // Operating costs are entered as one lump sum for the whole selected
   // period, so they're spread evenly across the days shown here for the
   // trend line; the KPI tile above uses the exact lump-sum total.
-  const dailyOtherCosts = dates.length ? costs.total / dates.length : 0;
+  const dailyOtherCosts = dates.length ? costs2.total / dates.length : 0;
   lineChart('c-ebitdatrend', dates, [
     { name: 'Net Sales', color: Y, data: dates.map(d => byDate[d] ? byDate[d].net : 0) },
     { name: 'Platform cost', color: '#e53935', data: dates.map(d => byDate[d] ? byDate[d].comm : 0) },
@@ -4353,9 +4356,9 @@ function fbWholeMonths(from, to) {
 }
 const fbMonthsLabel = ms => (ms.length === 1 ? feMonthName(ms[0]) : `${feMonthName(ms[0])} – ${feMonthName(ms[ms.length - 1])}`);
 const fbBadge = '<small class="kv-note">mgmt accounts</small>';
-// Reconciliation and statements panel on Accounting.
-function renderAcctMgmt(months, pf, off) {
-  const el = $('#acctMgmt');
+// Management accounts panel (P&L by month, reconciliation, break-even, balance sheet, cash flow) on Profit & Loss.
+function renderAcctMgmt(months, pf, off, hostSel = '#plMgmt') {
+  const el = $(hostSel);
   if (!el) return;
   const doc = FB.docs.statements;
   const stm = doc && doc.data;
@@ -4430,7 +4433,8 @@ function renderAcctMgmt(months, pf, off) {
       ${rec}${cs}${bsT}${cfT}
     </div>`;
 }
-const fbScrollMgmt = () => { const el = $('#acctMgmt'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+// Management accounts live on Profit & Loss (#pnl).
+const fbScrollMgmt = () => { const go = () => { const el = $('#plMgmt'); if (el && !el.hidden) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }; if (S.page !== 'ebitda') { show('ebitda'); setTimeout(go, 500); } else go(); };
 function renderAccounting() {
   const z = S.zoho;
   const has = z && z.lastSync;
@@ -4474,7 +4478,7 @@ function renderAccounting() {
     ['Total Expenses', plOk ? money(zExpenses) : '–', false, drill(openAccountingTrendDrillModal), false, plOk ? `Cost of Goods Sold + Operating + Non-Operating Expenses in Zoho for ${mLabel}. Click for the full month-by-month history.` : plWhy, 'drill'],
     ['Net Profit (Zoho booked)', plOk ? money(netProfit) : '–', false, drill(openAccountingTrendDrillModal), false, plOk ? `Total Income (order Net Sales) − Total Expenses booked in Zoho for ${mLabel}, before Portal Commission.${acctMissingNote(months)} Profit (all costs) is the complete figure.` : plWhy, 'drill'],
     ['Net Margin %', off ? pc(off.net / (off.revenue.total || 1), 1) + ' ' + fbBadge : grub.netSales ? pc(allCosts / grub.netSales, 1) : '–', false, off ? fbScrollMgmt : () => feDrillProfit(pf), false, off ? `Net result ÷ revenue in the management accounts for ${mLabel} (after depreciation).` : `Profit (all costs) ÷ Net Sales for ${mLabel}.${acctLowBooking(z, months)} Click for every line.`, 'drill'],
-    ...(off ? [['Net Result (after depreciation)', money(off.net) + ' ' + fbBadge, false, fbScrollMgmt, false, `Net result in the management accounts for ${mLabel}: EBITDA ${money(off.ebitda)} − depreciation ${money(off.depreciation)}. Click for the P&L by month and the reconciliation with the dashboard's build-up.`, 'drill']] : []),
+    ...(off ? [['Net Result (after depreciation)', money(off.net) + ' ' + fbBadge, false, fbScrollMgmt, false, `Net result in the management accounts for ${mLabel}: EBITDA ${money(off.ebitda)} − depreciation ${money(off.depreciation)}. Click for the P&L by month and the reconciliation with the dashboard's build-up on Profit & Loss.`, 'drill']] : []),
     ['Bank Balance', has ? money(bankOnly) : '–', false, drill(() => openAccountingCashDrillModal('bank')), false, 'Sum of all active bank account balances in Zoho Books. Click for the per-account breakdown.', 'drill'],
     ['Cash', has ? money(cashOnly) : '–', false, drill(() => openAccountingCashDrillModal('cash')), false, 'Sum of all active cash account balances in Zoho Books. Click for the per-account breakdown.', 'drill'],
     ['A/R Outstanding', has ? money(z.ar) : '–', false, drill(() => openAccountingAgingDrillModal('ar')), false, 'Total unpaid invoice balance (Accounts Receivable aging summary). Click for the aging breakdown and outstanding invoices.', 'drill'],
@@ -4485,9 +4489,9 @@ function renderAccounting() {
     ['Total Invoices', has ? cnt(invInR) : '–', false, drill(() => show('export')), false, `Zoho Books invoices dated ${rLabel}, any status (${cnt(has ? z.invoices.length : 0)} in all). Click to open Data Export for the full list.`, 'nav'],
     ['Total Bills', has ? cnt(billsInR) : '–', false, drill(() => show('export')), false, `Zoho Books bills dated ${rLabel}, any status (${cnt(has ? z.bills.length : 0)} in all). Click to open Data Export for the full list.`, 'nav'],
     ['Top Vendor Owed', has ? topVendorOwedLabel(z) : '–', true, drill(() => openAccountingAgingDrillModal('ap')), false, 'The vendor with the highest total outstanding balance across all their bills. Click for the full A/P breakdown.', 'drill'],
-    ['Sales Net (orders)', money(grub.netSales), false, () => show('ebitda'), false, `Net Sales for ${mLabel}, from the order data (both kitchens). Zoho\'s income is not used, to avoid counting sales twice. Click to see the full P&L on the EBITDA page.`, 'nav'],
+    ['Sales Net (orders)', money(grub.netSales), false, () => show('ebitda'), false, `Net Sales for ${mLabel}, from the order data (both kitchens). Zoho\'s income is not used, to avoid counting sales twice. Click to see the full statement on Profit & Loss.`, 'nav'],
     ['Portal Commission', money(grub.commission), false, () => show('commission'), false, `Portal/aggregator commission for ${mLabel}, computed from order data. Click to see the full channel breakdown on the Commission page.`, 'nav'],
-    off ? ['Profit (all costs)', money(off.ebitda) + ' ' + fbBadge, false, fbScrollMgmt, false, `EBITDA in the management accounts for ${mLabel} (official for these months). The dashboard's own build-up gives ${money(pf.opProfit)}; the reconciliation below shows each line. Same figure as EBITDA on the EBITDA page.`, 'drill'] :
+    off ? ['Profit (all costs)', money(off.ebitda) + ' ' + fbBadge, false, fbScrollMgmt, false, `EBITDA in the management accounts for ${mLabel} (official for these months). The dashboard's own build-up gives ${money(pf.opProfit)}; Profit & Loss reconciles each line (click). Same figure as EBITDA on Profit & Loss.`, 'drill'] :
     ['Profit (all costs)', money(allCosts) + (pf.cg.estimated || pf.estExp ? ' <small class="kv-note">est.</small>' : ''), false, () => feDrillProfit(pf), false, `Order Net Sales − commission − cost of goods (Zoho bills and Procurement entries${pf.cg.estimated ? ', part estimated at the food-cost target' : ''}) − expenses (Zoho expense accounts, typed expenses and the monthly payroll${pf.estExp ? `; ${money(pf.estExp)} estimated for regular monthly costs Zoho has not booked, such as rent` : ''}) for ${mLabel}, both kitchens. The same figure as Operating Profit on Accounts & Sales. Click for every line.`, 'drill'],
     ['Total Assets', has && z.balanceSheet ? money(z.balanceSheet.totalAssets) : '–', false, (has && z.balanceSheet) ? openBalanceSheetDrillModal : null, false, 'Total assets on the balance sheet, as of today (Zoho Books). Click for the full breakdown.', 'drill'],
     ['Total Liabilities', has && z.balanceSheet ? money(z.balanceSheet.totalLiabilities) : '–', false, (has && z.balanceSheet) ? openBalanceSheetDrillModal : null, false, 'Total liabilities on the balance sheet, as of today (Zoho Books). Click for the full breakdown.', 'drill'],
@@ -4528,7 +4532,6 @@ function renderAccounting() {
   aging('c-araging', z.arAging, Y, 'A/R', 'Nothing owed to FoodHive today: every invoice is paid.');
   aging('c-apaging', z.apAging, '#e53935', 'A/P', 'Nothing owed to vendors today.');
 
-  renderAcctMgmt(months, pf, off);
   renderAccountingBillsTable(z, inR, rLabel);
   renderAccountingInvoicesTable(z, inR, rLabel);
 
@@ -5966,14 +5969,16 @@ function exFinance(X) {
   // Profit" (Nov 2026: 215.24K, 76.2% margin, before commission, payroll and
   // most cost of goods) against 71.78K on the dashboard.
   const ready = feEnsureMonths(T.map(t => t.k));
+  // One statement per month (FHPnl): management accounts where they cover the
+  // whole month (official), else the dashboard build-up.
   const rows = T.map(t => {
-    const O = group(t), inc = sum(O, o => o.netSales), comm = platformCosts(O, t.r[0], t.r[1], { locs: null, channels: null, brand: 'All' }).total, zexp = byKey.get(t.k).expenses || 0;
+    const O = group(t), zexp = byKey.get(t.k).expenses || 0;
     const pf = acctFigures('All', { sel: false, from: t.r[0], to: t.r[1] });
-    // Management accounts for a whole month they cover (official; EBITDA level, like Profit (all costs)).
     const wm = fbWholeMonths(t.r[0], t.r[1]);
     const off = wm ? fbOfficial(wm, { group: true }) : null;
-    if (off) return { label: t.label, inc: off.revenue.total, comm: off.opex.aggregator, zexp, costs: off.cogs.total + off.opex.total - off.opex.aggregator, np: off.ebitda, net: off.net, zohoNp: inc - zexp, est: false, off: true, dash: pf.opProfit };
-    return { label: t.label, inc, comm, zexp, costs: pf.goods + pf.expTotal, np: pf.opProfit, zohoNp: inc - zexp, est: pf.cg.estimated > 0 };
+    const s = off ? FHPnl.fromStatements(off) : FHPnl.fromDashboard({ net: pf.net, orders: O.length, food: pf.cg.foodCogs, packaging: pf.cg.packaging, platformTotal: pf.platform.total, card: pf.platform.card || 0, byCat: pf.byCat });
+    const x = s.lines;
+    return { label: t.label, inc: x.net, comm: x.platform + x.card, contribution: x.contribution, cm: s.ratios.cmPct, prime: s.ratios.primePct, costs: x.food + x.packaging + x.labour + x.occupancy + x.marketing + x.ga, np: x.ebitda, net: x.netResult, zohoNp: sum(O, o => o.netSales) - zexp, est: !off && pf.cg.estimated > 0, off: !!off, dash: pf.opProfit };
   });
   const cur = rows[rows.length - 1], prv = rows.length > 1 ? rows[rows.length - 2] : null;
   const id = exCid(), id2 = exCid();
@@ -5983,14 +5988,14 @@ function exFinance(X) {
     body: `<div class="ex-fin"><div class="ex-krow ex-k4">
       ${k('Net Sales (Income)', cur.inc, prv && prv.inc, cur.off ? 'management accounts' : '')}
       ${k('Portal Commission', cur.comm, prv && prv.comm, `${pc(cur.comm / (cur.inc || 1), 1)} of net · ${cur.off ? 'management accounts' : 'bank settlements and contracts'}`)}
-      ${k('Costs (all)', cur.costs, prv && prv.costs, `cost of goods, expenses and payroll${cur.off ? ' · management accounts' : cur.est ? ' · part estimated' : ''}`)}
-      ${k('Profit (all costs)', cur.np, prv && prv.np, cur.off ? `EBITDA, management accounts · net result after depreciation ${aed(cur.net)} · dashboard build-up ${aed(cur.dash)}` : `margin ${pc(cur.np / (cur.inc || 1), 1)} · Zoho booked ${aed(cur.zohoNp)}`)}
+      ${k('Contribution', cur.contribution, prv && prv.contribution, `${cur.cm == null ? '' : pc(cur.cm, 1) + ' of net · '}after food, packaging and platform costs · prime cost ${cur.prime == null ? '–' : pc(cur.prime, 1)}`)}
+      ${k('EBITDA', cur.np, prv && prv.np, cur.off ? `management accounts · net result after depreciation ${aed(cur.net)} · dashboard build-up ${aed(cur.dash)}` : `margin ${pc(cur.np / (cur.inc || 1), 1)}${cur.est ? ' · part estimated' : ''} · Zoho booked ${aed(cur.zohoNp)}`)}
       </div>
-      <div class="ex-grid2">${exBox(id, 'Income vs All Costs by Month')}${exBox(id2, 'Profit (all costs) by Month')}</div>
-      <div class="ex-fine">Group level (both kitchens, Branch filter not applied).${rows.some(r => r.off) ? ` Months in the management accounts (${rows.filter(r => r.off).map(r => r.label).join(', ')}) use their figures, which are official; others use the dashboard's own build-up.` : ''} Profit (all costs) = order Net Sales − commission − cost of goods (Zoho bills and Procurement entries, estimated at the food-cost target where none) − expenses (Zoho expense accounts, typed expenses, monthly payroll): the same figure as Accounting and EBITDA. "Zoho booked" is income less what Zoho has booked, which leaves out payroll when Zoho has none.${ready ? '' : ' Loading finance data…'}</div></div>`,
+      <div class="ex-grid2">${exBox(id, 'Income vs All Costs by Month')}${exBox(id2, 'EBITDA by Month')}</div>
+      <div class="ex-fine">Group level (both kitchens, Branch filter not applied).${rows.some(r => r.off) ? ` Months in the management accounts (${rows.filter(r => r.off).map(r => r.label).join(', ')}) use their figures, which are official; others use the dashboard's own build-up.` : ''} Same statement as Profit &amp; Loss: Net Sales − food &amp; beverage − packaging = gross profit; − platform and card costs = contribution; − labour, occupancy, marketing and G&amp;A = EBITDA (the same figure as Accounting's Profit (all costs) and Accounts &amp; Sales' Operating Profit). "Zoho booked" is income less what Zoho has booked, which leaves out payroll when Zoho has none.${ready ? '' : ' Loading finance data…'}</div></div>`,
     draw: () => {
       exChart(id, 'bar', rows.map(r => r.label), [{ label: 'Income', data: rows.map(r => r.inc), color: Y }, { label: 'All costs', data: rows.map(r => r.costs + r.comm), color: '#9aa3a7' }], money);
-      exChart(id2, 'line', rows.map(r => r.label), [{ label: 'Profit (all costs)', data: rows.map(r => r.np), color: BLUE }], money);
+      exChart(id2, 'line', rows.map(r => r.label), [{ label: 'EBITDA', data: rows.map(r => r.np), color: BLUE }], money);
     },
     focus: cur.np < 0 ? [exB('Return to Profit', `costs and commission of ${aed(cur.costs + cur.comm)} exceeded income by ${aed(-cur.np)}.`)] : []
   };
@@ -7391,7 +7396,7 @@ function renderAcctSales() {
     ...(() => {
       const wm = fbWholeMonths(f.from, f.to);
       const o = wm && !f.partial && S.f.location === 'All' ? fbOfficial(wm) : null;
-      return o ? [['Management Accounts', money(o.ebitda) + ' ' + fbBadge, false, () => { show('accounting'); setTimeout(fbScrollMgmt, 400); }, false, `EBITDA in the management accounts for ${fbMonthsLabel(wm)} (official; net result after depreciation ${money(o.net)}). Operating Profit here is the dashboard's own build-up: ${money(f.opProfit)}, a gap of ${money(o.ebitda - f.opProfit)}. Click for the line-by-line reconciliation on Accounting.`, 'nav']] : [];
+      return o ? [['Management Accounts', money(o.ebitda) + ' ' + fbBadge, false, () => { fbScrollMgmt(); }, false, `EBITDA in the management accounts for ${fbMonthsLabel(wm)} (official; net result after depreciation ${money(o.net)}). Operating Profit here is the dashboard's own build-up: ${money(f.opProfit)}, a gap of ${money(o.ebitda - f.opProfit)}. Click for the line-by-line reconciliation on Profit & Loss.`, 'nav']] : [];
     })(),
     ['Net Sales', money(f.net), false, null, false, f.sel.tender ? `Net Sales (ex-VAT) of ${f.sel.tender} orders.` : 'Net Sales (ex-VAT) from orders, whole kitchen, all brands and channels.']
   ]);
@@ -9131,49 +9136,6 @@ async function fePreview(book, section, table) {
   };
 }
 
-// EBITDA: cost of goods from the Procurement page when it has purchases for
-// the range and no order filter narrows the sales (procurement is per
-// kitchen, not per brand or channel). Otherwise null, and EBITDA keeps the
-// figure typed in its own cost panel.
-function feEbitdaCogs() {
-  feEnsure(['proc']);
-  const f = S.f;
-  const narrowed = ['channel', 'brand', 'payment', 'partner', 'day', 'slot', 'hour', 'cuisine'].some(k => f[k] != null && f[k] !== 'All' && !(Array.isArray(f[k]) && !f[k].length));
-  const [from, to] = feRange();
-  const cg = feCogs(from, to, f.location);
-  if (!cg.purchases.length && !cg.estimated) return null;
-  if (narrowed) return { skipped: true };
-  return { value: cg.foodCogs + cg.packaging, basis: cg.basis, estimated: cg.estimated };
-}
-// EBITDA's other expense lines from Accounts & Sales' expenses (Zoho expense
-// accounts and typed rows), by category; salaries are Labor (feEbitdaLabor).
-const EBITDA_LINE = { Rent: 'occupancy', Utilities: 'controllable', 'Repairs & Maintenance': 'controllable', Marketing: 'controllable', 'Petty Cash': 'controllable', 'Licences & Fees': 'ga', Other: 'ga' };
-function feEbitdaOpex() {
-  const f = S.f;
-  const narrowed = ['channel', 'brand', 'payment', 'partner', 'day', 'slot', 'hour', 'cuisine'].some(k => f[k] != null && f[k] !== 'All' && !(Array.isArray(f[k]) && !f[k].length));
-  const [from, to] = feRange();
-  const rows = feRows('acct', 'expenses', { from, to, loc: f.location }).concat(feZohoExpenses(from, to, f.location)).filter(r => r.category !== 'Salaries & Staff');
-  if (!rows.length) return null;
-  if (narrowed) return { skipped: true };
-  const out = { controllable: 0, occupancy: 0, ga: 0 };
-  rows.forEach(r => { out[EBITDA_LINE[r.category] || 'ga'] += r.amount || 0; });
-  return out;
-}
-// EBITDA labour: the payroll (or Salaries & Staff entries) from Accounts &
-// Sales, under the same rule as COGS: not while an order filter narrows sales.
-function feEbitdaLabor() {
-  feEnsure(['acct']);
-  const f = S.f;
-  const narrowed = ['channel', 'brand', 'payment', 'partner', 'day', 'slot', 'hour', 'cuisine'].some(k => f[k] != null && f[k] !== 'All' && !(Array.isArray(f[k]) && !f[k].length));
-  const [from, to] = feRange();
-  const payroll = sum(fePayroll(from, to, f.location), r => r.amount);
-  // Typed salary rows and salary booked in Zoho (which replaces the payroll setting for its month).
-  const salaries = sum(feRows('acct', 'expenses', { from, to, loc: f.location }).concat(feZohoExpenses(from, to, f.location)).filter(r => r.category === 'Salaries & Staff'), r => r.amount || 0);
-  if (!payroll && !salaries) return null;
-  if (narrowed) return { skipped: true };
-  return { value: payroll + salaries, payroll, salaries };
-}
-
 // ---------- HR (#hr): staff, pay and compliance from the salary sheet ----------
 // Rules in public/hr.js (FHHR). The data is read and written only with the
 // HR PIN (api/hr.js); the PIN is kept for this browser session only. The
@@ -9229,7 +9191,7 @@ function pinUnlocked() {
   pinUi();
   show(S.page);
 }
-const PIN_TITLES = { commission: 'Commission', ebitda: 'EBITDA', accounting: 'Accounting', acctsales: 'Accounts & Sales', procsales: 'Procurement & Sales', hr: 'Staff & Payroll', hrdocs: 'Staff Documents', exec: 'Executive Summary', weekly: 'Weekly Ops Metrics', hrdeck: 'HR Review', sources: 'Data Sources', export: 'Data Export' };
+const PIN_TITLES = { commission: 'Platform Costs', ebitda: 'Profit & Loss', accounting: 'Accounting', acctsales: 'Accounts & Sales', procsales: 'Procurement & Sales', hr: 'Staff & Payroll', hrdocs: 'Staff Documents', exec: 'Executive Summary', weekly: 'Weekly Ops Metrics', hrdeck: 'HR Review', sources: 'Data Sources', export: 'Data Export' };
 function renderPinGate() {
   const g = $('#pin-gate');
   if (!g) return;
@@ -10835,13 +10797,48 @@ function renderHrDeck() {
   }
 }
 
-const RENDER = { hr: renderHr, hrdocs: renderHrDocs, hrattend: renderHrAttend, hrdeck: renderHrDeck, sources: renderSources, sales: renderSales, cancel: renderCancel, prep: renderPrep, ratings: renderRatings, items: renderItemsPage, delayed: renderDelayed, commission: renderCommission, ebitda: renderEbitda, targets: renderTargets, comparison: renderComparison, accounting: renderAccounting, acctsales: renderAcctSales, procsales: renderProcSales, export: renderExport, exec: renderExec, weekly: renderWeekly };
+// ---------- Definitions (#defs): every figure's formula, in one place ----------
+// From public/metrics.js (FHMetrics) and public/pnl.js (FHPnl). Holds no
+// figures, so it needs no PIN.
+const DEFS = { q: '' };
+function renderDefs() {
+  const el = $('#defsBody');
+  if (!el) return;
+  const q = DEFS.q.trim().toLowerCase();
+  const hit = m => !q || [m.label, m.formula, m.source, m.area].join(' ').toLowerCase().includes(q);
+  const pageName = p => { const a = $(`#nav a[data-page="${p}"] span`); return a ? a.textContent : p; };
+  const better = b => (b > 0 ? '<span class="df-up" title="Higher is better">▲ higher</span>' : b < 0 ? '<span class="df-dn" title="Lower is better">▼ lower</span>' : '');
+  const groups = FHMetrics.byArea().map(g => ({ area: g.area, items: g.items.filter(hit) })).filter(g => g.items.length);
+  const plRows = FHPnl.LINES.map(l => `<tr class="${l.kind === 'sub' ? 'pl-sub' : l.kind === 'total' ? 'pl-total' : ''}"><td>${l.kind === 'cost' ? '(−) ' : l.kind === 'sub' || l.kind === 'total' ? '= ' : ''}${esc(l.label)}</td><td class="small">${esc(l.note || (l.k === 'gp' ? 'Net Sales − food & beverage − packaging' : l.k === 'contribution' ? 'Gross Profit − platform commission & fees − card fees' : l.k === 'ebitda' ? 'Contribution − labour − occupancy − marketing − G&A' : l.k === 'netResult' ? 'EBITDA − depreciation' : ''))}</td></tr>`).join('');
+  const lineOf = Object.entries(FHPnl.CATEGORY_LINE).map(([c, k]) => `${esc(c)} → ${esc((FHPnl.LINES.find(l => l.k === k) || {}).label || k)}`).join(' · ');
+  el.innerHTML = `<div class="panel df-panel"><div class="ph">Definitions <span class="muted small">(every figure on the dashboard: what it measures, its formula and where the numbers come from)</span></div>
+    <div class="pb">
+      <input type="search" id="defsQ" class="df-q" placeholder="Search a figure, formula or source…" value="${esc(DEFS.q)}">
+      ${q ? '' : `<h4 class="mg-t">Profit &amp; loss statement (every finance page, deck and export)</h4>
+      <div class="a-plwaterfall"><table><thead><tr><th>Line</th><th>How it is worked out</th></tr></thead><tbody>${plRows}</tbody></table></div>
+      <p class="small muted">Expense categories: ${lineOf}. For whole months the management accounts cover (both kitchens, no brand or channel filter) their figures are official; otherwise the dashboard builds the statement from orders, bank settlements, Zoho bills and expenses and payroll.</p>
+      <h4 class="mg-t">Words used the same way everywhere</h4>
+      <dl class="df-gl">${FHMetrics.GLOSSARY.map(([t, d]) => `<dt>${esc(t)}</dt><dd>${esc(d)}</dd>`).join('')}</dl>`}
+      ${groups.map(g => `<h4 class="mg-t">${esc(g.area)} <span class="muted small">(${g.items.length})</span></h4>
+        <div class="tbl-wrap"><table class="fe-table df-tbl"><thead><tr><th>Figure</th><th>Formula</th><th>Unit</th><th>Better</th><th>Source</th><th>Page</th></tr></thead><tbody>${
+          g.items.map(m => `<tr><td><b>${esc(m.label)}</b></td><td>${esc(m.formula)}</td><td class="muted">${esc(m.unit)}</td><td>${better(m.better)}</td><td class="small muted">${esc(m.source)}</td><td class="small">${m.pages.map(p => `<a href="#${HASH_OF[p] || p}" class="df-pg">${esc(pageName(p))}</a>`).join(', ')}</td></tr>`).join('')
+        }</tbody></table></div>`).join('') || '<p class="muted">No figure matches.</p>'}
+    </div></div>`;
+  const inp = $('#defsQ', el);
+  if (inp) inp.oninput = () => { DEFS.q = inp.value; const pos = inp.selectionStart; renderDefs(); const n = $('#defsQ'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } };
+}
+const RENDER = { hr: renderHr, hrdocs: renderHrDocs, hrattend: renderHrAttend, hrdeck: renderHrDeck, sources: renderSources, sales: renderSales, cancel: renderCancel, prep: renderPrep, ratings: renderRatings, items: renderItemsPage, delayed: renderDelayed, commission: renderCommission, ebitda: renderEbitda, targets: renderTargets, comparison: renderComparison, accounting: renderAccounting, acctsales: renderAcctSales, procsales: renderProcSales, export: renderExport, exec: renderExec, weekly: renderWeekly, defs: renderDefs };
+// Public names in the address bar (#pnl) for pages whose internal id kept
+// its old name; old links (#ebitda) still open them.
+const HASH_OF = { ebitda: 'pnl' };
+const PAGE_OF_HASH = Object.fromEntries(Object.entries(HASH_OF).map(([p, h]) => [h, p]));
+const pageOfHash = h => PAGE_OF_HASH[h] || h;
 function render() { if (pinLocked(S.page)) { renderPinGate(); return; } ensureLineItems(); RENDER[S.page](); }
 
 function show(page) {
   S.page = page;
   destroyAllCharts();
-  try { if (location.hash.slice(1) !== page) location.hash = page; } catch (_) {}
+  try { const h = HASH_OF[page] || page; if (location.hash.slice(1) !== h) location.hash = h; } catch (_) {}
   const gate = pinLocked(page);
   $$('.page').forEach(p => p.classList.toggle('on', p.id === (gate ? 'page-pinlock' : 'page-' + page)));
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.page === page));
@@ -10857,7 +10854,7 @@ function show(page) {
 $$('#nav a[data-page]').forEach(a => { if (PIN_PAGES.has(a.dataset.page)) a.classList.add('pin-page'); a.onclick = () => show(a.dataset.page); });
 { const nl = $('#navLock'); if (nl) nl.onclick = e => { e.preventDefault(); pinLock(); }; }
 window.addEventListener('hashchange', () => {
-  const p = location.hash.slice(1);
+  const p = pageOfHash(location.hash.slice(1));
   if (RENDER[p] && p !== S.page) show(p);
 });
 $('#srchBrand').oninput = () => fillList('#lstBrand', '#srchBrand', uniq(S.orders.map(o => o.brand)).sort(), S.selBrands);
@@ -11173,31 +11170,21 @@ function downloadPlXlsx(filename, pl) {
   ['Line', 'Amount (AED)', '% of Net Sales'].forEach((h, c) => set(1, c, { t: 's', v: h, s: XLS_HEADER_STYLE }));
 
   // r = 0-indexed sheet row; NET_R is the Net Sales row, referenced by every % formula.
+  // The statement on screen (lastPL.rows from FHPnl), values as shown and %
+  // of Net Sales as formulas.
   const money = v => ({ t: 'n', v: round2(v), z: XLS_MONEY_FMT });
+  const NET_R = 2 + pl.rows.findIndex(r => r.k === 'net');
   const pct = r => ({ t: 'n', f: `B${r + 1}/$B$${NET_R + 1}`, z: XLS_PCT_FMT });
-  const label = (r, text, style) => set(r, 0, { t: 's', v: text, s: style });
-  const NET_R = 5, GP_R = 7, CP_R = 11, EB_R = 14;
-
-  label(2, 'Gross Sales (incl. VAT)'); set(2, 1, money(pl.gross)); set(2, 2, pct(2));
-  label(3, '(−) Discounts'); set(3, 1, money(pl.disc)); set(3, 2, pct(3));
-  // receiptTotal/discount are VAT-inclusive, netSales is VAT-exclusive (see
-  // normalize.js's VAT_RATE comment), so without this line Net Sales below
-  // would compute as Gross - Discounts in Excel and be ~5% too high --
-  // this makes the formula foot exactly against the real netSales total.
-  label(4, '(−) VAT (5%)'); set(4, 1, money(pl.vat)); set(4, 2, pct(4));
-  label(NET_R, '= Net Sales', XLS_SUBTOTAL_STYLE); set(NET_R, 1, { t: 'n', f: `B3-B4-B5`, z: XLS_MONEY_FMT, s: XLS_SUBTOTAL_STYLE }); set(NET_R, 2, { ...pct(NET_R), s: XLS_SUBTOTAL_STYLE });
-  label(6, '(−) Cost of Goods Sold'); set(6, 1, money(pl.cogs)); set(6, 2, pct(6));
-  label(GP_R, '= Gross Profit', XLS_SUBTOTAL_STYLE); set(GP_R, 1, { t: 'n', f: `B${NET_R + 1}-B7`, z: XLS_MONEY_FMT, s: XLS_SUBTOTAL_STYLE }); set(GP_R, 2, { ...pct(GP_R), s: XLS_SUBTOTAL_STYLE });
-  label(8, '(−) Labor Cost'); set(8, 1, money(pl.labor)); set(8, 2, pct(8));
-  label(9, '(−) Portal / Aggregator Commission'); set(9, 1, money(pl.commission)); set(9, 2, pct(9));
-  label(10, '(−) Other Controllable Expenses'); set(10, 1, money(pl.controllable)); set(10, 2, pct(10));
-  label(CP_R, '= Controllable Profit', XLS_SUBTOTAL_STYLE); set(CP_R, 1, { t: 'n', f: `B${GP_R + 1}-B9-B10-B11`, z: XLS_MONEY_FMT, s: XLS_SUBTOTAL_STYLE }); set(CP_R, 2, { ...pct(CP_R), s: XLS_SUBTOTAL_STYLE });
-  label(12, '(−) Occupancy Costs'); set(12, 1, money(pl.occupancy)); set(12, 2, pct(12));
-  label(13, '(−) General & Administrative'); set(13, 1, money(pl.ga)); set(13, 2, pct(13));
-  label(EB_R, '= EBITDA', XLS_TOTAL_STYLE); set(EB_R, 1, { t: 'n', f: `B${CP_R + 1}-B13-B14`, z: XLS_MONEY_FMT, s: XLS_TOTAL_STYLE }); set(EB_R, 2, { ...pct(EB_R), s: XLS_TOTAL_STYLE });
-  label(16, 'Prime Cost (COGS + Labor)'); set(16, 1, { t: 'n', f: 'B7+B9', z: XLS_MONEY_FMT }); set(16, 2, pct(16));
-
-  ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: 16, c: 2 } });
+  pl.rows.forEach((x, i) => {
+    const r = 2 + i;
+    const st = x.kind === 'total' ? XLS_TOTAL_STYLE : x.kind === 'sub' || x.k === 'net' ? XLS_SUBTOTAL_STYLE : undefined;
+    set(r, 0, { t: 's', v: x.label, s: st });
+    set(r, 1, st ? { ...money(x.amount), s: st } : money(x.amount));
+    set(r, 2, st ? { ...pct(r), s: st } : pct(r));
+  });
+  const last = 2 + pl.rows.length + 1;
+  set(last, 0, { t: 's', v: 'Prime cost (food, packaging and labour)' }); set(last, 1, money(pl.primeCost)); set(last, 2, pct(last));
+  ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: last, c: 2 } });
   ws['!cols'] = [{ wch: 34 }, { wch: 16 }, { wch: 14 }];
   ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 2 } }];
   XLSX.utils.book_append_sheet(wb, ws, 'P&L');
@@ -11685,7 +11672,7 @@ async function waitForBackgroundSync(since, opts = {}) {
 
 // ---------------- instant parallel boot ----------------
 (async function boot() {
-  const initialPage = RENDER[location.hash.slice(1)] ? location.hash.slice(1) : 'sales';
+  const initialPage = RENDER[pageOfHash(location.hash.slice(1))] ? pageOfHash(location.hash.slice(1)) : 'sales';
 
   // 1. Immediately fetch pre-warmed FoodHive master orders in parallel (<15ms)
   let first = null;
