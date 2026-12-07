@@ -7191,20 +7191,26 @@ function renderProcSales() {
 
   // ---------- page header ----------
   const [from, to] = feRange();
-  const el = $('#fe-sec-proc-purchases'); // ensure section exists reference
   const locLabel = S.f.location === 'All' ? 'All Branches' : esc(S.f.location);
   const monLabel = `${shortDay(from)} – ${shortDay(to)}`;
 
-  // Build the full page HTML in one pass for a cohesive executive layout
+  // ---------- KPI cards (professional, no truncation, consistent heights) ----------
+  const moneyShort = v => {
+    if (v == null || !isFinite(v)) return '–';
+    const a = Math.abs(v);
+    if (a >= 1e6) return (v / 1e6).toFixed(1) + 'M';
+    if (a >= 1e3) return (v / 1e3).toFixed(1) + 'K';
+    return money(v);
+  };
   const kpiCards = [
     { label: 'Food Cost %', value: f.foodPct != null ? pc(f.foodPct, 1) + '%' + est : '–', sub: `Target ${pc(f.target, 1)} · ${basisNote}`, trend: f.vsTarget != null ? (f.vsTarget > 0 ? 'up' : f.vsTarget < 0 ? 'down' : 'flat') : 'flat', trendLabel: f.vsTarget != null ? `${Math.abs(Math.round(f.vsTarget * 1000) / 10).toFixed(1)} pts vs target` : '', ribbon: f.vsTarget != null ? (f.vsTarget <= 0 ? 'ok' : f.vsTarget <= 0.02 ? 'warn' : 'bad') : 'neutral', href: () => feDrillCogs(f), kind: 'drill' },
     { label: 'COGS (AED)', value: has ? money(cg.foodCogs) + est : '–', sub: 'Food & beverage cost of goods · ex-VAT', trend: 'flat', trendLabel: '', ribbon: 'neutral', href: () => feDrillCogs(f), kind: 'drill' },
-    { label: 'Total Purchases', value: money(cg.total), sub: `All categories · ${monLabel}`, trend: 'flat', trendLabel: '', ribbon: 'neutral', href: feScroll('fe-sec-proc-purchases'), kind: 'nav' },
+    { label: 'Total Purchases', value: moneyShort(cg.total), sub: `All categories · ${monLabel}`, trend: 'flat', trendLabel: '', ribbon: 'neutral', href: feScroll('fe-sec-proc-purchases'), kind: 'nav' },
     { label: 'Stock Days', value: f.daysOnHand != null ? f.daysOnHand.toFixed(1) : '–', sub: 'Days of COGS on hand', trend: 'flat', trendLabel: '', ribbon: f.daysOnHand != null ? (f.daysOnHand < 7 ? 'bad' : f.daysOnHand < 14 ? 'warn' : 'ok') : 'neutral', href: () => feDrillStock(f), kind: 'drill' },
-    { label: 'Open POs', value: pos.length ? `${pos.length} · AED ${feAmt(pos.reduce((a,p)=>a+p.total,0))}` : '–', sub: `${latePos.length} late · ${draftPos.length} draft`, trend: latePos.length > 0 ? 'up' : 'flat', trendLabel: `${latePos.length} past expected delivery`, ribbon: latePos.length > 0 ? 'bad' : draftPos.length > 0 ? 'warn' : 'ok', href: feRenderPos, kind: 'nav' },
-    { label: 'Payables (AED)', value: pay ? money(pay.open) : '–', sub: `${overDueBills.length} overdue · ${pay ? pay.dueSoon > 0 ? pay.dueSoon : 0 : 0} due ≤7d`, trend: overDueBills.length > 0 ? 'up' : 'flat', trendLabel: `${overDueBills.length} suppliers overdue`, ribbon: overDueBills.length > 0 ? 'bad' : 'ok', href: pay ? feOpenPayables : null, kind: 'nav' },
+    { label: 'Open POs', value: pos.length ? `${pos.length} · ${moneyShort(pos.reduce((a,p)=>a+p.total,0))}` : '–', sub: `${latePos.length} late · ${draftPos.length} draft`, trend: latePos.length > 0 ? 'up' : 'flat', trendLabel: `${latePos.length} past expected delivery`, ribbon: latePos.length > 0 ? 'bad' : draftPos.length > 0 ? 'warn' : 'ok', href: feRenderPos, kind: 'nav' },
+    { label: 'Payables (AED)', value: pay ? moneyShort(pay.open) : '–', sub: `${overDueBills.length} overdue · ${pay && pay.dueSoon > 0 ? pay.dueSoon : 0} due ≤7d`, trend: overDueBills.length > 0 ? 'up' : 'flat', trendLabel: `${overDueBills.length} suppliers overdue`, ribbon: overDueBills.length > 0 ? 'bad' : 'ok', href: pay ? feOpenPayables : null, kind: 'nav' },
     { label: 'Over Credit Limit', value: overLimitSup.length || '–', sub: pay && FE.ref.terms ? `${pay.overLimit.length} suppliers` : 'terms not uploaded', trend: 'flat', trendLabel: '', ribbon: overLimitSup.length > 0 ? 'bad' : 'neutral', href: pay ? feOpenPayables : null, kind: 'nav' },
-    { label: 'Price Variance', value: pcx ? money(pcx.above) : '–', sub: `Paid above approved list · ${priceVarianceLines.length} lines`, trend: priceVarianceLines.length > 0 ? 'up' : 'flat', trendLabel: `${priceVarianceLines.length} bill lines`, ribbon: priceVarianceLines.length > 0 ? 'warn' : 'ok', href: pcx ? () => feDrillPriceCheck('above') : null, kind: 'drill' },
+    { label: 'Price Variance', value: pcx ? moneyShort(pcx.above) : '–', sub: `Paid above approved list · ${priceVarianceLines.length} lines`, trend: priceVarianceLines.length > 0 ? 'up' : 'flat', trendLabel: `${priceVarianceLines.length} bill lines`, ribbon: priceVarianceLines.length > 0 ? 'warn' : 'ok', href: pcx ? () => feDrillPriceCheck('above') : null, kind: 'drill' },
   ];
 
   const trendIcon = t => t === 'up' ? '▲' : t === 'down' ? '▼' : '–';
@@ -7266,10 +7272,7 @@ function renderProcSales() {
     });
   }
 
-  // ---------- render ----------
-  const readyHtml = ready ? '' : `<p class="muted small">Loading procurement data…</p>`;
-
-  // Build the header
+  // ---------- page header ----------
   let html = `
     <div class="fe-proc-head">
       <div class="fe-proc-head-left">
@@ -7284,7 +7287,7 @@ function renderProcSales() {
     </div>
   `;
 
-  // KPI cards band
+  // KPI cards band - professional, consistent heights, no truncation
   html += `<div class="fe-proc-metrics">`;
   kpiCards.forEach(card => {
     const ti = trendIcon(card.trend);
@@ -7302,10 +7305,9 @@ function renderProcSales() {
   });
   html += `</div>`;
 
-  // Exception alerts
+  // Exception alerts - professional design
   if (exceptionAlerts.length > 0) {
-    html += `<div class="fe-proc-exceptions">`;
-    html += `<div class="fe-exception-group"><div class="eg-title">Needs Your Attention</div>`;
+    html += `<div class="fe-proc-exceptions"><div class="fe-exception-group"><div class="eg-title">Needs Your Attention</div>`;
     exceptionAlerts.forEach((ex, i) => {
       const clickable = ex.handler ? ` style="cursor:pointer;" role="button" tabindex="0"` : '';
       html += `
@@ -7348,7 +7350,7 @@ function renderProcSales() {
     <div class="fe-proc-panel-body"><canvas id="c-fe-supp"></canvas></div>
   </div>`;
 
-  // Panel 4: Supplier Performance (new)
+  // Panel 4: Supplier Performance (fixed NaN%)
   html += `<div class="fe-proc-panel">
     <div class="fe-proc-panel-head"><div class="fe-proc-panel-title"><span class="pt-icon">⭐</span>Supplier Performance</div></div>
     <div class="fe-proc-panel-body">
@@ -7358,7 +7360,7 @@ function renderProcSales() {
           ${supPerf.map(s => `<tr>
             <td>${esc(s.name)}</td>
             <td class="num">${money(s.spend)}</td>
-            <td class="num">${pc(s.pct, 1)}%</td>
+            <td class="num">${s.pct.toFixed(1)}%</td>
             <td><span class="fe-sup-score ${s.badge}">${s.score}</span></td>
             <td>${s.badge === 'bad' ? 'Credit limit' : s.badge === 'warn' ? 'Concentration' : 'Healthy'}</td>
           </tr>`).join('') || '<tr><td colspan="5" class="fe-empty">No supplier spend in this range.</td></tr>'}
