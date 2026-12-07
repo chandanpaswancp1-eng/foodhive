@@ -988,5 +988,26 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.ok(/master 5011-001/.test(by['BEEF TOPSIDE'].master || ''), 'master source recorded');
   });
 
+  await t('budget: prorated by days, baseline = median of earlier months, variance signed over', () => {
+    close(E.budgetFor(3100, '2026-12-01', '2026-12-31'), 3100, 'whole month');
+    close(E.budgetFor(3100, '2026-12-01', '2026-12-10'), 1000, '10 of 31 days');
+    close(E.budgetFor(3000, '2026-11-16', '2026-12-31'), 1500 + 3000, 'half of Nov + Dec');
+    const r = E.budgetVsActual({ Rent: 20000, Utilities: 3000, Marketing: 0 }, { Rent: 16000 }, [{ Utilities: 2000, Other: 100 }, { Utilities: 5000 }, { Utilities: 2500, Other: 300 }], '2026-11-01', '2026-11-30');
+    const by = Object.fromEntries(r.rows.map(x => [x.category, x]));
+    assert.strictEqual(by.Rent.basis, 'budget'); close(by.Rent.variance, 4000, 'rent over'); assert.ok(by.Rent.over);
+    assert.strictEqual(by.Utilities.basis, 'baseline'); close(by.Utilities.budget, 2500, 'median baseline');
+    close(by.Other.budget, 100, 'median with a missing month counts it as 0'); close(by.Other.actual, 0);
+    close(r.variance, r.actual - r.budget);
+    assert.strictEqual(E.validateSettings({ foodCostTarget: 0.25, payroll: [], budget: { Rent: 1 } }), null);
+    assert.ok(E.validateSettings({ foodCostTarget: 0.25, payroll: [], budget: { Bogus: 1 } }));
+    assert.ok(E.validateSettings({ foodCostTarget: 0.25, payroll: [], budget: { Rent: -5 } }));
+    assert.deepStrictEqual(E.cleanSettings({ foodCostTarget: 0.25, payroll: [], budget: { Rent: 1.234 } }, 1).budget, { Rent: 1.23 });
+    assert.strictEqual(E.cleanSettings({ foodCostTarget: 0.25, payroll: [] }, 1).budget, undefined);
+  });
+  await t('daysOutstanding: balance ÷ flow per day', () => {
+    close(E.daysOutstanding(3000, 9000, 30), 10);
+    assert.strictEqual(E.daysOutstanding(100, 0, 30), null);
+  });
+
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
 })();

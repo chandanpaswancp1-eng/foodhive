@@ -8,10 +8,9 @@ let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL', m); } };
 const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
 const block = src.slice(src.indexOf('const KPI_CLUSTERS = {'), src.indexOf('Object.entries(KPI_CLUSTERS).forEach'));
-const accGroups = src.slice(src.indexOf('const ACCOUNTING_GROUPS = ['), src.indexOf('];', src.indexOf('const ACCOUNTING_GROUPS = [')));
 // Tile names: every quoted string inside a cluster's tile list.
 const names = new Set();
-[block, accGroups].forEach(b => {
+[block].forEach(b => {
   const re = /\[\s*(['"])(?:[^'"\\]|\\.)*\1\s*,\s*\[([^\]]*)\]\s*\]/g;
   let m;
   while ((m = re.exec(b))) (m[2].match(/(['"])((?:[^'"\\]|\\.)*)\1/g) || []).forEach(q => names.add(q.slice(1, -1).replace(/\\'/g, "'")));
