@@ -2946,3 +2946,54 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
   background: #fafbfb;
   color: var(--k);
 }
+
+/* Procurement - full width panel */
+.proc-card-full { grid-column: span 4; }
+
+/* Procurement - status badges */
+.proc-badge {
+  display: inline-block; font-size: 10px; font-weight: 700; padding: 2px 8px;
+  border-radius: 10px; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap;
+}
+.proc-badge.ok { background: #e8f5e9; color: #1b5e20; }
+.proc-badge.warn { background: #fff3cd; color: #8a5a00; }
+.proc-badge.bad { background: #fde7e7; color: #b71c1c; }
+.proc-badge.neutral { background: #eceff1; color: #546e7a; }
+
+/* Procurement - main KPI cards */
+.proc-main-kpis {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin: 0 0 12px;
+}
+.proc-main-kpi {
+  background: var(--k);
+  border-radius: 10px;
+  padding: 14px;
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.proc-main-kpi .cmk-label {
+  font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+  color: #FDCB3C; margin-bottom: 2px;
+}
+.proc-main-kpi .cmk-value {
+  font-size: 26px; font-weight: 700; color: #fff; line-height: 1.1;
+}
+.proc-main-kpi .cmk-row {
+  display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 4px;
+}
+.proc-main-kpi .cmk-stat {
+  font-size: 11px; font-weight: 600; color: #e8e8e8;
+}
+.proc-main-kpi .cmk-stat.cmk-bad { color: #fde7e7; }
+.proc-main-kpi .cmk-divider {
+  font-size: 11px; color: #888; margin: 0 4px;
+}
+
+@media (max-width: 900px) {
+  .proc-main-kpis { grid-template-columns: 1fr; }
+}
