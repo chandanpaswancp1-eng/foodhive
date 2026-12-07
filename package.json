@@ -12,7 +12,7 @@
     "test:store": "node --env-file=.env scripts/test-store.js",
     "hr:deck": "node scripts/hr-deck.js",
     "test:hr": "node scripts/test-hr.js",
-    "test": "node scripts/test-commission.js && node scripts/test-entries.js && node scripts/test-hr.js && node scripts/test-up-webhook.js && node scripts/test-fin-workbooks.js && node scripts/test-inventory-valuation.js"
+    "test": "node scripts/test-commission.js && node scripts/test-entries.js && node scripts/test-hr.js && node scripts/test-up-webhook.js && node scripts/test-fin-workbooks.js && node scripts/test-inventory-valuation.js && node scripts/test-pnl.js && node scripts/test-metrics.js"
   },
   "dependencies": {
     "@neon/config": "^1.14.8",

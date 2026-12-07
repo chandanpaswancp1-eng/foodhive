@@ -3076,3 +3076,22 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 .iv-tbl td, .iv-tbl th { white-space: nowrap; }
 .iv-tbl tr.iv-review td { background: #fff7ed; }
 .iv-flags { max-width: 320px; overflow: hidden; text-overflow: ellipsis; color: #92400e; }
+
+/* ---- Profit & Loss statement view switch and Definitions page ---- */
+.pl-view { float: right; display: inline-flex; gap: 4px; }
+.pl-view .pl-v { font: inherit; font-size: 11px; border: 1px solid var(--line); background: #fff; border-radius: 4px; padding: 2px 8px; cursor: pointer; }
+.pl-view .pl-v.on { background: var(--k); color: var(--y); border-color: var(--k); }
+.pl-view .pl-v[disabled] { opacity: .45; cursor: default; }
+.a-plwaterfall td.cost-amt, .a-plwaterfall th.cost-amt { text-align: right; width: auto; min-width: 104px; white-space: nowrap; }
+.a-plwaterfall tr[title] td:first-child { cursor: help; }
+.defs-wrap { padding: 12px; }
+.df-panel { height: auto !important; }
+.df-q { width: min(420px, 100%); padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit; margin-bottom: 6px; }
+.df-tbl td { vertical-align: top; white-space: normal; }
+.df-tbl td:first-child { white-space: nowrap; }
+.df-up { color: #2e7d32; font-size: 11px; white-space: nowrap; }
+.df-dn { color: #c62828; font-size: 11px; white-space: nowrap; }
+.df-gl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: 12px; margin: 4px 0 8px; }
+.df-gl dt { font-weight: 700; }
+.df-gl dd { margin: 0; color: #444; }
+.df-pg { color: var(--accent, #1b2a9b); }
