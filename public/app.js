@@ -7388,6 +7388,11 @@ function renderProcSales() {
 
   html += `</div>`; // close grid
 
+  // Consolidated PO & Invoice Report section
+  html += `
+    <div class="fe-consolidated-wrap" id="fe-consolidated-placeholder"></div>
+  `;
+
   // Replace page content (keep filters, status, sel)
   const page = $('#page-procsales');
   if (page) {
@@ -7422,6 +7427,9 @@ function renderProcSales() {
   $('#fe-proc-purch-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) feUploadPurchases(f); };
   $('#fe-proc-pricelist-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) feUploadRef('prices', f); };
   $('#fe-proc-refresh').onclick = () => { location.reload(); };
+
+  // Render consolidated PO & Invoice report
+  feRenderProcConsolidated();
 
   // ---------- charts ----------
   const pDay = {}, sDay = {};
@@ -7761,7 +7769,211 @@ function feVsApproved(price, a) {
   const d = r - 1;
   return Math.abs(d) <= FHEntries.ABOVE_TOL ? '<span class="fe-ok small">at list</span>' : `<span class="${d > 0 ? 'fe-bad' : 'fe-ok'} small">${d > 0 ? '+' : ''}${pc(d, 0)}</span>`;
 }
-// ---------- inventory counts (Procurement & Sales → Inventory) ----------
+// ---------- Consolidated PO & Invoice Report ----------
+// Combines open purchase orders (Zoho POs) and supplier invoices (Zoho bills)
+// into one clickable table. Each row opens full line-item details in a modal.
+function feRenderProcConsolidated() {
+  const el = $('#fe-consolidated-placeholder');
+  if (!el) return;
+  feLoadPos();
+  const ks = feKitchens();
+  const today = dkey(Date.now());
+
+  // ---- Purchase Orders ----
+  const allPos = feOpenPos(); // { id, vendor, number, date, deliveryDate, status, received, total, unbilled, lines }
+  const pos = allPos.filter(p => !p.draft).map(p => ({
+    type: 'PO',
+    id: `po-${p.id}`,
+    ref: p.number,
+    supplier: p.vendor,
+    date: p.date,
+    due: p.deliveryDate,
+    branch: p.branch,
+    total: p.total,
+    balance: p.unbilled,
+    status: p.draft ? 'Draft' : (p.status || 'Open').replace(/_/g, ' '),
+    late: !p.draft && p.deliveryDate && p.deliveryDate < today && p.unbilled > 0,
+    lines: (p.lines || []).map(l => ({ name: l.item, qty: l.qty, unit: l.unit, rate: l.rate, total: l.total, received: l.received, billed: l.billed }))
+  }));
+
+  // ---- Supplier Invoices (Bills) ----
+  const bills = (S.zoho && S.zoho.bills) || [];
+  const invs = bills.map(b => ({
+    type: 'INVOICE',
+    id: `inv-${b.id}`,
+    ref: b.bill_number || '',
+    supplier: b.vendor_name || '',
+    date: b.date,
+    due: b.due_date || b.date,
+    branch: b.location_name || '',
+    total: +b.total || 0,
+    balance: +b.balance || 0,
+    status: b.status || 'Open',
+    late: b.status !== 'void' && b.status !== 'draft' && b.due_date && b.due_date < today,
+    lines: (b.line_items || []).map(l => ({ name: l.name || l.description || '', qty: +l.quantity || 0, unit: l.unit || '', rate: +l.rate || 0, total: Math.round((+l.item_total || 0) * 100) / 100, received: '', billed: '' }))
+  })).filter(i => i.status !== 'void' && i.status !== 'draft');
+
+  // ---- Combine & Sort (newest first) ----
+  const all = [...pos, ...invs].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+
+  // ---- KPIs ----
+  const poTotal = pos.reduce((a, p) => a + p.total, 0);
+  const poUnbilled = pos.reduce((a, p) => a + p.balance, 0);
+  const invTotal = invs.reduce((a, i) => a + i.total, 0);
+  const invBalance = invs.reduce((a, i) => a + i.balance, 0);
+  const invOverdue = invs.filter(i => i.late).reduce((a, i) => a + i.balance, 0);
+  const poLate = pos.filter(p => p.late).reduce((a, p) => a + p.balance, 0);
+
+  const kpiHtml = `
+    <div class="fe-consolidated-kpi">
+      <div class="ck-label">Total PO Value</div>
+      <div class="ck-value">${money(poTotal)}</div>
+      <div class="ck-sub">${pos.length} open PO${pos.length === 1 ? '' : 's'}</div>
+      <div class="ck-badge ${poUnbilled > 0 ? 'warn' : 'ok'}">${poUnbilled > 0 ? `AED ${money(poUnbilled)} unbilled` : 'All billed'}</div>
+    </div>
+    <div class="fe-consolidated-kpi">
+      <div class="ck-label">Total Invoice Value</div>
+      <div class="ck-value">${money(invTotal)}</div>
+      <div class="ck-sub">${invs.length} open bill${invs.length === 1 ? '' : 's'}</div>
+      <div class="ck-badge ${invBalance > 0 ? 'warn' : 'ok'}">${invBalance > 0 ? `AED ${money(invBalance)} outstanding` : 'All paid'}</div>
+    </div>
+    <div class="fe-consolidated-kpi">
+      <div class="ck-label">Unbilled PO</div>
+      <div class="ck-value">${money(poUnbilled)}</div>
+      <div class="ck-sub">Committed not yet invoiced</div>
+      <div class="ck-badge ${poLate > 0 ? 'bad' : 'neutral'}">${poLate > 0 ? `${pos.filter(p => p.late).length} late delivery` : 'On schedule'}</div>
+    </div>
+    <div class="fe-consolidated-kpi">
+      <div class="ck-label">Overdue Invoices</div>
+      <div class="ck-value">${money(invOverdue)}</div>
+      <div class="ck-sub">${invs.filter(i => i.late).length} past due</div>
+      <div class="ck-badge ${invOverdue > 0 ? 'bad' : 'ok'}">${invOverdue > 0 ? 'Action needed' : 'Current'}</div>
+    </div>
+    <div class="fe-consolidated-kpi">
+      <div class="ck-label">Combined Commitment</div>
+      <div class="ck-value">${money(poUnbilled + invBalance)}</div>
+      <div class="ck-sub">PO unbilled + invoice balance</div>
+      <div class="ck-badge neutral">Cash outflow</div>
+    </div>
+  `;
+
+  // ---- Table ----
+  const typeBadge = t => t === 'PO' ? '<span class="fe-cons-badge po">PO</span>' : '<span class="fe-cons-badge inv">INVOICE</span>';
+  const statusBadge = s => {
+    if (s.status === 'Draft') return '<span class="fe-cons-status draft">Draft</span>';
+    if (s.late) return '<span class="fe-cons-status overdue">Overdue</span>';
+    if (s.status === 'paid' || s.status === 'closed') return '<span class="fe-cons-status closed">Closed</span>';
+    return '<span class="fe-cons-status open">Open</span>';
+  };
+
+  const rowsHtml = all.map(doc => {
+    const lateText = doc.late ? ' · late' : '';
+    return `<tr class="fe-click" data-id="${esc(doc.id)}" title="View ${doc.type.toLowerCase()} line-item details">
+      <td>${typeBadge(doc.type)}</td>
+      <td><b>${esc(doc.ref || '(no number)')}</b></td>
+      <td>${esc(doc.supplier)}</td>
+      <td>${hrDate(doc.date)}</td>
+      <td>${doc.due ? hrDate(doc.due) : '–'}${doc.late ? ' <span class="fe-bad">late</span>' : ''}</td>
+      <td>${esc(doc.branch)}</td>
+      <td class="num">${feAmt(doc.total)}</td>
+      <td class="num">${doc.balance > 0 ? feAmt(doc.balance) : '–'}</td>
+      <td>${statusBadge(doc)}</td>
+    </tr>`;
+  }).join('');
+
+  const tableHtml = all.length ? `
+    <table class="fe-cons-table">
+      <thead><tr>
+        <th>Type</th><th>Doc Number</th><th>Supplier</th><th>Date</th><th>Due</th><th>Branch</th>
+        <th class="num">Total (AED)</th><th class="num">Balance (AED)</th><th>Status</th>
+      </tr></thead>
+      <tbody>${rowsHtml}</tbody>
+      <tr class="fe-total"><td colspan="2">Total · ${all.length} document${all.length === 1 ? '' : 's'}</td><td></td><td></td><td></td><td></td>
+        <td class="num">${money(poTotal + invTotal)}</td><td class="num">${money(poUnbilled + invBalance)}</td><td></td></tr>
+    </table>
+  ` : `
+    <div class="fe-cons-empty">
+      <div class="fe-icon">📭</div>
+      <h3>No POs or Invoices</div>
+      <p>No open purchase orders or supplier invoices found for the selected branch and date range.</p>
+    </div>
+  `;
+
+  el.innerHTML = `
+    <div class="fe-consolidated-wrap">
+      <div class="fe-consolidated-head">
+        <div class="fe-consolidated-head-left">
+          <h2 class="fe-consolidated-title">Consolidated PO &amp; Invoice Report</h2>
+          <p class="fe-consolidated-sub">Every open purchase order and supplier invoice in one view. Click any row for full line-item details.</p>
+        </div>
+        <div class="fe-consolidated-head-act">
+          <button type="button" class="btn-yellow" id="fe-cons-export">⤓ Export CSV</button>
+        </div>
+      </div>
+      <div class="fe-consolidated-kpis">${kpiHtml}</div>
+      <div class="fe-consolidated-panel">
+        <div class="fe-consolidated-panel-head">
+          <div class="fe-consolidated-panel-title">PO &amp; Invoice Line Items</div>
+          <div class="fe-consolidated-panel-actions"></div>
+        </div>
+        <div class="fe-consolidated-panel-body">${tableHtml}</div>
+      </div>
+    </div>
+  `;
+
+  // Click handler for rows - open detail modal
+  el.querySelectorAll('tr.fe-click').forEach(tr => {
+    tr.onclick = e => {
+      if (e.target.closest('.fe-act')) return;
+      const docId = tr.dataset.id;
+      const doc = all.find(d => d.id === docId);
+      if (!doc) return;
+      e.stopPropagation();
+
+      const detailRows = doc.lines.map(l => `
+        <tr>
+          <td>${esc(l.name)}</td>
+          <td class="num">${esc(String(l.qty))}</td>
+          <td>${esc(l.unit)}</td>
+          <td class="num">${fePrice(l.rate)}</td>
+          <td class="num">${feAmt(l.total)}</td>
+          <td class="num">${esc(l.received || '')}</td>
+          <td class="num">${esc(l.billed || '')}</td>
+        </tr>
+      `).join('');
+
+      const detailTotal = doc.lines.reduce((a, l) => a + l.total, 0);
+
+      feModal(`${doc.type} ${doc.ref || '(no number)'} · ${esc(doc.supplier)}`,
+        `${doc.lines.length} line item${doc.lines.length === 1 ? '' : 's'} · ${hrDate(doc.date)} · AED ${feAmt(doc.total)}`,
+        `<div class="tbl-wrap">
+          <table class="fe-cons-detail-table">
+            <thead><tr><th>Item</th><th class="num">Qty</th><th>Unit</th><th class="num">Rate</th><th class="num">Total (AED)</th><th>Received</th><th>Invoiced</th></tr></thead>
+            <tbody>${detailRows}</tbody>
+            <tr class="fe-total"><td colspan="3">Total</td><td class="num">${feAmt(detailTotal)}</td><td class="num">${feAmt(detailTotal)}</td><td></td><td></td></tr>
+          </table>
+        </div>`);
+      $('#kpiModal').classList.add('fe-wide');
+    };
+    tr.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tr.onclick(e); } };
+  });
+
+  // Export CSV
+  $('#fe-cons-export').onclick = () => {
+    const [from, to] = feRange();
+    const labels = ['Type','Document Number','Supplier','Date','Due','Branch','Total (AED)','Balance (AED)','Status'];
+    const csv = [labels].concat(all.map(d => [
+      d.type, d.ref || '', d.supplier, d.date, d.due || '', d.branch,
+      d.total, d.balance > 0 ? d.balance : '', d.status
+    ])).map(r => r.map(v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v)).join(',')).join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' }));
+    a.download = `FoodHive-PO-Invoice-Consolidated-${from}-to-${to}.csv`;
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  };
+}
+
+// Wire consolidated report into renderProcSales dashboard grid
 // Rules in FHEntries (parseInventory, valueInventory, inventoryStock). The
 // team's Excel count is read in the browser, its location and month are read
 // from the file and confirmed, every item is valued at the dashboard's prices

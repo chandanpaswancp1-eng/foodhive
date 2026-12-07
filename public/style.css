@@ -2197,3 +2197,106 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 .fe-inv-cat td { background: #fff8e1; font-weight: 700; font-size: 12px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .fe-inv-subtotal td { background: #f1f3f4; font-weight: 700; border-top: 1px solid var(--line); }
 .fe-empty-cell { text-align: center; color: #6b7280; padding: 16px; }
+
+/* ================= CONSOLIDATED PO & INVOICE REPORT =================
+   Professional consolidated report: Purchase Orders + Supplier Invoices
+   in one clickable table. Each row opens full line-item details.
+*/
+
+.fe-consolidated-wrap { margin: 10px 0 14px; }
+
+.fe-consolidated-head {
+  display: flex; gap: 16px; align-items: flex-end; justify-content: space-between;
+  margin: 0 0 12px; padding-bottom: 8px; border-bottom: 2px solid var(--k);
+}
+.fe-consolidated-title { margin: 0 0 2px; font-size: 17px; font-weight: 800; color: var(--k); }
+.fe-consolidated-sub { margin: 0; font-size: 12.5px; color: #6b7280; line-height: 1.5; }
+
+.fe-consolidated-kpis {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px; margin: 0 0 12px;
+}
+.fe-consolidated-kpi {
+  background: #fff; border: 1px solid var(--line); border-radius: 10px;
+  padding: 10px 12px; display: flex; flex-direction: column; gap: 4px;
+}
+.fe-consolidated-kpi .ck-label {
+  font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+  color: #6b7280; margin-bottom: 1px;
+}
+.fe-consolidated-kpi .ck-value { font-size: 22px; font-weight: 700; color: var(--k); white-space: nowrap; }
+.fe-consolidated-kpi .ck-sub { font-size: 11px; color: #6b7280; line-height: 1.4; margin-top: 2px; }
+.fe-consolidated-kpi .ck-badge {
+  font-size: 9px; font-weight: 700; padding: 2px 8px; border-radius: 10px;
+  text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap;
+  margin-top: 4px;
+}
+.fe-consolidated-kpi .ck-badge.ok { background: #e8f5e9; color: #1b5e20; }
+.fe-consolidated-kpi .ck-badge.warn { background: #fff3cd; color: #8a5a00; }
+.fe-consolidated-kpi .ck-badge.bad { background: #fde7e7; color: #b71c1c; }
+.fe-consolidated-kpi .ck-badge.neutral { background: #eceff1; color: #546e7a; }
+
+/* Consolidated table */
+.fe-consolidated-panel { background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.fe-consolidated-panel-head {
+  display: flex; gap: 10px; align-items: center; justify-content: space-between;
+  padding: 10px 14px; border-bottom: 1px solid var(--line); background: #fafbfb;
+}
+.fe-consolidated-panel-title { font-size: 13px; font-weight: 700; color: var(--k); margin: 0; }
+.fe-consolidated-panel-actions { display: flex; gap: 6px; }
+
+.fe-cons-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.fe-cons-table th {
+  background: #fafbfb; font-weight: 700; color: var(--k); font-size: 11px;
+  text-transform: uppercase; letter-spacing: 0.04em; padding: 8px 10px;
+  border-bottom: 2px solid var(--line); text-align: left; position: sticky; top: 0; z-index: 2;
+}
+.fe-cons-table td {
+  padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: middle;
+}
+.fe-cons-table td:first-child { font-weight: 700; color: var(--k); }
+.fe-cons-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.fe-cons-table tr.fe-click { cursor: pointer; transition: background 0.15s ease; }
+.fe-cons-table tr.fe-click:hover { background: #fff8e1; }
+.fe-cons-table tr.fe-on { background: #fff1c2; font-weight: 700; }
+.fe-cons-table tr.fe-total td { font-weight: 800; border-top: 2px solid var(--k); background: #fafbfb; color: var(--k); }
+
+/* Type badges */
+.fe-cons-badge {
+  display: inline-block; font-size: 10px; font-weight: 700; padding: 2px 8px;
+  border-radius: 10px; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap;
+}
+.fe-cons-badge.po { background: #e3f2fd; color: #1565c0; }
+.fe-cons-badge.inv { background: #f3e5f5; color: #7b1fa2; }
+
+/* Status badges */
+.fe-cons-status { font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+.fe-cons-status.open { background: #fff3cd; color: #8a5a00; }
+.fe-cons-status.overdue { background: #fde7e7; color: #b71c1c; }
+.fe-cons-status.closed { background: #e8f5e9; color: #1b5e20; }
+.fe-cons-status.draft { background: #eceff1; color: #546e7a; }
+
+/* Empty state */
+.fe-cons-empty {
+  background: #fff; border: 1px dashed var(--line); border-radius: 10px;
+  padding: 30px 20px; text-align: center; margin-bottom: 10px;
+}
+.fe-cons-empty .fe-icon { font-size: 36px; margin-bottom: 10px; opacity: 0.4; }
+.fe-cons-empty h3 { margin: 0 0 6px; font-size: 15px; font-weight: 700; color: var(--k); }
+.fe-cons-empty p { margin: 0; color: #6b7280; font-size: 12.5px; line-height: 1.5; }
+
+/* Detail modal table */
+.fe-cons-detail-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+.fe-cons-detail-table th {
+  background: #fafbfb; font-weight: 700; color: var(--k); font-size: 11px;
+  text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line);
+}
+.fe-cons-detail-table td {
+  padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: middle;
+}
+.fe-cons-detail-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 900px) {
+  .fe-consolidated-head { flex-direction: column; gap: 10px; align-items: flex-start; }
+  .fe-consolidated-kpis { grid-template-columns: 1fr; }
+}
