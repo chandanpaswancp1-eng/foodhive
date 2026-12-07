@@ -8022,7 +8022,7 @@ function feWireRefUpload(el) {
 }
 // Reads the workbook here and sends only the parsed rows (no cheque numbers).
 async function feUploadRef(kind, file) {
-  const msg = t => { const m = $('#fe-ref-msg'); if (m) m.innerHTML = t; };
+  const msg = t => { if (kind === 'items') { feInvMsg(t); return; } const m = $('#fe-ref-msg'); if (m) m.innerHTML = t; };
   try {
     if (typeof XLSX === 'undefined') throw new Error('The spreadsheet reader has not loaded; reload the page');
     msg(`Reading ${esc(file.name)}…`);
@@ -8312,6 +8312,101 @@ const feInvBasis = r => r.basis === 'last' ? `last paid ${r.priceDate ? shortDay
 const feInvStatus = r => r.status === 'valued' ? '' : r.status === 'unit' ? `<span class="fe-warn" title="Bought as ${esc(r.unitsBought || '')}">unit differs</span>` : '<span class="fe-warn">no price</span>';
 // The tab's status line survives the redraws that loading POs or counts cause.
 function feInvMsg(t) { FE.inv.msg = t; const m = $('#fe-inv-msg'); if (m) m.innerHTML = t; }
+// Inventory Valuation built from the dashboard's own data (FHEntries.inventoryValuation):
+// every item bought, both kitchens, with the team's uploaded master on top. null until
+// every month's purchases are loaded. Cached until an input changes.
+let feIvKey = '', feIvVal = null;
+function feInvValuation() {
+  if (!feAllProcReady()) return null;
+  feLoadPos(); feLoadRef('prices'); feLoadRef('items');
+  const purchases = Object.values(feProcDocs()).flatMap(d => d.purchases || []).filter(r => r.location !== 'Group');
+  const counts = {};
+  FHEntries.BRANCHES.forEach(b => {
+    const m = Object.keys(FE.inv.months).filter(k => FE.inv.months[k].counts && FE.inv.months[k].counts[b]).sort().pop();
+    if (m) counts[b] = { month: m, rows: FE.inv.months[m].counts[b].rows || [] };
+  });
+  const pos = (FE.zoho.pos && FE.zoho.pos.pos) || [];
+  const key = [purchases.length, FE.ver, pos.length, FE.ref.prices && FE.ref.prices.savedAt, FE.ref.items && FE.ref.items.savedAt, FE.inv.ver, dkey(Date.now())].join('|');
+  if (key === feIvKey && feIvVal) return feIvVal;
+  feIvVal = FHEntries.inventoryValuation({
+    purchases, poLines: pos.flatMap(p => p.lines || []), priceList: (FE.ref.prices && FE.ref.prices.rows) || [],
+    counts, uploaded: (FE.ref.items && FE.ref.items.rows) || [], today: dkey(Date.now())
+  });
+  feIvVal.counts = counts;
+  feIvKey = key;
+  return feIvVal;
+}
+// The master the count sheet and count valuation use: the dashboard's valuation, else the upload.
+const feInvMaster = () => { const v = feInvValuation(); return v ? v.rows : ((FE.ref.items && FE.ref.items.rows) || []); };
+const IV = { q: '', cat: 'All', view: 'all', limit: 200 };
+// A saved-at stamp (ms or ISO) as "7 Dec 2026".
+const fbDate = t => { const d = new Date(typeof t === 'number' || /^\d+$/.test(String(t)) ? +t : t); return isNaN(d) ? '' : d.toLocaleDateString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', year: 'numeric' }); };
+function feRenderInvValuation(host) {
+  if (!host) return;
+  const v = feInvValuation();
+  if (!v) { host.innerHTML = '<div class="hr-h">Inventory Valuation</div><p class="muted small">Loading every month\'s purchases…</p>'; return; }
+  const S2 = v.summary;
+  const ks = feKitchens();
+  const brs = Object.keys(v.stockValue).filter(b => ks.includes(b));
+  const stockSel = brs.reduce((a, b) => a + (v.stockValue[b] || 0), 0);
+  const cats = [...new Set(v.rows.map(r => r.cat))];
+  const q = IV.q.trim().toLowerCase();
+  const list = v.rows.filter(r => (IV.cat === 'All' || r.cat === IV.cat) && (IV.view === 'all' || (IV.view === 'review' ? r.review : IV.view === 'team' ? (r.overrides.length || r.source === 'team') : r.aboveApproved)) && (!q || (r.item + ' ' + r.sku + ' ' + r.supplier).toLowerCase().includes(q)));
+  const im = FE.ref.items;
+  const up = im && im.rows && im.rows.length ? `item master uploaded${im.savedAt ? ' ' + fbDate(im.savedAt) : ''} (${cnt(im.rows.length)} rows): ${cnt(S2.team)} item${S2.team === 1 ? '' : 's'} corrected by the team` : 'no corrections uploaded yet';
+  const cnt1 = (r, b) => (r.count && r.count[b] ? `${feQty(r.count[b].qty)} · ${feAmt(r.count[b].value)}` : '–');
+  host.innerHTML = `<div class="iv-head"><div><div class="hr-h" style="margin:0">Inventory Valuation</div>
+      <p class="small muted" style="margin:2px 0 0">Item master built from every bill line, both kitchens: count unit, pack and cost per count unit at the last price paid (ex-VAT). ${esc(up)}.</p></div>
+      <div class="iv-act"><button type="button" class="btn-yellow" id="iv-dl" title="Download the Inventory Valuation workbook: item master, stock valuation, summary, items to review">⤓ Inventory Valuation</button></div></div>
+    <div class="fe-inv-kpis">
+      <div class="fe-inv-kpi"><span>Items in the valuation</span><b>${cnt(S2.items)}</b><small>${cats.length} categories</small></div>
+      <div class="fe-inv-kpi"><span>Pack verified</span><b>${cnt(S2.verified)}</b><small>${pc(S2.verified / (S2.items || 1), 0)} · count unit from a real size</small></div>
+      <div class="fe-inv-kpi iv-warn"><span>Needs review</span><b>${cnt(S2.review)}</b><small>pack unknown or doubtful</small></div>
+      <div class="fe-inv-kpi"><span>Stock at last count</span><b>${stockSel ? 'AED ' + feAmt(stockSel) : '–'}</b><small>${brs.length ? brs.map(b => `${b === 'Motor City' ? 'MC' : 'JD'} ${feAmt(v.stockValue[b])} (${esc(feMonthName(v.counts[b].month))})`).join(' | ') : 'no count saved'}</small></div>
+      <div class="fe-inv-kpi"><span>Last bought above approved</span><b>${cnt(S2.aboveApproved)}</b><small>items vs the price list</small></div>
+    </div>
+    <div class="fe-inv-bar">
+      <label><span class="fe-inv-bar-label">Category</span><select id="iv-cat"><option>All</option>${cats.map(c => `<option${c === IV.cat ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+      <label><span class="fe-inv-bar-label">Search</span><input type="search" id="iv-q" value="${esc(IV.q)}" placeholder="Item, SKU or supplier"></label>
+      <div class="fe-subtabs" style="margin:0">${[['all', 'All', S2.items], ['review', 'Needs review', S2.review], ['team', 'Corrected by team', S2.team], ['above', 'Above approved', S2.aboveApproved]].map(([k, l, n]) => `<button type="button" class="fe-subtab${IV.view === k ? ' on' : ''}" data-iv="${k}">${l} <span class="fe-tab-n">${cnt(n)}</span></button>`).join('')}</div>
+    </div>
+    <div class="tbl-wrap iv-tbl"><table class="fe-table"><thead><tr><th>SKU</th><th>Item</th><th>Category</th><th>Bought as</th><th>Count unit</th><th class="num">Qty / pack</th><th class="num">Last price / pack</th><th class="num">Cost / count unit</th><th>Last bought</th><th>Supplier</th>${brs.map(b => `<th class="num">${esc(b)} last count</th>`).join('')}<th>Flags</th></tr></thead><tbody>${
+      list.slice(0, IV.limit).map((r, i) => `<tr class="fe-click${r.review ? ' iv-review' : ''}" data-ivi="${i}"><td class="small">${esc(r.sku)}</td><td><b>${esc(r.item)}</b></td><td class="small">${esc(r.cat)}</td><td class="small">${esc(r.purchaseUom || '')}${r.purchasePack ? ' · ' + esc(r.purchasePack) : ''}</td><td><b>${esc(r.countUnit)}</b></td><td class="num">${r.qtyPerPack != null ? feQty(r.qtyPerPack) : '–'}</td><td class="num">${r.pricePerPack != null ? fePrice(r.pricePerPack) : '–'}</td><td class="num">${r.pricePerCount != null ? fePrice(r.pricePerCount) : '–'}</td><td class="small">${r.lastPurchase ? hrDate(r.lastPurchase) : ''}</td><td class="small">${esc(r.supplier || '')}</td>${brs.map(b => `<td class="num small">${cnt1(r, b)}</td>`).join('')}<td class="small iv-flags" title="${esc(r.flags)}">${r.overrides.length ? '<span class="fe-ok">team</span> ' : ''}${esc(r.flags)}</td></tr>`).join('') || `<tr><td colspan="${11 + brs.length}" class="fe-empty-cell">No items match.</td></tr>`
+    }</tbody></table></div>
+    ${list.length > IV.limit ? `<p class="small muted">Showing ${cnt(IV.limit)} of ${cnt(list.length)}. <a href="#" id="iv-more">Show all</a> · the download has every item.</p>` : ''}
+    <p class="small muted">To correct a pack: download the Inventory Valuation, change Count unit / Qty per pack in the yellow cells and upload it with ⤒ Item master above. Your values win from then on; new items keep being added.</p>`;
+  $('#iv-cat', host).onchange = e => { IV.cat = e.target.value; feRenderInvValuation(host); };
+  const qi = $('#iv-q', host);
+  qi.oninput = () => { clearTimeout(IV.t); IV.t = setTimeout(() => { IV.q = qi.value; feRenderInvValuation(host); const n = $('#iv-q', host); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
+  $$('[data-iv]', host).forEach(b => { b.onclick = () => { IV.view = b.dataset.iv; feRenderInvValuation(host); }; });
+  const more = $('#iv-more', host); if (more) more.onclick = e => { e.preventDefault(); IV.limit = 5000; feRenderInvValuation(host); };
+  $$('tr[data-ivi]', host).forEach(tr => { tr.onclick = () => { const r = list[+tr.dataset.ivi]; if (r && r.source !== 'team') feDrillItem(r.key); }; });
+  $('#iv-dl', host).onclick = () => feInvValSheet();
+}
+async function feInvValSheet() {
+  const msg = feInvMsg;
+  try {
+    msg('Loading purchase history…');
+    await feInvReady();
+    for (let i = 0; i < 40 && (!FE.zoho.pos || !FE.ref.prices); i++) await new Promise(r => setTimeout(r, 250));
+    const v = feInvValuation();
+    if (!v) throw new Error('Purchases are still loading; try again');
+    const ExcelJS = await feLoadExcelJS();
+    const labels = {};
+    Object.entries(v.counts).forEach(([b, c]) => { labels[b] = `count of ${feMonthName(c.month)}`; });
+    const wb = FHInvVal.build(ExcelJS, Object.assign({}, v, { labels }));
+    const buf = await wb.xlsx.writeBuffer();
+    const name = `FoodHive-Inventory-Valuation-${v.today}.xlsx`;
+    if (FE.invCapture) { FE.invCapture({ buf, model: v, name }); FE.invCapture = null; }
+    else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    }
+    msg(`<span class="fe-ok">✓ Inventory Valuation: ${cnt(v.summary.items)} items, ${cnt(v.summary.review)} to review, stock AED ${feAmt(v.summary.stockTotal)}.</span>`);
+  } catch (e) { msg(`<span class="fe-bad">${esc(e.message)}</span>`); }
+}
 function feRenderInventory() {
   const el = $('#fe-sec-proc-inventory');
   if (!el) return;
@@ -8320,7 +8415,7 @@ function feRenderInventory() {
   const I = FE.inv;
   const ks = feKitchens();
   const im = FE.ref.items;
-  const savedState = im && im.rows ? ` · ${cnt(im.rows.length)} items (${hrDate(im.savedAt)})` : ` · none uploaded`;
+  const savedState = im && im.rows && im.rows.length ? ` · uploaded: ${cnt(im.rows.length)} rows${im.savedAt ? ` (${esc(fbDate(im.savedAt))})` : ''}` : ` · built from the bills (no corrections uploaded)`;
   if (!I.loc || !ks.includes(I.loc)) I.loc = ks[0] || 'Motor City';
   if (!I.monthPicked) I.month = feRange()[1].slice(0, 7);
   const months = I.index ? Object.keys(I.index.months).sort().reverse() : [];
@@ -8345,7 +8440,7 @@ function feRenderInventory() {
       <div class="fe-inv-head-act">
         <button type="button" class="btn-yellow" id="fe-inv-dl" title="Download the Excel count sheet for ${locLabel} · ${monLabel}">⤓ Inventory sheet</button>
         <label class="btn-yellow fe-inv-up" title="Upload a filled count file (Excel/CSV)">⤒ Upload count<input type="file" id="fe-inv-file" accept=".xlsx,.xls,.csv" hidden></label>
-        <label class="btn-yellow fe-inv-up" style="margin-left:6px" title="Upload the Inventory Valuation item master (SKU, UOM, pack, cost)">⤒ Item master<input type="file" id="fe-inv-master" accept=".xlsx,.xls" hidden></label>
+        <label class="btn-yellow fe-inv-up" style="margin-left:6px" title="Upload corrections: the Inventory Valuation sheet (or the team's item master) with Count unit / Qty per pack fixed">⤒ Item master<input type="file" id="fe-inv-master" accept=".xlsx,.xls" hidden></label>
       </div>
     </div>
 
@@ -8389,6 +8484,9 @@ function feRenderInventory() {
       </div>
     </div>
 
+    <!-- Inventory Valuation (item master from the dashboard's data) -->
+    <div class="iv-wrap" id="fe-iv"></div>
+
     <!-- Saved counts -->
     ${saved.length ? `<div class="hr-h">Saved counts</div><div class="tbl-wrap"><table class="fe-table" id="fe-inv-saved"><thead><tr><th>Month</th><th>Location</th><th>Counted on</th><th class="num">Items</th><th class="num">Closing value (AED)</th><th>Saved</th><th></th></tr></thead><tbody>${saved.map((x, i) => `<tr class="fe-click${x.month === I.month && x.loc === I.loc ? ' fe-on' : ''}" data-i="${i}"><td>${esc(feMonthName(x.month))}</td><td>${esc(x.loc)}</td><td>${x.countedOn ? hrDate(x.countedOn) : ''}</td><td class="num">${cnt(x.items || 0)}</td><td class="num">${feAmt(x.value || 0)}</td><td>${x.savedAt ? new Date(x.savedAt).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</td><td class="fe-act"><button type="button" class="fe-ico" data-del="${i}" title="Delete this count">🗑</button></td></tr>`).join('')}</tbody></table></div>` : `<div class="fe-empty-box"><p><b>No inventory count uploaded yet${I.index ? '' : ' (loading…)'}.</b> Download the inventory sheet for a location, count it, and upload it here.</p></div>`}
 
@@ -8408,6 +8506,7 @@ function feRenderInventory() {
   $('#fe-inv-dl', el).onclick = () => feInvSheet(I.loc, I.month);
   $('#fe-inv-file', el).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) feInvUpload(f); };
   $('#fe-inv-master', el).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) feUploadRef('items', f); };
+  feRenderInvValuation($('#fe-iv', el));
   $$('#fe-inv-saved tr[data-i]', el).forEach(tr => { tr.onclick = e => { if (e.target.closest('[data-del]')) return; const x = saved[+tr.dataset.i]; I.month = x.month; I.monthPicked = true; I.loc = x.loc; feRenderInventory(); }; });
   $$('[data-del]', el).forEach(b => { b.onclick = () => feInvDelete(saved[+b.dataset.del], b); });
   $$('.fe-subtab[data-v]', el).forEach(b => { b.onclick = () => { I.view = b.dataset.v; feRenderInventory(); }; });
@@ -8441,7 +8540,7 @@ function feInvPreview(parsed, fileName) {
   const st = { loc: parsed.location || '', month: parsed.month || I.month };
   const draw = () => {
     const countedOn = feMonthEnd(st.month);
-    const valued = st.loc ? FHEntries.valueInventory(parsed.rows, feInvCatalog(st.loc).items, countedOn, FE.ref.prices) : [];
+    const valued = st.loc ? FHEntries.valueInventory(parsed.rows, feInvCatalog(st.loc).items, countedOn, FE.ref.prices, feInvMaster()) : [];
     const v = valued.filter(r => r.status === 'valued');
     const by = {}; v.forEach(r => { by[r.stockCategory] = (by[r.stockCategory] || 0) + r.value; });
     const exists = st.loc && I.index && I.index.months[st.month] && I.index.months[st.month][st.loc];
@@ -8522,7 +8621,7 @@ async function feInvSheet(loc, month) {
     for (let i = 0; i < 40 && (!FE.zoho.pos || !FE.ref.prices); i++) await new Promise(r => setTimeout(r, 250));
     const poLines = ((FE.zoho.pos && FE.zoho.pos.pos) || []).flatMap(p => p.lines || []);
     const priceList = (FE.ref.prices && FE.ref.prices.rows) || [];
-    const master = (FE.ref.items && FE.ref.items.rows) || [];
+    const master = feInvMaster();
     const model = FHInvSheet.model({ items, counts, branch: loc, month, today: dkey(Date.now()), poLines, priceList, master });
     const wb = FHInvSheet.build(ExcelJS, model);
     const buf = await wb.xlsx.writeBuffer();
