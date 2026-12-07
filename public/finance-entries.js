@@ -1646,7 +1646,10 @@
   // already a Zoho bill) and Jaddaf rent (no lease in the folder; the median
   // of its bookings stays).
   const CONTRACT_COSTS = [
-    { account: 'Rent Expense', location: 'Motor City', monthly: 16666.67, from: '2026-05', to: '2029-04', source: 'Ejari 0220260427002232 (AED 200,000 a year, 1 May 2026 – 30 Apr 2029)' }
+    { account: 'Rent Expense', location: 'Motor City', monthly: 16666.67, from: '2026-05', to: '2029-04', source: 'Ejari 0220260427002232 (AED 200,000 a year, 1 May 2026 – 30 Apr 2029)' },
+    // Management accounts, Site View (Finance workbooks, 7 Dec 2026): AED 120,000 a year from 8 Jul 2026;
+    // Zoho booked 10,000 a month Jul–Sep. No lease in the Drive folder, so the first year only.
+    { account: 'Rent Expense-Al Jaddaf', location: 'Jaddaf', monthly: 10000, from: '2026-07', to: '2027-06', source: 'Management accounts, Site View (AED 120,000 a year from 8 Jul 2026)' }
   ];
   const contractFor = (name, key) => CONTRACT_COSTS.find(c => c.account === name && key >= c.from && key <= c.to) || null;
   function recurringEstimates(trend, key) {
