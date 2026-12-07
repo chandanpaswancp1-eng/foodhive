@@ -1,4 +1,5 @@
 const FHEntries = require('../public/finance-entries.js');
+const FHBooks = require('../public/fin-workbooks.js');
 
 // Accounts & Sales and Procurement & Sales entries (public/finance-entries.js).
 //   GET  ?book=acct|proc&from=YYYY-MM&to=YYYY-MM  -> { book, months: { 'YYYY-MM': doc|null } } (at most 13 months)
@@ -6,6 +7,7 @@ const FHEntries = require('../public/finance-entries.js');
 //   POST { book, month, section, op: 'upsert', rows } | { ..., op: 'delete', ids } -> { ok, doc, index }
 //   GET  ?settings=1 / POST { settings }          -> food-cost target and monthly payroll (+ refsAt)
 //   GET  ?ref=terms|prices / POST { ref, rows, fileName } -> supplier terms / approved price list
+//   GET  ?fin=statements|settlements|rates / POST { fin, data, fileName } -> finance workbooks (public/fin-workbooks.js)
 //   GET  ?inv=index|YYYY-MM / POST { inv: { month, location, countedOn, fileName, rows } | { month, location, delete } } -> inventory counts
 // Each month is its own document, so a read only carries the months asked
 // for. Writes take one lock so two people saving at once never overwrite each
@@ -24,6 +26,11 @@ async function handle({ method, query, body }, io) {
       // Save times of the supplier terms and price list, so open pages refetch them.
       out.refsAt = ((io.readDoc && (await io.readDoc(FHEntries.REF_INDEX_KEY))) || {});
       return { status: 200, json: out };
+    }
+    // Finance workbooks (management accounts, bank settlements, verified rates).
+    if (query.fin) {
+      if (!FHBooks.DOC_KEYS[query.fin]) return { status: 400, json: { ok: false, error: 'fin must be statements, settlements or rates' } };
+      return { status: 200, json: (await io.readDoc(FHBooks.DOC_KEYS[query.fin])) || { data: null, savedAt: 0 } };
     }
     // Inventory counts (Procurement & Sales → Inventory): ?inv=index or ?inv=YYYY-MM.
     if (query.inv) {
@@ -96,6 +103,20 @@ async function handle({ method, query, body }, io) {
       const rx = Object.assign({}, (await io.readDoc(FHEntries.REF_INDEX_KEY)) || {}, { inventory: now });
       await io.writeDoc(FHEntries.REF_INDEX_KEY, rx);
       return { status: 200, json: { ok: true, month: v.month, location: v.location, deleted: !!v.delete, summary: v.delete ? null : FHEntries.inventorySummary(doc.counts[v.location]), savedAt: now } };
+    });
+  }
+  if (body && body.fin) {
+    const e = FHBooks.validate(body);
+    if (e) return { status: 400, json: { ok: false, error: e } };
+    return io.withLock('entries', async () => {
+      const now = Date.now();
+      const data = FHBooks.clean(body.fin, body.data);
+      const doc = { data, fileName: String(body.fileName || '').slice(0, 120), savedAt: now };
+      await io.writeDoc(FHBooks.DOC_KEYS[body.fin], doc);
+      const ix = Object.assign({}, (await io.readDoc(FHEntries.REF_INDEX_KEY)) || {}, { ['fin_' + body.fin]: now });
+      ix.finInfo = Object.assign({}, ix.finInfo || {}, { [body.fin]: { asOf: FHBooks.asOfOf(body.fin, data), summary: FHBooks.summaryOf(body.fin, data), savedAt: now } });
+      await io.writeDoc(FHEntries.REF_INDEX_KEY, ix);
+      return { status: 200, json: { ok: true, savedAt: now } };
     });
   }
   if (body && body.ref) {
