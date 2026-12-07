@@ -1971,13 +1971,56 @@
       if (seen.has(r.from)) return `Two payroll rows start in ${r.from}`;
       seen.add(r.from);
     }
+    // Optional monthly expense budget per category (Expenses & Budget).
+    if (x.budget != null) {
+      if (typeof x.budget !== 'object' || Array.isArray(x.budget)) return 'budget must be an object of category: monthly amount';
+      for (const [c, v] of Object.entries(x.budget)) {
+        if (!EXPENSE_CATS.includes(c)) return `Unknown budget category: ${String(c).slice(0, 40)}`;
+        if (typeof v !== 'number' || !isFinite(v) || v < 0 || v > 1e8) return `Budget for ${c} must be a number from 0`;
+      }
+    }
     return null;
   }
   const cleanSettings = (x, now) => ({
     foodCostTarget: Math.round(x.foodCostTarget * 10000) / 10000,
     payroll: x.payroll.map(r => ({ from: r.from, monthly: round2(r.monthly) })).sort((a, b) => a.from.localeCompare(b.from)),
+    ...(x.budget ? { budget: Object.fromEntries(Object.entries(x.budget).filter(([c]) => EXPENSE_CATS.includes(c)).map(([c, v]) => [c, round2(v)])) } : {}),
     updatedAt: now
   });
+  // Days a balance represents of a flow over `days` days (DSO: receivables ÷
+  // credit sales per day; DPO: payables ÷ purchases per day). null without a flow.
+  const daysOutstanding = (balance, flow, days) => (flow > 0 && days > 0 ? round2(balance / (flow / days)) : null);
+  // ---------- Expense budget vs actual (Expenses & Budget) ----------
+  // A monthly amount over from..to: each month's amount × its days in the
+  // range ÷ its days (a whole month gets the whole amount).
+  function budgetFor(monthly, from, to) {
+    if (!monthly || !from || !to || from > to) return 0;
+    let total = 0;
+    monthsBetween(from.slice(0, 7), to.slice(0, 7)).forEach(m => {
+      const dim = daysInMonth(m), a = from > m + '-01' ? from : m + '-01', e = `${m}-${String(dim).padStart(2, '0')}`, b = to < e ? to : e;
+      const days = Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000) + 1;
+      total += monthly * days / dim;
+    });
+    return round2(total);
+  }
+  const median = a => { const v = a.filter(x => x != null && isFinite(x)).sort((x, y) => x - y); if (!v.length) return null; const m = Math.floor(v.length / 2); return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
+  // Per category: budget for the range (the setting, else the baseline = the
+  // median of the last whole months' actuals, prorated the same way), actual,
+  // variance (actual − budget; positive = over) and variance %.
+  // actual: { cat: amount }; history: [{ cat: amount }, …] for the months before.
+  function budgetVsActual(actual, settingsBudget, history, from, to) {
+    const cats = Array.from(new Set(EXPENSE_CATS.concat(Object.keys(actual || {})))).filter(c => (actual && actual[c]) || (settingsBudget && settingsBudget[c] != null) || (history || []).some(h => h[c]));
+    const rows = cats.map(c => {
+      const set = settingsBudget && settingsBudget[c] != null;
+      const base = set ? settingsBudget[c] : median((history || []).map(h => h[c] || 0));
+      const budget = base == null ? null : budgetFor(base, from, to);
+      const act = round2((actual && actual[c]) || 0);
+      const variance = budget == null ? null : round2(act - budget);
+      return { category: c, monthly: base == null ? null : round2(base), basis: set ? 'budget' : base == null ? 'none' : 'baseline', budget, actual: act, variance, variancePct: budget ? variance / budget : null, over: variance != null && variance > 0.5 };
+    }).sort((a, b) => b.actual - a.actual);
+    const t = rows.reduce((s, r) => ({ budget: s.budget + (r.budget || 0), actual: s.actual + r.actual }), { budget: 0, actual: 0 });
+    return { rows, budget: round2(t.budget), actual: round2(t.actual), variance: round2(t.actual - t.budget), variancePct: t.budget ? (t.actual - t.budget) / t.budget : null, anyBudget: rows.some(r => r.basis === 'budget') };
+  }
   // Monthly payroll in force for a month (0 before the first row). A month
   // the HR salary sheet covers uses what was actually paid
   // (settings.payrollActual, from hr_payroll.json via /api/entries?settings=1).
@@ -2018,7 +2061,7 @@
 
   return {
     zohoLineCategory, zohoBillToPurchases, zohoBranch, zohoNoKitchen, INV_INDEX_KEY, invDocKey, parseInventory, invLocationOf, invMonthOf, invUnit, invPackSize, invPurchaseUnit, invCategory, valueInventory, validateInventory, cleanInventory, inventoryStock, inventorySummary, supplierCategories, applySupplierCategory, poUnbilled, poIsDraft, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows, zohoReconRows, zohoReconLastDay,
-    SETTINGS_KEY, ESTIMATE_CAT, defaultSettings, validateSettings, cleanSettings, payrollFor, payrollCost,
+    SETTINGS_KEY, ESTIMATE_CAT, defaultSettings, validateSettings, cleanSettings, payrollFor, payrollCost, budgetFor, budgetVsActual, daysOutstanding,
     BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,
     PAYOUT_DUE_DAYS, PAYOUT_GRACE_DAYS, PRICE_RISE, MAX_POST_ROWS, INDEX_KEY,
     isMonth, isDate, docKey, monthOf, addMonths, monthsBetween, daysInMonth,

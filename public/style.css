@@ -3095,3 +3095,21 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 .df-gl dt { font-weight: 700; }
 .df-gl dd { margin: 0; color: #444; }
 .df-pg { color: var(--accent, #1b2a9b); }
+
+/* ---- Finance Overview: needs-attention list ---- */
+.fin-alerts { padding: 6px 12px 12px; max-height: 330px; overflow: auto; }
+.fin-al { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.fin-al li { display: flex; gap: 8px; align-items: flex-start; padding: 7px 10px; border-radius: 6px; font-size: 12px; cursor: pointer; border: 1px solid #e6eaec; background: #fafbfb; }
+.fin-al li:hover, .fin-al li:focus { border-color: var(--k); outline: none; }
+.fin-dot { flex: 0 0 8px; height: 8px; border-radius: 50%; margin-top: 4px; background: #9aa3a7; }
+.fin-al-bad .fin-dot { background: #c62828; }
+.fin-al-warn .fin-dot { background: #f2a900; }
+.fin-al-info .fin-dot { background: #1b2a9b; }
+#finCompare td.fe-ok { color: #2e7d32; }
+#finCompare td.fe-bad { color: #c62828; }
+/* ---- Expenses & Budget ---- */
+#page-expenses .ph .btn-mini, #exBudgetBtn { float: right; font: inherit; font-size: 11px; padding: 2px 9px; border: 1px solid var(--k); background: var(--y); border-radius: 4px; cursor: pointer; }
+.ex-bar-t { position: relative; height: 10px; background: #eef1f2; border-radius: 5px; min-width: 80px; }
+.ex-bar-a { position: absolute; left: 0; top: 0; bottom: 0; background: var(--y); border-radius: 5px; }
+.ex-bar-a.over { background: #e57373; }
+.ex-bar-b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--k); }
