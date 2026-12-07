@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FOOD HIVE · Operations &amp; Sales Dashboard</title>
 <link rel="icon" href="assets/favicon.png">
-<link rel="stylesheet" href="style.css?v=3.85">
+<link rel="stylesheet" href="style.css?v=3.86">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 <!-- xlsx-js-style: a drop-in SheetJS fork (same XLSX.* API used for CSV/XLSX import)
@@ -454,11 +454,12 @@
     <section class="page" id="page-procpos">
       <header class="filters" id="filters-procpos"></header>
       <div class="fe-status muted small" id="fe-status-procpos"></div>
+      <div class="fe-subtabs pos-view" id="procposView" role="tablist" aria-label="Purchase orders or supplier invoices"></div>
       <div id="proc-dash-procpos"></div>
       <div class="grid fe-grid">
         <div class="panel fe-full fe-tblp" id="poMatchPanel"><div class="ph">PO Match by Supplier <span class="muted small">(Zoho bills in the dates matched to a purchase order: PO number in the bill's reference, else same supplier, PO up to 30 days earlier, amount within 10%; click a supplier for its bills)</span></div><div class="tbl-wrap"><table class="fe-table" id="poMatch"></table></div></div>
         <div class="panel fe-full"><div class="proc-consolidated-wrap" id="fe-consolidated-placeholder"></div></div>
-        <div class="panel fe-full fe-entries"><div class="fe-sec" id="fe-sec-proc-pos"></div></div>
+        <div class="panel fe-full fe-entries" id="posOpenPanel"><div class="fe-sec" id="fe-sec-proc-pos"></div></div>
       </div>
     </section>
 
@@ -777,6 +778,6 @@
 <script src="hr-deck.js?v=1.2"></script>
 <script src="hr-ocr.js?v=1.0"></script>
 <script src="hr-crop.js?v=1.2"></script>
-<script src="app.js?v=4.78"></script>
+<script src="app.js?v=4.79"></script>
 </body>
 </html>

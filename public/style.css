@@ -2027,6 +2027,11 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 .fe-subtab .fe-tab-n { background: rgba(0,0,0,.08); }
 .fe-subtab.on .fe-tab-n { background: rgba(255,255,255,.22); }
 .fe-subtab:focus-visible { outline: 2px solid var(--y); outline-offset: 1px; }
+/* POs & Invoices: Purchase Orders | Supplier Invoices view switch */
+.fe-subtabs.pos-view { gap: 8px; padding: 10px 0 8px; margin-bottom: 10px; }
+.pos-view .fe-subtab { padding: 8px 18px; font-size: 13px; border-radius: 18px; }
+.pos-view .fe-subtab.on { background: var(--y); color: var(--k); border-color: var(--y); }
+.pos-view .fe-subtab.on .fe-tab-n { background: rgba(0,0,0,.12); }
 .fe-ch-sum { padding: 6px 10px; margin-bottom: 6px; background: #fafbfb; border-left: 3px solid var(--y); line-height: 1.6; }
 /* ================= PROCUREMENT & SALES — EXECUTIVE DASHBOARD =================
    Professional procurement dashboard: exception-based management, supplier-centric,
