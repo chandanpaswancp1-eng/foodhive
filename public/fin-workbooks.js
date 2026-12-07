@@ -590,6 +590,7 @@
   // and entries, expenses by category) against the statements for the same
   // months. dash: { net, food, packaging, platform, byCat, ebitda }. The
   // dashboard's profit has no depreciation, so it compares with EBITDA.
+  const RECON_NAMED = ['Salaries & Staff', 'Rent', 'Utilities', 'Repairs & Maintenance', 'Office & Supplies', 'Marketing', 'Licences & Fees'];
   const RECON_MAP = [
     { k: 'Revenue', d: x => x.net, s: m => m.revenue.total, sign: 1, why: 'Statements: net of refunds and accruals; dashboard: order net sales, both kitchens' },
     { k: 'Food & beverage', d: x => x.food, s: m => m.cogs.food + (m.cogs.inventory || 0), sign: -1, why: 'Bills booked to the month (accrual) vs Zoho bill lines and stock counts' },
@@ -598,10 +599,13 @@
     { k: 'Salaries, visa & labour', d: x => x.byCat['Salaries & Staff'] || 0, s: m => m.opex.payroll + m.opex.visa, sign: -1, why: 'Statements add visa and labour costs, leave and gratuity accruals' },
     { k: 'Rent & lease', d: x => x.byCat.Rent || 0, s: m => m.opex.rent, sign: -1, why: 'Both straight-line; differences are lease commission and timing' },
     { k: 'Utilities', d: x => x.byCat.Utilities || 0, s: m => m.opex.utilities, sign: -1, why: 'Statements accrue unbilled DEWA and gas' },
-    { k: 'Repairs, cleaning & uniforms', d: x => x.byCat['Repairs & Maintenance'] || 0, s: m => m.opex.repairs + m.opex.uniforms, sign: -1, why: '' },
+    { k: 'Repairs, cleaning & uniforms', d: x => (x.byCat['Repairs & Maintenance'] || 0) + (x.byCat['Office & Supplies'] || 0), s: m => m.opex.repairs + m.opex.uniforms, sign: -1, why: '' },
     { k: 'Marketing', d: x => x.byCat.Marketing || 0, s: m => m.opex.marketing, sign: -1, why: 'Platform marketing is inside platform charges' },
     { k: 'Licences & government fees', d: x => x.byCat['Licences & Fees'] || 0, s: m => m.opex.govFees, sign: -1, why: 'Statements spread prepaid licences over their term' },
-    { k: 'IT, professional, bank & other', d: x => (x.byCat.Other || 0) + (x.byCat['Petty Cash'] || 0), s: m => m.opex.software + m.opex.professional + m.opex.bank + m.opex.other, sign: -1, why: '' }
+    // Every expense category the lines above do not name (IT & Software,
+    // Professional & Legal, Insurance, Vehicle, Petty Cash, Other…), so a new
+    // category can never fall out of the reconciliation.
+    { k: 'IT, professional, bank & other', d: x => Object.entries(x.byCat || {}).reduce((a, [c, v]) => a + (RECON_NAMED.includes(c) ? 0 : (+v || 0)), 0), s: m => m.opex.software + m.opex.professional + m.opex.bank + m.opex.other, sign: -1, why: '' }
   ];
   function reconcileLines(dash, m) {
     if (!dash || !m) return null;

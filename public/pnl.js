@@ -38,7 +38,8 @@
     'Salaries & Staff': 'labour',
     Rent: 'occupancy', Utilities: 'occupancy',
     Marketing: 'marketing',
-    'Repairs & Maintenance': 'ga', 'Petty Cash': 'ga', 'Licences & Fees': 'ga', Other: 'ga'
+    'Repairs & Maintenance': 'ga', 'IT & Software': 'ga', 'Professional & Legal': 'ga', Insurance: 'ga', 'Office & Supplies': 'ga', Vehicle: 'ga',
+    'Petty Cash': 'ga', 'Licences & Fees': 'ga', Other: 'ga'
   };
   const lineOfCategory = c => CATEGORY_LINE[c] || 'ga';
   // Management accounts operating-expense line → P&L line.

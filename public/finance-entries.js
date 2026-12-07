@@ -24,7 +24,10 @@
   // reports. Everything else is the kitchen's own till (cash or card).
   const AGGREGATORS = ['Talabat', 'Keeta 2.0', 'Deliveroo', 'Careem', 'Noon'];
   const TENDERS = ['Cash', 'Card'].concat(AGGREGATORS);
-  const EXPENSE_CATS = ['Rent', 'Salaries & Staff', 'Utilities', 'Marketing', 'Repairs & Maintenance', 'Petty Cash', 'Licences & Fees', 'Other'];
+  // 'Other' holds only what no other category names (8 Dec 2026, the user asked
+  // that "Other" say what is in it: software, professional fees, insurance,
+  // office supplies and vehicles used to sit there unnamed).
+  const EXPENSE_CATS = ['Rent', 'Salaries & Staff', 'Utilities', 'Marketing', 'Repairs & Maintenance', 'IT & Software', 'Professional & Legal', 'Insurance', 'Office & Supplies', 'Vehicle', 'Petty Cash', 'Licences & Fees', 'Other'];
   // Food cost covers food and beverage only; packaging has its own ratio and
   // cleaning is an operating supply (in Total Purchases, not in COGS).
   const FOOD_CATS = ['Meat & Poultry', 'Seafood', 'Vegetables & Fruit', 'Dairy', 'Dry Goods', 'Beverages', 'Other Food'];
@@ -694,7 +697,22 @@
   // Lump-sum lines with no real item name ("COGS", "Packaging", "Cost of
   // Goods Sold", no description): kept in every total, never an item.
   const GENERIC_KEYS = new Set(['', 'cog', 'cogs', 'packaging', 'packaging material', 'cost of good sold', 'cost of goods sold', 'no description', 'food', 'item', 'item', 'purchase', 'material']);
-  const isGenericLine = row => GENERIC_KEYS.has(itemKey(row && row.item)) || /^\(no description\)$/i.test(String(row && row.item || '').trim());
+  // Supplier summary lines name no items either ("FOODSTUFF SUPPLY (SEE
+  // SOURCE INVOICE)", "… PER VENDOR SOA (PO-362)", "BALANCE OF INVOICE LINES").
+  const SUMMARY_LINE = /foodstuff supply|see (source |mnm |safco )?(invoice|statement)|per vendor soa|statement of a(ccount)?|balance of invoice lines|invoice image/i;
+  const isGenericLine = row => GENERIC_KEYS.has(itemKey(row && row.item)) || /^\(no description\)$/i.test(String(row && row.item || '').trim()) || SUMMARY_LINE.test(String(row && row.item || ''));
+  // Why a line is still in Other Food (it stays there, so cost of goods
+  // matches Zoho): a lump sum whose supplier has no itemised history, freight
+  // or an invoice adjustment, something that is not food but was booked to a
+  // cost-of-goods account, or a food name the word list does not know.
+  const OTHER_FOOD_REASONS = ['No item names on the bill', 'Freight & invoice adjustments', 'Not food, booked to cost of goods', 'Item name not recognised'];
+  function otherFoodReason(row) {
+    const n = String(row && row.item || '');
+    if (/freight|transport|delivery charge|adjustment|round(ing)? ?off|discount/i.test(n)) return OTHER_FOOD_REASONS[1];
+    if (/\bamc\b|equipment|maintenance|service|repair|installation|rental/i.test(n) || /uniform|security|safety|equipment|fixing|stationer|printing/i.test(String(row && row.supplier || ''))) return OTHER_FOOD_REASONS[2];
+    if (isGenericLine(row)) return OTHER_FOOD_REASONS[0];
+    return OTHER_FOOD_REASONS[3];
+  }
   const unitKey = u => String(u || 'unit').trim().toLowerCase() || 'unit';
   // The pack size written in a name ("400GM", "5 LITER", "20*30", "(x20)"),
   // normalised: "400g", "5l", "20x30", "x20"; '' when the name has none.
@@ -758,7 +776,7 @@
       key: s.key, name: top(s.names), names: Object.keys(s.names), total: round2(s.total), share: total ? s.total / total : 0, last: s.last,
       cells: Object.fromEntries(ks.map(k => [k, { spend: round2(s.cells[k].spend), bills: s.cells[k].bills.size, lines: s.cells[k].lines, last: s.cells[k].last }])),
       items: [...s.items.values()].map(it => ({
-        key: it.key, generic: it.generic, name: it.generic ? 'Other lines (no item name)' : top(it.names), unit: it.unit, total: round2(it.total),
+        key: it.key, generic: it.generic, name: it.generic ? 'Bill lines with no item name' : top(it.names), unit: it.unit, total: round2(it.total),
         cells: Object.fromEntries(Object.entries(it.cells).map(([k, c]) => [k, { qty: Math.round(c.qty * 1000) / 1000, spend: round2(c.spend), avg: c.qty ? Math.round((c.spend / c.qty) * 10000) / 10000 : null, latest: c.latest, latestDate: c.latestDate }]))
       })).sort((a, b) => (a.generic - b.generic) || b.total - a.total)
     })).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
@@ -1766,13 +1784,13 @@
     ['Meat & Poultry', /chicken|beef|lamb|mutton|meat|mince|burger patt|patty|steak|turkey|sausage|bacon|wing|breast|thigh|kofta|shawarma|liver/i],
     ['Seafood', /shrimp|prawn|fish|salmon|tuna|calamari|squid|seafood|crab|hammour|sea ?bass/i],
     ['Dairy', /milk|chee?se|chhese|parmesan|mozzarella|cheddar|labneh|laban|yogh?urt|butter|cream|halloumi|feta|ghee|\begg|kashkaval|akkawi|emmental|gouda|ricotta|mascarpone|whip/i],
-    ['Vegetables & Fruit', /tomato|onion|potato|lettuce|cabb?a?ge|cabge|spi?a?nach|capc?i?cum|avacado|pomm?o?granate|chives|rosemar+y|lolo|lollo|iceberg|romaine|cucumber|pepper|capsicum|carrot|garlic|ginger|lemon|lime|apple|banana|orange|berr|avocado|mushroom|cabbage|spinach|pars[le]+y|mint|coriander|herb|thyme|basil|rosemary|dill leaves|broccoli|cauliflower|zucchini|eggplant|radish|beetroot|celery|leek|corn|veg|fruit|salad leaves|rocket|arugula|jalape|olive|pomegranate(?! molasses)/i],
+    ['Vegetables & Fruit', /kiwi|edamame|tomato|onion|potato|lettuce|cabb?a?ge|cabge|spi?a?nach|capc?i?cum|avacado|pomm?o?granate|chives|rosemar+y|lolo|lollo|iceberg|romaine|cucumber|pepper|capsicum|carrot|garlic|ginger|lemon|lime|apple|banana|orange|berr|avocado|mushroom|cabbage|spinach|pars[le]+y|mint|coriander|herb|thyme|basil|rosemary|dill leaves|broccoli|cauliflower|zucchini|eggplant|radish|beetroot|celery|leek|corn|veg|fruit|salad leaves|rocket|arugula|jalape|olive|pomegranate(?! molasses)/i],
     ['Beverages', /water|juice|soda|cola|pepsi|7 ?up|sprite|drink|beverage|coffee|tea\b|syrup|\bcan\b|energy|fizz/i],
-    ['Dry Goods', /rice|flour|oil|sugar|salt|spice|chill?(i|y)|cardamom|quin[oa]+|bulgh?u[rl]|burghul|bran\b|zat?h?a+r|masala|bicarbonate|almond|sauce|mayo|ketchup|mustard|vinegar|pasta|noodle|bread|bun|roll\b|bagel|begal|tortilla|wrap|pita|seed|nut|bean|lentil|chick ?peas?|tahin|honey|powder|crumb|starch|stock|seasoning|dough|frozen|fries|wedges|zaatar|za'atar|molasses|semolina|pickle|dill chips|chile|chili|paprika|cumin|sumac|oregano|yeast|vanilla|chocolate|syrup|jam|dates/i]
+    ['Dry Goods', /sause|snack|dessert|tart shell|shell sweet|rice|flour|oil|sugar|salt|spice|chill?(i|y)|cardamom|quin[oa]+|bulgh?u[rl]|burghul|bran\b|zat?h?a+r|masala|bicarbonate|almond|sauce|mayo|ketchup|mustard|vinegar|pasta|noodle|bread|bun|roll\b|bagel|begal|tortilla|wrap|pita|seed|nut|bean|lentil|chick ?peas?|tahin|honey|powder|crumb|starch|stock|seasoning|dough|frozen|fries|wedges|zaatar|za'atar|molasses|semolina|pickle|dill chips|chile|chili|paprika|cumin|sumac|oregano|yeast|vanilla|chocolate|syrup|jam|dates/i]
   ];
-  const CLEANING_WORDS = /hair ?net|glove|tissue|napkin|wipe|detergent|sanitiz|soap|bleach|apron|garbage|trash bag|cling|foil|cleaning|mop|sponge|microfib|towel|pot wash|dish ?wash|thermal roll|maxi roll|kitchen roll/i;
+  const CLEANING_WORDS = /baking (sheet|paper)|hair ?net|glove|tissue|napkin|wipe|detergent|sanitiz|soap|bleach|apron|garbage|trash bag|cling|foil|cleaning|mop|sponge|microfib|towel|pot wash|dish ?wash|thermal roll|maxi roll|kitchen roll/i;
   // Packaging booked to a cost-of-goods account is still packaging.
-  const PACKAGING_WORDS = /\bbox\b|boxes|\bbag\b|bags|\btub\b|container|\bcont\b|\blid\b|lids|\bcups?\b|cutlery|liner|grease ?proof|kraft|bagasse|pet bottle|pizza stand|straw|sleeve|sticker|label|takeaway|take away/i;
+  const PACKAGING_WORDS = /ctlry|\bbox\b|boxes|\bbag\b|bags|\btub\b|container|\bcont\b|\blid\b|lids|\bcups?\b|cutlery|liner|grease ?proof|kraft|bagasse|pet bottle|pizza stand|straw|sleeve|sticker|label|takeaway|take away/i;
   const isFoodAccount = a => /^cost of goods sold$|^cogs\b|inventory asset|food cost|raw material/i.test(a || '');
   const isPackagingAccount = a => /packag/i.test(a || '');
   // Zoho locations end in "- MC" (Motor City) or "- J" (Jaddaf, e.g.
@@ -1858,11 +1876,19 @@
     // Only real pay: a booked salary replaces the monthly payroll setting for
     // that month, so staff welfare, gratuity or freelance stay under Other.
     if (/salar|wage|payroll/i.test(n)) return 'Salaries & Staff';
+    // Depreciation is below EBITDA (the management accounts give it); it is
+    // never an operating expense here (it used to fall into Other).
+    if (/deprec|amorti[sz]/i.test(n)) return null;
     if (/utilit|dewa|electric|water|internet|telephone|etisalat|\bdu\b|gas/i.test(n)) return 'Utilities';
     if (/market|advert|promotion|social media|influencer/i.test(n)) return 'Marketing';
     if (/repair|maintenance/i.test(n)) return 'Repairs & Maintenance';
     if (/licen|government|visa|permit|municipal|registration|bank (fee|charge)/i.test(n)) return 'Licences & Fees';
     if (/petty/i.test(n)) return 'Petty Cash';
+    if (/software|subscription|\bsaas\b|licen[cs]e fee.*software/i.test(n)) return 'IT & Software';
+    if (/professional|legal|audit|accounting fee|consult|freelance|administrative/i.test(n)) return 'Professional & Legal';
+    if (/insurance/i.test(n)) return 'Insurance';
+    if (/office|printing|stationer|cleaning|sanitiz|sanitis|uniform|supplies/i.test(n)) return 'Office & Supplies';
+    if (/automobile|vehicle|fuel|petrol|parking|salik|car /i.test(n)) return 'Vehicle';
     return 'Other';
   }
   // Zoho expense accounts for [from, to], from each month's P&L accounts
@@ -2143,7 +2169,7 @@
   return {
     zohoLineCategory, zohoBillToPurchases, zohoBranch, zohoNoKitchen, INV_INDEX_KEY, invDocKey, parseInventory, invLocationOf, invMonthOf, invUnit, invPackSize, invPurchaseUnit, invCategory, valueInventory, validateInventory, cleanInventory, inventoryStock, inventorySummary, supplierCategories, applySupplierCategory, poUnbilled, poIsDraft, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows, zohoReconRows, zohoReconLastDay,
     SETTINGS_KEY, ESTIMATE_CAT, defaultSettings, validateSettings, cleanSettings, payrollFor, payrollCost, budgetFor, budgetVsActual, daysOutstanding, poMatch, PO_MATCH_TOL, PO_MATCH_DAYS, priceInflation, stockTurns,
-    BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,
+    BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, OTHER_FOOD_REASONS, otherFoodReason, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,
     PAYOUT_DUE_DAYS, PAYOUT_GRACE_DAYS, PRICE_RISE, MAX_POST_ROWS, INDEX_KEY,
     isMonth, isDate, docKey, monthOf, addMonths, monthsBetween, daysInMonth,
     emptyDoc, emptyIndex, cleanRow, validate, merge, touchIndex, rowCount, newId,
