@@ -36,6 +36,7 @@ FoodHive Operations & Sales Analytics Dashboard — an exact visual and function
 
 ## GrubCENTER timeouts (8 Dec 2026)
 - Production logs showed `/api/live` killed at 30 s and `/api/sync-line-items` at 60 s while GrubCENTER was slow (requests waited up to 45 s each, with retries). `api/_lib/grubcenter.js` now has `withDeadline` and `LIMITS`: the live view uses 9 s requests, one attempt with 2 network retries and an overall 22 s deadline, answering with the last live data under 2 minutes old (`stale: true`) or `{ ok: false }`; `syncLineItems` stops its GrubCENTER pull at 48 s, keeps the stored lines and records `lastError` in `li_meta.json` (any pull error is recorded the same way).
+- Yesterday's line items count as pulled whole (`liClosedThrough`) only from 02:00 Dubai, after the kitchen closes (`closesDay`); until then every run re-pulls yesterday. The first pull after midnight used to close the day while the last orders were still being prepared (3 orders after 23:30 on 7 Dec 2026 got no lines until the nightly cron).
 - Data Sources' GrubCENTER orders row carries a line-items note (`FHSources.lineItemsNote`, `api/sources.js` reads `li_meta.json`): the last day synced, the last failure, or none synced for 2 h during opening hours.
 - Tests: `node scripts/test-grubcenter-timeouts.js` (in `npm test`; stubbed fetch, no network).
 

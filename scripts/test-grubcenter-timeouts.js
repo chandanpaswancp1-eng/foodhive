@@ -39,6 +39,14 @@ async function t(name, fn) { try { await fn(); pass++; console.log('ok  ', name)
     assert.match(S.lineItemsNote({ lastSync: night - 3 * 3600e3, lastAttempt: night - 3 * 3600e3, lastDay: '2026-12-06' }, night), /synced/);
     assert.strictEqual(S.lineItemsNote(null), null);
   });
+  await t('yesterday counts as pulled whole only from 02:00 Dubai', async () => {
+    const at = h => Date.parse(`2026-12-07T${String(h).padStart(2, '0')}:00:00Z`) - 4 * 3600e3; // Dubai hour h on 7 Dec
+    assert.strictEqual(G.closesDay('2026-12-06', '2026-12-07', '2026-12-06', at(0) + 10 * 60e3), false, '00:10: still open');
+    assert.strictEqual(G.closesDay('2026-12-06', '2026-12-07', '2026-12-06', at(1) + 59 * 60e3), false, '01:59');
+    assert.strictEqual(G.closesDay('2026-12-06', '2026-12-07', '2026-12-06', at(2)), true, '02:00');
+    assert.strictEqual(G.closesDay('2026-12-05', '2026-12-07', '2026-12-06', at(0)), true, 'older day');
+    assert.strictEqual(G.closesDay('2026-12-07', '2026-12-07', '2026-12-06', at(23)), false, 'today never');
+  });
   console.log(`\n${pass} passed${fail ? `, ${fail} failed` : ''}`);
   process.exit(fail ? 1 : 0);
 })();
