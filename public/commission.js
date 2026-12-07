@@ -33,7 +33,10 @@
                  28% from 24 Oct. Platform Fee AED 50/site/month ex-VAT from
                  1 Dec 2026 (86 sites). Service Pack 6 Jul 2026 (12 brands at
                  Sports City + Al Wasl, DELIVEROO_JULY_BRANDS): 0% to 13 Aug,
-                 10% 14 Aug-15 Sep, 28% from 16 Sep; its AED 50/site from
+                 10% 14 Aug-15 Sep, 28% from 16 Sep. The 12 Aug pack lists all
+                 12 brands' Sports City sites with its own dates and is later,
+                 so it governs Motor City; the July dates apply only to orders
+                 from another kitchen (Al Wasl = Jaddaf, from 28% anyway). Its AED 50/site from
                  1 Nov 2026 (24 sites) is not applied: 10 of the 12 brands have
                  never traded, so the sites are taken as not live.
      Careem    - Restaurant Enrollment Agreement (21 Jul 2026): Standard
@@ -87,8 +90,10 @@
 
   // The earlier Deliveroo Service Pack (DocuSign 73692704..., commencement
   // 6 Jul 2026; Deliveroo.pdf, scanned) covers 12 brands at Sports City and Al
-  // Wasl with its own dates. Only Highway Burger and Bagel Bloom have traded.
-  const DELIVEROO_JULY_BRANDS = ['crepe house', 'bun yard', 'health bowl kitchen', 'highway burger', 'bakeman bakery', 'acai district', 'bagel bloom', 'breakfast garden', 'alley pasta', 'aria pizza', 'garden bowl co', 'akaber tabkha'];
+  // Wasl with its own dates. The later 12 Aug pack lists the same brands'
+  // Sports City sites with its own schedule, so Motor City orders follow the
+  // 12 Aug dates; the July dates apply to the brands' other sites only.
+  const DELIVEROO_JULY_BRANDS = ['crepe house', 'bun yard', 'health bowl kitchen', 'highway burger', 'bakeman bakery', 'acai district', 'bagel bloom', 'breakfast garden', 'alley pasta', 'aria pizza', 'garden bowl co', 'akaber tabkha', 'akbar tabkha'];
   const DELIVEROO_JULY_TIERS = [
     { from: -Infinity, to: D(2026, 8, 14), rate: 0.00 },
     { from: D(2026, 8, 14), to: D(2026, 9, 16), rate: 0.10 },
@@ -125,12 +130,12 @@
   const baseOf = o => Math.max(0, (o.netSales || 0) * BASE_VAT - chargesOf(o));
 
   // Contract rate on the base (commission + fee).
-  function contractRate(channel, atMs, brand) {
+  function contractRate(channel, atMs, brand, location) {
     const cfg = CHANNEL_RATES[channel];
     if (!cfg) return 0;
     if (cfg.tiers) {
       const dubaiMs = atMs + DUBAI_OFFSET_MS;
-      const tiers = cfg.brandTiers && brand && cfg.brandTiers.brands.includes(brandKey(brand)) ? cfg.brandTiers.tiers : cfg.tiers;
+      const tiers = cfg.brandTiers && brand && location && location !== 'Motor City' && cfg.brandTiers.brands.includes(brandKey(brand)) ? cfg.brandTiers.tiers : cfg.tiers;
       const t = tiers.find(t => dubaiMs >= t.from && dubaiMs < t.to);
       return t ? t.rate : 0;
     }
@@ -147,7 +152,7 @@
   function commissionForOrder(order) {
     const b = baseOf(order);
     if (b <= 0) return 0;
-    const rate = contractRate(order.channel, order.receivedAt, order.brand);
+    const rate = contractRate(order.channel, order.receivedAt, order.brand, order.location);
     if (rate <= 0) return 0;
     const cfg = CHANNEL_RATES[order.channel] || {};
     // A per-order minimum floors the commission part only; a separate
@@ -242,7 +247,7 @@
   const SRC = '~/Documents/Work/Reports, re-read 5 Dec 2026';
   const RATE_CARD = [
     { channel: 'Talabat', structure: '24% TGO Basic commission + 2% payment fee = 26% of the VAT-inclusive order value after your discount; AED 250 a month subscription (AED 262.50 incl. VAT) from 21 Oct 2026', note: 'tPro AED 4/order ≥ AED 30 (Pro customers not marked on orders); AED 525 registration (one-off). The LOA names Bagel Bloom only; other brands charged the same. It does not state whether the % is on the price with or without VAT (Talabat\'s online T&Cs): taken as with VAT', verified: `LOA OQ-0010978599 (${SRC})` },
-    { channel: 'Deliveroo', structure: 'Core Services Fee on menu items incl. VAT after your discounts: 0% to 22 Sep, 10% 23 Sep–23 Oct, 28% from 24 Oct 2026 (86 Sports City sites, 12 Aug contract); Platform Fee AED 50 per site a month from 1 Dec 2026 (86 sites = AED 4,300). The 6 Jul contract\'s 12 brands (Highway Burger, Bagel Bloom…): 0% to 13 Aug, 10% to 15 Sep, 28% from 16 Sep', note: 'The 6 Jul contract\'s AED 50 per site from 1 Nov (24 sites): 10 of its 12 brands have never traded, taken as not live. Jaddaf stores: no contract in the folder, charged as above. Deliveroo-funded discounts stay in the base (orders carry your discount only)', verified: `Signed Service Pack (${SRC})` },
+    { channel: 'Deliveroo', structure: 'Core Services Fee on menu items incl. VAT after your discounts: 0% to 22 Sep, 10% 23 Sep–23 Oct, 28% from 24 Oct 2026 (86 Sports City sites, 12 Aug contract); Platform Fee AED 50 per site a month from 1 Dec 2026 (86 sites = AED 4,300). The 6 Jul contract\'s 12 brands (Highway Burger, Bagel Bloom…) follow the 12 Aug dates at Sports City (the later contract); its own dates (0% to 13 Aug, 10% to 15 Sep, 28% from 16 Sep) apply only at their other sites', note: 'The 6 Jul contract\'s AED 50 per site from 1 Nov (24 sites): 10 of its 12 brands have never traded, taken as not live. Jaddaf stores: no contract in the folder, charged as above. Deliveroo-funded discounts stay in the base (orders carry your discount only)', verified: `Signed Service Pack (${SRC})` },
     { channel: 'Careem', structure: '23% commission + 2% processing = 25% of the order value after your promotions; plus a 4% monthly marketing commitment (shown as its own line)', note: 'Careem Plus orders pay AED 3 instead of the 23% (Plus not marked on orders, so 23% is charged on all: overstated for Plus orders). Marketing commitment from the second month (Sep 2026). Brands not in Annex A charged the same', verified: `Restaurant Enrollment Agreement + Schedule 1 (${SRC})` },
     { channel: 'Noon', structure: '19% Noon Food Fee + 2% payment processing = 21% of Item Revenue (incl. VAT, after your discounts, excluding packaging and delivery charges)', note: 'noon one AED 3/order; 2% cancellation fee on orders you cancel after accepting; AED 4 over 15 km; 2.8% / 3.4% international / Amex cards (none of these on orders)', verified: `Noon Food Merchant Agreement + Annex (${SRC})` },
     { channel: 'Keeta 2.0', structure: '25% commission (AED 6 minimum per order) + 2% bank fee on top; AED 4 merchant-funded delivery subsidy on orders ≥ AED 25 before vouchers, first 12 months of each shop', note: 'POS AED 500 per device (one-off, if supplied)', verified: `Merchant Agreement AEWM-SE-E3-20028083 (${SRC})` },
