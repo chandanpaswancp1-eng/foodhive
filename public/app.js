@@ -1119,12 +1119,24 @@ const kitchenHasOrders = loc => S.orders.some(o => o.location === loc);
 const kFmt = (c, loc) => (!c || c.v == null || (!kitchenHasOrders(loc) && !c.v) ? '–' : c.f(c.v));
 
 // Split lines for the page's tiles, only when the switcher is on All.
+// Finance pages count head-office ("Group") costs under All only, so an
+// additive figure's kitchens do not add up to it there; the difference is
+// shown as HO (head office), as on Profit & Loss, so every split adds up.
+const HO_PAGES = new Set(['acctsales', 'expenses', 'finance', 'ebitda']);
+const hoPart = (g, per, t) => {
+  if (!g || !g[t] || !g[t].add || g[t].v == null) return null;
+  const d = g[t].v - per.reduce((a, c) => a + ((c[t] && c[t].v) || 0), 0);
+  return Math.abs(d) >= 0.5 ? d : null;
+};
 function kpiSplitLines(page) {
   if ((S.f.location || 'All') !== 'All' || !KITCHEN_CALC[page]) return null;
   const per = KITCHENS.map(k => [k, KITCHEN_CALC[page](k)]);
+  const g = HO_PAGES.has(page) ? KITCHEN_CALC[page]('All') : null;
   const out = {};
   Object.keys(per[0][1]).forEach(t => {
-    out[t] = per.map(([k, c]) => `<span>${KITCHEN_SHORT[k]} ${esc(kFmt(c[t], k))}</span>`).join('<i>|</i>');
+    const ho = g ? hoPart(g, per.map(p => p[1]), t) : null;
+    out[t] = per.map(([k, c]) => `<span>${KITCHEN_SHORT[k]} ${esc(kFmt(c[t], k))}</span>`).join('<i>|</i>') +
+      (ho != null ? `<i>|</i><span title="Head office: costs booked to the group (Branch &quot;Group&quot;), in the total but in neither kitchen">HO ${esc(g[t].f(ho))}</span>` : '');
   });
   return out;
 }
@@ -1139,14 +1151,18 @@ function kitchenCompareTable(tableId, page) {
   const ord = KPI_ORDER[page] || [];
   const titles = Object.keys(grp).sort((a, b) => (ord.indexOf(a) < 0 ? 99 : ord.indexOf(a)) - (ord.indexOf(b) < 0 ? 99 : ord.indexOf(b)));
   const cur = S.f.location || 'All';
-  el.innerHTML = `<thead><tr><th>KPI</th>${KITCHENS.map(k => `<th class="num kc-h${cur === k ? ' on' : ''}" data-k="${esc(k)}" title="Show ${esc(k)} only">${esc(k)}</th>`).join('')}<th class="num kc-h${cur === 'All' ? ' on' : ''}" data-k="All" title="Show both kitchens">Group</th><th class="num">MC share</th></tr></thead><tbody>${
+  // Head office column when group costs make a total differ from its kitchens.
+  const hoOf = t => (HO_PAGES.has(page) ? hoPart(grp, KITCHENS.map(k => per[k]), t) : null);
+  const hasHo = titles.some(t => hoOf(t) != null);
+  el.innerHTML = `<thead><tr><th>KPI</th>${KITCHENS.map(k => `<th class="num kc-h${cur === k ? ' on' : ''}" data-k="${esc(k)}" title="Show ${esc(k)} only">${esc(k)}</th>`).join('')}${hasHo ? '<th class="num" title="Costs booked to the group (Branch &quot;Group&quot;), in the total but in neither kitchen">Head office</th>' : ''}<th class="num kc-h${cur === 'All' ? ' on' : ''}" data-k="All" title="Show both kitchens">Group</th><th class="num">MC share</th></tr></thead><tbody>${
     titles.map(t => {
       const g = grp[t], mc = per['Motor City'][t];
       // A share only means something when both figures are positive and the
       // part is not bigger than the whole (a loss, or group-level rows, break it).
       const mv = mc && mc.v != null ? mc.v : 0;
       const share = g && g.add && g.v > 0 && mv >= 0 && mv <= g.v * 1.0001 ? pc(mv / g.v, 1) : '–';
-      return `<tr><td>${esc(t)}</td>${KITCHENS.map(k => `<td class="num">${esc(kFmt(per[k][t], k))}</td>`).join('')}<td class="num"><b>${esc(g && g.v != null ? g.f(g.v) : '–')}</b></td><td class="num">${share}</td></tr>`;
+      const ho = hasHo ? hoOf(t) : null;
+      return `<tr><td>${esc(t)}</td>${KITCHENS.map(k => `<td class="num">${esc(kFmt(per[k][t], k))}</td>`).join('')}${hasHo ? `<td class="num">${ho == null ? '–' : esc(g.f(ho))}</td>` : ''}<td class="num"><b>${esc(g && g.v != null ? g.f(g.v) : '–')}</b></td><td class="num">${share}</td></tr>`;
     }).join('')
   }</tbody>`;
   $$('th.kc-h', el).forEach(th => { th.onclick = () => { if (typeof setKitchen === 'function') setKitchen(th.dataset.k); }; });
@@ -7108,7 +7124,10 @@ KITCHEN_CALC.procsales = loc => {
     'Closing Stock': { v: f.cg.closing, f: money, add: true },
     'Net Sales': { v: f.net, f: money, add: true },
     ...(() => {
-      const pay = fePayables([loc]), pcx = fePriceCheck([loc]);
+      // 'All' is both kitchens (as a one-item list it matched no bill, so the
+      // kitchen table's total read 0).
+      const ks = loc === 'All' ? FHEntries.BRANCHES : [loc];
+      const pay = fePayables(ks), pcx = fePriceCheck(ks);
       return {
         'Supplier Payables': { v: pay ? pay.open : null, f: money, add: true },
         'Overdue to Suppliers': { v: pay ? pay.overdue : null, f: money, add: true },
