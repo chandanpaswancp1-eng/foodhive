@@ -97,6 +97,37 @@ const cl = B.clean('settlements', dirty);
 ok(!('owner' in cl.platforms.Talabat.rows[0]) && !('secret' in cl), 'clean() keeps whitelisted fields only');
 ok(B.parse({ Sheet1: [[1]] }).error, 'an unrelated workbook is refused');
 
+// ---- management accounts ----
+{
+  const stm = B.parse({ 'P&L': plSheet(), 'Balance Sheet': bsSheet }).data;
+  const m = B.monthsSum(stm, ['2026-10', '2026-11']);
+  near(m.net, 560, 'two months summed'); near(m.revenue.total, 2700, 'revenue summed');
+  ok(B.monthsSum(stm, ['2026-11', '2026-12']) === null, 'a month not in the statements: no official figure');
+  const n = B.monthsSum(stm, ['2026-11']);
+  const dash = { net: 1500, food: 450, packaging: 100, platform: 0, byCat: { 'Salaries & Staff': 300, Rent: 200 } };
+  const rc = B.reconcileLines(dash, n);
+  near(rc.dashProfit, 450, 'dashboard build-up profit'); near(rc.stmtProfit, 400, 'statements profit from the same lines');
+  near(rc.ebitda, 400, 'statements EBITDA'); near(rc.unexplained, 0, 'every statement line mapped');
+  near(rc.lines.find(l => l.k === 'Food & beverage').diff, -50, 'a higher cost in the statements lowers profit');
+  const cs = B.costStructure(n);
+  near(cs.variable, 600, 'variable = cost of sales + platform'); near(cs.fixed, 500, 'fixed = other expenses');
+  near(cs.breakEven, 500 / 0.6, 'break-even = fixed ÷ contribution margin');
+}
+
+// ---- contracts register ----
+{
+  const reg = B.contractsRegister({ contracts: [
+    { platform: 'Careem', name: 'A', onFile: true, start: '2026-07-21', expiry: '2027-07-20' },
+    { platform: 'Talabat', name: 'B', onFile: true, start: '2026-01-10', expiry: '2027-01-20' },
+    { platform: 'Talabat', name: 'C', onFile: false },
+    { platform: 'Noon', name: 'D', onFile: true }
+  ] }, '2026-12-07');
+  ok(reg.next.name === 'B', 'next expiry first');
+  ok(reg.rows[0].notice === '2026-12-21' && /Notice due in 14 days/.test(reg.rows[0].status), 'notice 30 days before expiry, flagged within 60 days');
+  ok(reg.rows.find(r => r.name === 'A').status === 'Active', 'far expiry: active');
+  ok(reg.missing.length === 1 && reg.rows.find(r => r.name === 'D').status === 'Dates not on file', 'no contract / no dates');
+}
+
 // ---- the real workbooks (when present) ----
 const dl = path.join(os.homedir(), 'Downloads');
 const file = re => { try { const f = fs.readdirSync(dl).find(n => re.test(n)); return f && path.join(dl, f); } catch (_) { return null; } };
@@ -118,6 +149,8 @@ if (real && real.st && real.se && real.ra) {
   near(B.cardFee(d.data), 0.0162, 'card fee 1.62%', 1e-9);
   ok(B.validate({ fin: 'settlements', data: B.clean('settlements', b.data) }) === null, 'real settlements validate after clean');
   ok(B.validate({ fin: 'statements', data: B.clean('statements', a.data) }) === null, 'real statements validate after clean');
+  const nov = B.monthsSum(B.clean('statements', a.data), ['2026-11']);
+  near(B.reconcileLines({ net: 0, food: 0, packaging: 0, platform: 0, byCat: {} }, nov).unexplained, 0, 'every November statement line is mapped', 0.05);
 } else console.log('(real workbooks not in ~/Downloads: skipped)');
 
 console.log(`fin-workbooks: ${pass} passed, ${fail} failed`);

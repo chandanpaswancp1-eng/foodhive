@@ -481,6 +481,83 @@
     return (zohoRows || []).filter(z => !(lastCredit[z.channel] && z.location === SETTLED_LOCATION && String(z.receivedOn || z.periodTo) <= lastCredit[z.channel])).concat(bank);
   }
 
+  // ---------- Management accounts as the official figures ----------
+  // The statements' figures for whole months, summed; null if any month is
+  // not in them (the dashboard's own build-up applies then).
+  function monthsSum(stm, months) {
+    if (!stm || !stm.months || !months || !months.length || months.some(m => !stm.months[m])) return null;
+    const add = (a, b) => { const o = Object.assign({}, a); Object.keys(b).forEach(k => { o[k] = (o[k] || 0) + (b[k] || 0); }); return o; };
+    const z = { orders: 0, revenue: {}, cogs: {}, grossProfit: 0, opex: {}, ebitda: 0, depreciation: 0, net: 0 };
+    months.forEach(m => {
+      const x = stm.months[m];
+      z.orders += x.orders || 0; z.grossProfit += x.grossProfit; z.ebitda += x.ebitda; z.depreciation += x.depreciation; z.net += x.net;
+      z.revenue = add(z.revenue, x.revenue); z.cogs = add(z.cogs, x.cogs); z.opex = add(z.opex, x.opex);
+    });
+    z.months = months.slice();
+    return z;
+  }
+  // Line by line, the dashboard's build-up (orders, platform costs, Zoho bills
+  // and entries, expenses by category) against the statements for the same
+  // months. dash: { net, food, packaging, platform, byCat, ebitda }. The
+  // dashboard's profit has no depreciation, so it compares with EBITDA.
+  const RECON_MAP = [
+    { k: 'Revenue', d: x => x.net, s: m => m.revenue.total, sign: 1, why: 'Statements: net of refunds and accruals; dashboard: order net sales, both kitchens' },
+    { k: 'Food & beverage', d: x => x.food, s: m => m.cogs.food + (m.cogs.inventory || 0), sign: -1, why: 'Bills booked to the month (accrual) vs Zoho bill lines and stock counts' },
+    { k: 'Packaging & consumables', d: x => x.packaging, s: m => m.cogs.packaging, sign: -1, why: 'Kitchen consumables and smallwares sit here in the statements' },
+    { k: 'Platform charges', d: x => x.platform, s: m => m.opex.aggregator, sign: -1, why: 'Statements accrue each payout statement; dashboard: bank settlements (Motor City), contract rates (Jaddaf)' },
+    { k: 'Salaries, visa & labour', d: x => x.byCat['Salaries & Staff'] || 0, s: m => m.opex.payroll + m.opex.visa, sign: -1, why: 'Statements add visa and labour costs, leave and gratuity accruals' },
+    { k: 'Rent & lease', d: x => x.byCat.Rent || 0, s: m => m.opex.rent, sign: -1, why: 'Both straight-line; differences are lease commission and timing' },
+    { k: 'Utilities', d: x => x.byCat.Utilities || 0, s: m => m.opex.utilities, sign: -1, why: 'Statements accrue unbilled DEWA and gas' },
+    { k: 'Repairs, cleaning & uniforms', d: x => x.byCat['Repairs & Maintenance'] || 0, s: m => m.opex.repairs + m.opex.uniforms, sign: -1, why: '' },
+    { k: 'Marketing', d: x => x.byCat.Marketing || 0, s: m => m.opex.marketing, sign: -1, why: 'Platform marketing is inside platform charges' },
+    { k: 'Licences & government fees', d: x => x.byCat['Licences & Fees'] || 0, s: m => m.opex.govFees, sign: -1, why: 'Statements spread prepaid licences over their term' },
+    { k: 'IT, professional, bank & other', d: x => (x.byCat.Other || 0) + (x.byCat['Petty Cash'] || 0), s: m => m.opex.software + m.opex.professional + m.opex.bank + m.opex.other, sign: -1, why: '' }
+  ];
+  function reconcileLines(dash, m) {
+    if (!dash || !m) return null;
+    const lines = RECON_MAP.map(r => {
+      const dv = r.d(dash) || 0, sv = r.s(m) || 0;
+      return { k: r.k, dash: r2(dv), stmt: r2(sv), diff: r2(r.sign * (sv - dv)), why: r.why, sign: r.sign };
+    });
+    // Signed so that a negative diff lowers the statements' profit.
+    const dashProfit = r2(lines.reduce((a, l) => a + l.sign * l.dash, 0));
+    const stmtProfit = r2(lines.reduce((a, l) => a + l.sign * l.stmt, 0));
+    return { lines, dashProfit, stmtProfit, gap: r2(stmtProfit - dashProfit), ebitda: r2(m.ebitda), depreciation: r2(m.depreciation), net: r2(m.net), unexplained: r2(m.ebitda - stmtProfit) };
+  }
+  // Cost structure from the statements: variable costs move with sales (food,
+  // packaging, platform charges); the rest is fixed for the month. Break-even
+  // revenue = fixed ÷ contribution margin (null when sales do not cover the
+  // variable costs).
+  function costStructure(m) {
+    if (!m || !m.revenue.total) return null;
+    const rev = m.revenue.total;
+    const variable = m.cogs.total + m.opex.aggregator;
+    const fixed = m.opex.total - m.opex.aggregator;
+    const cm = (rev - variable) / rev;
+    return { revenue: r2(rev), variable: r2(variable), fixed: r2(fixed), cmRate: cm, contribution: r2(rev - variable), breakEven: cm > 0 ? r2(fixed / cm) : null, perOrderVariable: m.orders ? r2(variable / m.orders) : null, aov: m.orders ? r2(rev / m.orders) : null };
+  }
+
+  // Contracts register: each contract's renewal notice date (30 days before
+  // expiry) and status as of today. noticeSoon: notice date within 60 days.
+  const NOTICE_DAYS = 30, SOON_DAYS = 60;
+  function contractsRegister(st, today) {
+    const add = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+    const days = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
+    const rows = ((st && st.contracts) || []).map(c => {
+      const notice = c.expiry ? add(c.expiry, -NOTICE_DAYS) : null;
+      let status, tone;
+      if (!c.onFile) { status = 'No contract on file'; tone = 'bad'; }
+      else if (!c.expiry) { status = c.start ? 'No expiry date' : 'Dates not on file'; tone = 'neutral'; }
+      else if (c.expiry < today) { status = 'Expired'; tone = 'bad'; }
+      else if (notice <= today) { status = `Notice period: expires in ${days(today, c.expiry)} days`; tone = 'bad'; }
+      else if (days(today, notice) <= SOON_DAYS) { status = `Notice due in ${days(today, notice)} days`; tone = 'warn'; }
+      else { status = 'Active'; tone = 'ok'; }
+      return Object.assign({}, c, { notice, status, tone, daysToExpiry: c.expiry ? days(today, c.expiry) : null });
+    }).sort((a, b) => (a.expiry || '9999').localeCompare(b.expiry || '9999') || a.platform.localeCompare(b.platform));
+    const next = rows.filter(r => r.expiry && r.expiry >= today)[0] || null;
+    return { rows, next, missing: rows.filter(r => !r.onFile), soon: rows.filter(r => r.tone === 'warn' || (r.tone === 'bad' && r.onFile && r.expiry)) };
+  }
+
   // "As of" day of a saved workbook and a one-line summary (Data Sources).
   function asOfOf(kind, d) {
     if (!d) return null;
@@ -511,5 +588,5 @@
     return out;
   }
 
-  return { DOC_KEYS, LABELS, asOfOf, summaryOf, sourceFacts, PLATFORM_OF, SETTLED_LOCATION, bankCost, cardFeeFor, adjustmentsIn, feeCountsFrom, feeList, payoutRows, mergePayouts, PLATFORMS, CHANNEL, OPEX_LABEL, sheetsFrom, detect, parse, parseStatements, parseSettlements, parseRates, clean, validate, serialDay, monthOf, runsOf, vatOnFees, cardFee, costRate, coveredTo, talabatBrands };
+  return { DOC_KEYS, LABELS, asOfOf, summaryOf, sourceFacts, PLATFORM_OF, SETTLED_LOCATION, bankCost, cardFeeFor, adjustmentsIn, feeCountsFrom, feeList, payoutRows, mergePayouts, monthsSum, reconcileLines, costStructure, contractsRegister, PLATFORMS, CHANNEL, OPEX_LABEL, sheetsFrom, detect, parse, parseStatements, parseSettlements, parseRates, clean, validate, serialDay, monthOf, runsOf, vatOnFees, cardFee, costRate, coveredTo, talabatBrands };
 });

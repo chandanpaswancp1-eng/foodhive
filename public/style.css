@@ -3052,3 +3052,19 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 .g-commission .a-commbank, .a-commbank .tbl-wrap { height: auto !important; }
 .fe-claims { padding: 10px 12px; font-size: 12px; border-top: 1px solid var(--line, #d9dfe1); }
 .fe-claims table { margin-top: 6px; }
+/* Accounting: management accounts panel (renderAcctMgmt) */
+.a-mgmt { grid-column: span 12; height: auto !important; }
+.mg-body { padding: 10px 14px 14px; }
+.mg-t { margin: 16px 0 6px; font-size: 13px; }
+.mg-body > .mg-t:first-of-type { margin-top: 4px; }
+.mg-tbl { font-size: 12px; }
+.mg-tbl td, .mg-tbl th { white-space: nowrap; }
+.mg-tbl .mg-sel { background: #fff8e1; }
+.mg-tbl tr.mg-h td { font-weight: 700; color: var(--g); padding-top: 8px; }
+.mg-cs { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin: 6px 0; }
+.mg-cs > div { background: #fafbfb; border: 1px solid #e6eaec; border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+.mg-cs span { font-size: 11px; color: var(--g); }
+.mg-cs b { font-size: 16px; }
+.mg-cs small { font-size: 11px; color: #666; }
+.a-contracts { grid-column: span 12; }
+.g-commission .a-contracts, .a-contracts .tbl-wrap { height: auto !important; }

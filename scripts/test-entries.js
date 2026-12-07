@@ -578,10 +578,11 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.ok(rows.find(r => r.vendor === 'Freelance Fee' && !r.estimated), 'booked rows unchanged');
     const mcRent = rent.find(r => r.location === 'Group'), jdRent = rent.find(r => r.location === 'Jaddaf');
     assert.ok(/per contract, Ejari/.test(mcRent.note) && mcRent.vendor === 'Rent Expense (contract)', 'Motor City rent from the Ejari contract');
-    assert.ok(/median of 2026-08, 2026-09/.test(jdRent.note), 'Jaddaf rent: no lease, median');
+    assert.ok(/per contract, Management accounts/.test(jdRent.note) && jdRent.vendor === 'Rent Expense-Al Jaddaf (contract)', 'Jaddaf rent from the management accounts (AED 120,000 a year)');
     // The contract covers a month even with no booking history at all.
     const bare = E.recurringEstimates([{ key: '2026-12', accounts: { opex: [] } }], '2026-12');
-    assert.deepStrictEqual(bare.map(e => [e.name, e.amount, !!e.contract]), [['Rent Expense', 16666.67, true]]);
+    assert.deepStrictEqual(bare.map(e => [e.name, e.amount, !!e.contract]), [['Rent Expense', 16666.67, true], ['Rent Expense-Al Jaddaf', 10000, true]]);
+    assert.strictEqual(E.recurringEstimates([], '2027-07').length, 1, 'Jaddaf: first year only (no lease on file)');
     assert.strictEqual(E.recurringEstimates([], '2029-05').length, 0, 'not after the contract ends');
     const spike = E.recurringEstimates([{ key: '2026-07', accounts: { opex: [{ name: 'Software Subscription', amount: 42164.08 }] } }, { key: '2026-08', accounts: { opex: [{ name: 'Software Subscription', amount: 55.19 }] } }, { key: '2026-09', accounts: { opex: [{ name: 'Software Subscription', amount: 2132.96 }] } }], '2026-11');
     assert.strictEqual(spike.find(e => !e.contract).amount, 2132.96, 'median: a one-off yearly bill does not set the month');
