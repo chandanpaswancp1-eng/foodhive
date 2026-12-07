@@ -3359,6 +3359,15 @@ function renderZohoCostBreakdownBody() {
 const PL = { view: 'kitchen' };
 const plNarrowed = () => ['channel', 'brand', 'payment', 'partner', 'day', 'slot', 'hour', 'cuisine'].some(k => S.f[k] != null && S.f[k] !== 'All' && !(Array.isArray(S.f[k]) && !S.f[k].length));
 // The dashboard build-up for one kitchen (or the filter's) and dates.
+// The expense categories inside an operating-cost line, and the accounts
+// inside each (hover text on the statement; "Other" never stands unnamed).
+function plLineParts(st, k) {
+  if (!st || !st.pf || !['labour', 'occupancy', 'marketing', 'ga'].includes(k)) return '';
+  const parts = expCategoryParts(st.pf);
+  const cats = Object.entries(st.pf.byCat || {}).filter(([c, v]) => v > 0.5 && FHPnl.lineOfCategory(c) === k).sort((x, y) => y[1] - x[1]);
+  if (!cats.length) return '';
+  return '\n\nIn this line (dashboard build-up):\n' + cats.map(([c, v]) => `${c}: ${feAmt(v)}` + ((parts[c] || []).length ? ` (${parts[c].slice(0, 4).map(p => p.name).join(', ')}${parts[c].length > 4 ? ', …' : ''})` : '')).join('\n');
+}
 function pnlStatement(loc, from, to, depreciation) {
   const f = acctFigures(loc, { sel: false, from, to });
   const s = FHPnl.fromDashboard({ net: f.net, orders: f.orders.filter(o => !o.cancelled).length, food: f.cg.foodCogs, packaging: f.cg.packaging, platformTotal: f.platform.total, card: f.platform.card || 0, byCat: f.byCat, depreciation }, {});
@@ -3442,7 +3451,7 @@ function renderEbitda() {
   const pl = $('#plTable');
   if (pl) {
     pl.innerHTML = `<thead><tr><th>Line</th>${cols.map(c => `<th class="cost-amt">${esc(c.h)}</th>`).join('')}<th class="cost-amt">${cols.length ? 'Total' : 'AED'}${off ? ' (dashboard)' : ''}</th><th class="cost-amt">% of Net Sales</th>${off ? `<th class="cost-amt" title="${hl && hl.flash ? esc(fbFlashWhy(hl).trim()) : 'Official management accounts'}">${hl && hl.flash ? 'Mgmt accounts / flash est.' : 'Mgmt accounts'}</th><th class="cost-amt">%</th>` : ''}<th>Source</th></tr></thead><tbody>
-      ${rowsT.map((r, i) => `<tr class="${cls(r)}" title="${esc(r.note)}"><td>${sign(r)}${esc(r.label)}</td>${cols.map(c => `<td class="cost-amt">${fmtV(c.s.lines[r.k], r.k)}</td>`).join('')}<td class="cost-amt">${fmtV(r.value, r.k)}</td><td class="cost-amt">${r.pct == null ? '–' : pc(r.pct, 1)}</td>${off ? `<td class="cost-amt">${fmtV(offRows[i].value, r.k)}</td><td class="cost-amt">${offRows[i].pct == null ? '–' : pc(offRows[i].pct, 1)}</td>` : ''}<td class="muted small">${esc(r.source || '')}</td></tr>`).join('')}
+      ${rowsT.map((r, i) => `<tr class="${cls(r)}" title="${esc(r.note + plLineParts(st, r.k))}"><td>${sign(r)}${esc(r.label)}</td>${cols.map(c => `<td class="cost-amt">${fmtV(c.s.lines[r.k], r.k)}</td>`).join('')}<td class="cost-amt">${fmtV(r.value, r.k)}</td><td class="cost-amt">${r.pct == null ? '–' : pc(r.pct, 1)}</td>${off ? `<td class="cost-amt">${fmtV(offRows[i].value, r.k)}</td><td class="cost-amt">${offRows[i].pct == null ? '–' : pc(offRows[i].pct, 1)}</td>` : ''}<td class="muted small">${esc(r.source || '')}</td></tr>`).join('')}
     </tbody>`;
   }
   const memo = $('#plMemo');
@@ -7546,9 +7555,13 @@ function renderExpenses() {
   if (bt) {
     const lineName = c => (FHPnl.LINES.find(l => l.k === FHPnl.lineOfCategory(c)) || {}).label || '';
     const maxV = Math.max(1, ...bva.rows.map(r => Math.max(r.actual, r.budget || 0)));
-    bt.innerHTML = `<thead><tr><th>Category</th><th>P&amp;L line</th><th class="num">Monthly</th><th class="num">Budget (dates)</th><th class="num">Actual</th><th class="num">Variance</th><th class="num">Var %</th><th style="width:22%">Actual vs budget</th></tr></thead><tbody>${
-      bva.rows.map(r => `<tr class="fe-click${EXP.cat === r.category ? ' fe-on' : ''}" data-k="${esc(r.category)}"><td>${esc(r.category)}</td><td class="small muted">${esc(lineName(r.category))}</td><td class="num">${r.monthly == null ? '–' : feAmt(r.monthly)} <small class="muted">${r.basis === 'budget' ? 'budget' : r.basis === 'baseline' ? 'baseline' : ''}</small></td><td class="num">${r.budget == null ? '–' : feAmt(r.budget)}</td><td class="num">${feAmt(r.actual)}</td><td class="num ${r.over ? 'fe-bad' : r.variance != null && r.variance < -0.5 ? 'fe-ok' : ''}">${r.variance == null ? '–' : (r.variance > 0 ? '+' : '') + feAmt(r.variance)}</td><td class="num">${r.variancePct == null ? '–' : (r.variancePct > 0 ? '+' : '') + pc(r.variancePct, 1)}</td><td><div class="ex-bar-t"><span class="ex-bar-a${r.over ? ' over' : ''}" style="width:${(r.actual / maxV * 100).toFixed(1)}%"></span>${r.budget != null ? `<span class="ex-bar-b" style="left:${(r.budget / maxV * 100).toFixed(1)}%"></span>` : ''}</div></td></tr>`).join('')
-    }<tr class="fe-total"><td>Total</td><td></td><td></td><td class="num">${feAmt(bva.budget)}</td><td class="num">${feAmt(bva.actual)}</td><td class="num ${bva.variance > 0.5 ? 'fe-bad' : ''}">${(bva.variance > 0 ? '+' : '') + feAmt(bva.variance)}</td><td class="num">${bva.variancePct == null ? '–' : pc(bva.variancePct, 1)}</td><td class="small muted">${esc(basisNote)}${h.byCat ? '' : ' Loading earlier months…'}</td></tr></tbody>`;
+    // What is in each category (8 Dec 2026, the user asked that "Other" say
+    // what is in it): the Zoho accounts and typed vendors behind it, biggest first.
+    const inCat = expCategoryParts(f);
+    const partsCell = c => { const ps = inCat[c] || []; if (!ps.length) return '<td class="small muted">–</td>'; const all = ps.map(p => `${p.name}: ${feAmt(p.amt)}`).join('\n'); return `<td class="small" title="${esc(all)}">${ps.slice(0, 3).map(p => esc(p.name)).join(' · ')}${ps.length > 3 ? ` <span class="muted">+${ps.length - 3} more</span>` : ''}</td>`; };
+    bt.innerHTML = `<thead><tr><th>Category</th><th>What's in it</th><th>P&amp;L line</th><th class="num">Monthly</th><th class="num">Budget (dates)</th><th class="num">Actual</th><th class="num">Variance</th><th class="num">Var %</th><th style="width:22%">Actual vs budget</th></tr></thead><tbody>${
+      bva.rows.map(r => `<tr class="fe-click${EXP.cat === r.category ? ' fe-on' : ''}" data-k="${esc(r.category)}"><td>${esc(r.category)}</td>${partsCell(r.category)}<td class="small muted">${esc(lineName(r.category))}</td><td class="num">${r.monthly == null ? '–' : feAmt(r.monthly)} <small class="muted">${r.basis === 'budget' ? 'budget' : r.basis === 'baseline' ? 'baseline' : ''}</small></td><td class="num">${r.budget == null ? '–' : feAmt(r.budget)}</td><td class="num">${feAmt(r.actual)}</td><td class="num ${r.over ? 'fe-bad' : r.variance != null && r.variance < -0.5 ? 'fe-ok' : ''}">${r.variance == null ? '–' : (r.variance > 0 ? '+' : '') + feAmt(r.variance)}</td><td class="num">${r.variancePct == null ? '–' : (r.variancePct > 0 ? '+' : '') + pc(r.variancePct, 1)}</td><td><div class="ex-bar-t"><span class="ex-bar-a${r.over ? ' over' : ''}" style="width:${(r.actual / maxV * 100).toFixed(1)}%"></span>${r.budget != null ? `<span class="ex-bar-b" style="left:${(r.budget / maxV * 100).toFixed(1)}%"></span>` : ''}</div></td></tr>`).join('')
+    }<tr class="fe-total"><td>Total</td><td></td><td></td><td></td><td class="num">${feAmt(bva.budget)}</td><td class="num">${feAmt(bva.actual)}</td><td class="num ${bva.variance > 0.5 ? 'fe-bad' : ''}">${(bva.variance > 0 ? '+' : '') + feAmt(bva.variance)}</td><td class="num">${bva.variancePct == null ? '–' : pc(bva.variancePct, 1)}</td><td class="small muted">${esc(basisNote)}${h.byCat ? '' : ' Loading earlier months…'}</td></tr></tbody>`;
     $$('tr.fe-click', bt).forEach(tr => { tr.onclick = () => { EXP.cat = EXP.cat === tr.dataset.k ? null : tr.dataset.k; render(); }; });
   }
   const bb = $('#exBudgetBtn');
@@ -7577,6 +7590,15 @@ function renderExpenses() {
   const sel = EXP.cat;
   const payLines = (!sel || sel === 'Salaries & Staff') ? f.payroll.map(p => ({ id: 'payroll-' + p.month + '-' + p.location, readOnly: true, date: p.month, location: p.location, category: 'Salaries & Staff', vendor: `Monthly payroll (${p.days} of ${p.dim} days, ${pc(p.share, 1)} of sales)`, amount: p.amount, note: 'From Targets & payroll' })) : [];
   feSection('acct', 'expenses', f.exp.filter(x => !sel || x.category === sel).concat(payLines), [], { onRow: x => { EXP.cat = EXP.cat === x.category ? null : x.category; render(); }, rowTitle: 'Click to show only this category' });
+}
+// Each expense category's parts for the dates: Zoho accounts (estimates
+// marked), typed vendors and the monthly payroll, biggest first.
+function expCategoryParts(f) {
+  const out = {};
+  const add = (c, name, amt) => { if (!(amt > 0)) return; const m = out[c] = out[c] || {}; m[name] = (m[name] || 0) + amt; };
+  (f.exp || []).forEach(x => add(x.category, x.vendor || x.account || x.note || '(no vendor)', +x.amount || 0));
+  if (f.payrollTotal) add('Salaries & Staff', 'Monthly payroll (HR sheet / setting)', f.payrollTotal);
+  return Object.fromEntries(Object.entries(out).map(([c, m]) => [c, Object.entries(m).map(([name, amt]) => ({ name, amt })).sort((a, b) => b.amt - a.amt)]));
 }
 // ⚙ Set budget: a monthly amount per expense category, saved for everyone
 // with the other finance settings. Empty = use the baseline.
@@ -8148,6 +8170,7 @@ function renderProcSales() {
   const cats = Object.entries(cgAll.byCat).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ k, v }));
   if (cats.length) donut('c-fe-pcat', cats, { legend: 'right' }); else mk('c-fe-pcat', { __empty: true, __emptyText: 'No purchases entered for this range.' });
   feClickChart('c-fe-pcat', cats.map(c => c.k), 'procsales', 'category');
+  feRenderOtherFood(cgAll);
   const sup = fAll.suppliers.slice(0, 10);
   if (sup.length) hbar('c-fe-supp', sup, { name: 'Purchases' }); else mk('c-fe-supp', { __empty: true, __emptyText: 'No purchases entered for this range.' });
   feClickChart('c-fe-supp', sup.map(s => s.k), 'procsales', 'supplier');
@@ -8220,6 +8243,8 @@ function feRenderSuppliers() {
   $('#feSupT').addEventListener('click', e => {
     const it = e.target.closest('[data-item]');
     if (it) { e.stopPropagation(); feDrillItem(it.dataset.item); return; }
+    const gen = e.target.closest('[data-generic]');
+    if (gen) { e.stopPropagation(); const s = m.suppliers.find(x => x.key === gen.dataset.generic); feLinesModal(`${s ? s.name : ''} · bill lines with no item name`, 'Zoho bills that give a total without listing items; counted in purchases under the supplier\'s usual food group', m.rows.filter(p => FHEntries.supplierKey(p.supplier) === gen.dataset.generic && FHEntries.isGenericLine(p))); return; }
     const only = e.target.closest('[data-only]');
     if (only) { e.stopPropagation(); const s = m.suppliers.find(x => x.key === only.dataset.only); FE.tab.proc = 'purchases'; feSelect('procsales', 'supplier', s.name); return; }
     const cell = e.target.closest('[data-cell]');
@@ -8231,7 +8256,7 @@ function feRenderSuppliers() {
 // One supplier's items, a column group per kitchen.
 function feSupplierItems(s, ks) {
   const head = `<tr><th>Item</th><th>Unit</th>${ks.map(k => `<th class="num">${esc(k)} qty</th><th class="num">Avg price</th><th class="num">Latest</th>`).join('')}<th class="num">Spend</th></tr>`;
-  const body = s.items.map(it => `<tr><td>${it.generic ? `<span class="muted">${esc(it.name)}</span>` : `<button type="button" class="fe-link" data-item="${esc(it.name)}" title="Every supplier and price for this item">${esc(it.name)}</button>`}</td><td class="small">${esc(it.unit)}</td>${ks.map(k => { const c = it.cells[k]; return c ? `<td class="num">${it.generic ? '' : esc(String(c.qty))}</td><td class="num">${it.generic ? '' : fePrice(c.avg)}</td><td class="num" title="${esc(hrDate(c.latestDate))}">${it.generic ? '' : fePrice(c.latest)}</td>` : '<td class="num muted">–</td><td></td><td></td>'; }).join('')}<td class="num">${feAmt(it.total)}</td></tr>`).join('');
+  const body = s.items.map(it => `<tr><td>${it.generic ? `<button type="button" class="fe-link muted" data-generic="${esc(s.key)}" title="Zoho bills that give a total without listing items. Click for each line, its bill and the food group it was counted under.">${esc(it.name)}</button>` : `<button type="button" class="fe-link" data-item="${esc(it.name)}" title="Every supplier and price for this item">${esc(it.name)}</button>`}</td><td class="small">${esc(it.unit)}</td>${ks.map(k => { const c = it.cells[k]; return c ? `<td class="num">${it.generic ? '' : esc(String(c.qty))}</td><td class="num">${it.generic ? '' : fePrice(c.avg)}</td><td class="num" title="${esc(hrDate(c.latestDate))}">${it.generic ? '' : fePrice(c.latest)}</td>` : '<td class="num muted">–</td><td></td><td></td>'; }).join('')}<td class="num">${feAmt(it.total)}</td></tr>`).join('');
   return `<div class="fe-sup-box"><div class="fe-sup-bar"><span class="small muted">${cnt(s.itemCount)} items from ${esc(s.name)}; prices ex-VAT per unit.</span><button type="button" class="fe-btn ghost hx-mini" data-only="${esc(s.key)}">Show only this supplier</button></div><div class="tbl-wrap"><table class="fe-table">${head}${body}</table></div></div>`;
 }
 // The bill lines behind one supplier × kitchen figure.
@@ -9094,6 +9119,46 @@ function feChg(c, { plain } = {}) {
 }
 FE.itemSort = { k: 'spendAll', dir: -1 };
 document.addEventListener('input', e => { if (e.target && e.target.id === 'fe-item-q') feRenderItems(); });
+// Bill lines in a modal: date, supplier, invoice, Zoho description, amount
+// and the category each was given (with why, for Other Food and lines that
+// name no item). Used by "What's in Other Food" and the no-item-name rows.
+function feLinesModal(title, sub, rows) {
+  const lt = p => (p.qty || 0) * (p.unitCost || 0);
+  const list = rows.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)) || lt(b) - lt(a));
+  const tot = list.reduce((a, p) => a + lt(p), 0);
+  const how = p => (p.category === 'Other Food' ? `Other Food · ${FHEntries.otherFoodReason(p)}` : `${p.category}${p.catBy === 'supplier' ? ' (by supplier)' : ''}`);
+  feModal(title, `${cnt(list.length)} lines · AED ${feAmt(tot)} ex-VAT${sub ? ' · ' + sub : ''}`, `<div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Date</th><th>Supplier</th><th>Invoice</th><th>Kitchen</th><th>Line on the bill</th><th class="num">Amount</th><th>Counted as</th></tr></thead><tbody>${
+    list.map(p => `<tr><td>${hrDate(p.date)}</td><td>${esc(p.supplier || '')}</td><td>${esc(p.invoiceNo || '')}</td><td>${esc(p.location || '')}</td><td>${esc(p.item || '')}</td><td class="num">${feAmt(lt(p))}</td><td class="small">${esc(how(p))}</td></tr>`).join('')
+  }<tr class="fe-total"><td colspan="5">Total</td><td class="num">${feAmt(tot)}</td><td></td></tr></tbody></table></div>`);
+  $('#kpiModal').classList.add('fe-wide');
+}
+// What's in Other Food (8 Dec 2026, the user asked that "Other" say what is
+// in it): each line still there, by reason (FHEntries.otherFoodReason), with
+// its amount, lines and biggest suppliers; a row opens its bill lines.
+function feRenderOtherFood(cg) {
+  const panel = $('#fe-otherfood-panel'), tb = $('#fe-otherfood');
+  if (!panel || !tb) return;
+  const rows = (cg.purchases || []).filter(p => p.category === 'Other Food');
+  panel.hidden = !rows.length;
+  if (!rows.length) return;
+  const lt = p => (p.qty || 0) * (p.unitCost || 0);
+  const all = rows.reduce((a, p) => a + lt(p), 0);
+  const WHY = {
+    'No item names on the bill': 'A lump sum ("COGS", "Foodstuff supply, see invoice"): the supplier has no itemised bills to take a food group from. Ask for item lines in Zoho.',
+    'Freight & invoice adjustments': 'Delivery charges and rounding or adjustment lines on food bills.',
+    'Not food, booked to cost of goods': 'Services, equipment or uniforms booked to a cost-of-goods account in Zoho; they belong in expenses.',
+    'Item name not recognised': 'A food item whose name matches no food group yet.'
+  };
+  const groups = FHEntries.OTHER_FOOD_REASONS.map(r => {
+    const rs = rows.filter(p => FHEntries.otherFoodReason(p) === r);
+    const sup = {}; rs.forEach(p => { sup[p.supplier || '(no supplier)'] = (sup[p.supplier || '(no supplier)'] || 0) + lt(p); });
+    return { r, rs, amt: rs.reduce((a, p) => a + lt(p), 0), top: Object.entries(sup).sort((a, b) => b[1] - a[1]).slice(0, 3) };
+  }).filter(g => g.rs.length);
+  tb.innerHTML = `<thead><tr><th>Why it is in Other Food</th><th class="num">Amount</th><th class="num">Share</th><th class="num">Lines</th><th>Biggest suppliers</th><th>What it means</th></tr></thead><tbody>${
+    groups.map((g, i) => `<tr data-key="${i}" class="fe-click" title="Click for its bill lines"><td>${esc(g.r)}</td><td class="num">${feAmt(g.amt)}</td><td class="num">${pc(g.amt / all, 1)}</td><td class="num">${cnt(g.rs.length)}</td><td class="small">${g.top.map(([k, v]) => `${esc(k)} ${feAmt(v)}`).join(' · ')}</td><td class="small muted">${esc(WHY[g.r] || '')}</td></tr>`).join('')
+  }<tr class="fe-total"><td>Other Food</td><td class="num">${feAmt(all)}</td><td class="num">${pc(1, 0)}</td><td class="num">${cnt(rows.length)}</td><td colspan="2"></td></tr></tbody>`;
+  tb.onclick = e => { const tr = e.target.closest('tr[data-key]'); if (!tr) return; const g = groups[+tr.dataset.key]; feLinesModal(`Other Food · ${g.r}`, WHY[g.r], g.rs); };
+}
 function feRenderItems() {
   const tb = $('#fe-items'), note = $('#fe-items-note');
   if (!tb) return;
@@ -9118,7 +9183,9 @@ function feRenderItems() {
   const val = sorters[k] || sorters.spendAll;
   list = list.slice().sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * dir || b.spendAll - a.spendAll; });
   const m0 = cat.months[0];
-  note.innerHTML = `${cnt(cat.items.length)} items bought since ${feMonthLabel(m0)}${q ? `, ${cnt(list.length)} matching` : ''}. <b>Click an item</b> for every supplier, the quantity bought and each price change. "Selected dates" is ${shortDay(from)} – ${shortDay(to)}; "all time" is every purchase since ${feMonthLabel(m0)}. The same item from different suppliers is matched by name (pack sizes, case and plurals ignored); quantities and prices are kept per unit and never mixed. Prices are per unit, ex-VAT.${cat.generic.lines ? ` ${cnt(cat.generic.lines)} bill lines with no item name ("COGS", "Packaging"), ${money(cat.generic.spendAll)} all time, are in the totals but not listed.` : ''}`;
+  note.innerHTML = `${cnt(cat.items.length)} items bought since ${feMonthLabel(m0)}${q ? `, ${cnt(list.length)} matching` : ''}. <b>Click an item</b> for every supplier, the quantity bought and each price change. "Selected dates" is ${shortDay(from)} – ${shortDay(to)}; "all time" is every purchase since ${feMonthLabel(m0)}. The same item from different suppliers is matched by name (pack sizes, case and plurals ignored); quantities and prices are kept per unit and never mixed. Prices are per unit, ex-VAT.${cat.generic.lines ? ` ${cnt(cat.generic.lines)} bill lines with no item name ("COGS", "Foodstuff supply, see invoice"), ${money(cat.generic.spendAll)} all time, are in the totals but not listed: <button type="button" class="fe-link" id="fe-items-generic">show them for the selected dates</button>.` : ''}`;
+  const gb = $('#fe-items-generic');
+  if (gb) gb.onclick = () => feLinesModal('Bill lines with no item name', `${shortDay(from)} – ${shortDay(to)} · Zoho bills that give a total without listing items; each is counted under the supplier's usual food group, or Other Food when the supplier has no itemised bills`, feRows('proc', 'purchases', { from, to, loc: S.f.location }).filter(p => FHEntries.isGenericLine(p)));
   const th = (key, label, num) => `<th class="fe-sort${num ? ' num' : ''}${k === key ? ' fe-sorted' : ''}" data-s="${key}" title="Sort">${label}${k === key ? (dir < 0 ? ' ▾' : ' ▴') : ''}</th>`;
   const shown = list.slice(0, 1000);
   const pix = fePriceIx();

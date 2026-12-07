@@ -316,7 +316,7 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
   });
   await t('zoho: expense accounts by name, spread by days; commission left out', () => {
     assert.strictEqual(E.zohoAccountCategory('Talabat-Commission'), null);
-    assert.strictEqual(E.zohoAccountCategory('Freelance Fee'), 'Other');
+    assert.strictEqual(E.zohoAccountCategory('Freelance Fee'), 'Professional & Legal');
     assert.strictEqual(E.zohoAccountCategory('Salaries and Employee Wages'), 'Salaries & Staff');
     const trend = [{ key: '2026-11', accounts: { opex: [{ name: 'Office Rent', amount: 3000 }, { name: 'Utilities-Al Jaddaf', amount: 300 }, { name: 'Talabat-Commission', amount: 999 }], nonop: [] } }];
     const half = E.zohoExpenseRows(trend, '2026-11-01', '2026-11-15', '2026-12-03', E.BRANCHES);
@@ -561,6 +561,46 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.strictEqual(ok.status, 200);
     assert.deepStrictEqual(ok.json.settings.payroll.map(r => r.from), ['2026-08', '2027-01']);
     assert.strictEqual((await handle({ method: 'GET', query: { settings: '1' } }, io)).json.foodCostTarget, 0.28);
+  });
+
+  await t('"Other" says what is in it: expense categories, depreciation, Other Food reasons', () => {
+    const cat = n => E.zohoAccountCategory(n);
+    assert.strictEqual(cat('Software Subscription'), 'IT & Software');
+    assert.strictEqual(cat('Administrative & Professional Expenses'), 'Professional & Legal');
+    assert.strictEqual(cat('Legal Fee'), 'Professional & Legal');
+    assert.strictEqual(cat('Insurance Expense'), 'Insurance');
+    assert.strictEqual(cat('Office Supplies-Al Jaddaf'), 'Office & Supplies');
+    assert.strictEqual(cat('Uniform Expense'), 'Office & Supplies');
+    assert.strictEqual(cat('Automobile Expense'), 'Vehicle');
+    assert.strictEqual(cat('IT and Internet Expenses'), 'Utilities');
+    assert.strictEqual(cat('Bank Fees and Charges'), 'Licences & Fees');
+    assert.strictEqual(cat('Purchase Discounts'), 'Other');
+    // Depreciation is below EBITDA: never an expense row, never estimated.
+    assert.strictEqual(cat('Depreciation Expense - Fit-Out'), null);
+    assert.ok(!E.isRecurringAccount('Depreciation Expense - Kitchen Equipment'));
+    const tr = [{ key: '2026-08', accounts: { opex: [{ name: 'Depreciation Expense - Fit-Out', amount: 2600 }, { name: 'Software Subscription', amount: 100 }] } }];
+    const rows = E.zohoExpenseRows(tr, '2026-08-01', '2026-08-31', '2026-12-08', ['Motor City', 'Jaddaf']);
+    assert.deepStrictEqual(rows.filter(r => !r.estimated).map(r => r.category), ['IT & Software']);
+    assert.strictEqual(E.recurringEstimates(tr.concat([{ key: '2026-09', accounts: { opex: [] } }]), '2026-09').filter(e => /deprec/i.test(e.name)).length, 0);
+    E.EXPENSE_CATS.forEach(c => assert.ok(E.validateSettings(Object.assign(E.defaultSettings(), { budget: { [c]: 100 } })) == null, c));
+    // Supplier summary lines name no items, so they take the supplier's usual group.
+    ['FOODSTUFF SUPPLY (SEE SOURCE INVOICE)', 'FOODSTUFF SUPPLY PER VENDOR SOA (PO-362)', 'BALANCE OF INVOICE LINES PER ATTACHED INVOICE'].forEach(n => assert.ok(E.isGenericLine({ item: n }), n));
+    assert.ok(!E.isGenericLine({ item: 'Chicken Breast 2kg' }));
+    const line = (name, account = 'Cost of Goods Sold') => E.zohoBillToPurchases({ id: 'b', date: '2026-11-02', vendor: 'V', number: '1', lines: [{ name, account, total: 10, qty: 1 }] })[0];
+    assert.strictEqual(line('KNORR HICKORY BBQ SAUSE 2 LTR').category, 'Dry Goods');
+    assert.strictEqual(line('KIWI').category, 'Vegetables & Fruit');
+    assert.strictEqual(line('CTLRY PACK BLK').category, 'Packaging');
+    assert.strictEqual(line('BAKING SHEET').category, 'Cleaning & Disposables');
+    const sup = [line('FOODSTUFF SUPPLY (SEE SOURCE INVOICE)'), Object.assign(line('Chicken Breast'), { id: 'x2' })];
+    const moved = E.applySupplierCategory(sup, E.supplierCategories(sup));
+    assert.strictEqual(moved[0].category, 'Meat & Poultry'); assert.strictEqual(moved[0].catBy, 'supplier');
+    const R = E.OTHER_FOOD_REASONS;
+    assert.strictEqual(E.otherFoodReason({ item: 'COGS', supplier: 'Bahar Oman' }), R[0]);
+    assert.strictEqual(E.otherFoodReason({ item: 'FREIGHT TRNSPORT CHG' }), R[1]);
+    assert.strictEqual(E.otherFoodReason({ item: 'ADJUSTMENT TO AGREE TO INVOICE (AED 803.)' }), R[1]);
+    assert.strictEqual(E.otherFoodReason({ item: 'AMC - SECURITY AND SAFETY EQUIPMENT' }), R[2]);
+    assert.strictEqual(E.otherFoodReason({ item: 'COGS', supplier: 'AL BARAKAH UNIFORMS' }), R[2]);
+    assert.strictEqual(E.otherFoodReason({ item: 'MIR ORG 300CS' }), R[3]);
   });
 
   await t('recurring monthly costs: estimated when Zoho has not booked them', () => {
