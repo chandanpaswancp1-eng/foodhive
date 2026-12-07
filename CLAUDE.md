@@ -42,6 +42,9 @@ FoodHive Operations & Sales Analytics Dashboard — an exact visual and function
 5. **Items Detail (`#items`)**: Currently 86'd (items switched off right now, whatever the dates: Motor City = events in the last GrubCENTER snapshot, whose keys `syncItems` saves as `items_meta.json` `current` (`N.itemEventKey`); Jaddaf = switched-off items in the last Atlas catalogue capture (`up_meta.catalogAt`); `/api/availability` returns `current { keys, at, atlasAt }`, client `S.itemsNow`, `itemsOffNow()`, list in `openItemsNowModal`), 86 Items (events dated when the item was switched off, so an item off since an earlier day is not in "Today"), Brand with Most 86 Items, Location with Most 86 Items, Distribution by Source & Type.
 6. **Delayed Orders (`#delayed`)**: an order is delayed when its prep runs more than 10 min (`DELAY_LIMIT`) past its estimated prep (`EST_DEFAULT` 15 min when the platform sends none). Avg Delay = minutes past that allowance over delayed orders only, on the tile and in the table. Motor City prep is Started → Prepared; Jaddaf has no Started time, so its prep is Accepted → Ready. Delayed orders %, Vendor Prep vs Estimated Prep times, Color-coded Delay table.
 
+## Tests before committing
+- `npm test` runs the pure tests (commission, finance entries, HR, UrbanPiper webhook; no network). Run it before committing any change to `public/commission.js`, `public/finance-entries.js`, `public/hr.js` or `api/_lib/up-webhooks.js`. On 7 Dec 2026 a commit to `commission.js` that failed 4 of 8 commission tests went live and crashed Accounts & Sales, EBITDA, Accounting and the Executive Summary (`order is not defined`).
+
 ## Quick Start
 ```bash
 # Start server

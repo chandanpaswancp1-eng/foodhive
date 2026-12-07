@@ -11,7 +11,8 @@
     "db:copy-from-blob": "node --env-file=.env --env-file-if-exists=.env.local scripts/migrate-blob-to-neon.js",
     "test:store": "node --env-file=.env scripts/test-store.js",
     "hr:deck": "node scripts/hr-deck.js",
-    "test:hr": "node scripts/test-hr.js"
+    "test:hr": "node scripts/test-hr.js",
+    "test": "node scripts/test-commission.js && node scripts/test-entries.js && node scripts/test-hr.js && node scripts/test-up-webhook.js"
   },
   "dependencies": {
     "@neon/config": "^1.14.8",
