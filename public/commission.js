@@ -147,13 +147,10 @@
   function commissionForOrder(order) {
     const b = baseOf(order);
     if (b <= 0) return 0;
-    const rate = contractRate(order.channel, order.receivedAt, order.brand);
-    if (rate <= 0) return 0;
     const cfg = CHANNEL_RATES[order.channel] || {};
-    // A per-order minimum floors the commission part only; a separate
-    // processing/bank fee (feeRate) is charged on top of it, not inside it.
-    const feeRate = cfg.feeRate || 0;
-    return Math.max((rate - feeRate) * b, minFeeForChannel(order.channel)) + feeRate * b;
+    if (!cfg) return 0;
+    const commissionRate = cfg.rate || 0;
+    return Math.max(commissionRate * b, minFeeForChannel(order.channel));
   }
   // Keeta: AED 4 on orders with a pre-voucher value >= AED 25, for 12 months
   // from the shop's first trading day.
@@ -166,8 +163,22 @@
     return d >= open && d < end ? KEETA_SUBSIDY.amount : 0;
   }
   function careemMarketing(o) { return o.channel === 'Careem' && dubaiDay(o.receivedAt) >= CAREEM_MARKETING_FROM ? baseOf(o) * CAREEM_MARKETING : 0; }
-  function platformCostForOrder(o) { return commissionForOrder(o) + keetaSubsidy(o) + careemMarketing(o); }
-  function platformParts(o) { const c = commissionForOrder(o), s = keetaSubsidy(o), m = careemMarketing(o); return { commission: c, subsidy: s, marketing: m, total: c + s + m }; }
+  function platformCostForOrder(o) {
+    const b = baseOf(o);
+    const cfg = CHANNEL_RATES[order.channel] || {};
+    const commission = Math.max((cfg.rate || 0) * b, minFeeForChannel(order.channel));
+    const fee = (cfg.feeRate || 0) * b;
+    return commission + fee + keetaSubsidy(o) + careemMarketing(o);
+  }
+  function platformParts(o) {
+    const b = baseOf(o);
+    const cfg = CHANNEL_RATES[order.channel] || {};
+    const commission = Math.max((cfg.rate || 0) * b, minFeeForChannel(order.channel));
+    const fee = (cfg.feeRate || 0) * b;
+    const s = keetaSubsidy(o);
+    const m = careemMarketing(o);
+    return { commission, fee, subsidy: s, marketing: m, total: commission + fee + s + m };
+  }
 
   // Fixed monthly fees for the days from..to (inclusive, YYYY-MM-DD), prorated
   // by day. locs: kitchens to include (null = all); channels: likewise.
