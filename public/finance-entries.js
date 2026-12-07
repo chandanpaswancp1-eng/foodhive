@@ -658,6 +658,12 @@
       locs.forEach(l => FOOD_CATS.forEach(c => { const v = countOf(m, l, c); if (v != null) vals.push(v); }));
       if (vals.length) { closing = round2(vals.reduce((a, b) => a + b, 0)); closingMonth = m; break; }
     }
+    let opening = null;
+    if (closingMonth) {
+      const vals = [];
+      locs.forEach(l => FOOD_CATS.forEach(c => { const v = countOf(addMonths(closingMonth, -1), l, c); if (v != null) vals.push(v); }));
+      if (vals.length) opening = round2(vals.reduce((a, b) => a + b, 0));
+    }
     return {
       purchases, lineTotal, detail: rows,
       total: round2(PURCHASE_CATS.reduce((s, c) => s + byCat[c], 0)),
@@ -666,7 +672,7 @@
       byCat: Object.fromEntries(Object.entries(byCat).map(([k, v]) => [k, round2(v)])),
       foodCogs: usedOf(FOOD_CATS.concat([ESTIMATE_CAT])), packaging: usedOf(['Packaging']), estimated,
       basis: kinds.size === 1 ? [...kinds][0] : kinds.size ? 'mixed' : 'purchases',
-      closing, closingMonth
+      closing, closingMonth, opening
     };
   }
 
@@ -1006,7 +1012,7 @@
   function priceCheck(purchases, list) {
     const ix = list && list.rows ? priceIndex(list) : list;
     const lines = [];
-    let above = 0, offList = 0, checked = 0;
+    let above = 0, offList = 0, checked = 0, ppv = 0, withRec = 0, onRec = 0;
     (purchases || []).forEach(p => {
       if (!(p.qty > 0) || !(p.unitCost > 0) || isGenericLine(p)) return;
       const a = approvedFor(p.item, ix);
@@ -1019,9 +1025,12 @@
       checked += spend;
       above += extra;
       if (off) offList += spend;
+      // Purchase price variance: (paid − approved) × qty, signed; pack-size mismatches left out.
+      if (!pack) ppv += (p.unitCost - a.lowest) * p.qty;
+      if (a.recommended) { withRec += spend; if (!off) onRec += spend; }
       lines.push({ p, approved: a, ratio, spend, pack, extra, off });
     });
-    return { lines, above: round2(above), offList: round2(offList), checked: round2(checked), aboveLines: lines.filter(l => l.extra > 0), offLines: lines.filter(l => l.off), packLines: lines.filter(l => l.pack) };
+    return { lines, above: round2(above), offList: round2(offList), checked: round2(checked), ppv: round2(ppv), withRec: round2(withRec), onRec: round2(onRec), recPct: withRec > 0 ? onRec / withRec : null, aboveLines: lines.filter(l => l.extra > 0), offLines: lines.filter(l => l.off), packLines: lines.filter(l => l.pack) };
   }
 
   // Every item bought, with all-time figures and those for [from, to].
@@ -2059,9 +2068,81 @@
     return out;
   }
 
+
+  // ---------- Procurement KPIs (restructure part 3, Dec 2026) ----------
+  // PO match: a bill matches a purchase order when its reference number is the
+  // PO number, else when the same supplier (sameParty) had a PO dated up to
+  // PO_MATCH_DAYS before the bill whose total is within PO_MATCH_TOL of the
+  // bill's (each PO matches one bill this way). An estimate: Zoho's bill list
+  // carries no PO link, so the result is labelled "matched".
+  const PO_MATCH_TOL = 0.1, PO_MATCH_DAYS = 30;
+  const normRef = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  function poMatch(bills, pos, from, to, locs) {
+    const list = (bills || []).filter(b => !/draft|void/i.test(b.status || '') && (b.date || '') >= from && (b.date || '') <= to && (!locs || locs.includes(zohoBranch('', b.location_name))))
+      .slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    const pool = (pos || []).filter(p => p && !/draft|cancel|void/i.test(p.status || '')).map(p => ({ p, used: false, num: normRef(p.number) }));
+    const byNum = new Map(pool.filter(x => x.num).map(x => [x.num, x]));
+    const rows = list.map(b => ({ b, total: +b.total || 0, m: null, how: '' }));
+    rows.forEach(r => { const x = byNum.get(normRef(r.b.reference_number)); if (x && normRef(r.b.reference_number)) { r.m = x; r.how = 'reference'; x.used = true; } });
+    rows.forEach(r => {
+      if (r.m || !(r.total > 0)) return;
+      const lo = addDaysIso(r.b.date, -PO_MATCH_DAYS);
+      const c = pool.filter(x => !x.used && x.p.date >= lo && x.p.date <= r.b.date && x.p.total > 0 && Math.abs(r.total - x.p.total) <= PO_MATCH_TOL * x.p.total && sameParty(x.p.vendor, r.b.vendor_name))
+        .sort((a, z) => Math.abs(r.total - a.p.total) - Math.abs(r.total - z.p.total))[0];
+      if (c) { c.used = true; r.m = c; r.how = 'amount'; }
+    });
+    const out = rows.map(r => ({ id: String(r.b.bill_id || ''), number: r.b.bill_number || '', date: r.b.date, vendor: r.b.vendor_name || '(no supplier)', total: round2(r.total), branch: zohoBranch('', r.b.location_name), po: r.m ? r.m.p.number : '', poDate: r.m ? r.m.p.date : '', poTotal: r.m ? r.m.p.total : null, how: r.how }));
+    const value = out.reduce((a, r) => a + r.total, 0), mv = out.filter(r => r.po).reduce((a, r) => a + r.total, 0);
+    const sup = new Map();
+    out.forEach(r => { const k = partyKey(r.vendor) || r.vendor.toLowerCase(); const x = sup.get(k) || { vendor: r.vendor, bills: 0, matched: 0, value: 0, matchedValue: 0 }; x.bills++; x.value += r.total; if (r.po) { x.matched++; x.matchedValue += r.total; } sup.set(k, x); });
+    const bySupplier = [...sup.values()].map(x => Object.assign(x, { value: round2(x.value), matchedValue: round2(x.matchedValue), pct: x.value > 0 ? x.matchedValue / x.value : null })).sort((a, b) => (b.value - b.matchedValue) - (a.value - a.matchedValue));
+    return { rows: out, bills: out.length, matched: out.filter(r => r.po).length, value: round2(value), matchedValue: round2(mv), pct: value > 0 ? mv / value : null, bySupplier };
+  }
+
+  // Like-for-like price inflation: the items (item, unit and pack) bought in
+  // both periods, priced at each period's average price paid and weighted by
+  // the earlier period's quantities (Laspeyres). A price ratio outside 0.5–2×
+  // is taken as a pack-size difference and left out. cost = what the change
+  // cost on this period's quantities.
+  function priceInflation(purchases, cur, prev) {
+    const agg = (from, to) => {
+      const m = new Map();
+      (purchases || []).forEach(p => {
+        if (!(p.qty > 0) || !(p.unitCost > 0) || isGenericLine(p) || p.date < from || p.date > to) return;
+        const k = itemKey(p.item) + '|' + unitPack(p);
+        const x = m.get(k) || { item: p.item, unit: p.unit, qty: 0, spend: 0 };
+        x.qty += p.qty; x.spend += p.qty * p.unitCost; m.set(k, x);
+      });
+      return m;
+    };
+    const a = agg(prev[0], prev[1]), b = agg(cur[0], cur[1]);
+    const rows = [];
+    let base = 0, now = 0;
+    b.forEach((x, k) => {
+      const y = a.get(k);
+      if (!y) return;
+      const pNow = x.spend / x.qty, pPrev = y.spend / y.qty, ratio = pNow / pPrev;
+      if (ratio < 0.5 || ratio > 2) return;
+      base += pPrev * y.qty; now += pNow * y.qty;
+      rows.push({ item: x.item, unit: x.unit, prevPrice: round2(pPrev), price: round2(pNow), change: ratio - 1, qty: round2(x.qty), cost: round2((pNow - pPrev) * x.qty) });
+    });
+    rows.sort((p, q) => q.cost - p.cost);
+    return { pct: base > 0 ? now / base - 1 : null, items: rows.length, cost: round2(rows.reduce((s2, r) => s2 + r.cost, 0)), rows };
+  }
+
+  // Stock turnover for a period: cost of goods ÷ average stock (opening and
+  // closing counts; the closing alone when no opening), annualised, and days
+  // on hand = closing ÷ cost of goods per day.
+  function stockTurns(cogsAmt, opening, closing, days) {
+    if (!(closing > 0) || !(cogsAmt > 0) || !(days > 0)) return null;
+    const avg = opening > 0 ? (opening + closing) / 2 : closing;
+    const turns = cogsAmt / avg;
+    return { avg: round2(avg), turns: round2(turns), annual: round2(turns * 365 / days), daysOnHand: round2(closing / (cogsAmt / days)), basis: opening > 0 ? 'average' : 'closing' };
+  }
+
   return {
     zohoLineCategory, zohoBillToPurchases, zohoBranch, zohoNoKitchen, INV_INDEX_KEY, invDocKey, parseInventory, invLocationOf, invMonthOf, invUnit, invPackSize, invPurchaseUnit, invCategory, valueInventory, validateInventory, cleanInventory, inventoryStock, inventorySummary, supplierCategories, applySupplierCategory, poUnbilled, poIsDraft, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows, zohoReconRows, zohoReconLastDay,
-    SETTINGS_KEY, ESTIMATE_CAT, defaultSettings, validateSettings, cleanSettings, payrollFor, payrollCost, budgetFor, budgetVsActual, daysOutstanding,
+    SETTINGS_KEY, ESTIMATE_CAT, defaultSettings, validateSettings, cleanSettings, payrollFor, payrollCost, budgetFor, budgetVsActual, daysOutstanding, poMatch, PO_MATCH_TOL, PO_MATCH_DAYS, priceInflation, stockTurns,
     BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,
     PAYOUT_DUE_DAYS, PAYOUT_GRACE_DAYS, PRICE_RISE, MAX_POST_ROWS, INDEX_KEY,
     isMonth, isDate, docKey, monthOf, addMonths, monthsBetween, daysInMonth,

@@ -290,7 +290,11 @@ async function syncPurchaseOrders({ zget, io, force = false, log = () => {} }) {
     }
     pos.push(old ? Object.assign(slimPo(p, null), { lines: old.lines, branch: old.branch === 'Jaddaf' ? 'Jaddaf' : slimPo(p, null).branch }) : slimPo(p, null));
   }
-  const out = { pos, listed: list.length, checkedAt: Date.now(), error: null, callsDay: today, calls: calls + used };
+  // Every PO of the last 400 days, header only (number, date, supplier,
+  // status, total, branch): what bills are matched against (PO match %).
+  const since = new Date(Date.now() - 400 * 86400000).toISOString().slice(0, 10);
+  const history = list.filter(p => (p.date || '') >= since).map(p => { const h = slimPo(p, null); return { number: h.number, date: h.date, vendor: h.vendor, status: h.status, billedStatus: h.billedStatus, total: h.total, branch: h.branch }; });
+  const out = { pos, history, listed: list.length, checkedAt: Date.now(), error: null, callsDay: today, calls: calls + used };
   await io.writeDoc(POS_KEY, out);
   log(`[Zoho POs] ${pos.length} open of ${list.length}; ${used} detail calls`);
   return { open: pos.length, details: used };
