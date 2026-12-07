@@ -59,5 +59,21 @@
     return { status: worst.status, problems: problems.map(s => s.name) };
   }
 
-  return { SOURCES, describeSources, summarize };
+  // Order line items (li_meta.json) as a note on the GrubCENTER orders row:
+  // the last day pulled, or why the last run failed, or that none has
+  // succeeded for 2 hours during opening hours (11:00-02:00 Dubai). Orders
+  // decide the row's status; the note makes line-item trouble visible.
+  const LI_QUIET_MS = 2 * 3600e3;
+  function lineItemsNote(li, now = Date.now()) {
+    if (!li || li.__error) return null;
+    const dubai = ms => new Date(ms).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    if (li.lastError && (li.lastAttempt || 0) >= (li.lastSync || 0)) return `Line items: last run failed (${dubai(li.lastAttempt)}): ${li.lastError}`;
+    if (!li.lastSync) return 'Line items: not synced yet';
+    const h = new Date(now + 4 * 3600e3).getUTCHours();
+    const open = h >= 11 || h < 2;
+    if (open && now - li.lastSync > LI_QUIET_MS) return `Line items: none synced since ${dubai(li.lastSync)}`;
+    return `Line items: ${li.lastDay || 'last day'} synced ${dubai(li.lastSync)}`;
+  }
+
+  return { SOURCES, describeSources, summarize, lineItemsNote };
 });
