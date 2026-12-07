@@ -55,13 +55,17 @@ t('base is menu items only: delivery / packaging charges (Jaddaf) are left out',
   assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2026-11-20', 20, { receiptTotal: 30, charges: 7, location: 'Jaddaf' })), 0);
   assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2026-11-20', 30, { receiptTotal: 32, charges: 7, location: 'Jaddaf' })), 4);
 });
-t('Deliveroo 6 Jul contract brands have their own dates', () => {
-  close(C.commissionForOrder(O('Deliveroo', '2026-08-13', 100, { brand: 'Highway Burger' })), 0);
-  close(C.commissionForOrder(O('Deliveroo', '2026-08-14', 100, { brand: 'Highway Burger' })), 10.5);
-  close(C.commissionForOrder(O('Deliveroo', '2026-09-15', 100, { brand: 'Bagel Bloom' })), 10.5);
-  close(C.commissionForOrder(O('Deliveroo', '2026-09-16', 100, { brand: 'Highway Burger' })), 29.4);
-  close(C.commissionForOrder(O('Deliveroo', '2026-09-27', 100, { brand: 'Highway Burger' })), 29.4);
+t('Deliveroo: the 12 Aug pack governs Sports City; 6 Jul dates only at the brands\' other sites', () => {
+  // Motor City (Sports City): 12 Aug schedule for every brand, July brands included.
+  close(C.commissionForOrder(O('Deliveroo', '2026-09-16', 100, { brand: 'Highway Burger' })), 0, 'Aug pack: 0% to 22 Sep');
+  close(C.commissionForOrder(O('Deliveroo', '2026-09-27', 100, { brand: 'Bagel Bloom' })), 10.5, 'Aug pack: 10% 23 Sep-23 Oct');
+  close(C.commissionForOrder(O('Deliveroo', '2026-10-24', 100, { brand: 'Highway Burger' })), 29.4);
   close(C.commissionForOrder(O('Deliveroo', '2026-09-27', 100, { brand: 'Alfredo Pasta' })), 10.5, 'August contract brand');
+  // Another kitchen (Al Wasl / Jaddaf): the July pack's dates.
+  const J = { location: 'Jaddaf' };
+  close(C.commissionForOrder(O('Deliveroo', '2026-08-13', 100, { brand: 'Highway Burger', ...J })), 0);
+  close(C.commissionForOrder(O('Deliveroo', '2026-08-14', 100, { brand: 'Highway Burger', ...J })), 10.5);
+  close(C.commissionForOrder(O('Deliveroo', '2026-09-16', 100, { brand: 'Akbar Tabkha', ...J })), 29.4);
 });
 t('Careem marketing commitment starts in the second month (Sep 2026)', () => {
   close(C.careemMarketing(O('Careem', '2026-08-31', 100)), 0);
