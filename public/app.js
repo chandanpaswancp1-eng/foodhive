@@ -7771,7 +7771,7 @@ async function feUploadPurchases(file) {
 // Motor City | Jaddaf split under Branch = All. A tile with a `go` opens
 // the drill-down or tab behind it.
 function feOpenTab(s) {
-  if (FE_SEC_PAGE[s]) return () => { if (S.page !== FE_SEC_PAGE[s]) show(FE_SEC_PAGE[s]); setTimeout(feScroll('fe-sec-proc-' + s), 350); };
+  if (FE_SEC_PAGE[s]) return () => { if (s === 'pos') FE.posView = 'po'; if (S.page !== FE_SEC_PAGE[s]) show(FE_SEC_PAGE[s]); else if (s === 'pos') render(); setTimeout(feScroll('fe-sec-proc-' + s), 350); };
   return () => { if (S.page !== 'procsales') show('procsales'); FE.tab.proc = s; feShowTab('proc'); setTimeout(feScroll('fe-entries-proc'), 350); };
 }
 let feProcPrevCache = { key: '', f: null };
@@ -7956,7 +7956,8 @@ function renderProcPage(page, title, sub) {
   f.kitchenList = feKitchens();
   const [from, to] = feRange();
   const prev = feProcPrev(from, to, S.f.location);
-  const board = feProcBoard(f, prev, PROC_BOARD[page]);
+  const groups = page === 'procpos' ? [FE.posView === 'inv' ? 'Invoices & PO matching' : 'Purchase orders'] : PROC_BOARD[page];
+  const board = feProcBoard(f, prev, groups);
   const el = $('#proc-dash-' + page);
   if (el) {
     const loc = S.f.location === 'All' ? 'All Branches' : esc(Array.isArray(S.f.location) ? S.f.location.join(', ') : S.f.location);
@@ -7987,7 +7988,16 @@ function feDrillInflation(infl) {
   $('#kpiModal').classList.add('fe-wide');
   $$('#kpiModalBody .fe-ilink').forEach(x => { x.onclick = e => { e.preventDefault(); feDrillItem(x.dataset.item); }; });
 }
+// POs & Invoices has two views (user, 8 Dec 2026: "make a button for po and
+// invoice separately"): Purchase Orders (its board group, the PO report and
+// Open POs) or Supplier Invoices (its board group, PO Match by Supplier and
+// the invoice report). FE.posView is kept while the page is open.
 function renderProcPos() {
+  if (FE.posView !== 'inv') FE.posView = 'po';
+  const inv = FE.posView === 'inv';
+  const mp = $('#poMatchPanel'), op = $('#posOpenPanel');
+  if (mp) mp.hidden = !inv;
+  if (op) op.hidden = inv;
   renderProcPage('procpos', 'Purchase Orders & Invoices', 'Open purchase orders are as of today, whatever the dates. Bills and PO matching follow the dates and the Branch filter.');
   const [from, to] = feRange();
   const pm = fePoMatch(from, to);
@@ -8006,8 +8016,14 @@ function renderProcPos() {
       ], bills)); }; });
     }
   }
-  feRenderProcConsolidated();
-  feRenderPos();
+  const n = feRenderProcConsolidated() || {};
+  if (!inv) feRenderPos();
+  const bar = $('#procposView');
+  if (bar) {
+    const b = (v, label, count, note) => `<button type="button" class="fe-subtab${FE.posView === v ? ' on' : ''}" role="tab" aria-selected="${FE.posView === v}" data-v="${v}" title="${esc(note)}">${label} <span class="fe-tab-n">${count == null ? '–' : cnt(count)}</span></button>`;
+    bar.innerHTML = b('po', 'Purchase Orders', n.pos, 'Open purchase orders in Zoho, as of today') + b('inv', 'Supplier Invoices', n.invs, 'Supplier bills dated in the selected dates');
+    bar.onclick = e => { const x = e.target.closest('[data-v]'); if (!x || x.dataset.v === FE.posView) return; FE.posView = x.dataset.v; render(); };
+  }
 }
 function renderPayablesPage() {
   renderProcPage('payables', 'Payables & Terms', 'Open Zoho bills as of today against each supplier\'s credit terms, and the approved price list. Only the Branch filter applies.');
@@ -8533,7 +8549,8 @@ function feRenderProcConsolidated() {
       <tr class="fe-total"><td colspan="5">Total · ${plural(invs.length, 'invoice')}</td><td class="num">${money(invTotal)}</td><td class="num">${money(invBal)}</td><td></td></tr>
     </table></div>` : '<div class="fe-cons-empty"><p>No supplier invoices dated in the selected range for this branch.</p></div>';
 
-  el.innerHTML = feDocSection({
+  const inv = FE.posView === 'inv';
+  const poHtml = () => feDocSection({
     id: 'fe-po-report', title: 'Purchase Orders', panel: 'Open purchase orders',
     sub: 'Orders placed with suppliers and still open in Zoho, as of today (drafts left out). A PO is a commitment, not a purchase: it counts only once its invoice arrives.',
     tiles: feDocTiles([
@@ -8543,7 +8560,8 @@ function feRenderProcConsolidated() {
       { k: 'Drafts Not Sent', v: cnt(drafts.length), sub: `AED ${money(sum(drafts, p => +p.total || 0))} in drafts` }
     ]),
     table: poTable
-  }) + feDocSection({
+  });
+  const invHtml = () => feDocSection({
     id: 'fe-inv-report', title: 'Supplier Invoices', panel: `Invoices dated ${shortDay(from)}${from === to ? '' : ' – ' + shortDay(to)}`,
     sub: 'Supplier bills booked in Zoho. The table and the first two figures follow the dates; Outstanding and Overdue are every unpaid invoice as of today.',
     tiles: feDocTiles([
@@ -8554,6 +8572,7 @@ function feRenderProcConsolidated() {
     ]),
     table: invTable
   });
+  el.innerHTML = inv ? invHtml() : poHtml();
 
   const lineTable = (lines, po) => `<div class="tbl-wrap"><table class="fe-cons-detail-table">
     <thead><tr><th>Item</th><th class="num">Qty</th><th>Unit</th><th class="num">Rate</th><th class="num">Line total (AED, ex-VAT)</th>${po ? '<th class="num">Received</th><th class="num">Invoiced</th>' : ''}</tr></thead>
@@ -8576,14 +8595,19 @@ function feRenderProcConsolidated() {
       tr.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tr.onclick(); } };
     });
   };
+  const counts = { pos: poErr === 'not-authorised' ? null : pos.length, invs: invs.length };
+  if (inv) {
+    wire('fe-inv-report', invs, openInv);
+    el.querySelector('[data-csv="fe-inv-report"]').onclick = () => feCsvDownload(`FoodHive-Supplier-Invoices-${from}-to-${to}.csv`,
+      ['Invoice Number', 'Supplier', 'Invoice Date', 'Due Date', 'Branch', 'Amount (AED)', 'Balance Due (AED)', 'Status', 'Overdue'],
+      invs.map(d => [d.ref || '', d.supplier, d.date || '', d.due || '', d.branch, d.total, d.balance, d.status, d.late ? 'yes' : '']));
+    return counts;
+  }
   wire('fe-po-report', pos, openPo);
-  wire('fe-inv-report', invs, openInv);
   el.querySelector('[data-csv="fe-po-report"]').onclick = () => feCsvDownload(`FoodHive-Purchase-Orders-${today}.csv`,
     ['PO Number', 'Supplier', 'PO Date', 'Expected Delivery', 'Branch', 'PO Value (AED)', 'Not Yet Invoiced (AED)', 'Status', 'Late'],
     pos.map(d => [d.ref || '', d.supplier, d.date || '', d.due || '', d.branch, d.total, d.unbilled, d.status, d.late ? 'yes' : '']));
-  el.querySelector('[data-csv="fe-inv-report"]').onclick = () => feCsvDownload(`FoodHive-Supplier-Invoices-${from}-to-${to}.csv`,
-    ['Invoice Number', 'Supplier', 'Invoice Date', 'Due Date', 'Branch', 'Amount (AED)', 'Balance Due (AED)', 'Status', 'Overdue'],
-    invs.map(d => [d.ref || '', d.supplier, d.date || '', d.due || '', d.branch, d.total, d.balance, d.status, d.late ? 'yes' : '']));
+  return counts;
 }
 
 // Wire consolidated report into renderProcSales dashboard grid
