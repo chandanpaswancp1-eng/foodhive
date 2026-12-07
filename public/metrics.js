@@ -243,6 +243,9 @@
     ['EBITDA', 'Contribution − labour − occupancy − marketing − G&A. For whole months the management accounts cover (both kitchens, no brand or channel filter) their EBITDA is the official figure.'],
     ['Net result', 'EBITDA − depreciation (management accounts).'],
     ['Flash est.', 'A month after the last management accounts, estimated on their basis (orders, bank and contract platform costs, the usual food and packaging share, median fixed costs, depreciation). It is the headline until the statements for that month are uploaded, then they replace it.'],
+    ['Other Food', 'Food bill lines no food group could name. They stay in cost of goods so it matches Zoho. Procurement → Purchasing lists them by reason: no item names on the bill (a lump sum from a supplier with no itemised bills), freight and invoice adjustments, not food but booked to cost of goods, or a food name not recognised yet.'],
+    ['Bill lines with no item name', 'Zoho bill lines that give a total without listing items ("COGS", "Foodstuff supply, see invoice"). Counted in purchases under the supplier\'s usual food group (marked "by supplier"), or Other Food when the supplier has no itemised bills; never listed as an item.'],
+    ['Other (expenses)', 'Zoho expense accounts that no named category covers (e.g. Commission, Purchase Discounts). Software, professional and legal fees, insurance, office supplies and vehicle costs have their own categories, and depreciation is not an operating expense (it sits below EBITDA). Expenses & Budget names every account in each category.'],
     ['Income (Zoho)', 'Income as booked in Zoho Books; used only where Zoho\'s own figure is meant.'],
     ['Estimate', 'A figure marked est.: regular monthly costs not yet booked (median of the last 3 bookings), food cost at the target where nothing was bought, or platform cost after the last bank settlement.']
   ];
