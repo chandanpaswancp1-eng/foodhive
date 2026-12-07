@@ -71,6 +71,25 @@ ok(B.costRate(cd, rt, 'Talabat', '2026-10-01') === null, 'before the first run: 
 ok(B.cardFee(rt) === 0.0162, 'card fee');
 ok(B.coveredTo(cd).Talabat === '2026-11-14', 'covered to');
 
+// ---- payouts ----
+const pr = B.payoutRows(cd);
+ok(pr.length === 10 && pr.every(r => !r.fifo && r.location === 'Motor City'), 'settlement payout rows with their own periods');
+const zr = [{ channel: 'Talabat', location: 'Motor City', receivedOn: '2026-11-10', periodTo: '2026-11-10' }, { channel: 'Talabat', location: 'Motor City', receivedOn: '2026-12-20', periodTo: '2026-12-20' }];
+const mp = B.mergePayouts(zr, cd);
+ok(mp.length === 11 && mp.some(r => r.receivedOn === '2026-12-20' && !r.source), 'Zoho transfers up to the last settlement credit are replaced, later ones kept');
+ok(B.mergePayouts(zr, null).length === 2, 'no settlements: Zoho payouts unchanged');
+const ord = { channel: 'Talabat', location: 'Motor City', receivedAt: Date.parse('2026-11-03T10:00:00+04:00'), receiptTotal: 110, discount: 10 };
+near(B.bankCost(ord, cd, rt).cost, 30, 'bank cost of a settled Motor City order');
+ok(B.bankCost(Object.assign({}, ord, { location: 'Jaddaf' }), cd, rt) === null, 'Jaddaf stays on the contract model');
+ok(B.bankCost(Object.assign({}, ord, { channel: 'Take Away' }), cd, rt) === null, 'own channels have no bank cost');
+near(B.cardFeeFor({ channel: 'Take Away', payment: 'CARD', receiptTotal: 100, discount: 0 }, rt), 1.62, 'card fee on own-channel card sales');
+ok(B.cardFeeFor({ channel: 'Take Away', payment: 'CASH', receiptTotal: 100, discount: 0 }, rt) === 0, 'no card fee on cash');
+const adj = B.adjustmentsIn(cd, rt, '2026-11-01', '2026-11-30');
+ok(adj.length === 5 && adj.every(a => a.amount === 100 || Math.abs(a.amount - 100 / 1.05) < 1e-9), 'one-off deductions dated, VAT on fees out');
+ok(B.feeCountsFrom(cd, 'Talabat') === '2026-11-14' && B.feeCountsFrom(null, 'Talabat') === null, 'fees count only after the last settlement');
+const fl = B.feeList([{ channel: 'Deliveroo', perMonth: 4300, from: '2026-12-01', location: 'Motor City' }, { channel: 'Talabat', perMonth: 250, from: '2026-10-21', location: 'Motor City' }], r.data);
+ok(fl.length === 2 && fl.filter(f => f.channel === 'Talabat').length === 1, 'one Talabat subscription per brand LOA on file');
+
 // ---- privacy ----
 ok(B.validate({ fin: 'settlements', data: Object.assign({}, cd, { note: 'AE070331234567890123456' }) }) !== null, 'an IBAN-shaped value is refused');
 const dirty = JSON.parse(JSON.stringify(r.data)); dirty.platforms.Talabat.rows[0].owner = 'someone'; dirty.secret = 'x';

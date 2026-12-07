@@ -400,6 +400,87 @@
     });
   }
 
+  // ---------- Order-level platform costs (used by platformCosts in app.js) ----------
+  // The settlements cover Motor City (GrubCENTER) orders only: their "sales
+  // after discounts" equal the dashboard's receipt − discount for Motor City,
+  // run by run (checked 7 Dec 2026). Jaddaf stays on the contract model.
+  const PLATFORM_OF = { Careem: 'Careem', Deliveroo: 'Deliveroo', Noon: 'Noon', Talabat: 'Talabat', 'Keeta 2.0': 'Keeta', Keeta: 'Keeta' };
+  const SETTLED_LOCATION = 'Motor City';
+  const DUBAI_MS = 4 * 3600000;
+  const dubaiDay = ms => new Date(ms + DUBAI_MS).toISOString().slice(0, 10);
+  const paidOf = o => (o.receiptTotal || 0) - (o.discount || 0);
+  // Bank-based platform cost of one order (ex VAT on fees), or null when the
+  // contract model applies (no settlements, Jaddaf, own channels, or a day
+  // before the platform's first settlement). actual: a bank settlement
+  // covers the day; otherwise the rate of the platform's last three runs.
+  function bankCost(o, st, rates) {
+    const p = PLATFORM_OF[o.channel];
+    if (!st || !p || o.cancelled || o.location !== SETTLED_LOCATION) return null;
+    const r = costRate(st, rates, p, dubaiDay(o.receivedAt));
+    if (!r) return null;
+    return { cost: paidOf(o) * r.rate, actual: r.actual, platform: p };
+  }
+  // Card acquiring fee on own-channel card sales (Rates sheet, 1.62%); the
+  // VAT on it is recoverable, so the cost is the fee itself.
+  function cardFeeFor(o, rates) {
+    if (o.cancelled || PLATFORM_OF[o.channel]) return 0;
+    const pay = String(o.payment || '').toUpperCase();
+    if (pay !== 'CARD' && pay !== 'PREPAID') return 0;
+    return paidOf(o) * cardFee(rates);
+  }
+  // One-off deductions between runs (Talabat registration fees, vendor
+  // charges) dated from..to, ex VAT on fees, by dashboard channel.
+  function adjustmentsIn(st, rates, from, to) {
+    const out = [];
+    PLATFORMS.forEach(p => {
+      ((st && st.platforms && st.platforms[p] && st.platforms[p].adjustments) || []).forEach(a => {
+        if (!a.date || a.date < from || a.date > to || !a.amount) return;
+        out.push({ channel: CHANNEL[p], platform: p, label: a.label, date: a.date, amount: a.amount / (1 + vatOnFees(rates, p)) });
+      });
+    });
+    return out;
+  }
+  // Fixed fees with settlements: a platform's monthly fees are netted from
+  // its payouts, so on days a settlement covers they are inside the bank
+  // cost, and after the last settlement the last runs' rate already carries
+  // every fee that started before it. Only fees starting after the last
+  // covered day are added. Returns the day from which a fee row still
+  // counts for a channel (null: no settlements, count as before).
+  function feeCountsFrom(st, channel) {
+    const p = PLATFORM_OF[channel];
+    if (!st || !p) return null;
+    return coveredTo(st)[p] || null;
+  }
+  // Monthly-fee list for the contract model: the Talabat subscription
+  // becomes one row per brand with a Letter of Agreement on file (AED 250
+  // ex-VAT a month from a month after each LOA starts).
+  function feeList(baseFees, st) {
+    const brands = talabatBrands(st);
+    if (!brands.length) return baseFees;
+    const tpl = baseFees.find(f => f.channel === 'Talabat') || { channel: 'Talabat', location: SETTLED_LOCATION, perMonth: 250 };
+    return baseFees.filter(f => f.channel !== 'Talabat').concat(brands.map(b => ({ channel: 'Talabat', label: `Subscription · ${b.brand} (LOA ${b.ref})`, location: tpl.location, perMonth: tpl.perMonth, from: b.subscriptionFrom })));
+  }
+
+  // Bank settlements as payout rows for FHEntries.receivables: each pays its
+  // own period (fifo: false). Zoho booked the same bank credits as transfers
+  // until 7 Oct 2026, so a platform's Zoho rows up to its last settlement
+  // credit are dropped (mergePayouts).
+  function payoutRows(st) {
+    const out = [];
+    PLATFORMS.forEach(p => runsOf(st, p).forEach(r => out.push({
+      id: `bs-${p}-${r.from}`, source: 'bank', readOnly: true, fifo: false, channel: CHANNEL[p], location: SETTLED_LOCATION,
+      periodFrom: r.from, periodTo: r.to, received: r.received, receivedOn: r.credit || r.to, ref: `EIB credit · ${r.label}`, expectedSheet: r.expected, sales: r.sales, orders: r.orders
+    })));
+    return out;
+  }
+  function mergePayouts(zohoRows, st) {
+    const bank = payoutRows(st);
+    if (!bank.length) return zohoRows || [];
+    const lastCredit = {};
+    bank.forEach(r => { if (!lastCredit[r.channel] || r.receivedOn > lastCredit[r.channel]) lastCredit[r.channel] = r.receivedOn; });
+    return (zohoRows || []).filter(z => !(lastCredit[z.channel] && z.location === SETTLED_LOCATION && String(z.receivedOn || z.periodTo) <= lastCredit[z.channel])).concat(bank);
+  }
+
   // "As of" day of a saved workbook and a one-line summary (Data Sources).
   function asOfOf(kind, d) {
     if (!d) return null;
@@ -430,5 +511,5 @@
     return out;
   }
 
-  return { DOC_KEYS, LABELS, asOfOf, summaryOf, sourceFacts, PLATFORMS, CHANNEL, OPEX_LABEL, sheetsFrom, detect, parse, parseStatements, parseSettlements, parseRates, clean, validate, serialDay, monthOf, runsOf, vatOnFees, cardFee, costRate, coveredTo, talabatBrands };
+  return { DOC_KEYS, LABELS, asOfOf, summaryOf, sourceFacts, PLATFORM_OF, SETTLED_LOCATION, bankCost, cardFeeFor, adjustmentsIn, feeCountsFrom, feeList, payoutRows, mergePayouts, PLATFORMS, CHANNEL, OPEX_LABEL, sheetsFrom, detect, parse, parseStatements, parseSettlements, parseRates, clean, validate, serialDay, monthOf, runsOf, vatOnFees, cardFee, costRate, coveredTo, talabatBrands };
 });

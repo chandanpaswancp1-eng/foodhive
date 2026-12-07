@@ -111,7 +111,7 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
   });
   await t('receivables: expected payout, received, overdue when uncovered', () => {
     const com = o => (o.channel === 'Talabat' ? o.netSales * 0.28 : 0);
-    const exp = 210 - 200 * 0.28 * 1.05; // 151.2
+    const exp = 210 - 200 * 0.28; // 154: Talabat adds no VAT on its fees
     // No payout recorded for the channel at all: not tracked, never "overdue".
     let r = E.receivables(orders, [], dayOf, com, '2026-12-01', '2026-12-31', '2026-12-20');
     close(r.expected, 0); close(r.untracked, exp); close(r.overdue, 0); assert.strictEqual(r.collection, null);
@@ -128,10 +128,19 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     close(r.received, 150); close(r.outstanding, exp - 150); close(r.overdue, 0);
     close(r.collection, 150 / exp);
   });
+  await t('expected payout: VAT on fees only for Careem, Deliveroo, Noon', () => {
+    const o = ch => ({ channel: ch, receiptTotal: 110, discount: 10, netSales: 95.24 });
+    const com = () => 20;
+    close(E.expectedPayout(o('Careem'), com), 100 - 21);
+    close(E.expectedPayout(o('Deliveroo'), com), 100 - 21);
+    close(E.expectedPayout(o('Noon'), com), 100 - 21);
+    close(E.expectedPayout(o('Talabat'), com), 80);
+    close(E.expectedPayout(o('Keeta 2.0'), com), 80);
+  });
   await t('receivables: contract payout dates (due, not recorded / not yet due / overdue)', () => {
     const C = require('../public/commission.js');
     const com = o => (o.channel === 'Talabat' ? o.netSales * 0.28 : 0);
-    const exp = 210 - 200 * 0.28 * 1.05;
+    const exp = 210 - 200 * 0.28;
     // Talabat sale on Tue 1 Dec: week Mon 30 Nov - Sun 6 Dec, due 13 Dec (weekly, assumed).
     assert.deepStrictEqual(C.payoutDue('Talabat', '2026-12-01'), { periodFrom: '2026-11-30', periodEnd: '2026-12-06', dueOn: '2026-12-13' });
     // Nothing recorded, after the due date: due, not recorded; never overdue; Expected shown.

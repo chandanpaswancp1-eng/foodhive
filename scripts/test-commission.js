@@ -83,5 +83,16 @@ t('Payout dates follow the contracts', () => {
   assert.strictEqual(C.PAYOUT_TERMS.Talabat.assumed, true);
   assert.strictEqual(C.payoutDue('Take Away', '2026-12-01'), null);
 });
+t('Fixed fees: per-brand list and days netted from settlements', () => {
+  const fees = [{ channel: 'Talabat', label: 'A', location: 'Motor City', perMonth: 300, from: '2026-11-01' }, { channel: 'Talabat', label: 'B', location: 'Motor City', perMonth: 300, from: '2026-11-21' }];
+  // No settlements: both count, by day (November has 30 days).
+  assert.strictEqual(C.fixedFees('2026-11-01', '2026-11-30', null, null, fees).total, 300 + 100);
+  // Settled to 20 Nov: fee A started before, so it is inside the last runs' rate; B counts after 20 Nov only.
+  const r = C.fixedFees('2026-11-01', '2026-11-30', null, null, fees, () => '2026-11-20');
+  assert.strictEqual(r.total, 100);
+  assert.deepStrictEqual(r.rows.map(x => x.label), ['B']);
+  // Default list unchanged when no list is given.
+  assert.ok(C.fixedFees('2026-12-01', '2026-12-31', null, ['Deliveroo']).total === 4300);
+});
 console.log(`\n${pass} passed${fail ? `, ${fail} FAILED` : ''}`);
 process.exit(fail ? 1 : 0);

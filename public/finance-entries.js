@@ -422,11 +422,14 @@
   }
 
   // Expected payout per order: what the customer paid less the aggregator's
-  // commission and 5% VAT on that commission. An estimate: aggregator
-  // statements also carry adjustments, refunds and marketing charges.
+  // costs and the VAT the aggregator adds on its fees. VAT on fees per the
+  // verified rates (Finance workbooks, 15 Nov 2026): Careem, Deliveroo and
+  // Noon add 5%; Keeta's fees are tax-inclusive and Talabat adds none. An
+  // estimate unless commissionFor gives the bank-settled cost.
+  const VAT_ON_FEES = { Careem: VAT, Deliveroo: VAT, Noon: VAT, Talabat: 0, 'Keeta 2.0': 0 };
   function expectedPayout(o, commissionFor) {
     const c = commissionFor(o);
-    return paidOf(o) - c * (1 + VAT);
+    return paidOf(o) - c * (1 + (VAT_ON_FEES[o.channel] || 0));
   }
   // Aggregator receivables for a window of sales days [from, to]. orders
   // must be the kitchen's whole history (not only the window), because a
@@ -1788,7 +1791,7 @@
     isMonth, isDate, docKey, monthOf, addMonths, monthsBetween, daysInMonth,
     emptyDoc, emptyIndex, cleanRow, validate, merge, touchIndex, rowCount, newId,
     parseTable, parseDate, parseNum, matchOption, mapHeaders, rowsFromTable, templateCsv, dupKey,
-    tenderOf, paidOf, systemByTender, reconcile, expectedPayout, receivables, cogs, priceChanges, itemKey, isGenericLine, itemCatalog, packOf, supplierMatrix, supplierKey, recurringEstimates, isRecurringAccount, CONTRACT_COSTS,
+    tenderOf, paidOf, systemByTender, reconcile, expectedPayout, VAT_ON_FEES, receivables, cogs, priceChanges, itemKey, isGenericLine, itemCatalog, packOf, supplierMatrix, supplierKey, recurringEstimates, isRecurringAccount, CONTRACT_COSTS,
     REF_KEYS, REF_INDEX_KEY, partyKey, sameParty, parseSupplierTerms, parsePriceList, validateRef, cleanRef, payables, priceIndex, approvedFor, priceCheck, ABOVE_TOL,
     invPackMath, inventoryMasterIndex, inventoryMasterFor, inventoryMasterPack, parseInventoryMaster
   };
