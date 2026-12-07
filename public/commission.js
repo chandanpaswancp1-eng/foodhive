@@ -176,16 +176,22 @@
 
   // Fixed monthly fees for the days from..to (inclusive, YYYY-MM-DD), prorated
   // by day. locs: kitchens to include (null = all); channels: likewise.
-  function fixedFees(from, to, locs, channels) {
+  // fees: the fee list to use (default FIXED_FEES; FHBooks.feeList adds one
+  // Talabat subscription per brand LOA). countsFrom(channel) -> a day: only
+  // fees starting after it count, and only on days after it (bank
+  // settlements already carry the rest; FHBooks.feeCountsFrom).
+  function fixedFees(from, to, locs, channels, fees, countsFrom) {
     const out = { total: 0, byChannel: {}, rows: [] };
     if (!from || !to || from > to) return out;
-    FIXED_FEES.forEach(f => {
+    (fees || FIXED_FEES).forEach(f => {
+      const after = countsFrom ? countsFrom(f.channel) : null;
+      if (after && f.from <= after) return;
       if (locs && !locs.includes(f.location)) return;
       if (channels && !channels.includes(f.channel)) return;
       let amt = 0;
       for (let t = Date.parse(from + 'T00:00:00Z'), e = Date.parse(to + 'T00:00:00Z'); t <= e; t += DAY) {
         const d = new Date(t).toISOString().slice(0, 10);
-        if (d < f.from) continue;
+        if (d < f.from || (after && d <= after)) continue;
         const y = +d.slice(0, 4), m = +d.slice(5, 7);
         amt += f.perMonth / new Date(Date.UTC(y, m, 0)).getUTCDate();
       }
