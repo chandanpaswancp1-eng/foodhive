@@ -2847,3 +2847,49 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 .kpis--collapsed .kpi-cluster--more { display: none; }
 .kpi-more-btn { align-self: center; flex: 0 0 auto; border: 1px solid #d9dfe1; background: #fff; color: #1d1d1d; border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .kpi-more-btn:hover, .kpi-more-btn:focus-visible { border-color: #1d1d1d; background: #fff8e1; outline: none; }
+
+/* ============ P&L Report (#pnlreport): the JLT report layout ============ */
+.pr-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 0 0 12px; }
+.pr-ctl label { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; }
+.pr-ctl select { padding: 5px 8px; border: 1px solid #d9dfe1; border-radius: 6px; background: #fff; }
+.pr-act { margin-left: auto; display: flex; gap: 8px; }
+.pr-act button { white-space: nowrap; }
+.pr-doc { background: #fff; border-radius: 10px; padding: 18px 20px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.pr-title { margin: 0; font-size: 18px; letter-spacing: .02em; }
+.pr-sub { color: #555; font-style: italic; font-size: 12px; margin: 2px 0 10px; }
+.pr-warn { background: #fff4e5; border-left: 3px solid #f5a623; padding: 6px 10px; margin: 0 0 8px; font-size: 12px; }
+.pr-wrap { overflow-x: auto; }
+.pr-table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+.pr-table th { background: #1d1d1d; color: #fff; font-weight: 600; text-align: right; padding: 5px 8px; white-space: nowrap; position: sticky; top: 0; }
+.pr-table th.pr-l { text-align: left; }
+.pr-table td { padding: 1.5px 8px; white-space: nowrap; }
+.pr-table td.pr-l { position: sticky; left: 0; background: inherit; min-width: 280px; }
+.pr-table tr { background: #fff; }
+.pr-table td.pr-n { text-align: right; }
+.pr-table td.pr-p { text-align: right; color: #777; }
+.pr-table td.pr-neg { color: #c62828; }
+.pr-table tr.pr-h td { color: #1b2a9b; font-weight: 700; padding-top: 6px; }
+.pr-table tr.pr-S td { font-weight: 600; font-style: italic; border-top: 1px solid #d9dfe1; }
+.pr-table tr.pr-T { background: #f2f4f5; } .pr-table tr.pr-T td { font-weight: 700; }
+.pr-table tr.pr-F { background: #FDCB3C; } .pr-table tr.pr-F td { font-weight: 700; }
+.pr-table tr.pr-F td.pr-p { color: #1d1d1d; }
+.pr-table tr.pr-gap td { height: 5px; padding: 0; }
+.pr-table tr.pr-l:hover { background: #fffbea; }
+.pr-notes { margin-top: 10px; color: #555; font-size: 11px; font-style: italic; }
+.pr-notes div { margin: 2px 0; }
+.pl-rep-link { margin-left: 12px; font-size: 12px; font-weight: 600; color: #1b2a9b; text-decoration: none; }
+.pl-rep-link:hover { text-decoration: underline; }
+/* PDF / Print: the report alone on one A4 portrait page (named page, so the
+   Executive Summary's landscape @page is left alone). */
+@page pnlreport { size: A4 portrait; margin: 7mm 6mm; }
+@media print {
+  body.pr-print { background: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body.pr-print .side, body.pr-print .page:not(#page-pnlreport), body.pr-print .pr-bar, body.pr-print .modal, body.pr-print #mLog, body.pr-print .topbar { display: none !important; }
+  body.pr-print .app { display: block; min-height: 0; }
+  body.pr-print .main { padding: 0; }
+  body.pr-print #page-pnlreport { display: block !important; page: pnlreport; }
+  body.pr-print .pr-doc { box-shadow: none; padding: 0; zoom: var(--prz, 0.62); }
+  body.pr-print .pr-wrap { overflow: visible; }
+  body.pr-print .pr-table th { position: static; }
+  body.pr-print .pr-table td.pr-l { position: static; }
+}
