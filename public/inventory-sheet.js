@@ -32,7 +32,9 @@
     return out;
   };
   const GENERIC = /^(unit|units|nos|no|each|ea|)$/i;
-  const same = a => String(a || '').toLowerCase().replace(/[^a-z]/g, '').replace(/s$/, '');
+  // Unit spellings that mean the same thing ("ctn" = "carton", "pcs" = "piece").
+  const UNIT_ALIAS = { ctn: 'carton', cs: 'case', pkt: 'pack', packet: 'pack', pc: 'pc', piece: 'pc', nos: 'pc', no: 'pc', ea: 'pc', each: 'pc', unit: 'pc', ltr: 'l', litre: 'l', liter: 'l', lt: 'l', kgs: 'kg', kilo: 'kg', gm: 'g', gms: 'g', gram: 'g', btl: 'bottle', bx: 'box' };
+  const same = a => { const k = String(a || '').toLowerCase().replace(/[^a-z]/g, '').replace(/s$/, ''); return UNIT_ALIAS[k] || k; };
   const uomPack = E.invUomPack;
   const indexOf = E.invNameIndex;
 
@@ -94,20 +96,26 @@
         if (packInfo && packInfo.note) remarks = (remarks ? remarks + '; ' : '') + packInfo.note;
         // Convert qty from the purchase unit to the count unit when bought in the
         // master's purchase pack unit and we know count units per pack.
-        if (masterRow.purchaseUom && String(unit || '').toLowerCase().replace(/[^a-z]/g, '') === String(masterRow.purchaseUom).toLowerCase().replace(/[^a-z]/g, '') && packInfo && packInfo.qtyPerPack > 0) conv = packInfo.qtyPerPack;
+        if (masterRow.purchaseUom && same(unit) === same(masterRow.purchaseUom) && same(unit) !== same(uom) && packInfo && packInfo.qtyPerPack > 0) conv = packInfo.qtyPerPack;
       }
       if (masterRow && msrc) remarks = (remarks ? remarks + '; ' : '') + `master ${masterRow.sku}${masterRow.skuStatus ? ' (' + masterRow.skuStatus + ')' : ''}`;
       const received = hist.filter(h => h.location === branch && h.date >= start && h.unit === u).reduce((a, h) => a + h.qty, 0);
       p = ownBy.get(it.key);
-      if (p && !(p.priceUnit === u || (p.basis === 'sheet' && (same(p.priceUnit) === same(unit) || same(p.priceUnit) === same(uom))))) p = null;
+      // The earlier count is kept when its unit is the purchase unit, or the
+      // count unit (valued through the master or price list: its priceUnit
+      // is the count unit), else it would leave Opening blank and Usage red.
+      // A count already in the count unit is never converted again.
+      const inCountUnit = p && same(p.priceUnit) === same(uom);
+      if (p && !(p.priceUnit === u || inCountUnit || (p.basis === 'sheet' && same(p.priceUnit) === same(unit)))) p = null;
       if (p) {
         used.add(E.itemKey(p.matched || p.item));
-        const openingQty = p.basis === 'sheet' ? p.qty : (p.qtyInUnit != null ? p.qtyInUnit : p.qty);
+        const openingQty = p.basis === 'sheet' || inCountUnit ? p.qty : (p.qtyInUnit != null ? p.qtyInUnit : p.qty);
+        const openConv = inCountUnit ? 1 : conv;
         cost = p.basis === 'sheet' ? p.price : cost;
         rows.push({
           sku: p.sku || sku, item: it.name, category: p.stockCategory || cat, uom: p.uom || uom, pack: p.pack || pack, from: p.basis === 'sheet' ? { uom: 'count', pack: 'count' } : from,
           cost: p.basis === 'sheet' ? p.price : cost,
-          opening: r3(openingQty * conv), received: received ? r3(received * conv) : null, lastBought: p.lastBought || '', supplier: p.supplier || '',
+          opening: r3(openingQty * openConv), received: received ? r3(received * conv) : null, lastBought: p.lastBought || '', supplier: p.supplier || '',
           remarks: p.remarks ? p.remarks + (remarks ? '; ' + remarks : '') : remarks,
           master: msrc, packNote: packInfo ? packInfo.note : ''
         });

@@ -297,6 +297,15 @@ http://localhost:3000
   - `feCostFor` spreads only the per-order invoice parts (commission, payment, delivery, marketing, other); registration, compensation and subscription are one-offs. Talabat's Sep 2026 expected payout was −4,288.
   - Monthly platform fees (`platformCosts`), the expense budget and the Net Sales target count up to today, like payroll and Zoho expenses.
   - A booked recurring Zoho cost (`isRecurringAccount`: rent, utilities…) in the month in progress spreads over the whole month, like its estimate.
+- **Procurement, inventory, HR**:
+  - The Purchasing board compares a selection with the period before under the same selection (`feProcPrev(from, to, kitchen, sel)`; a clicked day with the day before).
+  - Price-list tiles follow the selection (`fePriceCheck(locs, sel)`). Coverage = priced lines ÷ food & packaging spend (no credits, no cleaning), unclamped.
+  - Stock is measured at the range's end: `cogs` takes the last month-end count inside the range or just before it (1–15 Nov shows 31 Oct).
+  - Days on hand and turnover divide by the counted kitchens' cost only (`foodCogsOf(closingLocs | matchedLocs)`).
+  - Count sheet: an earlier count in the count unit (master/approved valuation) gives the opening as counted, never converted again. Units compare through `UNIT_ALIAS` ("ctn" = "carton").
+  - `supplierMatrix` includes credit lines in totals (never in prices), so Suppliers equals Total Purchases. Active suppliers and the top-5 share count positive net spend only.
+  - Gratuity: 21 days' basic a year for the first 5 years, 30 after, capped at 2 years' total pay.
+  - Leave keeps accruing from the first day: a provision. Taking leave starts at 6 months (`leaveEarned`, attendance).
 
 ## Executive Summary (`#exec`, nav Reports)
 - A monthly slide deck in the shape of the ops "Executive Summary" PowerPoint, built from order data (`renderExec` and the `ex*` functions in `public/app.js`, styles `.ex-*` in `public/style.css`). Slides are laid out at 1280×720 and scaled (`exScale`); ▶ Present goes full screen (arrows/click to move), Save as PDF prints one slide per page (`body.ex-print`).
