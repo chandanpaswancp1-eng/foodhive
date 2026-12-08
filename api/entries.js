@@ -29,7 +29,7 @@ async function handle({ method, query, body }, io) {
     }
     // Finance workbooks (management accounts, bank settlements, verified rates).
     if (query.fin) {
-      if (!FHBooks.DOC_KEYS[query.fin]) return { status: 400, json: { ok: false, error: 'fin must be statements, settlements or rates' } };
+      if (!FHBooks.DOC_KEYS[query.fin]) return { status: 400, json: { ok: false, error: 'fin must be ' + Object.keys(FHBooks.DOC_KEYS).join(', ') } };
       return { status: 200, json: (await io.readDoc(FHBooks.DOC_KEYS[query.fin])) || { data: null, savedAt: 0 } };
     }
     // Inventory counts (Procurement & Sales → Inventory): ?inv=index or ?inv=YYYY-MM.

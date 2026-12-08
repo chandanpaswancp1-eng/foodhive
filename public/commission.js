@@ -198,7 +198,9 @@
   // Talabat subscription per brand LOA). countsFrom(channel) -> a day: only
   // fees starting after it count, and only on days after it (bank
   // settlements already carry the rest; FHBooks.feeCountsFrom).
-  function fixedFees(from, to, locs, channels, fees, countsFrom) {
+  // skipDay(channel, day): a day the platform's own invoices already carry
+  // the fee (mailbox tax invoices), so it is not prorated again.
+  function fixedFees(from, to, locs, channels, fees, countsFrom, skipDay) {
     const out = { total: 0, byChannel: {}, rows: [] };
     if (!from || !to || from > to) return out;
     (fees || FIXED_FEES).forEach(f => {
@@ -209,7 +211,7 @@
       let amt = 0;
       for (let t = Date.parse(from + 'T00:00:00Z'), e = Date.parse(to + 'T00:00:00Z'); t <= e; t += DAY) {
         const d = new Date(t).toISOString().slice(0, 10);
-        if (d < f.from || (after && d <= after)) continue;
+        if (d < f.from || (after && d <= after) || (skipDay && skipDay(f.channel, d))) continue;
         const y = +d.slice(0, 4), m = +d.slice(5, 7);
         amt += f.perMonth / new Date(Date.UTC(y, m, 0)).getUTCDate();
       }
@@ -241,7 +243,7 @@
     Deliveroo: { cycle: 'weekly', lagBusinessDays: 2, label: 'Weekly (Mon–Sun), paid within 2 business days', basis: 'Deliveroo Service Pack cl. 11.3–11.5' },
     Careem: { cycle: 'weekly', lagDays: 7, label: 'Weekly', basis: 'Careem Enrollment Agreement, Restaurant Payments & VAT policy' },
     Noon: { cycle: 'fortnightly', anchor: '2026-08-30', lagDays: 10, label: 'Fortnightly', basis: 'Noon Food Merchant Agreement cl. 6.c' },
-    Talabat: { cycle: 'weekly', lagDays: 7, assumed: true, label: 'Weekly (assumed)', basis: 'Not in the Talabat LOA (payout timing is in Talabat’s T&Cs); weekly assumed' },
+    Talabat: { cycle: 'twiceWeekly', lagDays: 3, label: 'Twice a week (Sat–Mon, Tue–Fri), paid about 3 days later', basis: 'Talabat payment emails and bank credits, Oct–Dec 2026 (not in the LOA)' },
     'Keeta 2.0': { cycle: 'quarterMonth', lagBusinessDays: 4, label: '1–7, 8–14, 15–21, 22–month end; paid within 4 business days', basis: 'Keeta General Terms (2025-11-14) cl. 6.6–6.7' }
   };
   const DAY_MS = 86400000;
@@ -261,6 +263,11 @@
     } else if (t.cycle === 'fortnightly') {
       const n = Math.round((Date.parse(day + 'T00:00:00Z') - Date.parse(t.anchor + 'T00:00:00Z')) / DAY_MS);
       periodEnd = isoAdd(t.anchor, Math.ceil(n / 14) * 14);
+    } else if (t.cycle === 'twiceWeekly') {
+      // Sat–Mon and Tue–Fri (Talabat's "Balance Net Online sales till …" runs).
+      const toEnd = dow === 6 ? 2 : dow === 0 ? 1 : dow === 1 ? 0 : 5 - dow;
+      periodEnd = isoAdd(day, toEnd);
+      periodFrom = isoAdd(periodEnd, dow === 6 || dow === 0 || dow === 1 ? -2 : -3);
     } else periodEnd = isoAdd(day, (7 - dow) % 7);
     if (!periodFrom) periodFrom = isoAdd(periodEnd, t.cycle === 'fortnightly' ? -13 : -6);
     let dueOn;

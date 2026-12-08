@@ -45,3 +45,6 @@ data/zoho_finance/
 
 # Production Blob snapshot taken for the Neon migration (holds the Atlas session)
 data/prod-export/
+
+# Aggregator payout data read from the company mailbox (local only)
+data/agg_mailbox.json

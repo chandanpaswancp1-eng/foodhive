@@ -427,9 +427,9 @@
   // Expected payout per order: what the customer paid less the aggregator's
   // costs and the VAT the aggregator adds on its fees. VAT on fees per the
   // verified rates (Finance workbooks, 15 Nov 2026): Careem, Deliveroo and
-  // Noon add 5%; Keeta's fees are tax-inclusive and Talabat adds none. An
+  // Noon add 5%, and so does Talabat (its tax invoices); Keeta's fees are tax-inclusive. An
   // estimate unless commissionFor gives the bank-settled cost.
-  const VAT_ON_FEES = { Careem: VAT, Deliveroo: VAT, Noon: VAT, Talabat: 0, 'Keeta 2.0': 0 };
+  const VAT_ON_FEES = { Careem: VAT, Deliveroo: VAT, Noon: VAT, Talabat: VAT, 'Keeta 2.0': 0 }; // Talabat: its tax invoices add 5% (Sep–Nov 2026)
   function expectedPayout(o, commissionFor) {
     const c = commissionFor(o);
     return paidOf(o) - c * (1 + (VAT_ON_FEES[o.channel] || 0));

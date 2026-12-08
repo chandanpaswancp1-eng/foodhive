@@ -71,8 +71,8 @@ check('Commission', f => {
   close(C.commissionForOrder(ord('Deliveroo', 100, { receivedAt: at('2026-11-15') })), 0.28 * 105);
   close(C.commissionForOrder(ord('Deliveroo', 100, { receivedAt: at('2026-09-01') })), 0);
 });
-check('Careem Marketing Commitment', () => { close(C.careemMarketing(ord('Careem', 100)), 0.04 * 105); close(C.careemMarketing(ord('Careem', 100, { receivedAt: at('2026-08-20') })), 0); });
-check('Keeta Delivery Subsidy', f => {
+check('Marketing on Platforms', () => { close(C.careemMarketing(ord('Careem', 100)), 0.04 * 105); close(C.careemMarketing(ord('Careem', 100, { receivedAt: at('2026-08-20') })), 0); });
+check('Delivery Subsidies', f => {
   assert.match(f, /AED 4/);
   close(C.keetaSubsidy(ord('Keeta 2.0', 30, { receiptTotal: 30 })), 4);
   close(C.keetaSubsidy(ord('Keeta 2.0', 20, { receiptTotal: 24 })), 0);

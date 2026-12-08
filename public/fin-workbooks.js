@@ -26,8 +26,8 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const DOC_KEYS = { statements: 'fin_statements.json', settlements: 'agg_settlements.json', rates: 'agg_rates.json' };
-  const LABELS = { statements: 'Financial statements', settlements: 'Aggregator settlements & contracts', rates: 'Aggregator rates (verified)' };
+  const DOC_KEYS = { statements: 'fin_statements.json', settlements: 'agg_settlements.json', rates: 'agg_rates.json', mail: 'agg_mailbox.json' };
+  const LABELS = { statements: 'Financial statements', settlements: 'Aggregator settlements & contracts', rates: 'Aggregator rates (verified)', mail: 'Aggregator payouts & invoices (mailbox)' };
   const PLATFORMS = ['Careem', 'Deliveroo', 'Noon', 'Talabat', 'Keeta'];
   // Dashboard channel names (GrubCENTER) for the workbook platforms.
   const CHANNEL = { Careem: 'Careem', Deliveroo: 'Deliveroo', Noon: 'Noon', Talabat: 'Talabat', Keeta: 'Keeta 2.0' };
@@ -335,11 +335,30 @@
         cancels: { summary: (cn.summary || []).slice(0, 10).map(x => Object.assign({ platform: s(x.platform, 20) }, pick(x, ['cancelled', 'cancelValue', 'refunded', 'refundValue', 'charged', 'deducted', 'credits', 'netCost', 'claim']))), claims: (cn.claims || []).slice(0, 300).map(x => ({ platform: s(x.platform, 20), brand: s(x.brand, 60), order: s(x.order, 30), date: day(x.date), type: s(x.type, 20), fault: s(x.fault, 30), value: n2(x.value), claim: n2(x.claim), status: s(x.status, 60) })), claimTotal: isNum(cn.claimTotal) ? n2(cn.claimTotal) : null }
       };
     }
+    if (kind === 'mail') return cleanMail(d);
     if (kind === 'rates') {
       return { asOf: day(d.asOf), rows: (d.rows || []).slice(0, 60).map(r => ({ name: s(r.name, 90), commission: isNum(r.commission) ? r.commission : 0, payFee: isNum(r.payFee) ? r.payFee : 0, marketing: isNum(r.marketing) ? r.marketing : 0, vatOnFees: isNum(r.vatOnFees) ? r.vatOnFees : 0, fixedPerOrder: n2(r.fixedPerOrder), aboveBase: isNum(r.aboveBase) ? r.aboveBase : 0, status: s(r.status, 20) })) };
     }
     return null;
   }
+  // Mailbox extract (growth@foodhive.ae, read by hand with Claude; see
+  // CLAUDE.md "Aggregator mailbox"): payout notices per payment run and the
+  // platforms' monthly tax invoices summed per charge. Figures, dates and
+  // charge names only: no account numbers, names or email text.
+  const MAIL_CHANNELS = ['Talabat', 'Deliveroo', 'Careem', 'Noon', 'Keeta 2.0'];
+  function cleanMail(d) {
+    const ch = v => (MAIL_CHANNELS.includes(v) ? v : null);
+    return {
+      asOf: day(d.asOf), mailbox: s(d.mailbox, 60),
+      payouts: (d.payouts || []).slice(0, 2000).filter(r => ch(r.channel) && day(r.periodTo) && day(r.paidOn) && isNum(r.paid)).map(r => ({
+        channel: r.channel, periodFrom: day(r.periodFrom), periodTo: day(r.periodTo), paidOn: day(r.paidOn), paid: n2(r.paid), transfers: n2(r.transfers), note: s(r.note, 60)
+      })),
+      charges: (d.charges || []).slice(0, 2000).filter(r => ch(r.channel) && mon(r.month) && isNum(r.net)).map(r => ({
+        channel: r.channel, month: r.month, charge: s(r.charge, 60), net: n2(r.net), vat: n2(r.vat), total: n2(r.total)
+      }))
+    };
+  }
+
   // POST { fin: kind, data, fileName } -> error text or null.
   function validate(body) {
     if (!body || !DOC_KEYS[body.fin]) return 'fin must be ' + Object.keys(DOC_KEYS).join(', ');
@@ -349,6 +368,8 @@
     if (body.fin === 'statements' && !Object.keys(d.months || {}).some(mon)) return 'No months';
     if (body.fin === 'settlements' && !PLATFORMS.some(p => d.platforms && d.platforms[p] && (d.platforms[p].rows || []).length)) return 'No settlements';
     if (body.fin === 'rates' && !(d.rows || []).length) return 'No rates';
+    if (body.fin === 'mail' && !(d.payouts || []).length && !(d.charges || []).length) return 'No payouts or charges';
+    if (body.fin === 'mail' && /\d{12,}/.test(JSON.stringify(d))) return 'Contains a long number (account or reference)';
     // Nothing shaped like a bank account or ID number is ever stored.
     if (/AE\d{21}|\b784-?\d{4}-?\d{7}-?\d\b/.test(JSON.stringify(d))) return 'Contains an account or ID number';
     return null;
@@ -363,8 +384,11 @@
   function vatOnFees(rates, p) {
     const rows = (rates && rates.rows) || [];
     const r = rows.find(x => new RegExp('^' + p + '\\b', 'i').test(x.name) && !/plus|one|long|launch|after|all paid|to 22|23-sep/i.test(x.name));
+    // Talabat's own tax invoices (Sep–Nov 2026, growth@foodhive.ae) add 5%
+    // VAT to every fee, whatever the Rates sheet says.
+    if (p === 'Talabat') return 0.05;
     if (r) return r.vatOnFees || 0;
-    return { Careem: 0.05, Deliveroo: 0.05, Noon: 0.05, Talabat: 0, Keeta: 0 }[p] || 0;
+    return { Careem: 0.05, Deliveroo: 0.05, Noon: 0.05, Talabat: 0.05, Keeta: 0 }[p] || 0;
   }
   // Card acquiring fee on direct card sales (Network International).
   function cardFee(rates) {
@@ -473,12 +497,57 @@
     })));
     return out;
   }
-  function mergePayouts(zohoRows, st) {
-    const bank = payoutRows(st);
+  // Payout notices from the mailbox. Talabat's "Your payment is on the way"
+  // and noon's payment advices add up, run by run, to the same bank (EIB)
+  // credits as the settlements workbook (Talabat 10–26 Nov 2026: 35,270.45
+  // both), so they continue that series: same kitchen (SETTLED_LOCATION),
+  // used only for periods after the workbook's last settlement.
+  const addDay = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+  function mailPayoutRows(mail, st) {
+    const covered = {};
+    payoutRows(st).forEach(r => { if (!covered[r.channel] || r.periodTo > covered[r.channel]) covered[r.channel] = r.periodTo; });
+    return ((mail && mail.payouts) || []).filter(r => !covered[r.channel] || r.periodTo > covered[r.channel]).map(r => {
+      const from = covered[r.channel] && (!r.periodFrom || r.periodFrom <= covered[r.channel]) ? addDay(covered[r.channel], 1) : r.periodFrom || r.periodTo;
+      return { id: `em-${r.channel}-${r.periodTo}-${r.paidOn}`, source: 'email', readOnly: true, fifo: false, channel: r.channel, location: SETTLED_LOCATION, periodFrom: from, periodTo: r.periodTo, received: r.paid, receivedOn: r.paidOn, ref: `Payment email · ${r.note || ''}`.trim() };
+    });
+  }
+  // Payout rows for receivables: bank settlements, then mailbox notices after
+  // them, then Zoho transfers after both (Zoho booked the same credits).
+  function mergePayouts(zohoRows, st, mail) {
+    const bank = payoutRows(st).concat(mailPayoutRows(mail, st));
     if (!bank.length) return zohoRows || [];
     const lastCredit = {};
     bank.forEach(r => { if (!lastCredit[r.channel] || r.receivedOn > lastCredit[r.channel]) lastCredit[r.channel] = r.receivedOn; });
     return (zohoRows || []).filter(z => !(lastCredit[z.channel] && z.location === SETTLED_LOCATION && String(z.receivedOn || z.periodTo) <= lastCredit[z.channel])).concat(bank);
+  }
+
+  // Monthly tax invoices from the mailbox (Talabat "Sales Report" =
+  // commission and payment charges; promotional, placement, subscription,
+  // banner, registration and customer-compensation invoices), by the part of
+  // platform cost each belongs to. Invoices cover the platform's whole
+  // business for the month (Nov 2026: 21 stores, both kitchens).
+  const CHARGE_PARTS = [
+    ['commission', /^commission/i, 'Commission'],
+    ['payment', /credit ?card|cash ?handling|talabat ?credit|payment/i, 'Payment & cash handling'],
+    ['delivery', /pro ?delivery|loyalty|delivery/i, 'Pro delivery fee'],
+    ['marketing', /placement|super ?saver|sponsored|banner|promotion|ads|advert/i, 'Marketing (placement, deals)'],
+    ['subscription', /subscription/i, 'Subscription'],
+    ['registration', /registration/i, 'Registration'],
+    ['compensation', /compensation/i, 'Customer compensation']
+  ];
+  const chargePart = name => { const x = CHARGE_PARTS.find(([, re]) => re.test(name || '')); return x ? x[0] : 'other'; };
+  // { 'Talabat|2026-11': { net, vat, total, parts: { commission: net… }, lines: [...] } }
+  function mailCharges(mail) {
+    const out = {};
+    ((mail && mail.charges) || []).forEach(c => {
+      const k = c.channel + '|' + c.month;
+      const x = out[k] || (out[k] = { channel: c.channel, month: c.month, net: 0, vat: 0, total: 0, parts: {}, lines: [] });
+      const part = chargePart(c.charge);
+      x.net += c.net; x.vat += c.vat; x.total += c.total || c.net + c.vat;
+      x.parts[part] = (x.parts[part] || 0) + c.net;
+      x.lines.push(Object.assign({ part }, c));
+    });
+    return out;
   }
 
   // ---------- Flash estimate for a month the statements do not cover yet ----------
@@ -661,6 +730,7 @@
   function summaryOf(kind, d) {
     if (!d) return '';
     if (kind === 'statements') return `P&L ${d.firstMonth} to ${d.lastMonth}, balance sheet at ${(d.balance && d.balance.dates || []).length} dates`;
+    if (kind === 'mail') { const months = [...new Set((d.charges || []).map(c => c.month))].sort(); return `${(d.payouts || []).length} payout runs to ${(d.payouts || []).reduce((a, r) => (r.paidOn > a ? r.paidOn : a), '') || '–'}${months.length ? `, invoices ${months[0]} to ${months[months.length - 1]}` : ''}`; }
     if (kind === 'settlements') { const runs = PLATFORMS.reduce((a, p) => a + ((d.platforms[p] && d.platforms[p].rows.length) || 0), 0); return `${runs} bank settlements across ${PLATFORMS.length} platforms, ${(d.contracts || []).length} contracts`; }
     return `${(d.rows || []).length} rates checked against the contracts`;
   }
@@ -668,7 +738,7 @@
   // so /api/sources never reads the workbooks themselves. Settlements are
   // weekly, so stale after 10 days; statements close monthly (45 days); the
   // verified rates change only with a contract (90 days).
-  const STALE_DAYS = { statements: 45, settlements: 10, rates: 90 };
+  const STALE_DAYS = { statements: 45, settlements: 10, rates: 90, mail: 14 };
   function sourceFacts(refIndex) {
     const info = (refIndex && refIndex.finInfo) || {};
     const out = {};
@@ -682,5 +752,5 @@
     return out;
   }
 
-  return { DOC_KEYS, LABELS, asOfOf, summaryOf, sourceFacts, PLATFORM_OF, SETTLED_LOCATION, bankCost, cardFeeFor, adjustmentsIn, feeCountsFrom, feeList, payoutRows, mergePayouts, monthsSum, flashMonth, flashHistory, withFlash, FLASH_HISTORY, reconcileLines, costStructure, contractsRegister, PLATFORMS, CHANNEL, OPEX_LABEL, sheetsFrom, detect, parse, parseStatements, parseSettlements, parseRates, clean, validate, serialDay, monthOf, runsOf, vatOnFees, cardFee, costRate, coveredTo, talabatBrands };
+  return { DOC_KEYS, LABELS, asOfOf, summaryOf, sourceFacts, PLATFORM_OF, SETTLED_LOCATION, bankCost, cardFeeFor, adjustmentsIn, feeCountsFrom, feeList, payoutRows, mailPayoutRows, mergePayouts, mailCharges, chargePart, CHARGE_PARTS, cleanMail, monthsSum, flashMonth, flashHistory, withFlash, FLASH_HISTORY, reconcileLines, costStructure, contractsRegister, PLATFORMS, CHANNEL, OPEX_LABEL, sheetsFrom, detect, parse, parseStatements, parseSettlements, parseRates, clean, validate, serialDay, monthOf, runsOf, vatOnFees, cardFee, costRate, coveredTo, talabatBrands };
 });

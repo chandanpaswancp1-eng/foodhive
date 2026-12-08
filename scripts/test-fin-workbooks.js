@@ -62,11 +62,11 @@ st.Careem = plat(280, 700);
 const cd = B.clean('settlements', r.data);
 const rt = { rows: [{ name: 'Careem', vatOnFees: 0.05 }, { name: 'Talabat', vatOnFees: 0 }, { name: 'Card acquiring (Network International)', payFee: 0.0162 }] };
 let c = B.costRate(cd, rt, 'Talabat', '2026-11-03');
-ok(c.actual && Math.abs(c.rate - 0.3) < 1e-9, 'settled day: (sales − received) / sales');
+ok(c.actual && Math.abs(c.rate - 0.3 / 1.05) < 1e-9, 'settled day: (sales − received) / sales, VAT on fees out (Talabat 5%, its tax invoices, whatever the Rates sheet says)');
 c = B.costRate(cd, rt, 'Careem', '2026-11-03');
 ok(Math.abs(c.rate - 0.3 / 1.05) < 1e-9, 'VAT on fees taken out for Careem');
 c = B.costRate(cd, rt, 'Talabat', '2026-11-20');
-ok(!c.actual && Math.abs(c.rate - (1000 - 700) / 1000) < 1e-9, 'unpaid day: last runs');
+ok(!c.actual && Math.abs(c.rate - (1000 - 700) / 1000 / 1.05) < 1e-9, 'unpaid day: last runs');
 ok(B.costRate(cd, rt, 'Talabat', '2026-10-01') === null, 'before the first run: no rate (contract model)');
 ok(B.cardFee(rt) === 0.0162, 'card fee');
 ok(B.coveredTo(cd).Talabat === '2026-11-14', 'covered to');
@@ -79,7 +79,7 @@ const mp = B.mergePayouts(zr, cd);
 ok(mp.length === 11 && mp.some(r => r.receivedOn === '2026-12-20' && !r.source), 'Zoho transfers up to the last settlement credit are replaced, later ones kept');
 ok(B.mergePayouts(zr, null).length === 2, 'no settlements: Zoho payouts unchanged');
 const ord = { channel: 'Talabat', location: 'Motor City', receivedAt: Date.parse('2026-11-03T10:00:00+04:00'), receiptTotal: 110, discount: 10 };
-near(B.bankCost(ord, cd, rt).cost, 30, 'bank cost of a settled Motor City order');
+near(B.bankCost(ord, cd, rt).cost, 30 / 1.05, 'bank cost of a settled Motor City order');
 ok(B.bankCost(Object.assign({}, ord, { location: 'Jaddaf' }), cd, rt) === null, 'Jaddaf stays on the contract model');
 ok(B.bankCost(Object.assign({}, ord, { channel: 'Take Away' }), cd, rt) === null, 'own channels have no bank cost');
 near(B.cardFeeFor({ channel: 'Take Away', payment: 'CARD', receiptTotal: 100, discount: 0 }, rt), 1.62, 'card fee on own-channel card sales');
@@ -175,6 +175,34 @@ ok(B.parse({ Sheet1: [[1]] }).error, 'an unrelated workbook is refused');
   const sum = B.monthsSum(B.withFlash(stm, f), ['2026-11', '2026-12']);
   near(sum.ebitda, stm.months['2026-11'].ebitda + f.ebitda, 'official month + flash sum');
   ok(!B.monthsSum(stm, ['2026-12']), 'original statements unchanged');
+}
+
+// ---- mailbox payouts and tax invoices ----
+{
+  const mail = B.cleanMail({ asOf: '2026-12-07', mailbox: 'x', payouts: [
+    { channel: 'Talabat', periodFrom: '2026-11-21', periodTo: '2026-11-23', paidOn: '2026-11-26', paid: 100, note: 'till 23rd Nov' },
+    { channel: 'Talabat', periodFrom: null, periodTo: '2026-11-30', paidOn: '2026-12-07', paid: 200, note: 'till 30th Nov' },
+    { channel: 'Talabat', periodFrom: '2026-12-01', periodTo: '2026-12-04', paidOn: '2026-12-07', paid: 50, iban: 'AE070331234567890123456' },
+    { channel: 'Nobody', periodTo: '2026-12-04', paidOn: '2026-12-07', paid: 1 }
+  ], charges: [
+    { channel: 'Talabat', month: '2026-11', charge: 'Commissions', net: 1000, vat: 50, total: 1050 },
+    { channel: 'Talabat', month: '2026-11', charge: 'CreditCardCharges', net: 100, vat: 5, total: 105 },
+    { channel: 'Talabat', month: '2026-11', charge: 'PremiumPlacementOrganicList', net: 400, vat: 20, total: 420 },
+    { channel: 'Talabat', month: '2026-11', charge: 'Loyalty-ProDeliveryFee', net: 30, vat: 1.5, total: 31.5 },
+    { channel: 'Talabat', month: '2026-11', charge: 'Customer Compensation', net: 15, vat: 0, total: 15 }
+  ] });
+  ok(mail.payouts.length === 3 && !('iban' in mail.payouts[2]), 'cleanMail keeps known channels and whitelisted fields only');
+  ok(B.validate({ fin: 'mail', data: { payouts: [{ channel: 'Talabat', periodTo: '2026-11-30', paidOn: '2026-12-07', paid: 1, note: '123456789012345' }] } }) !== null, 'validate refuses long digit runs in the mailbox extract');
+  const st = { platforms: { Talabat: { rows: [{ label: 'r', from: '2026-11-10', to: '2026-11-26', credit: '2026-11-30', sales: 1000, received: 600 }] } } };
+  const rows = B.mailPayoutRows(mail, st);
+  ok(rows.length === 2 && rows.every(r => r.source === 'email' && r.location === B.SETTLED_LOCATION && r.fifo === false), 'mailbox payouts after the last bank settlement only, same kitchen as the bank series');
+  ok(rows.find(r => r.periodTo === '2026-11-30').periodFrom === '2026-11-27', 'a "till" notice starts the day after the last bank settlement');
+  const merged = B.mergePayouts([{ channel: 'Talabat', location: B.SETTLED_LOCATION, receivedOn: '2026-12-05', received: 9 }, { channel: 'Talabat', location: B.SETTLED_LOCATION, receivedOn: '2026-12-09', received: 9 }], st, mail);
+  ok(merged.filter(r => !r.source).length === 1 && merged.filter(r => r.source === 'bank').length === 1 && merged.filter(r => r.source === 'email').length === 2, 'precedence: bank, then email, then Zoho after both');
+  const ch = B.mailCharges(mail)['Talabat|2026-11'];
+  near(ch.net, 1545, 'invoice month net');
+  near(ch.parts.commission, 1000, 'commission part'); near(ch.parts.payment, 100, 'payment part'); near(ch.parts.marketing, 400, 'marketing part'); near(ch.parts.delivery, 30, 'delivery part'); near(ch.parts.compensation, 15, 'compensation part');
+  near(B.vatOnFees(null, 'Talabat'), 0.05, 'Talabat fees carry 5% VAT (its tax invoices)');
 }
 
 // ---- the real workbooks (when present) ----
