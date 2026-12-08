@@ -116,6 +116,23 @@ const twoCols = [{ month: '2026-10', data: oct }, { month: '2026-11', data: nov 
   ok(R.headers(rep, { budget: true }).includes('Var A vs B') && R.headers(rep, { budget: true }).includes('Budget Nov-2026'), 'budget headers');
   const eb = evalSheet(R.sheet(rep, [], { budget: true }));
   ok(eb.n > 300 && eb.bad === 0, `budget sheet formulas ${eb.n}, mismatches ${eb.bad}`);
+  // Budget only where typed: no variance on unbudgeted lines, no formula-row budget without sales.
+  let pb = apply(R.emptyDoc(), { op: 'budget', month: '2026-11', key: 'rent', value: 90 });
+  rep = R.build(twoCols, {}, null, pb);
+  ok(rowOf(rep, 'Fixed Salaries').budget[1] === null && R.cellValue(rep, rowOf(rep, 'Fixed Salaries'), { t: 'var', k: 1 }) === null, 'unbudgeted line: no variance');
+  ok(rowOf(rep, 'TOTAL PAYROLL').budget[1] === null, 'unbudgeted subtotal: no budget');
+  ok(rowOf(rep, 'GROSS MARGIN').budget[1] === null && rowOf(rep, 'NET INCOME').budget[1] === null, 'no formula budget without a sales budget');
+  ok(rowOf(rep, 'Rent').budgetTotal === null && R.cellValue(rep, rowOf(rep, 'Rent'), { t: 'var', k: 'T' }) === null && rep.budgetPartial, 'Total variance blank when a month has no budget');
+  near(R.cellValue(rep, rowOf(rep, 'Rent'), { t: 'var', k: 1 }), 10, 'Nov variance');
+  pb = apply(pb, { op: 'budget', month: '2026-10', key: 'rent', value: 95 });
+  pb = apply(pb, { op: 'budget', month: '2026-11', key: 'gross-sales', value: 1300 });
+  rep = R.build(twoCols, {}, null, pb);
+  near(R.cellValue(rep, rowOf(rep, 'Rent'), { t: 'var', k: 'T' }), 200 - 185, 'Total variance with every month budgeted');
+  near(rowOf(rep, 'GROSS MARGIN').budget[1], 1300, 'gross margin budget = sales budget − (no) cost budget');
+  near(rowOf(rep, 'INCOME BEFORE INT.& DEP').budget[1], 1300 - 90, 'income before budget');
+  ok(rowOf(rep, 'GROSS MARGIN').budget[0] === null, 'Oct has no sales budget');
+  ok(evalSheet(R.sheet(rep, [], { budget: true })).bad === 0, 'budget sheet with partial budgets');
+  ok(R.pct(5, 0) === '-' && R.cellValue(rep, rowOf(rep, 'Rent'), { t: 'pct', k: 0 }) != null, '% of sales is "-" with no sales');
   // Layout: rename, add, move, hide, remove.
   const miscKey = R.LAYOUT.find(r => r.label === 'Other MISC Cost').key, gaGroup = R.LAYOUT.find(r => r.label === 'Other MISC Cost').group;
   let l = apply(R.emptyDoc(), { op: 'rename', key: miscKey, label: 'Miscellaneous' });
@@ -182,7 +199,7 @@ const twoCols = [{ month: '2026-10', data: oct }, { month: '2026-11', data: nov 
     const g = p.split('.').reduce((o, k) => o[k], nov), s = parts.reduce((a, x) => a + p.split('.').reduce((o, k) => o[k], x), 0);
     near(s, g, 'branches add up: ' + p, 0.02);
   });
-  ok(parts[0].depreciation === 0 && parts[2].depreciation === nov.depreciation, 'depreciation to Head office');
+  near(parts[0].depreciation, nov.depreciation * 0.75, 'depreciation follows the Net Sales share', 0.01);
   parts.forEach(p => { const rep = R.build([{ month: '2026-11', data: p }], {}, null, null, { branch: p.branch }); ok(rep.problems.length === 0, 'branch statement ties: ' + p.branch + ' ' + rep.problems.join('; ')); });
 }
 // ---------- API round trip ----------

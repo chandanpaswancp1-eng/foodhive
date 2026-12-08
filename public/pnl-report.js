@@ -178,21 +178,26 @@
       const extra = Object.keys((c.data && c.data.opex) || {}).filter(k => k !== 'total' && !OPEX_KEYS.includes(k) && Math.abs(c.data.opex[k]) >= 0.005);
       if (extra.length) problems.push(`${c.month}: cost lines not in the report (${extra.join(', ')})`);
     });
-    const hasBudget = all.map(c => Object.values(E.budget[bk(c.month)] || {}).some(v => v != null));
     const sumOf = (arr, js) => all.map((_, k) => js.reduce((a, j) => a + arr[j][k], 0));
+    // Budget: null where nothing is typed. A subtotal has a budget when any of
+    // its rows has one; a formula row only once the month has a sales budget.
+    const budSum = js => all.map((_, k) => { const xs = js.map(j => bud[j][k]).filter(v => v != null); return xs.length ? xs.reduce((a, v) => a + v, 0) : null; });
     L.forEach((r, i) => {
       if (r.kind === 'l') {
         acc[i] = all.map(c => (r.get ? r2(r.get(c.data, ratio && ratio[c.month] > 0 ? ratio[c.month] : 1)) : 0));
         typed[i] = all.map(c => { const v = E.values[bk(c.month)] && E.values[bk(c.month)][r.key]; return v == null ? null : +v; });
         val[i] = all.map((_, k) => (typed[i][k] == null ? acc[i][k] : typed[i][k]));
-        bud[i] = all.map(c => { const v = E.budget[bk(c.month)] && E.budget[bk(c.month)][r.key]; return v == null ? 0 : +v; });
+        bud[i] = all.map(c => { const v = E.budget[bk(c.month)] && E.budget[bk(c.month)][r.key]; return v == null ? null : +v; });
         group.push(i); section.push(i);
       } else if (r.kind === 'S' || r.kind === 'T') {
-        r.of = group.slice(); [val, acc, bud].forEach(a => { a[i] = sumOf(a, r.of); }); group = [];
+        r.of = group.slice(); [val, acc].forEach(a => { a[i] = sumOf(a, r.of); }); bud[i] = budSum(r.of); group = [];
         if (r.kind === 'S') section.push(i);
       } else if (r.kind === 'h') { group = []; section = []; }
-      else if (r.kind === 'TS') { r.of = section.filter(j => L[j].kind === 'S'); [val, acc, bud].forEach(a => { a[i] = sumOf(a, r.of); }); group = []; }
-      else if (r.kind === 'F') [val, acc, bud].forEach(a => { a[i] = all.map((_, k) => r.calc.reduce((s, c) => s + (c[0] === '-' ? -1 : 1) * a[byId[c.replace('-', '')]][k], 0)); });
+      else if (r.kind === 'TS') { r.of = section.filter(j => L[j].kind === 'S'); [val, acc].forEach(a => { a[i] = sumOf(a, r.of); }); bud[i] = budSum(r.of); group = []; }
+      else if (r.kind === 'F') {
+        [val, acc].forEach(a => { a[i] = all.map((_, k) => r.calc.reduce((s, c) => s + (c[0] === '-' ? -1 : 1) * a[byId[c.replace('-', '')]][k], 0)); });
+        bud[i] = all.map((_, k) => (bud[byId.net][k] == null ? null : r.calc.reduce((s, c) => s + (c[0] === '-' ? -1 : 1) * (bud[byId[c.replace('-', '')]][k] || 0), 0)));
+      }
       if (r.id) byId[r.id] = i;
     });
     // The accounts' own figures must tie (edits are reported apart, below).
@@ -223,8 +228,9 @@
       if (r.kind === 'h') return base;
       const v = val[i].slice(off);
       const total = v.reduce((a, x) => a + x, 0);
-      const b = bud[i].slice(off).map((x, kk) => (hasBudget[kk + off] ? r2(x) : null));
-      const bSet = b.filter(x => x != null);
+      const b = bud[i].slice(off).map(x => (x == null ? null : r2(x)));
+      // Total budget only when every month shown has one, so the variance compares like with like.
+      const bAll = b.every(x => x != null);
       const last = val[i][n - 1], before = n >= 2 ? val[i][n - 2] : null;
       const amount = v.some(x => Math.abs(x) >= 0.005) || (r.kind === 'l' && acc[i].some(x => Math.abs(x) >= 0.005));
       const rem = r.kind === 'h' ? [] : cols.map(c => ({ month: c.month, text: (E.remarks[bk(c.month)] || {})[r.key] })).filter(x => x.text);
@@ -233,7 +239,7 @@
         hidden: !!r.hidden, hiddenHasAmount: !!r.hidden && amount, skip: !!r.hidden && !amount,
         values: v, accounts: r.kind === 'l' ? acc[i].slice(off) : null,
         edited: r.kind === 'l' ? typed[i].slice(off).map(x => x != null) : v.map(() => false),
-        total: r2(total), budget: b, budgetTotal: bSet.length ? r2(bSet.reduce((a, x) => a + x, 0)) : null,
+        total: r2(total), budget: b, budgetTotal: bAll ? r2(b.reduce((a, x) => a + x, 0)) : null, budgetPartial: !bAll && b.some(x => x != null),
         change: before == null ? null : r2(last - before), changePct: before ? (last - before) / Math.abs(before) : null,
         remarks: rem
       });
@@ -247,6 +253,7 @@
       compare: n >= 2 ? { from: monLabel(all[n - 2].month), to: monLabel(all[n - 1].month) } : null,
       rows, layout: L, net: netRow.values, netTotal: netRow.total, budgetNet: netRow.budget, budgetNetTotal: netRow.budgetTotal,
       ids: byId, problems, adjustments, reportRemarks, branch: scope,
+      budgetPartial: rows.some(r => r.budgetPartial),
       hasRemarks: rows.some(r => r.remarks && r.remarks.length),
       title: `FoodHive — Profit & Loss Statement, ${shown === 1 ? monLabel(cols[0].month) : `${MON[+cols[0].month.slice(5, 7) - 1]}${cols[0].month.slice(0, 4) !== cols[shown - 1].month.slice(0, 4) ? ' ' + cols[0].month.slice(0, 4) : ''}–${monLabel(cols[shown - 1].month)}`}`
     };
@@ -254,7 +261,7 @@
 
   const fmt = v => (v == null ? '' : Math.abs(v) < 0.5 ? '-' : v < 0 ? '(' + Math.round(-v).toLocaleString('en-US') + ')' : Math.round(v).toLocaleString('en-US'));
   const sgn = v => (v < 0 ? '−' : '+') + Math.abs(Math.round(v)).toLocaleString('en-US');
-  const pct = (a, b) => (a == null ? '' : !b ? '0.0%' : a / b < 0 ? '(' + (-a / b * 100).toFixed(1) + '%)' : (a / b * 100).toFixed(1) + '%');
+  const pct = (a, b) => (a == null ? '' : !b ? '-' : a / b < 0 ? '(' + (-a / b * 100).toFixed(1) + '%)' : (a / b * 100).toFixed(1) + '%');
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const multi = rep => rep.cols.length > 1;
 
@@ -286,7 +293,7 @@
     const NB = c.k === 'T' ? rep.budgetNetTotal : rep.budgetNet[c.k];
     switch (c.t) {
       case 'amt': return A;
-      case 'pct': return NA ? A / NA : 0;
+      case 'pct': return NA ? A / NA : null;
       case 'bud': return B;
       case 'bpct': return B == null || !NB ? null : B / NB;
       case 'var': return B == null ? null : A - B;
@@ -325,7 +332,7 @@
         }
         const v = cellValue(rep, r, c);
         const isPct = c.t === 'pct' || c.t === 'bpct' || c.t === 'varp' || c.t === 'chgp';
-        const txt = v == null ? '' : isPct ? (c.t === 'chgp' || c.t === 'varp' ? pct(v, 1) : pct(v, 1)) : fmt(v);
+        const txt = v == null ? (c.t === 'pct' ? '-' : '') : isPct ? (c.t === 'chgp' || c.t === 'varp' ? pct(v, 1) : pct(v, 1)) : fmt(v);
         const editable = o.edit && r.kind === 'l' && c.k !== 'T' && (c.t === 'amt' || c.t === 'bud');
         const ed = c.t === 'amt' && c.k !== 'T' && r.edited[c.k];
         const title = ed && o.cellTitle ? o.cellTitle(r, c.k) : ed ? `Accounts: ${fmt(r.accounts[c.k])}` : '';
@@ -393,7 +400,7 @@
           return;
         }
         if (c.t === 'pct' || c.t === 'bpct') {
-          if (v == null) return blank();
+          if (v == null) { ws[addr] = { t: 's', v: c.t === 'pct' ? '-' : '', s: { ...grey, alignment: { horizontal: 'right' } } }; return; }
           const a = colOf(c.t === 'pct' ? 'amt' : 'bud', c.k);
           ws[addr] = numCell(`IF(${net(a)}=0,0,${a}${rr}/${net(a)})`, v, grey, PCT);
           return;
@@ -424,11 +431,11 @@
   const SPLIT_LINE = {
     revenue: 'net', 'cogs.food': 'food', 'cogs.inventory': 'food', 'cogs.packaging': 'packaging',
     'opex.payroll': 'labour', 'opex.visa': 'labour', 'opex.aggregator': 'platform', 'opex.rent': 'occupancy', 'opex.utilities': 'occupancy',
-    'opex.marketing': 'marketing', depreciation: 'unallocated'
+    'opex.marketing': 'marketing', depreciation: 'net'
   };
   const splitLineOf = f => SPLIT_LINE[f] || (f.startsWith('opex.') ? 'ga' : 'net');
   // shares: { line: { 'Motor City': s, Jaddaf: s, 'Head office': s } } adding to 1
-  // ('unallocated' goes wholly to Head office). Returns the statements month
+  // ('unallocated' would go wholly to Head office; depreciation follows Net Sales). Returns the statements month
   // for one branch, totals recomputed so the identities hold and the three
   // branches add up to the group to the fils (Head office takes the rounding).
   function splitMonth(x, shares, branch) {
@@ -447,7 +454,7 @@
     const ox = {};
     Object.keys(x.opex || {}).forEach(k => { if (k !== 'total') ox[k] = part(x.opex[k], splitLineOf('opex.' + k)); });
     ox.total = r2(Object.values(ox).reduce((a, v) => a + v, 0));
-    const dep = part(x.depreciation, 'unallocated');
+    const dep = part(x.depreciation, splitLineOf('depreciation'));
     const ebitda = r2(rv.total - cg.total - ox.total);
     return { revenue: rv, cogs: cg, opex: ox, grossProfit: r2(rv.total - cg.total), ebitda, depreciation: dep, net: r2(ebitda - dep), branch };
   }

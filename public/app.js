@@ -11584,8 +11584,17 @@ function prPost(op) {
 // Each branch's share of every line, from the dashboard's own build-up of
 // that month (pnlStatement per kitchen; Head office = group − kitchens).
 // null until the month's finance entries are loaded.
+// Payroll for one month by where staff work, from the HR salary sheet
+// (roster Location; no kitchen = Head office). null when the sheet lacks the month.
+function prHrPay(m) {
+  const R = HR.roster;
+  if (!R || !(R.months || []).includes(m)) return null;
+  const out = { 'Motor City': 0, Jaddaf: 0, 'Head office': 0 };
+  (R.staff || []).forEach(p => { const v = +((p.paid || {})[m]) || 0; if (v) out[p.location === 'Motor City' || p.location === 'Jaddaf' ? p.location : 'Head office'] += v; });
+  return out['Motor City'] + out.Jaddaf + out['Head office'] > 0 ? out : null;
+}
 function prShares(m, through) {
-  const key = `prs|${m}|${through || ''}|${FE.ver}|${S.orders.length}`;
+  const key = `prs|${m}|${through || ''}|${FE.ver}|${S.orders.length}|${HR.roster ? 'hr' : ''}`;
   if (FIN.cache[key]) return FIN.cache[key];
   if (!feEnsureMonths([m])) return null;
   const a = m + '-01', e = `${m}-${pad(FHEntries.daysInMonth(m))}`, b = through && through < e ? through : e;
@@ -11597,7 +11606,9 @@ function prShares(m, through) {
     const v = k => (st[k].lines[l] || 0) + (l === 'platform' ? st[k].lines.card || 0 : 0);
     amounts[l] = { 'Motor City': v('Motor City'), Jaddaf: v('Jaddaf'), 'Head office': v('All') - v('Motor City') - v('Jaddaf') };
   });
-  return (FIN.cache[key] = { shares: FHPnlReport.sharesFrom(amounts), amounts });
+  const hr = prHrPay(m);
+  if (hr) amounts.labour = hr;
+  return (FIN.cache[key] = { shares: FHPnlReport.sharesFrom(amounts), amounts, payBy: hr ? 'hr' : 'sales' });
 }
 function prWhen(t) { const d = new Date(t); return `${d.getDate()} ${d.toLocaleString('en-GB', { month: 'short' })} ${pad(d.getHours())}:${pad(d.getMinutes())}`; }
 function renderPnlReport() {
@@ -11618,6 +11629,7 @@ function renderPnlReport() {
   const lbl = FHPnlReport.monLabel;
   const isFlash = m => !!(flash && m === flash.month);
   const branch = PR.branch;
+  if (branch !== 'All' && !HR.roster && !HR.loading && hrPin() && !PR.hrTried) (PR.hrTried = true, hrLoad()).then(() => { if (S.page === 'pnlreport') render(); });
   const before = opts[opts.indexOf(picked[0]) - 1];
   const need = picked.concat(picked.length === 1 && before ? [before] : []);
   // Branch view: each month of the accounts split by the dashboard's own per-branch figures.
@@ -11661,7 +11673,10 @@ function renderPnlReport() {
   const hopts = { budget: PR.budget, remarks: showRem };
   // Notes: source, branch basis, the sales split, revenue gaps, the flash basis, typed changes.
   const notes = [`Source: FoodHive management accounts (financial statements workbook${FB.docs.statements && FB.docs.statements.savedAt ? `, saved ${new Date(FB.docs.statements.savedAt).toISOString().slice(0, 10)}` : ''}). The accounts' figures tie to their net revenue, EBITDA and net result.`];
-  if (branch !== 'All') notes.push(`${branch}: the management accounts are group-level, so each line is allocated by the dashboard's own ${branch === 'Head office' ? 'figures: Head office takes group costs no kitchen carries (total − Motor City − Jaddaf) and all depreciation' : 'figures for the month: sales from orders, food and packaging from bills and counts per branch, platform costs per kitchen, payroll by staff location, rent from the leases, other costs as booked; depreciation stays with Head office'}. Lines with no dashboard figure follow the Net Sales split. Motor City + Jaddaf + Head office = the group.`);
+  if (branch !== 'All') {
+    const salesPay = need.filter(m => { const sh = FIN.cache[`prs|${m}|${isFlash(m) ? flash.through : ''}|${FE.ver}|${S.orders.length}|${HR.roster ? 'hr' : ''}`]; return sh && sh.payBy !== 'hr'; });
+    notes.push(`${branch}: the management accounts are group-level, so each line is allocated by the dashboard's own figures for the month: sales from orders, food and packaging from bills and counts per branch, platform costs per kitchen, rent from the leases, other costs as booked${branch === 'Head office' ? ' (Head office = group costs no kitchen carries: total − Motor City − Jaddaf)' : ''}. Payroll follows where staff work (HR salary sheet; staff with no kitchen count as Head office)${salesPay.length ? `, except ${salesPay.map(lbl).join(', ')}, which ${HR.roster ? 'the sheet does not cover' : 'need the HR sheet (not loaded)'} and use the Net Sales split` : ''}. Depreciation follows the Net Sales split. Lines with no dashboard figure follow the Net Sales split. Motor City + Jaddaf + Head office = the group.`);
+  }
   notes.push("Gross Sales and Offers & Discounts: each month's gross ÷ net ratio of the dashboard's orders (ex-VAT, cancelled orders left out" + (branch !== 'All' && branch !== 'Head office' ? `, ${branch} only` : '') + "), applied to net revenue.");
   if (branch === 'All') picked.forEach(m => {
     if (isFlash(m)) return;
@@ -11670,7 +11685,7 @@ function renderPnlReport() {
   });
   if (flash && picked.includes(flash.month)) { const b = flash.data.basis || {}; notes.push(`${lbl(flash.month)} (est.) is a flash estimate to ${flash.through}, until the management accounts cover it: revenue from orders; food ${b.food || ''}; packaging ${b.packaging || ''}; platform ${b.aggregator || ''}; salaries ${b.payroll || ''}; other costs ${(b.rent || '').replace(/,.*/, '')}; depreciation ${b.depreciation || ''}.`); }
   rep.adjustments.forEach(a => notes.push('Typed: ' + a.text));
-  if (PR.budget) notes.push('Budget: typed on this page' + (branch !== 'All' ? ` for ${branch}` : '') + '. Var A vs B = actual − budget; Var % = that ÷ the budget.');
+  if (PR.budget) notes.push('Budget: typed on this page' + (branch !== 'All' ? ` for ${branch}` : '') + '. Var A vs B = actual − budget; Var % = that ÷ the budget. Lines with no budget show none; subtotals add the budgeted lines; Gross Margin and the results below it need a sales budget.' + (rep.budgetPartial && picked.length > 1 ? ' The Total budget and variance show only for lines budgeted in every month shown.' : ''));
   notes.push('Electricity holds all utilities (one account in the books). Other MISC Cost includes government fees. Maintenance - Contracts holds all repairs and maintenance. Employee Benefits is visa and labour-card costs.');
   notes.push('Costs are positive; Offers & Discounts is negative. Lines FoodHive does not use are kept at "-" so the layout matches the P&L format.');
   rep.reportRemarks.forEach(r => notes.push(`Remark (${lbl(r.month)}): ${r.text}`));
