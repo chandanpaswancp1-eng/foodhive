@@ -34,12 +34,16 @@ process.on('uncaughtException', err => console.error('[Uncaught Exception]', err
 process.on('unhandledRejection', err => console.error('[Unhandled Rejection]', err));
 
 // ---------- .env ----------
-try {
-  fs.readFileSync(path.join(__dirname, '.env'), 'utf8').split(/\r?\n/).forEach(l => {
-    const m = l.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
-    if (m && !(m[1] in process.env)) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
-  });
-} catch (_) { /* no .env */ }
+// `.env` first, then `.env.local` (where `neon deploy` writes Neon Auth's
+// NEON_AUTH_BASE_URL when there is no `.env`); an earlier value wins.
+for (const name of ['.env', '.env.local']) {
+  try {
+    fs.readFileSync(path.join(__dirname, name), 'utf8').split(/\r?\n/).forEach(l => {
+      const m = l.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
+      if (m && !(m[1] in process.env)) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+    });
+  } catch (_) { /* no such file */ }
+}
 
 const E = process.env;
 const CFG = {
@@ -1195,6 +1199,10 @@ const allOrderItems = () => tagSource(STORE.orderItemsArray, 'grubcenter').conca
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
   try {
+    if (u.pathname === '/api/auth-config') {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache, no-store, must-revalidate' });
+      return res.end(JSON.stringify(require('./api/auth-config').authConfig()));
+    }
     if (u.pathname === '/api/sources') {
       const zohoConfigured = !!(CFG.zohoClientId && CFG.zohoClientSecret && CFG.zohoRefreshToken && CFG.zohoOrgId);
       const gcConfigured = !!(CFG.email && CFG.password);
