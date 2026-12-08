@@ -280,6 +280,19 @@ http://localhost:3000
 - `style.css`: the second copy of the "PROCUREMENT & SALES — PROFESSIONAL REDESIGN (proc- prefix)" block was deleted (it re-applied desktop rules after the mobile media query), and so were rules for classes nothing uses.
 - Not done: caching `procFigures`/`KITCHEN_CALC` per render, and plain-language stage labels (the labels are FHMetrics keys).
 
+## Formula check (8 Dec 2026, user: "check all the formula data, fix the bug")
+- **Operations**:
+  - Item Sales applies its own hour and slot clicks (`itemSalesBase`; they used to narrow only Order Details) and ignores the Channel filter (Items has no Channel control).
+  - The day-of-week chart divides by the days the kitchen traded, not the days the filtered orders exist.
+  - Time-chart drills build ranges from date strings (`timeRangeForGrain`; local midnight shifted them a day for viewers east of Dubai).
+  - 86 events take the orders' brand spelling when only case or spacing differs (`cleanItemEvents`).
+  - Best vs Worst ranks by prep (`prepOf`).
+  - The Delayed page's base is "Orders with Prep Time", with "Prep Coverage %" beside it.
+  - "Currently 86'd" in the kitchen table counts each kitchen whatever the Branch pick (`itemsOffNow(loc)`).
+  - Projected Month-End uses the whole dataset's month in progress (`liveDate`).
+  - Data Export's P&L also clears Brand.
+  - Receiving → Dispatched and Received → Delivered start at acceptance (received when there is none). Pre-orders wait 15+ min for acceptance in 1% of orders, so that stays; the definitions now say so.
+
 ## Executive Summary (`#exec`, nav Reports)
 - A monthly slide deck in the shape of the ops "Executive Summary" PowerPoint, built from order data (`renderExec` and the `ex*` functions in `public/app.js`, styles `.ex-*` in `public/style.css`). Slides are laid out at 1280×720 and scaled (`exScale`); ▶ Present goes full screen (arrows/click to move), Save as PDF prints one slide per page (`body.ex-print`).
 - Defaults to the last complete calendar month (Dubai); the month in progress is compared with the same days of the month before. Only the Branch filter applies; Financial Snapshot is group-level (Zoho).
