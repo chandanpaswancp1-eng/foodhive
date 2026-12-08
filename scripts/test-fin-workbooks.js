@@ -209,6 +209,18 @@ ok(B.parse({ Sheet1: [[1]] }).error, 'an unrelated workbook is refused');
   ok(rows.find(r => r.periodTo === '2026-11-30').periodFrom === '2026-11-27', 'a "till" notice starts the day after the last bank settlement');
   const merged = B.mergePayouts([{ channel: 'Talabat', location: B.SETTLED_LOCATION, receivedOn: '2026-12-05', received: 9 }, { channel: 'Talabat', location: B.SETTLED_LOCATION, receivedOn: '2026-12-09', received: 9 }], st, mail);
   ok(merged.filter(r => !r.source).length === 1 && merged.filter(r => r.source === 'bank').length === 1 && merged.filter(r => r.source === 'email').length === 2, 'precedence: bank, then email, then Zoho after both');
+  // Partner-portal payouts: after the bank, ahead of the emails.
+  const portal = B.clean('portal', { asOf: '2026-12-08', portals: 'test', payouts: [
+    { channel: 'Talabat', periodFrom: '2026-11-10', periodTo: '2026-11-26', paidOn: '2026-11-30', paid: 600, ref: 'x' },
+    { channel: 'Talabat', periodFrom: '2026-11-27', periodTo: '2026-11-30', paidOn: '2026-12-06', paid: 77, ref: 'inv-9', iban: 'AE070331234567890123456' },
+    { channel: 'Nobody', periodTo: '2026-12-04', paidOn: '2026-12-07', paid: 1 }
+  ], open: [{ channel: 'Talabat', periodFrom: '2026-12-01', periodTo: '2026-12-04', amount: 50, dueOn: '2026-12-09' }] });
+  ok(portal.payouts.length === 2 && !('iban' in portal.payouts[1]) && portal.open.length === 1, 'cleanPortal keeps known channels and whitelisted fields only');
+  ok(B.validate({ fin: 'portal', data: { payouts: [{ channel: 'Talabat', periodTo: '2026-11-30', paidOn: '2026-12-07', paid: 1, ref: 'bt_2634102060291000' }] } }) !== null, 'validate refuses long digit runs (bank references) in the portal extract');
+  const pRows = B.portalPayoutRows(portal, st);
+  ok(pRows.length === 1 && pRows[0].source === 'portal' && pRows[0].periodFrom === '2026-11-27' && pRows[0].received === 77, 'portal payouts only after the last bank settlement');
+  const merged2 = B.mergePayouts([], st, mail, portal);
+  ok(merged2.filter(r => r.source === 'portal').length === 1 && merged2.filter(r => r.source === 'email').length === 1 && merged2.find(r => r.source === 'email').periodFrom === '2026-12-01', 'precedence: bank, then portal, then email after both');
   const ch = B.mailCharges(mail)['Talabat|2026-11'];
   near(ch.net, 1545, 'invoice month net');
   near(ch.parts.commission, 1000, 'commission part'); near(ch.parts.payment, 100, 'payment part'); near(ch.parts.marketing, 400, 'marketing part'); near(ch.parts.delivery, 30, 'delivery part'); near(ch.parts.compensation, 15, 'compensation part');
