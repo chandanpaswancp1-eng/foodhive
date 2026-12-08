@@ -1,5 +1,5 @@
 /* Tests for public/commission.js (FHCommission): the signed aggregator
-   contracts (re-read 5 Dec 2026). Run: node scripts/test-commission.js */
+   contracts (re-read 8 Dec 2026, incl. Keeta's General Terms). Run: node scripts/test-commission.js */
 const assert = require('assert');
 const C = require('../public/commission.js');
 let pass = 0, fail = 0;
@@ -82,6 +82,26 @@ t('Payout dates follow the contracts', () => {
   assert.ok(C.payoutDue('Noon', '2026-09-20').dueOn >= '2026-10-07');
   assert.strictEqual(C.PAYOUT_TERMS.Talabat.assumed, true);
   assert.strictEqual(C.payoutDue('Take Away', '2026-12-01'), null);
+});
+t('Keeta General Terms: packaging stays in the base, delivery charges do not', () => {
+  // net 100 incl. charges 10.50 of which delivery 6.30: base = 105 - 6.30 = 98.70, 27%
+  close(C.commissionForOrder(O('Keeta 2.0', '2026-11-20', 100, { charges: 10.5, deliveryCharges: 6.3, location: 'Jaddaf' })), 98.7 * 0.27);
+  // charges not split: all left out, as before
+  close(C.commissionForOrder(O('Keeta 2.0', '2026-11-20', 100, { charges: 10.5, location: 'Jaddaf' })), 94.5 * 0.27);
+  // other channels still leave out every charge
+  close(C.commissionForOrder(O('Talabat', '2026-11-20', 100, { charges: 10.5, deliveryCharges: 6.3, location: 'Jaddaf' })), 94.5 * 0.26);
+});
+t('Keeta payout cycles 1-7 / 8-14 / 15-21 / 22-end, paid within 4 business days', () => {
+  assert.deepStrictEqual(C.payoutDue('Keeta 2.0', '2026-12-05'), { periodFrom: '2026-12-01', periodEnd: '2026-12-07', dueOn: '2026-12-11' });
+  assert.deepStrictEqual(C.payoutDue('Keeta 2.0', '2026-12-14'), { periodFrom: '2026-12-08', periodEnd: '2026-12-14', dueOn: '2026-12-18' });
+  assert.deepStrictEqual(C.payoutDue('Keeta 2.0', '2027-02-23'), { periodFrom: '2027-02-22', periodEnd: '2027-02-28', dueOn: '2027-03-04' });
+  assert.ok(!C.PAYOUT_TERMS['Keeta 2.0'].assumed);
+});
+t('Noon 2% cancellation fee on orders cancelled after acceptance only', () => {
+  close(C.cancelFee(O('Noon', '2026-11-20', 100, { cancelled: true, postCancelled: true })), 2.1);
+  close(C.cancelFee(O('Noon', '2026-11-20', 100, { cancelled: true })), 0);
+  close(C.cancelFee(O('Noon', '2026-11-20', 100, { postCancelled: true })), 0);
+  close(C.cancelFee(O('Talabat', '2026-11-20', 100, { cancelled: true, postCancelled: true })), 0);
 });
 t('Fixed fees: per-brand list and days netted from settlements', () => {
   const fees = [{ channel: 'Talabat', label: 'A', location: 'Motor City', perMonth: 300, from: '2026-11-01' }, { channel: 'Talabat', label: 'B', location: 'Motor City', perMonth: 300, from: '2026-11-21' }];

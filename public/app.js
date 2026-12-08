@@ -1093,9 +1093,9 @@ const KITCHEN_CALC = {
     };
   },
   commission: loc => {
-    const O = base('commission', false, loc).filter(o => !o.cancelled);
+    const A = base('commission', false, loc), O = A.filter(o => !o.cancelled);
     const net = sum(O, o => o.netSales), gross = sum(O, o => o.receiptTotal);
-    const pcK = platformCosts(O, ...pcRange(), { locs: loc && loc !== 'All' ? [loc] : pcList(S.f.location) });
+    const pcK = platformCosts(A, ...pcRange(), { locs: loc && loc !== 'All' ? [loc] : pcList(S.f.location) });
     const com = pcK.commission, tot = pcK.total;
     return {
       'Total Platform Cost': { v: tot, f: money, add: true }, 'Net after Platform Costs': { v: net - tot, f: money, add: true },
@@ -2892,11 +2892,18 @@ const pcList = v => (pcAll(v) ? null : [].concat(v));
 // Without the workbooks it is the contract model alone, as before.
 function platformCosts(orders, from, to, opts = {}) {
   const st = fbDoc('settlements'), rt = fbDoc('rates');
-  let commission = 0, subsidy = 0, marketing = 0, above = 0, card = 0, bankActual = 0, bankEst = 0, contractOfBank = 0, nActual = 0, nEst = 0;
+  let commission = 0, subsidy = 0, marketing = 0, cancel = 0, above = 0, card = 0, bankActual = 0, bankEst = 0, contractOfBank = 0, nActual = 0, nEst = 0;
   const byCh = {};
-  const chOf = k => byCh[k] || (byCh[k] = { commission: 0, subsidy: 0, marketing: 0, above: 0, card: 0, adjust: 0, fixed: 0, bankActual: 0, bankEst: 0, contractOfBank: 0, contractActual: 0, salesActual: 0, salesEst: 0, nActual: 0, nEst: 0 });
+  const chOf = k => byCh[k] || (byCh[k] = { commission: 0, subsidy: 0, marketing: 0, cancel: 0, above: 0, card: 0, adjust: 0, fixed: 0, bankActual: 0, bankEst: 0, contractOfBank: 0, contractActual: 0, salesActual: 0, salesEst: 0, nActual: 0, nEst: 0 });
   orders.forEach(o => {
-    if (o.cancelled) return;
+    // Cancelled orders cost nothing except Noon's 2% fee on a cancellation
+    // after acceptance (FHCommission.cancelFee); callers pass them in. Where
+    // a bank settlement rate applies, what Noon kept already includes it.
+    if (o.cancelled) {
+      const f = FHCommission.cancelFee(o);
+      if (f && !(st && FHBooks.bankCost(Object.assign({}, o, { cancelled: false }), st, rt))) { cancel += f; chOf(o.channel).cancel += f; }
+      return;
+    }
     const p = FHCommission.platformParts(o);
     commission += p.commission; subsidy += p.subsidy; marketing += p.marketing;
     const c = chOf(o.channel);
@@ -2921,26 +2928,26 @@ function platformCosts(orders, from, to, opts = {}) {
   const adjRows = st && from && to && !noFixed ? FHBooks.adjustmentsIn(st, rt, from, to).filter(a => inScope(a.channel)) : [];
   const adjust = adjRows.reduce((a, r) => a + r.amount, 0);
   adjRows.forEach(r => { chOf(r.channel).adjust += r.amount; });
-  const perOrder = commission + subsidy + marketing + above + card;
+  const perOrder = commission + subsidy + marketing + cancel + above + card;
   const covered = st ? FHBooks.coveredTo(st) : {};
   return {
-    commission, subsidy, marketing, above, card, adjust, adjRows, perOrder, fixed, fixedTotal: fixed.total,
+    commission, subsidy, marketing, cancel, above, card, adjust, adjRows, perOrder, fixed, fixedTotal: fixed.total,
     total: perOrder + adjust + fixed.total, byCh,
     bank: { on: !!st, actual: bankActual, est: bankEst, contract: contractOfBank, nActual, nEst, coveredTo: covered }
   };
 }
 const pcRange = () => [S.f.from, S.f.to];
 function commissionChannelAgg() {
-  const O = base('commission').filter(o => !o.cancelled);
+  const A = base('commission'), O = A.filter(o => !o.cancelled);
   const net = sum(O, o => o.netSales);
   const gross = sum(O, o => o.receiptTotal);
-  const pcs = platformCosts(O, ...pcRange());
+  const pcs = platformCosts(A, ...pcRange());
   const groups = new Map(groupBy(O, o => o.channel).map(g => [g.k, g.rows]));
   Object.keys(pcs.byCh).forEach(k => { if (!groups.has(k)) groups.set(k, []); });
   const chanAgg = [...groups.entries()].map(([k, rows]) => {
-    const cNet = sum(rows, o => o.netSales), c = pcs.byCh[k] || { commission: 0, subsidy: 0, marketing: 0, above: 0, card: 0, adjust: 0, fixed: 0, bankActual: 0, bankEst: 0, contractOfBank: 0 };
-    const total = c.commission + c.subsidy + c.marketing + (c.above || 0) + (c.card || 0) + (c.adjust || 0) + c.fixed;
-    return { k, netSales: cNet, base: cNet * FHCommission.BASE_VAT, commission: c.commission, subsidy: c.subsidy, marketing: c.marketing, above: c.above || 0, card: c.card || 0, adjust: c.adjust || 0, fixed: c.fixed, bankActual: c.bankActual || 0, bankEst: c.bankEst || 0, contractOfBank: c.contractOfBank || 0, contractActual: c.contractActual || 0, salesActual: c.salesActual || 0, salesEst: c.salesEst || 0, nActual: c.nActual || 0, nEst: c.nEst || 0, total, orders: rows.length, effRate: cNet ? total / cNet : 0, commRate: cNet ? c.commission / cNet : 0 };
+    const cNet = sum(rows, o => o.netSales), c = pcs.byCh[k] || { commission: 0, subsidy: 0, marketing: 0, cancel: 0, above: 0, card: 0, adjust: 0, fixed: 0, bankActual: 0, bankEst: 0, contractOfBank: 0 };
+    const total = c.commission + c.subsidy + c.marketing + (c.cancel || 0) + (c.above || 0) + (c.card || 0) + (c.adjust || 0) + c.fixed;
+    return { k, netSales: cNet, base: cNet * FHCommission.BASE_VAT, commission: c.commission, subsidy: c.subsidy, marketing: c.marketing, cancel: c.cancel || 0, above: c.above || 0, card: c.card || 0, adjust: c.adjust || 0, fixed: c.fixed, bankActual: c.bankActual || 0, bankEst: c.bankEst || 0, contractOfBank: c.contractOfBank || 0, contractActual: c.contractActual || 0, salesActual: c.salesActual || 0, salesEst: c.salesEst || 0, nActual: c.nActual || 0, nEst: c.nEst || 0, total, orders: rows.length, effRate: cNet ? total / cNet : 0, commRate: cNet ? c.commission / cNet : 0 };
   });
   return { net, gross, commission: pcs.commission, pcs, total: pcs.total, chanAgg };
 }
@@ -2973,9 +2980,9 @@ function renderCommission() {
   const drill = () => openCommissionDrillModal();
   kpis('kpi-commission', [
     ['Net after Platform Costs', money(net - total), false, drill, false, 'Net Sales minus everything the aggregators and the card acquirer keep: what the business keeps before food and operating costs.' + (pcs.bank.on ? ' Motor City orders a bank settlement covers use what the platform actually kept.' : ''), 'drill'],
-    ['Total Platform Cost', money(total), false, drill, false, 'Commission + Keeta delivery subsidy + Careem marketing commitment' + (pcs.bank.on ? ' + above contract (bank settlements) + card fees + one-off deductions' : '') + ' + fixed monthly fees, ex-VAT. Click for each channel.', 'drill'],
+    ['Total Platform Cost', money(total), false, drill, false, 'Commission + Keeta delivery subsidy + Careem marketing commitment' + (pcs.cancel ? ` + Noon cancellation fees (2% on orders cancelled after acceptance: ${money(pcs.cancel)})` : '') + (pcs.bank.on ? ' + above contract (bank settlements) + card fees + one-off deductions' : '') + ' + fixed monthly fees, ex-VAT. Click for each channel.', 'drill'],
     ['Blended Cost % of Net Sales', net ? pc(total / net, 1) : '0%', false, drill, false, 'Total Platform Cost ÷ Net Sales (ex-VAT).', 'drill'],
-    ['Commission', money(commission), false, drill, false, 'Commission and payment / processing fees at the signed contract rates, charged on the VAT-inclusive order value after your discounts (net sales × 1.05): Talabat 24% + 2%, Deliveroo 0/10/28%, Careem 23% + 2%, Noon 19% + 2%, Keeta 25% (AED 6 minimum) + 2%.', 'drill'],
+    ['Commission', money(commission), false, drill, false, 'Commission and payment / processing fees at the signed contract rates, charged on the VAT-inclusive order value after your discounts (net sales × 1.05): Talabat 24% + 2%, Deliveroo 0/10/28%, Careem 23% + 2%, Noon 19% + 2%, Keeta 25% (AED 6 minimum) + 2% (Keeta's base keeps packaging fees; others leave out every charge).', 'drill'],
     ['Keeta Delivery Subsidy', money(pcs.subsidy), false, drill, false, 'Keeta contract: AED 4 merchant-funded delivery subsidy on each order of AED 25 or more before vouchers, for the first 12 months of each shop (Motor City from 28 Sep 2026, Jaddaf from 16 Nov 2026).', 'drill'],
     ['Careem Marketing Commitment', money(pcs.marketing), false, drill, false, 'Careem contract, Schedule 1: 4% of Net Sales a month must be spent on Careem marketing (shortfall is charged).', 'drill'],
     ...(pcs.bank.on ? [
@@ -3393,12 +3400,12 @@ function pnlStatement(loc, from, to, depreciation) {
 }
 function renderEbitda() {
   feEnsure(['acct', 'proc']);
-  const O = base('ebitda').filter(o => !o.cancelled);
+  const A = base('ebitda'), O = A.filter(o => !o.cancelled);
   const gross = sum(O, o => o.receiptTotal), disc = sum(O, o => o.discount), net = sum(O, o => o.netSales);
   // receiptTotal/discount include VAT, netSales does not: the gap is VAT,
   // its own line so the bridge from Gross Sales foots.
   const vat = gross - disc - net;
-  const pcE = platformCosts(O, ...pcRange());
+  const pcE = platformCosts(A, ...pcRange());
   const costs = renderCostsBuilder(pcE.total);
   renderZohoCostRef();
   const narrowed = plNarrowed();
@@ -4276,11 +4283,11 @@ function zohoExpensesFor(z, months) {
 }
 function grubCenterMonthFigures(loc, months) {
   const set = new Set(months || acctMonths());
-  const O = S.orders.filter(o => !o.cancelled && set.has(dkey(o.receivedAt).slice(0, 7)) && (!loc || loc === 'All' || o.location === loc));
+  const A = S.orders.filter(o => set.has(dkey(o.receivedAt).slice(0, 7)) && (!loc || loc === 'All' || o.location === loc)), O = A.filter(o => !o.cancelled);
   const ms = [...set].sort();
   return {
     netSales: sum(O, o => o.netSales),
-    commission: ms.length ? platformCosts(O, ms[0] + '-01', monthEndKey(ms[ms.length - 1]), { locs: !loc || loc === 'All' ? null : [loc], channels: null, brand: 'All' }).total : 0
+    commission: ms.length ? platformCosts(A, ms[0] + '-01', monthEndKey(ms[ms.length - 1]), { locs: !loc || loc === 'All' ? null : [loc], channels: null, brand: 'All' }).total : 0
   };
 }
 
@@ -7017,7 +7024,7 @@ function acctFigures(loc, opts) {
   const net = sum(live, o => o.netSales);
   // Everything the aggregator contracts charge (platformCosts); a tender
   // selection keeps only that channel's fixed fee.
-  const platform = platformCosts(live, from, to, { locs: feLocs(kitchen), channels: sel.tender ? [sel.tender] : null, brand: 'All' });
+  const platform = platformCosts(O, from, to, { locs: feLocs(kitchen), channels: sel.tender ? [sel.tender] : null, brand: 'All' });
   const commission = platform.total;
   const reconRows = feRows('acct', 'recon', { from, to, loc: kitchen }).filter(r => !sel.tender || r.tender === sel.tender);
   const recon = FHEntries.reconcile(reconRows, O, dkey);
@@ -7720,7 +7727,7 @@ function renderAcctSales() {
       ch.length ? ch.map(c => { const t = T[c.channel]; return `<tr class="fe-click${sel.tender === c.channel ? ' fe-on' : ''}" data-k="${esc(c.channel)}" title="Show only ${esc(c.channel)} in the tables below"><td>${esc(c.channel)}</td><td class="small" title="${esc(t ? t.basis : '')}">${t ? esc(t.label) : '–'}</td><td class="num">${feAmt(c.expectedAll)}</td><td class="num"${c.extra > 0.5 ? ` title="Payouts so far are ${feAmt(c.extra)} more than every expected payout up to them (the commission estimate is a little high, or a statement adjustment). Not set against these sales."` : ''}>${c.received > 0.005 ? feAmt(c.received) : '–'}${c.extra > 0.5 ? ` <span class="muted small">+${feAmt(c.extra)} extra</span>` : ''}</td>${amt(c.outstanding, 'fe-warn')}${amt(c.dueUnrecorded, 'fe-warn')}${amt(c.notYetDue)}<td>${nd(c.nextDue)}</td>${amt(c.overdue, 'fe-bad')}<td class="small">${c.trackedTo ? shortDay(c.trackedTo) : '<span class="muted">none recorded</span>'}</td></tr>`; }).join('')
         + `<tr class="fe-total"><td>Total</td><td></td><td class="num">${feAmt(fAll.recv.expectedAll)}</td><td class="num">${fAll.recv.received > 0.005 ? feAmt(fAll.recv.received) : '–'}</td>${amt(fAll.recv.outstanding)}${amt(fAll.recv.dueUnrecorded)}${amt(fAll.recv.notYetDue)}<td>${nd(fAll.recv.nextDue)}</td>${amt(fAll.recv.overdue)}<td></td></tr>`
         : '<tr><td colspan="10" class="fe-empty">No aggregator sales in this range.</td></tr>'
-    }<tr><td colspan="10" class="small muted fe-recv-note">Payout dates follow the contracts: Deliveroo weekly (Mon–Sun), paid within 2 business days; Careem weekly; Noon fortnightly. Talabat and Keeta do not state it in their agreements: weekly is assumed. Received counts payouts recorded in Zoho or typed under Entries → Aggregator payouts${ut ? `; Zoho's bookkeeping of aggregator transfers stopped on 7 Oct and Jaddaf's payouts were never booked, so later sales past their payout date show as "Due, not recorded" (not Overdue) until the payouts are booked or typed` : ''}. Expected payouts are estimates: statements also carry refunds and adjustments.</td></tr></tbody>`;
+    }<tr><td colspan="10" class="small muted fe-recv-note">Payout dates follow the contracts: Deliveroo weekly (Mon–Sun), paid within 2 business days; Careem weekly; Noon fortnightly; Keeta for 1–7, 8–14, 15–21 and 22–month end, paid within 4 business days (General Terms). Talabat's LOA does not state it: weekly is assumed. Received counts payouts recorded in Zoho or typed under Entries → Aggregator payouts${ut ? `; Zoho's bookkeeping of aggregator transfers stopped on 7 Oct and Jaddaf's payouts were never booked, so later sales past their payout date show as "Due, not recorded" (not Overdue) until the payouts are booked or typed` : ''}. Expected payouts are estimates: statements also carry refunds and adjustments.</td></tr></tbody>`;
     $$('tr.fe-click', rt).forEach(tr => { tr.onclick = () => feSelect('acctsales', 'tender', tr.dataset.k); });
   }
   feRenderSettlements(fAll);
