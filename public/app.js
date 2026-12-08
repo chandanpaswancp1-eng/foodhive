@@ -593,7 +593,11 @@ function getPeriodStats(page) {
   // Current (in-progress) Month-to-Date, for the Projected Month-End KPI.
   // Unlike `month` above (the full PRIOR calendar month), this uses
   // latestDate's own in-progress calendar month, day 1 through latestDate.
-  const curMonthStart = latestDate.slice(0, 7) + '-01';
+  // The month in progress is the whole dataset's (fullMaxDate), not the
+  // filtered set's: a brand that last sold in November, viewed in December,
+  // still has a December in progress (projected), not a final total of 0.
+  const liveDate = page && fullMaxDate > latestDate ? fullMaxDate : latestDate;
+  const curMonthStart = liveDate.slice(0, 7) + '-01';
 
   // "Month in view" for the Projected Month-End tile: anchored to the active
   // date-range filter (S.f.to, falling back to S.f.from, falling back to
@@ -606,14 +610,14 @@ function getPeriodStats(page) {
   const isLiveMonth = viewMonthStart === curMonthStart;
   const [vy, vm] = viewMonthStart.split('-').map(Number);
   const viewDaysInMonth = new Date(vy, vm, 0).getDate();
-  const viewMonthEnd = isLiveMonth ? latestDate : `${viewMonthStart.slice(0, 7)}-${pad(viewDaysInMonth)}`;
+  const viewMonthEnd = isLiveMonth ? liveDate : `${viewMonthStart.slice(0, 7)}-${pad(viewDaysInMonth)}`;
 
   const mtdOrders = srcOrders.filter(o => !o.cancelled && dkey(o.receivedAt) >= viewMonthStart && dkey(o.receivedAt) <= viewMonthEnd);
   const monthToDateNet = sum(mtdOrders, o => o.netSales);
   const daysInMonth = viewDaysInMonth;
   // Live month: weekday-seasonal projection (weekdayProjection). A past month
   // in view is already complete: monthToDateNet IS its final total.
-  const proj = isLiveMonth ? weekdayProjection(srcOrders, latestDate) : null;
+  const proj = isLiveMonth ? weekdayProjection(srcOrders, liveDate) : null;
   const latestIsPartial = latestDate === dkey(Date.now());
   const daysElapsed = proj ? proj.completeThrough : daysInMonth;
   const avgDaily = proj ? proj.baseDay : (daysInMonth ? monthToDateNet / daysInMonth : 0);
@@ -993,7 +997,7 @@ const KPI_ORDER = {
   prep: ['Receiving → Dispatched', 'Acc → Started', 'Started → Prepared', 'Prepared → STD', 'STD → Dispatched', 'Received → Delivered', 'Best vs Worst Brand Location'],
   ratings: ['Total Ratings', 'Positive Ratings', 'Negative Ratings', 'Negative Ratings %', 'Polarity rate'],
   items: ["Currently 86'd", '86 Items', '86 per 100 Orders', 'Brand with Most 86 Items', 'Location with Most 86 Items'],
-  delayed: ['Delayed Orders', 'Total Orders', 'Delayed %', 'Avg Delay (min)'],
+  delayed: ['Delayed Orders', 'Orders with Prep Time', 'Prep Coverage %', 'Delayed %', 'Avg Delay (min)'],
   commission: ['Total Platform Cost', 'Net after Platform Costs', 'Blended Cost % of Net Sales', 'Commission', 'Delivery Subsidies', 'Marketing on Platforms', 'Above Contract (bank)', 'Card Fees', 'Fixed Platform Fees', 'Commission % of Gross Sales'],
   ebitda: ['Net Sales', 'EBITDA', 'EBITDA Margin %', 'COGS %', 'Prime Cost %', 'Portal Commission %', 'Controllable Profit %', 'Download P&L (PDF)']
 };
@@ -1016,7 +1020,7 @@ const KPI_CLUSTERS = {
   prep: [['End to end (min)', ['Receiving → Dispatched', 'Received → Delivered']], ['Kitchen stages (min)', ['Acc → Started', 'Started → Prepared', 'Prepared → STD', 'STD → Dispatched']], ['Outlets', ['Best vs Worst Brand Location']]],
   ratings: [['Aggregator ratings', ['Lowest Aggregator Rating', 'Listings Below 4.0★']], ['Rates', ['Negative Ratings %', 'Polarity rate']], ['Ratings', ['Total Ratings', 'Negative Ratings', 'Positive Ratings']]],
   items: [['Stock-outs', ["Currently 86'd", '86 per 100 Orders', '86 Items']], ['Hotspots', ['Brand with Most 86 Items', 'Location with Most 86 Items']]],
-  delayed: [['Rates', ['Delayed %', 'Avg Delay (min)']], ['Delays', ['Delayed Orders', 'Total Orders']]],
+  delayed: [['Rates', ['Delayed %', 'Avg Delay (min)']], ['Delays', ['Delayed Orders', 'Orders with Prep Time', 'Prep Coverage %']]],
   commission: [['Platform cost', ['Net after Platform Costs', 'Total Platform Cost', 'Blended Cost % of Net Sales']], ['Parts', ['Commission', 'Delivery Subsidies', 'Marketing on Platforms', 'Above Contract (bank)', 'Card Fees', 'One-off Deductions', 'Fixed Platform Fees']], ['Bank check', ['Invoiced vs Contract', 'Bank vs Contract', 'Settlements Cover To']], ['Contracts', ['Next Contract Expiry']], ['Rates', ['Commission % of Gross Sales']], ['Top channel', ['Highest-Cost Channel']]],
   ebitda: [['Profit', ['EBITDA', 'EBITDA Margin %', 'Net Result']], ['Month-end outlook', ['Projected Month-End EBITDA', 'Projected Month-End Net Result']], ['Margins', ['Gross Profit %', 'Contribution %', 'Prime Cost %']], ['Cost ratios', ['Food Cost %', 'COGS %', 'Platform Cost %', 'Labour %']], ['Scale', ['Net Sales', 'Contribution / Order', 'Break-even Sales']], ['Report', ['Download P&L (PDF)']]],
   // Planning-mode and live-month tile names both listed; only one set shows at a time.
@@ -1093,14 +1097,16 @@ const KITCHEN_CALC = {
     const f = S.f;
     const I = S.items.filter(x => dateOk(x.at) && eq(x.brand, f.brand) && eq(x.location, loc) && eq(x.cuisine, f.cuisine) && (f.item === 'All' || x.item === f.item) && (f.source === 'All' || x.source === f.source) && (f.type === 'All' || x.type === f.type));
     const orders = base('items', false, loc).filter(o => !o.cancelled).length;
-    const nowL = itemsOffNow();
-    return { "Currently 86'd": { v: nowL ? nowL.filter(x => eq(x.location, loc)).length : null, f: cnt, add: true }, '86 Items': { v: I.length, f: cnt, add: true }, '86 per 100 Orders': { v: orders ? I.length / orders * 100 : null, f: x => x.toFixed(2) } };
+    const nowL = itemsOffNow(loc);
+    return { "Currently 86'd": { v: nowL ? nowL.length : null, f: cnt, add: true }, '86 Items': { v: I.length, f: cnt, add: true }, '86 per 100 Orders': { v: orders ? I.length / orders * 100 : null, f: x => x.toFixed(2) } };
   },
   delayed: loc => {
-    const all = base('delayed', false, loc).filter(o => !o.cancelled).map(o => { const p = prepOf(o); const est = o.estPrep != null ? o.estPrep : EST_DEFAULT; return { p, delay: p == null ? null : p - est }; }).filter(x => x.p != null);
+    const live = base('delayed', false, loc).filter(o => !o.cancelled);
+    const all = live.map(o => { const p = prepOf(o); const est = o.estPrep != null ? o.estPrep : EST_DEFAULT; return { p, delay: p == null ? null : p - est }; }).filter(x => x.p != null);
     const d = all.filter(x => x.delay > DELAY_LIMIT);
     return {
-      'Delayed Orders': { v: d.length, f: cnt, add: true }, 'Total Orders': { v: all.length, f: cnt, add: true },
+      'Delayed Orders': { v: d.length, f: cnt, add: true }, 'Orders with Prep Time': { v: all.length, f: cnt, add: true },
+      'Prep Coverage %': { v: live.length ? all.length / live.length : null, f: x => pc(x, 1) },
       'Delayed %': { v: all.length ? d.length / all.length : null, f: x => pc(x, 2) }, 'Avg Delay (min)': { v: kAvg(d.map(x => x.delay - DELAY_LIMIT)), f: x => x.toFixed(1) }
     };
   },
@@ -1311,26 +1317,21 @@ const grainKey = {
   Yearly: t => String(dubaiDate(t).getUTCFullYear())
 };
 
+// Pure date-string arithmetic: building local-midnight Dates and passing them
+// to dkey() (Dubai) shifted every range a day back for viewers east of UTC+4.
 function timeRangeForGrain(key, grain) {
+  const ymd = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  const lastDay = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate(); // m is 1-based
   if (grain === 'Daily') return [key, key];
-  if (grain === 'Weekly') {
-    const start = new Date(key + 'T00:00:00');
-    const end = new Date(start);
-    end.setDate(end.getDate() + 6);
-    return [dkey(start), dkey(end)];
-  }
+  if (grain === 'Weekly') return [key, addDays(key, 6)];
   if (grain === 'Monthly') {
     const [y, m] = key.split('-').map(Number);
-    const start = new Date(y, m - 1, 1);
-    const end = new Date(y, m, 0);
-    return [dkey(start), dkey(end)];
+    return [ymd(y, m, 1), ymd(y, m, lastDay(y, m))];
   }
   if (grain === 'Quarterly') {
     const [y, qStr] = key.split(' Q');
     const q = Number(qStr);
-    const start = new Date(+y, (q - 1) * 3, 1);
-    const end = new Date(+y, q * 3, 0);
-    return [dkey(start), dkey(end)];
+    return [ymd(+y, (q - 1) * 3 + 1, 1), ymd(+y, q * 3, lastDay(+y, q * 3))];
   }
   if (grain === 'Yearly') {
     return [`${key}-01-01`, `${key}-12-31`];
@@ -1763,8 +1764,17 @@ function renderSales() {
   const dowFallback = !Odow.length;
   if (dowFallback) { const from8 = addDays(todayKey, -56); Odow = base('sales', true).filter(o => !o.cancelled && dkey(o.receivedAt) >= from8 && dkey(o.receivedAt) < todayKey); }
 
+  // Divide by the days the kitchen traded (as Avg Orders / Day does), not the
+  // days the filtered orders exist: a brand that sold on 2 of 4 Mondays
+  // averages over all 4.
   const dowDays = Array.from({ length: 7 }, () => new Set());
-  Odow.forEach(o => dowDays[(dubaiDOW(o.receivedAt) + 6) % 7].add(dkey(o.receivedAt)));
+  const inDowWindow = dowFallback ? (d => d >= addDays(todayKey, -56) && d < todayKey) : (d => d !== todayKey);
+  S.orders.forEach(o => {
+    if (!dowFallback && !dateOk(o.receivedAt)) return;
+    const d = dkey(o.receivedAt);
+    if (!inDowWindow(d) || !eq(o.location, S.f.location)) return;
+    dowDays[(dubaiDOW(o.receivedAt) + 6) % 7].add(d);
+  });
   const additive = ['sales', 'gross', 'receipt', 'orders', 'disc'].includes(m);
   // Totals are averaged per day; ratio measures (AOV, Discount %) are not.
   const dowHead = $('#c-dow') && $('#c-dow').closest('.panel').querySelector('.ph');
@@ -2166,7 +2176,9 @@ function renderPrep() {
   // allowed, one or three quick orders (a new Jaddaf brand) won "best". If a
   // narrow filter leaves no outlet with that many, rank them all.
   const MIN_OUTLET_ORDERS = 10;
-  const allPairs = groupBy(O.filter(x => x.v.recDisp != null), x => `${x.o.brand} - ${x.o.location}`).map(g => ({ k: g.k, v: avg(g.rows.map(x => x.v.recDisp)), n: g.rows.length })).sort((a, b) => a.v - b.v);
+  // Ranked by kitchen prep (prepOf: Started → Prepared, Jaddaf Accepted →
+  // Ready), as defined; Receiving → Dispatched also counted rider wait.
+  const allPairs = groupBy(O.map(x => ({ ...x, p: prepOf(x.o) })).filter(x => x.p != null), x => `${x.o.brand} - ${x.o.location}`).map(g => ({ k: g.k, v: avg(g.rows.map(x => x.p)), n: g.rows.length })).sort((a, b) => a.v - b.v);
   const qualified = allPairs.filter(p => p.n >= MIN_OUTLET_ORDERS);
   const pairs = qualified.length >= 2 ? qualified : allPairs;
   const best = pairs[0], worst = pairs[pairs.length - 1];
@@ -2552,7 +2564,10 @@ function renderItemsPage() {
 // events in the last GrubCENTER snapshot (S.itemsNow.keys) and Jaddaf's
 // switched-off items in the last Atlas catalogue capture (its day). Brand and
 // Branch filters apply. null = the server sent no snapshot yet.
-function itemsOffNow() {
+// loc: kitchen to count (default the Branch filter); the kitchen table passes
+// each kitchen, which a Branch pick must not narrow a second time.
+function itemsOffNow(loc) {
+  const kitchen = loc == null ? S.f.location : loc;
   const c = S.itemsNow;
   if (!c) return null;
   const keys = c.keys ? new Set(c.keys) : null;
@@ -2560,7 +2575,7 @@ function itemsOffNow() {
   const firstOff = new Map();
   S.items.forEach(x => { const k = [x.item, x.brand, x.location].join('|'); if (!firstOff.has(k) || x.at < firstOff.get(k)) firstOff.set(k, x.at); });
   return S.items.filter(x => (x.source === NZ.SNAPSHOT_SOURCE ? !!(keys && keys.has(NZ.itemEventKey(x))) : x.source === 'Atlas' && !!atlasDay && dkey(x.at) === atlasDay)
-    && eq(x.brand, S.f.brand) && eq(x.location, S.f.location))
+    && eq(x.brand, S.f.brand) && eq(x.location, kitchen))
     .map(x => ({ ...x, since: x.source === 'Atlas' ? firstOff.get([x.item, x.brand, x.location].join('|')) : x.at }))
     .sort((a, b) => a.since - b.since);
 }
@@ -2691,7 +2706,14 @@ function itemSalesBase() {
   const cancelledIds = new Set(S.orders.filter(o => o.cancelled).map(o => o.id));
   const preItemFilter = S.lineItems.filter(x =>
     !cancelledIds.has(x.orderId) && x.type === 'Menu Item' &&
-    eq(x.brand, f.brand) && eq(x.location, f.location) && eq(x.channel, f.channel)
+    // Items has no Channel control, so a channel picked on another page
+    // must not narrow it unseen.
+    eq(x.brand, f.brand) && eq(x.location, f.location) &&
+    // The Item Sales hour and slot charts set S.f.hour / S.f.slot, so they
+    // apply here too (they used to narrow only Order Details). All lines of
+    // an order share its time, so whole orders stay together.
+    (f.hour == null || f.hour === 'All' || String(dubaiHour(x.at)) === String(f.hour)) &&
+    (!f.slot || f.slot === 'All' || slotOf(dubaiHour(x.at)) === f.slot)
   );
   const ordersById = new Map(S.orders.map(o => [o.id, o]));
   const grossByOrder = new Map();
@@ -2787,17 +2809,22 @@ function renderItemSales() {
 // ================= PAGE 6: DELAYED =================
 const EST_DEFAULT = 15, DELAY_LIMIT = 10;
 function renderDelayed() {
-  const allOrders = base('delayed').filter(o => !o.cancelled).map(o => {
+  // Delay can only be judged on orders with a prep time, so the base is
+  // "Orders with Prep Time" (not Total Orders, which counts every order);
+  // Prep Coverage % shows how many orders that is.
+  const liveOrders = base('delayed').filter(o => !o.cancelled);
+  const allOrders = liveOrders.map(o => {
     const p = prepOf(o); const est = o.estPrep != null ? o.estPrep : EST_DEFAULT; return { o, p, est, delay: p == null ? null : p - est };
   }).filter(x => x.p != null);
   const delayed = allOrders.filter(x => x.delay > DELAY_LIMIT);
   const isOnlyDelayed = !!S.f.onlyDelayed;
 
   kpis('kpi-delayed', [
-    ['Total Orders', cnt(allOrders.length), false, () => {
+    ['Orders with Prep Time', cnt(allOrders.length), false, () => {
       S.f.onlyDelayed = false;
       renderDelayed();
-    }, !isOnlyDelayed, 'Click to show all completed orders in delay analytics'],
+    }, !isOnlyDelayed, 'Orders (not cancelled) with a prep time, the base of Delayed %. Click to show all of them in delay analytics'],
+    ['Prep Coverage %', liveOrders.length ? pc(allOrders.length / liveOrders.length, 1) : '–', false, null, false, `Orders with a prep time ÷ all ${cnt(liveOrders.length)} orders not cancelled. Orders never marked prepared (common at Jaddaf) cannot be judged for delay.`],
     ['Delayed Orders', cnt(delayed.length), false, () => {
       S.f.onlyDelayed = !S.f.onlyDelayed;
       renderDelayed();
@@ -5912,7 +5939,7 @@ function exSales(X) {
   const br = exGroups(c.all, o => o.brand, p.all);
   const chTop = ch.slice(0, 6);
   const id = exCid(), id2 = exCid();
-  const dowRows = DOW.map(d => { const rows = c.O.filter(o => dowOf(o.receivedAt) === d); const n = new Set(rows.map(oDay)).size; return { d, v: n ? sum(rows, o => o.netSales) / n : null }; });
+  const dowRows = DOW.map(d => { const rows = c.O.filter(o => dowOf(o.receivedAt) === d); const n = new Set(c.all.filter(o => dowOf(o.receivedAt) === d).map(oDay)).size; return { d, v: n ? sum(rows, o => o.netSales) / n : null }; });
   const charts = [
     exTrendChart(X, 'Net Sales by Month', t => t.f.net, money),
     exTrendChart(X, 'Orders by Month', t => t.f.orders, cnt),
@@ -11566,7 +11593,16 @@ function alignLineBrands(lines) {
 function cleanItemEvents(items) {
   const cuisineOf = new Map();
   S.orders.forEach(o => { if (o.brand && o.cuisine && !cuisineOf.has(o.brand)) cuisineOf.set(o.brand, o.cuisine); });
-  return NZ.mergeItemEvents(items).map(x => ({ ...x, cuisine: cuisineOf.get(x.brand) || (x.cuisine && x.cuisine !== 'No Cluster' ? x.cuisine : NZ.inferCuisine(x.brand)) }));
+  // The 86 log spells some brands differently from orders ("The Healthy
+  // society"); take the orders' spelling when only case or spacing differs,
+  // so a Brand filter keeps those events and charts show one bar per brand.
+  // (NZ.itemEventKey is lowercased, so Currently 86'd still matches.)
+  const brandOf = new Map();
+  S.orders.forEach(o => { const k = String(o.brand || '').trim().toLowerCase(); if (k && !brandOf.has(k)) brandOf.set(k, o.brand); });
+  return NZ.mergeItemEvents(items).map(x => {
+    const brand = brandOf.get(String(x.brand || '').trim().toLowerCase()) || x.brand;
+    return { ...x, brand, cuisine: cuisineOf.get(brand) || (x.cuisine && x.cuisine !== 'No Cluster' ? x.cuisine : NZ.inferCuisine(brand)) };
+  });
 }
 
 function setData(orders, items, lineItems, source, label, opts = {}) {
@@ -11900,7 +11936,9 @@ function exportEventsInRange() {
 // filter bar. Neutralizing them here guarantees the exported P&L is governed
 // by only the 3 filters visible on screen, not a hidden leftover filter.
 function computeExportPL() {
-  const neutral = ['channel', 'payment', 'partner', 'day', 'slot', 'hour'];
+  // Brand too: under a brand filter Profit & Loss switches to the typed cost
+  // panel, and the export is meant to be the full build-up for dates and branch.
+  const neutral = ['brand', 'cuisine', 'channel', 'payment', 'partner', 'day', 'slot', 'hour'];
   const saved = {};
   neutral.forEach(k => { saved[k] = S.f[k]; S.f[k] = 'All'; });
   try { renderEbitda(); return lastPL; }
