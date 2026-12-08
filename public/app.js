@@ -7013,6 +7013,7 @@ async function feRefresh() {
       ['terms', 'prices'].forEach(k => { if (FE.refsAt && (set.refsAt[k] || 0) !== (FE.refsAt[k] || 0) && FE.ref[k]) { FE.ref[k] = null; FE.priceIx = null; changed = true; } });
       if (FE.refsAt && (set.refsAt.inventory || 0) !== (FE.refsAt.inventory || 0) && FE.inv.index) { feInvReset(); changed = true; }
       if (fbRefsChanged(set.refsAt, FE.refsAt)) changed = true;
+      if (FE.refsAt && (set.refsAt.pnl_report || 0) !== (FE.refsAt.pnl_report || 0) && PR.doc && !PR.saving) { prLoadDoc(true); }
       FE.refsAt = set.refsAt;
     }
     if (set && Array.isArray(set.payroll) && JSON.stringify(set) !== JSON.stringify(FE.settings)) { FE.settings = set; changed = true; }
@@ -11539,12 +11540,17 @@ const DEFS = { q: '' };
 // accounts by month (FHPnlReport), plus the month after them as a flash
 // estimate when picked. Gross Sales / Offers & Discounts split the accounts'
 // net revenue by the orders' gross ÷ net ratio of that month.
-const PR = { from: null, to: null };
+const PR = { from: null, to: null, branch: 'All', edit: false, budget: false, doc: null, docReq: null, docErr: '', msg: '', armReset: false, showLog: false, saving: 0 };
+try { PR.budget = localStorage.getItem('fh_pnl_budget_v1') === '1'; } catch (_) {}
 function prOrderMonths() {
   const key = 'prm|' + S.orders.length;
   if (FIN.cache[key]) return FIN.cache[key];
   const m = {};
-  S.orders.forEach(o => { if (o.cancelled) return; const k = dkey(o.receivedAt).slice(0, 7); const x = m[k] || (m[k] = { gross: 0, net: 0 }); x.gross += (o.receiptTotal || 0) / 1.05; x.net += o.netSales || 0; });
+  S.orders.forEach(o => {
+    if (o.cancelled) return;
+    const k = dkey(o.receivedAt).slice(0, 7);
+    [k, `${k}@${o.location}`].forEach(id => { const x = m[id] || (m[id] = { gross: 0, net: 0 }); x.gross += (o.receiptTotal || 0) / 1.05; x.net += o.netSales || 0; });
+  });
   return (FIN.cache[key] = m);
 }
 function prFlash(stm) {
@@ -11561,9 +11567,43 @@ function prFlash(stm) {
   const f = FHBooks.flashMonth(stm, m, fbFlashInput(m, through));
   return f ? { month: m, data: f, through } : null;
 }
+// Saved edits (pnl_report.json): loaded once, reloaded when refsAt.pnl_report moves.
+function prLoadDoc(force) {
+  if ((PR.doc && !force) || PR.docReq) return;
+  PR.docReq = pinFetch('/api/entries?pnl=1').then(r => r.json()).then(d => { PR.doc = d; PR.docErr = ''; }, e => { PR.docErr = e.message; })
+    .then(() => { PR.docReq = null; if (S.page === 'pnlreport') render(); });
+}
+function prPost(op) {
+  PR.saving++;
+  PR.msg = '';
+  return pinFetch('/api/entries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pnl: Object.assign({ branch: PR.branch }, op) }) })
+    .then(r => r.json().then(j => { if (!r.ok || !j.ok) throw new Error(j.error || 'Not saved'); PR.doc = j.doc; }))
+    .catch(e => { PR.msg = 'Not saved: ' + e.message; })
+    .then(() => { PR.saving--; if (S.page === 'pnlreport') render(); });
+}
+// Each branch's share of every line, from the dashboard's own build-up of
+// that month (pnlStatement per kitchen; Head office = group − kitchens).
+// null until the month's finance entries are loaded.
+function prShares(m, through) {
+  const key = `prs|${m}|${through || ''}|${FE.ver}|${S.orders.length}`;
+  if (FIN.cache[key]) return FIN.cache[key];
+  if (!feEnsureMonths([m])) return null;
+  const a = m + '-01', e = `${m}-${pad(FHEntries.daysInMonth(m))}`, b = through && through < e ? through : e;
+  const st = { All: pnlStatement('All', a, b, null) };
+  ['Motor City', 'Jaddaf'].forEach(k => { st[k] = pnlStatement(k, a, b, null); });
+  const lines = ['net', 'food', 'packaging', 'platform', 'labour', 'occupancy', 'marketing', 'ga'];
+  const amounts = {};
+  lines.forEach(l => {
+    const v = k => (st[k].lines[l] || 0) + (l === 'platform' ? st[k].lines.card || 0 : 0);
+    amounts[l] = { 'Motor City': v('Motor City'), Jaddaf: v('Jaddaf'), 'Head office': v('All') - v('Motor City') - v('Jaddaf') };
+  });
+  return (FIN.cache[key] = { shares: FHPnlReport.sharesFrom(amounts), amounts });
+}
+function prWhen(t) { const d = new Date(t); return `${d.getDate()} ${d.toLocaleString('en-GB', { month: 'short' })} ${pad(d.getHours())}:${pad(d.getMinutes())}`; }
 function renderPnlReport() {
   const bar = $('#prBar'), el = $('#prSheet');
   if (!bar || !el) return;
+  prLoadDoc();
   const stm = fbDoc('statements');
   if (stm === null && FB.docs.statements === undefined) { bar.innerHTML = ''; el.innerHTML = '<div class="muted small">Loading the management accounts…</div>'; return; }
   if (!stm || !stm.months) { bar.innerHTML = ''; el.innerHTML = '<div class="panel"><div class="pb">No management accounts are saved yet. Upload the financial statements workbook on <a href="#sources">Data Sources → Finance workbooks</a>; this report is built from them.</div></div>'; return; }
@@ -11575,51 +11615,155 @@ function renderPnlReport() {
   if (!opts.includes(PR.from)) PR.from = opts[Math.max(0, opts.indexOf(PR.to) - 3)];
   if (PR.from > PR.to) [PR.from, PR.to] = [PR.to, PR.from];
   const picked = opts.filter(m => m >= PR.from && m <= PR.to);
-  const dataOf = m => (flash && m === flash.month ? flash.data : stm.months[m]);
   const lbl = FHPnlReport.monLabel;
-  const cols = picked.map(m => { const e = !!(flash && m === flash.month); return { month: m, data: dataOf(m), est: e, note: e ? (flash.data.partial ? `est. to ${+flash.through.slice(8)} ${lbl(m).slice(0, 3)}` : 'flash est.') : '' }; });
-  const om = prOrderMonths();
-  const ratio = {};
-  picked.forEach(m => { const x = om[m]; if (x && x.net > 0) ratio[m] = x.gross / x.net; });
+  const isFlash = m => !!(flash && m === flash.month);
+  const branch = PR.branch;
   const before = opts[opts.indexOf(picked[0]) - 1];
-  const prev = picked.length === 1 && before ? { month: before, data: dataOf(before) } : null;
-  if (prev) { const x = om[before]; if (x && x.net > 0) ratio[before] = x.gross / x.net; }
-  const rep = FHPnlReport.build(cols, ratio, prev);
-  // Notes: source, the sales split, months where the accounts' revenue and the orders differ, the flash basis.
-  const notes = [`Source: FoodHive management accounts (financial statements workbook${FB.docs.statements && FB.docs.statements.savedAt ? `, saved ${new Date(FB.docs.statements.savedAt).toISOString().slice(0, 10)}` : ''}). Totals tie to the accounts' net revenue, EBITDA and net result.`,
-    "Gross Sales and Offers & Discounts: each month's gross ÷ net ratio of the dashboard's orders (ex-VAT, cancelled orders left out), applied to the accounts' net revenue."];
-  picked.forEach(m => {
-    if (flash && m === flash.month) return;
+  const need = picked.concat(picked.length === 1 && before ? [before] : []);
+  // Branch view: each month of the accounts split by the dashboard's own per-branch figures.
+  let waiting = false;
+  const dataOf = m => {
+    const g = isFlash(m) ? flash.data : stm.months[m];
+    if (branch === 'All') return g;
+    const sh = prShares(m, isFlash(m) ? flash.through : null);
+    if (!sh) { waiting = true; return null; }
+    return FHPnlReport.splitMonth(g, sh.shares, branch);
+  };
+  const dataBy = {};
+  need.forEach(m => { dataBy[m] = dataOf(m); });
+  const branchSel = `<label>Branch <select id="prBranch">${['All'].concat(FHPnlReport.BRANCHES).map(b => `<option value="${esc(b)}"${b === branch ? ' selected' : ''}>${b === 'All' ? 'All (group)' : esc(b)}</option>`).join('')}</select></label>`;
+  const sel = id => `<select id="${id}">${opts.map(m => `<option value="${m}"${(id === 'prFrom' ? PR.from : PR.to) === m ? ' selected' : ''}>${lbl(m)}${isFlash(m) ? ' (flash est.)' : ''}</option>`).join('')}</select>`;
+  const doc = PR.doc || FHPnlReport.emptyDoc();
+  const logN = (doc.log || []).filter(x => !x.undone && !x.undoOf).length;
+  bar.innerHTML = `<div class="pr-ctl"><label>From ${sel('prFrom')}</label><label>To ${sel('prTo')}</label>${branchSel}
+    <label class="pr-tog"><input type="checkbox" id="prBud"${PR.budget ? ' checked' : ''}> Show budget</label>
+    <span class="pr-act"><button type="button" class="${PR.edit ? 'btn-yellow' : 'btn-dark'}" id="prEdit"${PR.doc ? '' : ' disabled title="Loading saved edits…"'}>${PR.edit ? '✓ Done editing' : '✎ Edit'}</button><button type="button" class="btn-dark" id="prLog">Changes (${logN})</button><button type="button" class="btn-dark" id="prXlsx">⤓ Excel</button><button type="button" class="btn-dark" id="prPdf">⤓ PDF / Print</button></span></div>
+    ${PR.edit ? `<div class="pr-edhint small">Click an amount${PR.budget ? ' or budget' : ''} to type it (empty = back to the accounts), a line name to rename it, a Remarks cell to write a note for ${lbl(picked[picked.length - 1])}. Typed figures are saved for everyone and shown with a blue edge. ${picked.some(m => doc.values && doc.values[FHPnlReport.bookKey(m, branch)]) ? `<select id="prResetM">${picked.filter(m => doc.values[FHPnlReport.bookKey(m, branch)]).map(m => `<option value="${m}">${lbl(m)}</option>`).join('')}</select> <button type="button" class="pr-tool" id="prReset">${PR.armReset ? 'Click again to clear its typed amounts' : 'Reset month'}</button>` : ''}</div>` : ''}
+    ${PR.msg ? `<div class="pr-warn">${esc(PR.msg)}</div>` : ''}${PR.docErr ? `<div class="pr-warn">Saved edits not loaded: ${esc(PR.docErr)}</div>` : ''}`;
+  $('#prFrom').onchange = e => { PR.from = e.target.value; renderPnlReport(); };
+  $('#prTo').onchange = e => { PR.to = e.target.value; renderPnlReport(); };
+  $('#prBranch').onchange = e => { PR.branch = e.target.value; PR.armReset = false; renderPnlReport(); };
+  $('#prBud').onchange = e => { PR.budget = e.target.checked; try { localStorage.setItem('fh_pnl_budget_v1', PR.budget ? '1' : '0'); } catch (_) {} renderPnlReport(); };
+  $('#prEdit').onclick = () => { PR.edit = !PR.edit; PR.armReset = false; renderPnlReport(); };
+  $('#prLog').onclick = () => { PR.showLog = !PR.showLog; renderPnlReport(); };
+  if ($('#prReset')) $('#prReset').onclick = () => { if (!PR.armReset) { PR.armReset = true; renderPnlReport(); return; } PR.armReset = false; prPost({ op: 'resetMonth', month: $('#prResetM').value }); };
+  $('#prXlsx').onclick = () => {};
+  $('#prPdf').onclick = () => {};
+  if (waiting) { el.innerHTML = '<div class="muted small">Loading each branch\'s figures (finance entries and Zoho bills) for the split…</div>'; return; }
+  const cols = picked.map(m => ({ month: m, data: dataBy[m], est: isFlash(m), note: isFlash(m) ? (flash.data.partial ? `est. to ${+flash.through.slice(8)} ${lbl(m).slice(0, 3)}` : 'flash est.') : '' }));
+  const om = prOrderMonths();
+  const okey = m => (branch === 'All' ? m : `${m}@${branch === 'Head office' ? 'All' : branch}`);
+  const ratio = {};
+  need.forEach(m => { const x = om[okey(m)] || om[m]; if (x && x.net > 0) ratio[m] = x.gross / x.net; });
+  const prev = picked.length === 1 && before ? { month: before, data: dataBy[before] } : null;
+  const rep = FHPnlReport.build(cols, ratio, prev, doc, { branch });
+  const showRem = PR.edit || rep.hasRemarks;
+  const hopts = { budget: PR.budget, remarks: showRem };
+  // Notes: source, branch basis, the sales split, revenue gaps, the flash basis, typed changes.
+  const notes = [`Source: FoodHive management accounts (financial statements workbook${FB.docs.statements && FB.docs.statements.savedAt ? `, saved ${new Date(FB.docs.statements.savedAt).toISOString().slice(0, 10)}` : ''}). The accounts' figures tie to their net revenue, EBITDA and net result.`];
+  if (branch !== 'All') notes.push(`${branch}: the management accounts are group-level, so each line is allocated by the dashboard's own ${branch === 'Head office' ? 'figures: Head office takes group costs no kitchen carries (total − Motor City − Jaddaf) and all depreciation' : 'figures for the month: sales from orders, food and packaging from bills and counts per branch, platform costs per kitchen, payroll by staff location, rent from the leases, other costs as booked; depreciation stays with Head office'}. Lines with no dashboard figure follow the Net Sales split. Motor City + Jaddaf + Head office = the group.`);
+  notes.push("Gross Sales and Offers & Discounts: each month's gross ÷ net ratio of the dashboard's orders (ex-VAT, cancelled orders left out" + (branch !== 'All' && branch !== 'Head office' ? `, ${branch} only` : '') + "), applied to net revenue.");
+  if (branch === 'All') picked.forEach(m => {
+    if (isFlash(m)) return;
     const x = om[m], acc = stm.months[m].revenue.total;
     if (x && acc && Math.abs(x.net - acc) / acc > 0.02) notes.push(`${lbl(m)}: the accounts book net revenue of ${FHPnlReport.fmt(acc)}; the dashboard's orders total ${FHPnlReport.fmt(x.net)}. The accounts' figure is used.`);
   });
   if (flash && picked.includes(flash.month)) { const b = flash.data.basis || {}; notes.push(`${lbl(flash.month)} (est.) is a flash estimate to ${flash.through}, until the management accounts cover it: revenue from orders; food ${b.food || ''}; packaging ${b.packaging || ''}; platform ${b.aggregator || ''}; salaries ${b.payroll || ''}; other costs ${(b.rent || '').replace(/,.*/, '')}; depreciation ${b.depreciation || ''}.`); }
+  rep.adjustments.forEach(a => notes.push('Typed: ' + a.text));
+  if (PR.budget) notes.push('Budget: typed on this page' + (branch !== 'All' ? ` for ${branch}` : '') + '. Var A vs B = actual − budget; Var % = that ÷ the budget.');
   notes.push('Electricity holds all utilities (one account in the books). Other MISC Cost includes government fees. Maintenance - Contracts holds all repairs and maintenance. Employee Benefits is visa and labour-card costs.');
   notes.push('Costs are positive; Offers & Discounts is negative. Lines FoodHive does not use are kept at "-" so the layout matches the P&L format.');
-  const sel = id => `<select id="${id}">${opts.map(m => `<option value="${m}"${(id === 'prFrom' ? PR.from : PR.to) === m ? ' selected' : ''}>${lbl(m)}${flash && m === flash.month ? ' (flash est.)' : ''}</option>`).join('')}</select>`;
-  bar.innerHTML = `<div class="pr-ctl"><label>From ${sel('prFrom')}</label><label>To ${sel('prTo')}</label>
-    <span class="muted small">Group level (both kitchens), AED. Hover a line for where it comes from.</span>
-    <span class="pr-act"><button type="button" class="btn-dark" id="prXlsx">⤓ Excel</button><button type="button" class="btn-dark" id="prPdf">⤓ PDF / Print</button></span></div>`;
-  const sub = `Profit & Loss, AED · FoodHive (Motor City and Jaddaf) · management accounts${cols.some(c => c.est) ? ' and flash estimate' : ''}`;
-  const prz = Math.min(0.62, 0.62 * 13 / FHPnlReport.headers(rep).length).toFixed(3);
-  el.innerHTML = `<div class="pr-doc" style="--prz:${prz}"><h2 class="pr-title">${esc(rep.title)}</h2><div class="pr-sub">${esc(sub)}</div>
+  rep.reportRemarks.forEach(r => notes.push(`Remark (${lbl(r.month)}): ${r.text}`));
+  const sub = `Profit & Loss, AED · FoodHive ${branch === 'All' ? '(Motor City and Jaddaf)' : '· ' + branch + ' (allocated)'} · management accounts${cols.some(c => c.est) ? ' and flash estimate' : ''}`;
+  const title = rep.title + (branch === 'All' ? '' : ' · ' + branch);
+  const lastTyped = (k, m) => { const e = (doc.log || []).filter(x => x.op === 'value' && x.key === k && x.month === FHPnlReport.bookKey(m, branch) && !x.undone).pop(); return e ? ` · typed ${prWhen(e.at)} (${e.device || 'unknown device'})` : ''; };
+  const cellTitle = (r, k) => `Accounts: ${FHPnlReport.fmt(r.accounts[k]) || '-'}${lastTyped(r.key, rep.cols[k].month)}`;
+  const prz = Math.min(0.62, 0.62 * 13 / FHPnlReport.headers(rep, hopts).length).toFixed(3);
+  const hiddenRows = rep.rows.filter(r => r.skip);
+  const lastM = picked[picked.length - 1];
+  const repRem = (doc.remarks[FHPnlReport.bookKey(lastM, branch)] || {})._report || '';
+  const log = (doc.log || []).slice().reverse();
+  const logHtml = !PR.showLog ? '' : `<div class="pr-log"><div class="pr-log-h">Changes (newest first; saved for everyone)</div>${log.length ? `<table class="pr-logt"><thead><tr><th>When</th><th>Device</th><th>Change</th><th>Month</th><th>Before</th><th>After</th><th></th></tr></thead><tbody>${log.map(x => {
+    const v = y => (y == null ? '–' : typeof y === 'number' ? FHPnlReport.fmt(y) : typeof y === 'object' ? (x.op === 'resetMonth' ? Object.keys(y).length + ' typed' : '') : typeof y === 'boolean' ? (y ? 'hidden' : 'shown') : esc(String(y)).slice(0, 60));
+    const what = { value: 'Amount', budget: 'Budget', remark: 'Remark', rename: 'Rename', add: 'Add line', remove: 'Remove line', hide: 'Hide/show', move: 'Move', resetMonth: 'Reset month' }[x.op] || x.op;
+    const canUndo = !x.undone && !x.undoOf && ['value', 'budget', 'remark', 'rename', 'hide', 'move', 'resetMonth'].includes(x.op);
+    return `<tr class="${x.undone ? 'pr-undone' : ''}"><td>${esc(prWhen(x.at))}</td><td>${esc(x.device || '')}</td><td>${esc(what)}${x.undoOf ? ' (undo)' : ''}: ${esc(x.label || x.key || '')}</td><td>${esc(x.month ? x.month.replace('@', ' · ') : '')}</td><td>${v(x.before)}</td><td>${v(x.after)}</td><td>${canUndo ? `<button type="button" class="pr-tool" data-undo="${esc(x.id)}">Undo</button>` : x.undone ? '<span class="muted">undone</span>' : ''}</td></tr>`;
+  }).join('')}</tbody></table>` : '<div class="muted small">No changes yet.</div>'}</div>`;
+  el.innerHTML = `${logHtml}<div class="pr-doc" style="--prz:${prz}"><h2 class="pr-title">${esc(title)}</h2><div class="pr-sub">${esc(sub)}</div>
     ${rep.problems.length ? `<div class="pr-warn">Check: ${esc(rep.problems.join('; '))}</div>` : ''}
-    <div class="pr-wrap">${FHPnlReport.html(rep)}</div>
+    ${rep.adjustments.length ? `<div class="pr-adj">${rep.adjustments.map(a => `<div>✎ ${esc(a.text)}</div>`).join('')}</div>` : ''}
+    <div class="pr-wrap">${FHPnlReport.html(rep, Object.assign({ edit: PR.edit, cellTitle }, hopts))}</div>
+    ${PR.edit && hiddenRows.length ? `<div class="pr-hidden small">Hidden lines (${hiddenRows.length}) are listed in the table with Show.</div>` : ''}
+    ${PR.edit ? `<div class="pr-reprem"><label class="small">Report remark for ${esc(lbl(lastM))}${branch !== 'All' ? ' · ' + esc(branch) : ''} <input type="text" id="prRepRem" maxlength="300" value="${esc(repRem)}" placeholder="e.g. Draft for the board, rent accrual to confirm"></label></div>` : ''}
     <div class="pr-notes">${notes.map(n => `<div>${esc(n)}</div>`).join('')}</div></div>`;
-  $('#prFrom').onchange = e => { PR.from = e.target.value; renderPnlReport(); };
-  $('#prTo').onchange = e => { PR.to = e.target.value; renderPnlReport(); };
+  // Exports carry the edits, budget and remarks as shown.
   $('#prXlsx').onclick = () => {
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, FHPnlReport.sheet(rep, notes, { subtitle: sub }), `P&L ${picked[0]}${picked.length > 1 ? ' to ' + picked[picked.length - 1] : ''}`.slice(0, 31));
-    XLSX.writeFile(wb, `FoodHive-PnL-${picked[0]}${picked.length > 1 ? '-to-' + picked[picked.length - 1] : ''}.xlsx`);
+    XLSX.utils.book_append_sheet(wb, FHPnlReport.sheet(Object.assign({}, rep, { title }), notes, Object.assign({ subtitle: sub }, hopts, { remarks: rep.hasRemarks })), `P&L ${picked[0]}${picked.length > 1 ? ' to ' + picked[picked.length - 1] : ''}`.slice(0, 31));
+    XLSX.writeFile(wb, `FoodHive-PnL-${picked[0]}${picked.length > 1 ? '-to-' + picked[picked.length - 1] : ''}${branch === 'All' ? '' : '-' + branch.replace(/\s+/g, '')}.xlsx`);
   };
   $('#prPdf').onclick = () => {
+    const was = PR.edit;
+    if (was) { PR.edit = false; renderPnlReport(); }
     document.body.classList.add('pr-print');
-    window.addEventListener('afterprint', () => document.body.classList.remove('pr-print'), { once: true });
+    window.addEventListener('afterprint', () => { document.body.classList.remove('pr-print'); if (was) { PR.edit = true; renderPnlReport(); } }, { once: true });
     setTimeout(() => window.print(), 50);
   };
+  el.querySelectorAll('[data-undo]').forEach(b => { b.onclick = () => prPost({ op: 'undo', id: b.dataset.undo }); });
+  if (!PR.edit) return;
+  const rr = $('#prRepRem');
+  if (rr) rr.onchange = () => prPost({ op: 'remark', month: lastM, key: '_report', text: rr.value.trim() || null });
+  const table = el.querySelector('.pr-table');
+  table.addEventListener('click', ev => {
+    const tool = ev.target.closest('[data-act]');
+    if (tool) {
+      const k = tool.dataset.k, act = tool.dataset.act;
+      if (act === 'up' || act === 'down') prPost({ op: 'move', key: k, dir: act === 'up' ? -1 : 1 });
+      else if (act === 'hide' || act === 'show') prPost({ op: 'hide', key: k, hidden: act === 'hide' });
+      else if (act === 'remove') prPost({ op: 'remove', key: k });
+      else if (act === 'add') prInline(tool.parentNode, '', 'Name of the new line', v => v && prPost({ op: 'add', group: tool.dataset.g, label: v }));
+      return;
+    }
+    const c = ev.target.closest('[data-f]');
+    if (!c || c.querySelector('input')) return;
+    const f = c.dataset.f, k = c.dataset.k, m = c.dataset.m;
+    const row = rep.rows.find(r => r.key === k);
+    if (f === 'label') {
+      prInline(c, row ? row.label : '', row && row.renamed ? `Empty = back to "${row.baseLabel}"` : 'Line name', v => prPost({ op: 'rename', key: k, label: v || null }));
+    } else if (f === 'value' || f === 'budget') {
+      const ki = rep.cols.findIndex(x => x.month === m);
+      const cur = f === 'value' ? (row.edited[ki] ? row.values[ki] : '') : row.budget[ki];
+      prInline(c, cur == null ? '' : String(Math.round(cur * 100) / 100), f === 'value' ? `Accounts: ${FHPnlReport.fmt(row.accounts[ki]) || '-'}. Empty = back to the accounts` : 'Budget; empty = none', v => {
+        if (v === '') return prPost({ op: f, month: m, key: k, value: null });
+        const n = Number(v.replace(/[,\s]/g, '').replace(/^\((.*)\)$/, '-$1'));
+        if (!isFinite(n)) { PR.msg = `"${v}" is not a number`; renderPnlReport(); return; }
+        prPost({ op: f, month: m, key: k, value: n });
+      });
+    } else if (f === 'remark') {
+      const cur = (doc.remarks[FHPnlReport.bookKey(m, branch)] || {})[k] || '';
+      prInline(c, cur, `Remark for ${lbl(m)}`, v => prPost({ op: 'remark', month: m, key: k, text: v || null }), true);
+    }
+  });
 }
-
+// Inline box in a cell: Enter or leaving it saves, Esc cancels.
+function prInline(cell, value, hint, done, wide) {
+  const old = cell.innerHTML;
+  cell.innerHTML = `<input type="text" class="pr-in${wide ? ' pr-in-w' : ''}" title="${esc(hint)}" placeholder="${esc(hint)}">`;
+  const inp = cell.querySelector('input');
+  inp.value = value;
+  inp.focus(); inp.select();
+  let over = false;
+  const finish = save => {
+    if (over) return;
+    over = true;
+    const v = inp.value.trim();
+    if (!save || v === String(value)) { cell.innerHTML = old; return; }
+    cell.innerHTML = '<span class="muted">saving…</span>';
+    done(v);
+  };
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') finish(false); });
+  inp.addEventListener('blur', () => finish(true));
+}
 function renderDefs() {
   const el = $('#defsBody');
   if (!el) return;

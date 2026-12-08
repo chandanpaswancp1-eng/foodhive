@@ -1284,7 +1284,7 @@ http.createServer(async (req, res) => {
         try { body = JSON.parse(await readRequestBody(req) || '{}'); } catch (_) { return sendGzip(req, res, 400, { ok: false, error: 'Body is not valid JSON' }); }
       }
       try {
-        const out = await handleEntries({ method: req.method, query: Object.fromEntries(u.searchParams), body }, entriesFileIo);
+        const out = await handleEntries({ method: req.method, query: Object.fromEntries(u.searchParams), body, meta: { ip: req.socket && req.socket.remoteAddress || '', ua: req.headers['user-agent'] || '' } }, entriesFileIo);
         return sendGzip(req, res, out.status, out.json);
       } catch (e) {
         return sendGzip(req, res, 500, { ok: false, error: e.message });

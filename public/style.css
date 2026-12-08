@@ -2858,6 +2858,34 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 .pr-title { margin: 0; font-size: 18px; letter-spacing: .02em; }
 .pr-sub { color: #555; font-style: italic; font-size: 12px; margin: 2px 0 10px; }
 .pr-warn { background: #fff4e5; border-left: 3px solid #f5a623; padding: 6px 10px; margin: 0 0 8px; font-size: 12px; }
+/* P&L Report edits */
+.pr-tog { display: inline-flex; align-items: center; gap: 4px; }
+.pr-edhint { background: #eef4fb; border-left: 3px solid #1b2a9b; padding: 6px 10px; margin: 6px 0; color: #333; }
+.pr-adj { background: #eef4fb; border-left: 3px solid #4a90d9; padding: 6px 10px; margin: 0 0 8px; font-size: 12px; }
+.pr-table td.pr-ed { box-shadow: inset 3px 0 0 #4a90d9; background: #f2f8fe; }
+.pr-editing td.pr-cell, .pr-editing .pr-lbl, .pr-editing td.pr-rem { cursor: text; }
+.pr-editing td.pr-cell:hover, .pr-editing .pr-lbl:hover, .pr-editing td.pr-rem:hover { outline: 1px dashed #4a90d9; outline-offset: -2px; }
+.pr-table td.pr-rem { text-align: left; font-style: italic; color: #555; min-width: 160px; max-width: 320px; white-space: normal; }
+.pr-editing td.pr-rem:empty::after { content: '+ remark'; color: #bbb; font-style: normal; }
+.pr-tools { margin-left: 8px; opacity: 0; transition: opacity .15s; }
+.pr-table tr:hover .pr-tools { opacity: 1; }
+.pr-tool { border: 1px solid #d9dfe1; background: #fff; border-radius: 4px; font-size: 11px; padding: 1px 6px; margin-left: 2px; cursor: pointer; color: #1d1d1d; }
+.pr-tool:hover { background: #fdcb3c; }
+.pr-addrow td { padding: 2px 0 6px 22px !important; background: transparent !important; }
+.pr-added td.pr-l { color: #1b2a9b; }
+.pr-hid td { color: #999; font-style: italic; }
+.pr-was { color: #999; font-weight: normal; font-size: 11px; }
+.pr-flag { background: #fff4e5; color: #a05a00; border-radius: 3px; font-size: 10px; padding: 0 4px; margin-left: 4px; }
+.pr-in { width: 100%; min-width: 80px; font: inherit; padding: 1px 4px; border: 1px solid #4a90d9; border-radius: 3px; text-align: right; }
+.pr-in-w, .pr-lbl .pr-in { text-align: left; min-width: 220px; }
+.pr-reprem { margin: 8px 0; }
+.pr-reprem input { width: min(560px, 100%); margin-left: 6px; padding: 3px 6px; border: 1px solid #d9dfe1; border-radius: 4px; }
+.pr-log { background: #fff; border: 1px solid #d9dfe1; border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; max-height: 320px; overflow: auto; }
+.pr-log-h { font-weight: 600; margin-bottom: 6px; }
+.pr-logt { width: 100%; border-collapse: collapse; font-size: 12px; }
+.pr-logt th, .pr-logt td { padding: 3px 6px; border-bottom: 1px solid #eef0f1; text-align: left; white-space: nowrap; }
+.pr-logt tr.pr-undone td { color: #aaa; text-decoration: line-through; }
+.pr-logt tr.pr-undone td:last-child { text-decoration: none; }
 .pr-wrap { overflow-x: auto; }
 .pr-table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
 .pr-table th { background: #1d1d1d; color: #fff; font-weight: 600; text-align: right; padding: 5px 8px; white-space: nowrap; position: sticky; top: 0; }
@@ -2892,5 +2920,7 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
   body.pr-print .pr-wrap { overflow: visible; }
   body.pr-print .pr-table th { position: static; }
   body.pr-print .pr-table td.pr-l { position: static; }
+  body.pr-print .pr-tools, body.pr-print .pr-addrow, body.pr-print .pr-reprem, body.pr-print .pr-log, body.pr-print .pr-edhint { display: none !important; }
+  body.pr-print .pr-table td.pr-ed { box-shadow: none; }
 }
 .pr-table tr.pr-l td.pr-l { padding-left: 22px; }

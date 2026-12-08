@@ -76,6 +76,133 @@ const rowOf = (rep, label) => rep.rows.find(r => r.label === label || (label.end
   const rep = R.build([{ month: '2026-11', data: odd }], {});
   ok(rep.problems.some(p => /newThing/.test(p)), 'unknown opex key flagged');
 }
+// ---------- Edits ----------
+const meta = n => ({ now: 1000 + n, device: 'Test', id: 'e' + n });
+let seq = 0;
+const apply = (doc, op) => { const r = R.applyEdit(doc, op, meta(++seq)); if (r.error) throw new Error(r.error); return r.doc; };
+const refuse = (doc, op, re, m) => { const r = R.applyEdit(doc, op, meta(++seq)); ok(r.error && re.test(r.error), `${m}: ${r.error || 'accepted'}`); return r; };
+const twoCols = [{ month: '2026-10', data: oct }, { month: '2026-11', data: nov }];
+{
+  const condKey = R.LAYOUT.find(r => r.label === 'Condiments').key;
+  let d = R.emptyDoc();
+  d = apply(d, { op: 'value', month: '2026-11', key: condKey, value: 1200 });
+  let rep = R.build(twoCols, {}, null, d);
+  near(rowOf(rep, 'Condiments').values[1], 1200, 'typed amount used');
+  ok(rowOf(rep, 'Condiments').edited[1] && !rowOf(rep, 'Condiments').edited[0], 'edited flag');
+  near(rowOf(rep, 'TOTAL COST OF SALES').values[1], 400 + 1200, 'subtotal recomputed');
+  near(rowOf(rep, 'NET INCOME').values[1], nov.net - 1200, 'net income recomputed');
+  ok(rep.problems.length === 0, 'accounts still tie: ' + rep.problems.join('; '));
+  ok(rep.adjustments.length === 1 && rep.adjustments[0].netIncome === -1200 && /Condiments \+1,200/.test(rep.adjustments[0].text), 'adjustment stated: ' + JSON.stringify(rep.adjustments));
+  const e1 = R.sheet(rep).A1 && evalSheet(R.sheet(rep, [], { budget: true }));
+  ok(e1.bad === 0, 'sheet formulas with edits');
+  // Undo, then undo again is refused; clearing returns to the accounts.
+  const lastId = d.log[d.log.length - 1].id;
+  const d2 = apply(d, { op: 'undo', id: lastId });
+  rep = R.build(twoCols, {}, null, d2);
+  near(rowOf(rep, 'Condiments').values[1], 0, 'undo restores the accounts figure');
+  ok(rep.adjustments.length === 0, 'no adjustment after undo');
+  refuse(d2, { op: 'undo', id: lastId }, /already/, 'undo twice');
+  const d3 = apply(d, { op: 'value', month: '2026-11', key: condKey, value: 50 });
+  const r409 = R.applyEdit(d3, { op: 'undo', id: lastId }, meta(++seq));
+  ok(r409.status === 409, 'undo refused after a later change');
+  // Budget columns.
+  let b = apply(R.emptyDoc(), { op: 'budget', month: '2026-11', key: R.LAYOUT.find(r => r.label === 'Gross Sales').key, value: 1500 });
+  b = apply(b, { op: 'budget', month: '2026-11', key: R.LAYOUT.find(r => r.label === 'Rent').key, value: 90 });
+  rep = R.build(twoCols, {}, null, b);
+  ok(rowOf(rep, 'TOTAL NET SALES').budget[1] === 1500 && rowOf(rep, 'TOTAL NET SALES').budget[0] === null, 'budget net sales, none in Oct');
+  near(rowOf(rep, 'TOTAL OCCUPANCY COSTS').budget[1], 90, 'budget subtotal');
+  near(R.cellValue(rep, rowOf(rep, 'Rent'), { t: 'var', k: 1 }), 10, 'Var A vs B = actual − budget');
+  near(R.cellValue(rep, rowOf(rep, 'Rent'), { t: 'varp', k: 1 }), 10 / 90, 'Var %', 1e-9);
+  ok(R.headers(rep, { budget: true }).includes('Var A vs B') && R.headers(rep, { budget: true }).includes('Budget Nov-2026'), 'budget headers');
+  const eb = evalSheet(R.sheet(rep, [], { budget: true }));
+  ok(eb.n > 300 && eb.bad === 0, `budget sheet formulas ${eb.n}, mismatches ${eb.bad}`);
+  // Layout: rename, add, move, hide, remove.
+  const miscKey = R.LAYOUT.find(r => r.label === 'Other MISC Cost').key, gaGroup = R.LAYOUT.find(r => r.label === 'Other MISC Cost').group;
+  let l = apply(R.emptyDoc(), { op: 'rename', key: miscKey, label: 'Miscellaneous' });
+  l = apply(l, { op: 'value', month: '2026-11', key: miscKey, value: 7 });
+  l = apply(l, { op: 'add', group: gaGroup, label: 'Pest control' });
+  const added = l.layout.added[0].key;
+  l = apply(l, { op: 'value', month: '2026-11', key: added, value: 30 });
+  rep = R.build(twoCols, {}, null, l);
+  ok(rowOf(rep, 'Miscellaneous') && rowOf(rep, 'Miscellaneous').values[1] === 7, 'rename keeps its edits');
+  near(rowOf(rep, 'General & Administrative Expenses').values[1], 3 + 7 + 30, 'added line sums into its group');
+  const gaRows = rep.rows.filter(r => r.group === gaGroup && r.kind === 'l').map(r => r.key);
+  ok(gaRows[gaRows.length - 1] === added, 'added line at the end of its group');
+  l = apply(l, { op: 'move', key: added, dir: -1 });
+  rep = R.build(twoCols, {}, null, l);
+  const gaRows2 = rep.rows.filter(r => r.group === gaGroup && r.kind === 'l').map(r => r.key);
+  ok(gaRows2[gaRows2.length - 2] === added, 'moved up within its group');
+  near(rowOf(rep, 'General & Administrative Expenses').values[1], 40, 'move keeps the subtotal');
+  refuse(l, { op: 'move', key: gaRows2[0], dir: -1 }, /within its group/, 'move out of the group');
+  refuse(l, { op: 'remove', key: added }, /clear/, 'remove a line with amounts');
+  refuse(l, { op: 'hide', key: miscKey, hidden: true }, /typed amounts/, 'hide a line with typed amounts');
+  const wasteKey = R.LAYOUT.find(r => r.label === 'Waste').key;
+  let h = apply(R.emptyDoc(), { op: 'hide', key: wasteKey, hidden: true });
+  rep = R.build(twoCols, {}, null, h);
+  ok(rowOf(rep, 'Waste').skip, 'hidden empty line skipped');
+  ok(evalSheet(R.sheet(rep)).bad === 0, 'sheet without the hidden line');
+  // A hidden line whose accounts figure is not zero shows again, flagged.
+  const uniKey = R.LAYOUT.find(r => r.label === 'Uniforms').key;
+  h = apply(h, { op: 'hide', key: uniKey, hidden: true });
+  const uni = JSON.parse(JSON.stringify(nov)); uni.opex.uniforms = 9; uni.opex.total += 9; uni.ebitda -= 9; uni.net -= 9;
+  rep = R.build([{ month: '2026-11', data: uni }], {}, null, h);
+  ok(rowOf(rep, 'Uniforms').hiddenHasAmount && !rowOf(rep, 'Uniforms').skip, 'hidden line with an amount is shown');
+  // Refusals.
+  refuse(R.emptyDoc(), { op: 'value', month: '2026-13', key: condKey, value: 1 }, /YYYY-MM/, 'bad month');
+  refuse(R.emptyDoc(), { op: 'value', month: '2026-11', key: condKey, value: NaN }, /number/, 'NaN');
+  refuse(R.emptyDoc(), { op: 'value', month: '2026-11', key: 'total-net-sales', value: 1 }, /line/, 'typing into a total');
+  refuse(R.emptyDoc(), { op: 'remark', month: '2026-11', key: condKey, text: 'x'.repeat(301) }, /longer/, 'long remark');
+  refuse(R.emptyDoc(), { op: 'remark', month: '2026-11', key: condKey, text: 'paid to AE07 0331 2345 6789 0123 456' }, /ID or bank/, 'IBAN in a remark');
+  refuse(R.emptyDoc(), { op: 'add', group: 'g-interest', label: 'x' }, /subtotal/, 'add where nothing sums');
+  refuse(R.emptyDoc(), { op: 'value', month: '2026-11', key: condKey, value: 1, branch: 'Dubai Mall' }, /branch/, 'unknown branch');
+  // Remarks.
+  let rm = apply(R.emptyDoc(), { op: 'remark', month: '2026-11', key: condKey, text: '  sauces\nfor launch ' });
+  rm = apply(rm, { op: 'remark', month: '2026-11', key: '_report', text: 'Draft for review' });
+  rep = R.build(twoCols, {}, null, rm);
+  ok(rowOf(rep, 'Condiments').remarks[0].text === 'sauces for launch' && rep.hasRemarks && rep.reportRemarks[0].text === 'Draft for review', 'remarks cleaned and shown');
+  ok(R.headers(rep, { remarks: true }).slice(-1)[0] === 'Remarks', 'remarks column');
+  // Branch scope: a Motor City figure does not touch the group view.
+  let br = apply(R.emptyDoc(), { op: 'value', month: '2026-11', key: condKey, value: 500, branch: 'Motor City' });
+  ok(Object.keys(br.values)[0] === '2026-11@Motor City', 'branch book key');
+  ok(R.build(twoCols, {}, null, br).adjustments.length === 0, 'group view untouched');
+  near(rowOf(R.build(twoCols, {}, null, br, { branch: 'Motor City' }), 'Condiments').values[1], 500, 'branch view uses it');
+  const rs = apply(br, { op: 'resetMonth', month: '2026-11', branch: 'Motor City' });
+  ok(!Object.keys(rs.values).length, 'reset month for a branch');
+  ok(R.publicDoc({ log: Array.from({ length: 80 }, (_, i) => ({ id: 'l' + i })) }).log.length === 50, 'public log trimmed to 50');
+}
+// ---------- Branch split ----------
+{
+  const amounts = { net: { 'Motor City': 900, Jaddaf: 300 }, food: { 'Motor City': 250, Jaddaf: 50 }, packaging: {}, platform: { 'Motor City': 120, Jaddaf: 60 }, labour: { 'Motor City': 150, Jaddaf: 50, 'Head office': 25 }, occupancy: { 'Motor City': 100, Jaddaf: 50 }, ga: { 'Head office': 10 } };
+  const sh = R.sharesFrom(amounts);
+  near(sh.net['Motor City'], 0.75, 'net share', 1e-9);
+  near(sh.packaging.Jaddaf, 0.25, 'empty line falls back to the sales split', 1e-9);
+  near(sh.ga['Head office'], 1, 'group cost to Head office', 1e-9);
+  const parts = R.BRANCHES.map(b => R.splitMonth(nov, sh, b));
+  ['revenue.total', 'cogs.total', 'opex.total', 'ebitda', 'depreciation', 'net'].forEach(p => {
+    const g = p.split('.').reduce((o, k) => o[k], nov), s = parts.reduce((a, x) => a + p.split('.').reduce((o, k) => o[k], x), 0);
+    near(s, g, 'branches add up: ' + p, 0.02);
+  });
+  ok(parts[0].depreciation === 0 && parts[2].depreciation === nov.depreciation, 'depreciation to Head office');
+  parts.forEach(p => { const rep = R.build([{ month: '2026-11', data: p }], {}, null, null, { branch: p.branch }); ok(rep.problems.length === 0, 'branch statement ties: ' + p.branch + ' ' + rep.problems.join('; ')); });
+}
+// ---------- API round trip ----------
+(async () => {
+  const { handle } = require('../api/entries.js');
+  const docs = {};
+  const io = { readDoc: async k => (docs[k] ? JSON.parse(docs[k]) : null), writeDoc: async (k, d) => { docs[k] = JSON.stringify(d); }, withLock: (n, fn) => fn() };
+  const condKey = R.LAYOUT.find(r => r.label === 'Condiments').key;
+  const post = op => handle({ method: 'POST', query: {}, body: { pnl: op }, meta: { ip: '1.2.3.4', ua: 'Mozilla/5.0 (Macintosh) Chrome/120' } }, io);
+  const a = await post({ op: 'value', month: '2026-11', key: condKey, value: 75 });
+  ok(a.status === 200 && a.json.doc.values['2026-11'][condKey] === 75, 'POST saves');
+  ok(/Chrome/.test(a.json.doc.log[0].device) && !JSON.stringify(a.json.doc).includes('1.2.3.4'), 'device label kept, address not');
+  const bad = await post({ op: 'value', month: 'x', key: condKey, value: 1 });
+  ok(bad.status === 400, 'POST refuses a bad op');
+  const g = await handle({ method: 'GET', query: { pnl: '1' } }, io);
+  ok(g.status === 200 && g.json.values['2026-11'][condKey] === 75, 'GET returns it');
+  ok(docs['ref_index.json'] && JSON.parse(docs['ref_index.json']).pnl_report > 0, 'save time in ref_index');
+  finish();
+})().catch(e => { ok(false, 'API: ' + e.message); finish(); });
+
 // The real management accounts, when saved locally.
 {
   const f = path.join(__dirname, '..', 'data', 'entries', 'fin_statements.json');
@@ -88,5 +215,7 @@ const rowOf = (rep, label) => rep.rows.find(r => r.label === label || (label.end
     ok(evalSheet(R.sheet(rep)).bad === 0, 'real sheet formulas');
   }
 }
-console.log(`pnl-report: ${pass} passed, ${fail} failed`);
-process.exit(fail ? 1 : 0);
+function finish() {
+  console.log(`pnl-report: ${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+}
