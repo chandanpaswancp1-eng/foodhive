@@ -29,9 +29,13 @@
     cancelRecovery: 0.25,     // share of cancelled receipt value assumed recoverable by ops fixes
     cancelFlagMultiple: 1.5,  // channel cancel rate this many times company rate = fix first
     cancelFlagMin: 0.05,      // and at least this absolute rate
-    pushCommission: 0.21,     // commission at or below this = Push volume stance
-    marginGuardCommission: 0.26, // commission at or above this = Protect margin stance
-    promoBudgetShare: 0.35,   // share of incremental margin a promotion may spend (assumption)
+    // Rates are the channel's whole platform cost ÷ Net Sales (commission,
+    // fees, subsidies, marketing; actual over 30 days where known), so the
+    // bands sit above the contract commission alone.
+    pushCommission: 0.25,     // platform cost at or below this = Push volume stance
+    marginGuardCommission: 0.35, // platform cost at or above this = Protect margin stance
+    variableCostRate: 0.30,   // food + packaging share of Net Sales when ctx.variableCostRate is not given
+    promoBudgetShare: 0.35,   // share of incremental contribution a promotion may spend (assumption)
     tiltMin: 0.75,            // split clamp: channel target stays within 75%-125% of its plain-share amount
     tiltMax: 1.25,
     bundleMinPairs: 10,       // company menu: co-occurrences needed before suggesting a combo
@@ -44,7 +48,7 @@
     assortmentRamp: 0.25,         // month-one share of added brands' sales (assumption)
     topBrandsToAdd: 5,            // brands listed for Assortment Expansion
     directDiscountTarget: 35,     // Direct Channel Upgrade discount depth target (%)
-    minBasketGuard: 25,           // Keeta minimum basket (AED) to stop orders below the commission floor
+    minBasketGuard: 24,           // Keeta: AED 6 minimum ÷ 25% = AED 24 basket incl. VAT, below which the floor bites
     hotItemDays: 3            // 86 events on this many distinct days for a top seller = supply issue
   };
 
@@ -244,6 +248,9 @@
       // minus sales to date (that also holds sales the run-rate will bring).
       const need = planning ? Math.max(0, ach.gap) : ach.shortfall;
       const c = (ctx.commissionRates || {})[ch] || 0;
+      // Contribution per AED of Net Sales: after platform cost, food and
+      // packaging (promotion budgets are a share of it, never below 0).
+      const contrib = Math.max(0, 1 - c - (ctx.variableCostRate != null ? ctx.variableCostRate : CONFIG.variableCostRate));
       const aov = prof.aov;
       const perDayWindow = histDays;
 
@@ -352,7 +359,7 @@
 
       // Budget: auto cap from promo margins; an override scales uplift down when below the cap.
       const shownAll = promos.sort((a, b) => b.uplift - a.uplift).slice(0, 5)
-        .map(p => ({ ...p, uplift: round(p.uplift), budget: p.counts && p.uplift > 0 ? round(p.uplift * (1 - c) * CONFIG.promoBudgetShare) : 0 }));
+        .map(p => ({ ...p, uplift: round(p.uplift), budget: p.counts && p.uplift > 0 ? round(p.uplift * contrib * CONFIG.promoBudgetShare) : 0 }));
       // Counted uplift never exceeds the channel gap: scale all promotions down together first.
       const gapNow = need;
       const countedRaw = sumBy(shownAll.filter(p => p.counts), p => p.uplift);
@@ -396,7 +403,7 @@
   // Facts that cannot be tracked per order are listed under notApplied.
   const CHANNEL_REQUIREMENTS = {
     'Talabat': { floorAED: 0, source: 'Letter of Agreement OQ-0010978599: 24% + 2% payment fee on the VAT-inclusive order value', notApplied: 'tPro AED 4/order at AED 30+ (Pro customers not marked on orders)', note: 'AED 250/month subscription counted as a fixed fee' },
-    'Keeta 2.0': { floorAED: 6, source: 'Merchant Agreement AEWM-SE-E3-20028083: 25% (AED 6 minimum) + 2% bank fee', notApplied: 'AED 500/device one-time POS fee', note: 'AED 4 delivery subsidy on orders ≥ AED 25 is counted' },
+    'Keeta 2.0': { floorAED: 6, floorRate: 0.25, source: 'Merchant Agreement AEWM-SE-E3-20028083: 25% (AED 6 minimum) + 2% bank fee', notApplied: 'AED 500/device one-time POS fee', note: 'AED 4 delivery subsidy on orders ≥ AED 25 is counted' },
     'Deliveroo': { floorAED: 0, source: 'Signed Service Pack: Core Services Fee on GMV incl. VAT', notApplied: '', note: 'Fee 10% until 23 Oct 2026, 28% from 24 Oct 2026; AED 50/site/month platform fee from 1 Dec 2026 counted as a fixed fee' },
     'Take Away': { floorAED: 0, source: 'No aggregator contract', notApplied: '' },
     'Careem': { floorAED: 0, source: 'Restaurant Enrollment Agreement: 23% + 2% processing', notApplied: 'Careem Plus AED 3/order (Plus customers not marked on orders)', note: '4% monthly marketing commitment counted as its own cost' },
@@ -416,7 +423,10 @@
       const live = rows.filter(r => !r.cancelled);
       const req = CHANNEL_REQUIREMENTS[ch] || { floorAED: 0, source: '', notApplied: '' };
       const c = commissionRates[ch] || 0;
-      const threshold = req.floorAED > 0 && c > 0 ? req.floorAED / c : 0;
+      // The floor applies to the commission part (rate floorRate) of the
+      // VAT-inclusive base: below floorAED ÷ floorRate (Keeta: AED 24) the
+      // minimum bites. As ex-VAT Net Sales (what orders carry): ÷ 1.05.
+      const threshold = req.floorAED > 0 && (req.floorRate || c) > 0 ? req.floorAED / (req.floorRate || c) / 1.05 : 0;
       const nets = live.map(r => r.netSales).sort((a, b) => a - b);
       const p75 = nets.length ? nets[Math.floor(nets.length * 0.75)] : 0;
       const topHours = prof.hourCounts.map((n, h) => [h, n]).filter(x => x[1] > 0)
@@ -507,7 +517,7 @@
       budget: p.budget, uplift: p.uplift,
       assumption: ctx.aboveCap
         ? `Budget override is above the auto cap of AED ${ctx.autoBudget}; the extra spend is not counted in uplift`
-        : `Uplift comes from the promotions listed on the card; budget at ${round(CONFIG.promoBudgetShare * 100)}% of incremental margin`
+        : `Uplift comes from the promotions listed on the card; budget at ${round(CONFIG.promoBudgetShare * 100)}% of incremental contribution (after platform cost, food and packaging)`
     };
   }
 

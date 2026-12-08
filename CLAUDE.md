@@ -264,6 +264,20 @@ http://localhost:3000
 - **Payroll sources**: HR salary sheet (`payrollActual`) first, then salary entries above 0 (a typed one replaces the sheet; a Zoho booking does not, and `feZohoExpenses` drops it for sheet months), then the setting.
 - **Fixed fees before the first settlement** count (`FHBooks.feeCoverage` → `{ from, to }`, `fixedFees`).
 
+## Procurement and growth fixes (8 Dec 2026, PR 3 of the review plan)
+- **Days Payable** = open supplier balances ÷ bills a day over the last 30 days, incl. VAT, over every live bill (`FHEntries.daysPayable`), so both sides cover the same purchases on credit.
+- **Late Deliveries**: past the delivery date with lines neither received nor billed (`poUndelivered`; a bill counts as delivery because the team rarely marks POs received). New tile **Received, Not Invoiced** (`poReceivedNotBilled`).
+- **PO Match %**: only bills with cost-of-goods or packaging lines are measured (`poMatch(…, only)`), and bills of the 30 days before the range are matched first, so a PO they used is not matched again.
+- **Paid Above Approved**: each purchase is held to its own supplier's quote, else the recommended supplier's, else the lowest (`ref`, `refFrom`). A pack written on both sides that differs (`packOf`) is a pack-size difference.
+- **Bill lines**: a negative line (return or discount) is kept as a `credit` line (generic, never an item price, not in price changes). VAT-inclusive bills (`is_inclusive_tax`, kept as `inclusive` with each line's `tax` % by `slimBill`) are taken ex-VAT; bills read before this change keep their totals until Zoho changes them.
+- **Stock**: Closing Stock is every kitchen counted; Opening Stock and turnover use only kitchens counted at both month-ends (`closingMatched`, `stockPartial` → "partial" on the tile).
+- **Credit used** is the supplier's open balance across both kitchens ÷ its limit, whatever the Branch filter (`openAll`).
+- **Suppliers** on the board are grouped by `supplierKey` (shown under the most-used spelling). Selections compare with `feSameSup`.
+- **Overdue**: a bill or invoice with no due date is due on its date, everywhere (board, Zoho tiles in `api/_lib/zoho.js` and `server.js`, drill-downs).
+- **Category words**: `\beggs?\b` (not eggplant), `\bwater\b` (not watermelon; melon is produce).
+- **Targets & Growth**: channel cost rate = the channel's actual platform cost ÷ Net Sales over the last 30 days (`growthCostRates`, from `platformCosts`; under 20 orders, the contract rate). Stance bands moved to Push ≤ 25%, Protect ≥ 35% (the rates now hold every platform cost). Promotion budgets are 35% of the incremental **contribution** (1 − platform cost − food-cost target − 5% packaging). Keeta's floor: AED 6 ÷ 25% = AED 24 basket incl. VAT (`floorRate`).
+- Not done: supplier credit notes (`/vendorcredits`) are not synced yet.
+
 ## Executive Summary (`#exec`, nav Reports)
 - A monthly slide deck in the shape of the ops "Executive Summary" PowerPoint, built from order data (`renderExec` and the `ex*` functions in `public/app.js`, styles `.ex-*` in `public/style.css`). Slides are laid out at 1280×720 and scaled (`exScale`); ▶ Present goes full screen (arrows/click to move), Save as PDF prints one slide per page (`body.ex-print`).
 - Defaults to the last complete calendar month (Dubai); the month in progress is compared with the same days of the month before. Only the Branch filter applies; Financial Snapshot is group-level (Zoho).

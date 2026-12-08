@@ -123,7 +123,17 @@ check('Purchase Price Variance', () => {
   close(r.ppv, 2 - 1);
 });
 check('Paid Above Approved Price', f => { assert.match(f, /2%/); const r = E.priceCheck([{ item: 'Onion', qty: 10, unitCost: 2.03, supplier: 'A' }, { item: 'Onion', qty: 10, unitCost: 2.2, supplier: 'A' }], { rows: [{ item: 'Onion', lowest: 2 }] }); close(r.above, 2); });
-check('Days Payable', f => { assert.match(f, /incl\. VAT/); close(E.daysOutstanding(42000, 30000 * 1.05, 30), 40); });
+check('Days Payable', f => {
+  assert.match(f, /last 30 days/);
+  const bills = [
+    { date: '2026-11-20', total: 3000, balance: 3000, status: 'open', location_name: 'Smash & Stack' },
+    { date: '2026-11-05', total: 1500, balance: 0, status: 'paid', location_name: 'Smash & Stack' },
+    { date: '2026-09-01', total: 9000, balance: 1500, status: 'overdue', location_name: 'Smash & Stack' },
+    { date: '2026-11-25', total: 900, balance: 900, status: 'draft', location_name: 'Smash & Stack' }
+  ];
+  const r = E.daysPayable(bills, '2026-11-30', null, 30);
+  close(r.open, 4500); close(r.perDay, 150); close(r.days, 30);
+});
 
 // ---------- Targets (FHGrowth) ----------
 check('Achievement %', f => { assert.match(f, /whole target/); const a = G.achievement({ achieved: 40000, target: 100000, elapsedDays: 10, totalDays: 30 }); close(a.pct, 0.4); });

@@ -69,12 +69,16 @@ function slimBill(b) {
     number: b.bill_number || '',
     location: b.location_name || '',
     status: b.status || '',
+    // Prices entered VAT-inclusive: line totals then include VAT
+    // (FHEntries.zohoBillToPurchases takes it out with each line's tax %).
+    inclusive: !!b.is_inclusive_tax,
     lines: (b.line_items || []).map(l => ({
       name: String(l.name || l.description || '').trim().slice(0, 160),
       qty: +l.quantity || 0,
       unit: String(l.unit || '').trim().slice(0, 20),
       rate: +l.rate || 0,
       total: Math.round((+l.item_total || 0) * 100) / 100,
+      tax: l.tax_percentage == null ? null : +l.tax_percentage,
       account: l.account_name || ''
     }))
   };
