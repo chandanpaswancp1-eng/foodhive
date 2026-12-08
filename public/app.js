@@ -47,10 +47,17 @@ const addDays = (key, n) => { const d = new Date(key + 'T00:00:00Z'); d.setUTCDa
 const weekdayOf = key => new Date(key + 'T00:00:00Z').getUTCDay();
 const shortDay = key => new Date(key + 'T00:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' });
 const dubaiDOW = t => dubaiDate(t).getUTCDay();
-const money = n => { const s = n < 0 ? '-' : '', a = Math.abs(n); return s + (a >= 1e6 ? (a / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (a / 1e3).toFixed(2) + 'K' : a.toFixed(2)); };
+// Missing figures (null, undefined, NaN, Infinity) show as "–", never 0.00 or NaN.
+// (Numeric strings from Zoho still format.)
+// Smallest / largest of a big array without Math.min(...)/max(...) spreads
+// (orders, items: tens of thousands of arguments).
+const minOf = a => { let m = Infinity; for (const v of a) if (v < m) m = v; return m; };
+const maxOf = a => { let m = -Infinity; for (const v of a) if (v > m) m = v; return m; };
+const isNum = n => n != null && n !== '' && typeof n !== 'boolean' && isFinite(+n);
+const money = n => { if (!isNum(n)) return '–'; n = +n; const s = n < 0 ? '-' : '', a = Math.abs(n); return s + (a >= 1e6 ? (a / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (a / 1e3).toFixed(2) + 'K' : a.toFixed(2)); };
 // Counts: 8,964 (thousands separator up to 9,999), then 12.5K, 1.20M.
 const cnt = n => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K' : Math.round(n).toLocaleString('en-US');
-const pc = (n, d = 1) => (n * 100).toFixed(d) + '%';
+const pc = (n, d = 1) => (isNum(n) ? (+n * 100).toFixed(d) + '%' : '–');
 const trunc = (s, n = 15) => (s && s.length > n ? s.slice(0, n - 1) + '…' : s || '');
 const DOW = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const dowOf = t => DOW[(dubaiDOW(t) + 6) % 7];
@@ -545,13 +552,13 @@ function getPeriodStats(page) {
   const srcOrders = page ? base(page, true) : S.orders;
   const ts = srcOrders.map(o => o.receivedAt);
   if (!ts.length) return null;
-  const latestDate = dkey(Math.max(...ts));
+  const latestDate = dkey(maxOf(ts));
   const [fullMinDate, fullMaxDate] = fullRange();
   // Filtered callers anchor minDate/maxDate to their own filtered set (so a
   // brand with no recent orders gets its own correct "today"/"yesterday",
   // not the whole company's); unfiltered callers keep the original
   // fullRange() anchor, unchanged, to stay in lockstep with #btnPrev.
-  const minDate = page ? dkey(Math.min(...ts)) : fullMinDate;
+  const minDate = page ? dkey(minOf(ts)) : fullMinDate;
   const maxDate = page ? latestDate : fullMaxDate;
 
   // Today
@@ -995,6 +1002,11 @@ const KPI_ORDER = {
 // set the tile order within the page, by importance: the headline result
 // first; in a cluster, the rate comparable across periods before the counts;
 // supporting detail and "top X" tiles last.
+// Pages with many tiles: how many clusters show before "More figures".
+const KPI_MORE = { acctsales: 2, commission: 2, ebitda: 2, finance: 3 };
+const KPI_MORE_KEY = 'fh_kpi_more_v1';
+const kpiMoreOpen = page => { try { return !!(JSON.parse(localStorage.getItem(KPI_MORE_KEY) || '{}')[page]); } catch (_) { return false; } };
+const kpiMoreSet = (page, on) => { try { const m = JSON.parse(localStorage.getItem(KPI_MORE_KEY) || '{}'); if (on) m[page] = 1; else delete m[page]; localStorage.setItem(KPI_MORE_KEY, JSON.stringify(m)); } catch (_) {} };
 const KPI_CLUSTERS = {
   hrattend: [['Pay', ['Calculated Payroll', 'Deductions', 'Sheet vs Calculated']], ['Attendance', ['Absent Days', 'Unpaid Days', 'Leave & Sick Days', 'Leave Over Balance']]],
   hrdocs: [['People', ['Staff Complete', 'Photos on File']], ['Renewals', ['Expired', 'Expiring ≤ 30 Days', 'Expiring ≤ 60 Days']], ['Gaps', ['Missing Scans', 'No Expiry Date', 'Files Stored']]],
@@ -1232,10 +1244,27 @@ function kpis(id, list) {
   // time (orderRating), not customer ratings, so the labels say so.
   const label = g => (S.page === 'ratings' && S.ui.rmode !== 'strict' && (g === 'Ratings' || g === 'Rates') ? g + ' · ops estimate' : g);
   container.classList.add('kpis--clustered');
-  container.innerHTML = clusters.map(c => `<section class="kpi-cluster" style="flex-grow:${weight(c)}"${c.g ? ` aria-label="${esc(label(c.g))}"` : ''}>
+  // Crowded pages show their headline clusters first; the rest sit behind
+  // "More figures" (remembered per page). A selected tile keeps them open.
+  const keepN = KPI_MORE[page];
+  const extra = keepN && clusters.length > keepN + 1 ? clusters.length - keepN : 0;
+  const extraActive = extra && clusters.slice(keepN).some(c => c.items.some(([t]) => t[4]));
+  const open = !extra || extraActive || kpiMoreOpen(page);
+  container.classList.toggle('kpis--collapsed', !open);
+  container.innerHTML = clusters.map((c, ci) => `<section class="kpi-cluster${extra && ci >= keepN ? ' kpi-cluster--more' : ''}" style="flex-grow:${weight(c)}"${c.g ? ` aria-label="${esc(label(c.g))}"` : ''}>
       ${c.g ? `<div class="kpi-cluster-h">${esc(label(c.g))}</div>` : ''}
       <div class="kpi-cluster-row">${c.items.map(([t, idx]) => tileHtml(t, idx)).join('')}</div>
-    </section>`).join('');
+    </section>`).join('') + (extra ? `<button type="button" class="kpi-more-btn" aria-expanded="${open}">${open ? 'Fewer figures ▴' : `More figures (${clusters.slice(keepN).reduce((a, c) => a + c.items.length, 0)}) ▾`}</button>` : '');
+  const moreBtn = extra && container.querySelector('.kpi-more-btn');
+  if (moreBtn) moreBtn.onclick = e => {
+    e.stopPropagation();
+    const nowOpen = container.classList.contains('kpis--collapsed');
+    kpiMoreSet(page, nowOpen);
+    container.classList.toggle('kpis--collapsed', !nowOpen);
+    moreBtn.setAttribute('aria-expanded', String(nowOpen));
+    moreBtn.textContent = nowOpen ? 'Fewer figures ▴' : `More figures (${clusters.slice(keepN).reduce((a, c) => a + c.items.length, 0)}) ▾`;
+    if (nowOpen) { fitKpiTitles(container); fitKpiValues(container); }
+  };
   fitKpiTitles(container);
   fitKpiValues(container);
 
@@ -2010,8 +2039,8 @@ function initRanges() {
 
   STAGES.forEach(([k, label]) => {
     const vals = O.map(x => x.v[k]).filter(v => v != null);
-    const lo = vals.length ? Math.floor(Math.min(...vals) * 100) / 100 : 0;
-    const hi = vals.length ? Math.ceil(Math.max(...vals) * 100) / 100 : 30;
+    const lo = vals.length ? Math.floor(minOf(vals) * 100) / 100 : 0;
+    const hi = vals.length ? Math.ceil(maxOf(vals) * 100) / 100 : 30;
     S.rng[k] = { lo, hi, min: lo, max: hi };
 
     const d = document.createElement('div');
@@ -3641,7 +3670,7 @@ function renderEbitda() {
 function comparisonWindows(orders) {
   const ts = orders.map(o => o.receivedAt);
   if (!ts.length) return null;
-  const latestDate = dkey(Math.max(...ts));
+  const latestDate = dkey(maxOf(ts));
 
   const yesterdayKey = addDays(latestDate, -1);
   const sameDayLastWeekKey = addDays(latestDate, -7); // used by the "Today vs Same Day Last Week" hourly overlay
@@ -4730,7 +4759,7 @@ function saveTargets() {
   try { localStorage.setItem(TARGETS_KEY, JSON.stringify(allTargets)); } catch (_) {}
 }
 function monthTargetsOf(mKey) { return allTargets[mKey] || EMPTY_MONTH_TARGETS(); }
-function latestKey() { return S.orders.length ? dkey(Math.max(...S.orders.map(o => o.receivedAt))) : null; }
+function latestKey() { let m = -Infinity; for (const o of S.orders) if (o.receivedAt > m) m = o.receivedAt; return isFinite(m) ? dkey(m) : null; }
 
 // Targets are company-wide, so this page scopes only by the channel filter.
 // Brand and location filters set elsewhere are not applied here.
@@ -5622,7 +5651,7 @@ const prevMonthKey = k => { const [y, m] = k.split('-').map(Number); return new 
 const monthEndKey = k => { const [y, m] = k.split('-').map(Number); return `${k}-${pad(new Date(Date.UTC(y, m, 0)).getUTCDate())}`; };
 const shortMonth = k => new Date(k + '-01T00:00:00Z').toLocaleString('en', { month: 'short', timeZone: 'UTC' });
 const monthYY = k => `${shortMonth(k)} ’${k.slice(2, 4)}`;
-const aed = v => 'AED ' + money(v || 0);
+const aed = v => (isNum(v) ? 'AED ' + money(v) : '–');
 const minSec = v => { if (v == null) return '–'; const s = Math.round(v * 60); return `${Math.floor(s / 60)} min ${pad(s % 60)} sec`; };
 const minTxt = v => (v == null ? '–' : v.toFixed(1) + ' min');
 const pcOr = (v, d = 1) => (v == null ? '–' : pc(v, d));
@@ -8110,7 +8139,7 @@ function feProcBoard(f, prev, only) {
     T('Last Count', D.lastCount.map(x => `<span class="pob-cnt">${x.k === 'Motor City' ? 'MC' : 'JD'} ${x.m ? `${feMonthName(x.m)} · AED ${money(x.c.value || 0)} · ${cnt(x.c.items || 0)} items` : '<b class="fe-warn">not counted</b>'}</span>`).join(''), { sub: 'latest saved count per branch (Inventory tab)', wide: true, go: feOpenTab('inventory') })
   ] });
   const prevLbl = pf ? `${shortDay(prev.from)} – ${shortDay(prev.to)}` : '';
-  const tile = (t, gi, ti) => `<div class="pob-tile${t.tone ? ' pob-' + t.tone : ''}${t.go ? ' pob-go' : ''}${t.wide ? ' pob-wide' : ''}"${t.go ? ` data-g="${gi}.${ti}" role="button" tabindex="0"` : ''}>
+  const tile = (t, gi, ti) => `<div class="pob-tile${t.tone ? ' pob-' + t.tone : ''}${t.go ? ' pob-go' : ''}${t.wide ? ' pob-wide' : ''}"${t.go ? ` data-g="${gi}.${ti}" role="button" tabindex="0"` : ''}${FHMetrics.tip(t.k) ? ` title="${esc(FHMetrics.tip(t.k))}"` : ''}>
       <div class="pob-k">${t.k}</div><div class="pob-v">${t.v}</div>${t.d}${t.sub ? `<div class="pob-sub">${t.sub}</div>` : ''}${t.s ? `<div class="pob-s">${t.s}</div>` : ''}</div>`;
   const html = `<div class="pob-board">
     <div class="pob-legend muted small">${pf ? `▲▼ compare with the previous ${f.days} day${f.days === 1 ? '' : 's'} (${prevLbl}); green is better, red worse.` : 'Loading the previous period for comparison…'}${D.split ? ' MC | JD = Motor City | Jaddaf.' : ''} Click a figure for the detail behind it.</div>
@@ -11481,7 +11510,7 @@ function setDates(from, to) {
 function fullRange() {
   const ts = S.orders.map(o => o.receivedAt).concat(S.items.map(i => i.at));
   if (!ts.length) return ['', ''];
-  return [dkey(Math.min(...ts)), dkey(Math.max(...ts))];
+  return [dkey(minOf(ts)), dkey(maxOf(ts))];
 }
 
 // Sidebar Buttons
