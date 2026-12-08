@@ -1223,5 +1223,24 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.deepStrictEqual(Z.staleTrendMonths([{ key: '2026-08' }], [], []), ['2026-08'], 'never stamped = read once');
   });
 
+  await t('splitPayouts: company-wide credits split per kitchen', () => {
+    const day = s => s;
+    const com = () => 0;
+    const o = (loc, d, paid) => ({ channel: 'Keeta 2.0', location: loc, receivedAt: d, receiptTotal: paid, discount: 0 });
+    const orders = [o('Motor City', '2026-11-15', 300), o('Jaddaf', '2026-11-16', 100), o('Motor City', '2026-11-01', 50), { ...o('Jaddaf', '2026-11-17', 999), cancelled: true }];
+    const row = { id: 'b', channel: 'Keeta 2.0', location: 'Motor City', companyWide: true, periodFrom: '2026-11-15', periodTo: '2026-11-21', received: 100.01, receivedOn: '2026-11-23' };
+    let r = E.splitPayouts([row], orders, day, com);
+    assert.strictEqual(r.length, 2);
+    assert.strictEqual(r.find(x => x.location === 'Motor City').received, 75.01);
+    assert.strictEqual(r.find(x => x.location === 'Jaddaf').received, 25, 'by expected payout; cancelled orders left out');
+    assert.ok(Math.abs(r.reduce((a, x) => a + x.received, 0) - 100.01) < 1e-9, 'the parts add up to the credit');
+    r = E.splitPayouts([{ ...row, periodFrom: '2026-11-01', periodTo: '2026-11-07' }], orders, day, com);
+    assert.ok(r.length === 1 && r[0].location === 'Motor City' && r[0].received === 100.01, 'one kitchen sold: all to it');
+    r = E.splitPayouts([{ ...row, split: { 'Motor City': 99, Jaddaf: 1.01 } }], orders, day, com);
+    assert.strictEqual(r.find(x => x.location === 'Jaddaf').received, 1.01, 'the platform statement split wins');
+    r = E.splitPayouts([{ ...row, companyWide: false }, { ...row, periodFrom: '2026-12-01', periodTo: '2026-12-07' }], orders, day, com);
+    assert.ok(r.length === 2 && r.every(x => x.location === 'Motor City' && !x.allocated), 'non company-wide rows and periods with no sales are kept');
+  });
+
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
 })();

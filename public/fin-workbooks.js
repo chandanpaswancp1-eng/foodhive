@@ -26,8 +26,8 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const DOC_KEYS = { statements: 'fin_statements.json', settlements: 'agg_settlements.json', rates: 'agg_rates.json', mail: 'agg_mailbox.json' };
-  const LABELS = { statements: 'Financial statements', settlements: 'Aggregator settlements & contracts', rates: 'Aggregator rates (verified)', mail: 'Aggregator payouts & invoices (mailbox)' };
+  const DOC_KEYS = { statements: 'fin_statements.json', settlements: 'agg_settlements.json', rates: 'agg_rates.json', mail: 'agg_mailbox.json', portal: 'agg_portal.json' };
+  const LABELS = { statements: 'Financial statements', settlements: 'Aggregator settlements & contracts', rates: 'Aggregator rates (verified)', mail: 'Aggregator payouts & invoices (mailbox)', portal: 'Aggregator payouts (partner portals)' };
   const PLATFORMS = ['Careem', 'Deliveroo', 'Noon', 'Talabat', 'Keeta'];
   // Dashboard channel names (GrubCENTER) for the workbook platforms.
   const CHANNEL = { Careem: 'Careem', Deliveroo: 'Deliveroo', Noon: 'Noon', Talabat: 'Talabat', Keeta: 'Keeta 2.0' };
@@ -336,6 +336,7 @@
       };
     }
     if (kind === 'mail') return cleanMail(d);
+    if (kind === 'portal') return cleanPortal(d);
     if (kind === 'rates') {
       return { asOf: day(d.asOf), rows: (d.rows || []).slice(0, 60).map(r => ({ name: s(r.name, 90), commission: isNum(r.commission) ? r.commission : 0, payFee: isNum(r.payFee) ? r.payFee : 0, marketing: isNum(r.marketing) ? r.marketing : 0, vatOnFees: isNum(r.vatOnFees) ? r.vatOnFees : 0, fixedPerOrder: n2(r.fixedPerOrder), aboveBase: isNum(r.aboveBase) ? r.aboveBase : 0, status: s(r.status, 20) })) };
     }
@@ -359,6 +360,34 @@
     };
   }
 
+  // Partner portal extract (read by hand with Claude in the signed-in portals;
+  // see CLAUDE.md "Aggregator portals"): each payout with the sales period it
+  // pays, and amounts the portal shows as earned but not yet paid. Figures,
+  // dates and statement numbers only: no bank references or account numbers.
+  // { 'Motor City': amount, Jaddaf: amount } where the platform itemises a
+  // payout by shop (Keeta's Statement of Account), else null.
+  const KITCHENS = ['Motor City', 'Jaddaf'];
+  const splitOf = v => {
+    if (!v || typeof v !== 'object') return null;
+    const o = {}; KITCHENS.forEach(k => { if (isNum(v[k])) o[k] = n2(v[k]); });
+    return Object.keys(o).length ? o : null;
+  };
+  function cleanPortal(d) {
+    const ch = v => (MAIL_CHANNELS.includes(v) ? v : null);
+    return {
+      asOf: day(d.asOf), portals: s(d.portals, 120),
+      payouts: (d.payouts || []).slice(0, 2000).filter(r => ch(r.channel) && day(r.periodTo) && day(r.paidOn) && isNum(r.paid)).map(r => ({
+        channel: r.channel, periodFrom: day(r.periodFrom), periodTo: day(r.periodTo), paidOn: day(r.paidOn), paid: n2(r.paid), ref: s(r.ref, 40), note: s(r.note, 60), split: splitOf(r.split)
+      })),
+      // Payments the portal lists per outlet, summed per payment date and
+      // kitchen (Talabat), used only to split credits (mergePayouts).
+      itemised: (d.itemised || []).slice(0, 3000).filter(r => ch(r.channel) && day(r.paidOn) && splitOf(r.split)).map(r => ({ channel: r.channel, paidOn: day(r.paidOn), split: splitOf(r.split) })),
+      open: (d.open || []).slice(0, 200).filter(r => ch(r.channel) && day(r.periodTo) && isNum(r.amount)).map(r => ({
+        channel: r.channel, periodFrom: day(r.periodFrom), periodTo: day(r.periodTo), amount: n2(r.amount), dueOn: day(r.dueOn), note: s(r.note, 60)
+      }))
+    };
+  }
+
   // POST { fin: kind, data, fileName } -> error text or null.
   function validate(body) {
     if (!body || !DOC_KEYS[body.fin]) return 'fin must be ' + Object.keys(DOC_KEYS).join(', ');
@@ -369,7 +398,8 @@
     if (body.fin === 'settlements' && !PLATFORMS.some(p => d.platforms && d.platforms[p] && (d.platforms[p].rows || []).length)) return 'No settlements';
     if (body.fin === 'rates' && !(d.rows || []).length) return 'No rates';
     if (body.fin === 'mail' && !(d.payouts || []).length && !(d.charges || []).length) return 'No payouts or charges';
-    if (body.fin === 'mail' && /\d{12,}/.test(JSON.stringify(d))) return 'Contains a long number (account or reference)';
+    if (body.fin === 'portal' && !(d.payouts || []).length) return 'No payouts';
+    if ((body.fin === 'mail' || body.fin === 'portal') && /\d{12,}/.test(JSON.stringify(d))) return 'Contains a long number (account or reference)';
     // Nothing shaped like a bank account or ID number is ever stored.
     if (/AE\d{21}|\b784-?\d{4}-?\d{7}-?\d\b/.test(JSON.stringify(d))) return 'Contains an account or ID number';
     return null;
@@ -503,7 +533,7 @@
   function payoutRows(st) {
     const out = [];
     PLATFORMS.forEach(p => runsOf(st, p).forEach(r => out.push({
-      id: `bs-${p}-${r.from}`, source: 'bank', readOnly: true, fifo: false, channel: CHANNEL[p], location: SETTLED_LOCATION,
+      id: `bs-${p}-${r.from}`, source: 'bank', readOnly: true, fifo: false, companyWide: true, channel: CHANNEL[p], location: SETTLED_LOCATION,
       periodFrom: r.from, periodTo: r.to, received: r.received, receivedOn: r.credit || r.to, ref: `EIB credit · ${r.label}`, expectedSheet: r.expected, sales: r.sales, orders: r.orders
     })));
     return out;
@@ -514,18 +544,50 @@
   // both), so they continue that series: same kitchen (SETTLED_LOCATION),
   // used only for periods after the workbook's last settlement.
   const addDay = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
-  function mailPayoutRows(mail, st) {
-    const covered = {};
-    payoutRows(st).forEach(r => { if (!covered[r.channel] || r.periodTo > covered[r.channel]) covered[r.channel] = r.periodTo; });
-    return ((mail && mail.payouts) || []).filter(r => !covered[r.channel] || r.periodTo > covered[r.channel]).map(r => {
+  const coveredBy = rows => { const c = {}; rows.forEach(r => { if (!c[r.channel] || r.periodTo > c[r.channel]) c[r.channel] = r.periodTo; }); return c; };
+  // A list's payouts for periods after what `covered` (channel -> last day
+  // paid) already holds; a run straddling it starts the day after.
+  function laterRows(list, covered, source, idp, label) {
+    return (list || []).filter(r => !covered[r.channel] || r.periodTo > covered[r.channel]).map(r => {
       const from = covered[r.channel] && (!r.periodFrom || r.periodFrom <= covered[r.channel]) ? addDay(covered[r.channel], 1) : r.periodFrom || r.periodTo;
-      return { id: `em-${r.channel}-${r.periodTo}-${r.paidOn}`, source: 'email', readOnly: true, fifo: false, channel: r.channel, location: SETTLED_LOCATION, periodFrom: from, periodTo: r.periodTo, received: r.paid, receivedOn: r.paidOn, ref: `Payment email · ${r.note || ''}`.trim() };
+      return { id: `${idp}-${r.channel}-${r.periodTo}-${r.paidOn}`, source, readOnly: true, fifo: false, companyWide: true, split: r.split || null, channel: r.channel, location: SETTLED_LOCATION, periodFrom: from, periodTo: r.periodTo, received: r.paid, receivedOn: r.paidOn, ref: `${label}${r.ref ? ' ' + r.ref : ''} · ${r.note || ''}`.trim() };
     });
   }
-  // Payout rows for receivables: bank settlements, then mailbox notices after
-  // them, then Zoho transfers after both (Zoho booked the same credits).
-  function mergePayouts(zohoRows, st, mail) {
-    const bank = payoutRows(st).concat(mailPayoutRows(mail, st));
+  // Partner portal payouts after the workbook's settlements. On 8 Dec 2026
+  // every portal payout up to the workbook's last credit equalled a bank
+  // credit to the fils (Deliveroo, noon, Keeta, Talabat), so the portal only
+  // continues the series. Its credits are company-wide: from Nov 2026 they
+  // include Jaddaf sales (Keeta shop 20, noon and Deliveroo outlets).
+  const portalPayoutRows = (portal, st) => laterRows(portal && portal.payouts, coveredBy(payoutRows(st)), 'portal', 'pp', 'Partner portal');
+  function mailPayoutRows(mail, st, portal) {
+    const covered = coveredBy(payoutRows(st).concat(portalPayoutRows(portal, st)));
+    return laterRows(mail && mail.payouts, covered, 'email', 'em', 'Payment email');
+  }
+  // Kitchen split of each company-wide credit from what the portal itemises
+  // per shop or outlet (Keeta per shop, Talabat per outlet): the itemised
+  // payments of that channel paid after its previous credit and up to this
+  // one. Used only when they add up to the credit (within AED 1); otherwise
+  // FHEntries.splitPayouts allocates by expected payout.
+  function withSplits(rows, portal) {
+    const items = ((portal && portal.itemised) || []).concat(((portal && portal.payouts) || []).filter(p => p.split).map(p => ({ channel: p.channel, paidOn: p.paidOn, split: p.split, single: p.paid })));
+    if (!items.length) return rows;
+    const prev = {}, out = rows.slice().sort((a, b) => String(a.receivedOn).localeCompare(String(b.receivedOn)));
+    return out.map(r => {
+      const lo = prev[r.channel] || '';
+      prev[r.channel] = r.receivedOn;
+      if (r.split) return r;
+      let got = items.filter(x => x.channel === r.channel && x.single != null && Math.abs(x.single - r.received) < 0.01 && Math.abs(Date.parse(x.paidOn) - Date.parse(r.receivedOn)) <= 4 * 86400000);
+      if (!got.length) got = items.filter(x => x.channel === r.channel && x.single == null && x.paidOn > lo && x.paidOn <= r.receivedOn);
+      const sp = {}; got.forEach(x => Object.entries(x.split).forEach(([k, v]) => { sp[k] = (sp[k] || 0) + v; }));
+      const tot = Object.values(sp).reduce((a, v) => a + v, 0);
+      return got.length && Math.abs(tot - r.received) < 1 ? { ...r, split: sp } : r;
+    });
+  }
+  // Payout rows for receivables: bank settlements, then partner-portal
+  // payouts after them, then mailbox notices after both, then Zoho transfers
+  // after all of them (Zoho booked the same credits).
+  function mergePayouts(zohoRows, st, mail, portal) {
+    const bank = withSplits(payoutRows(st).concat(portalPayoutRows(portal, st), mailPayoutRows(mail, st, portal)), portal);
     if (!bank.length) return zohoRows || [];
     const lastCredit = {};
     bank.forEach(r => { if (!lastCredit[r.channel] || r.receivedOn > lastCredit[r.channel]) lastCredit[r.channel] = r.receivedOn; });
@@ -742,6 +804,7 @@
     if (!d) return '';
     if (kind === 'statements') return `P&L ${d.firstMonth} to ${d.lastMonth}, balance sheet at ${(d.balance && d.balance.dates || []).length} dates`;
     if (kind === 'mail') { const months = [...new Set((d.charges || []).map(c => c.month))].sort(); return `${(d.payouts || []).length} payout runs to ${(d.payouts || []).reduce((a, r) => (r.paidOn > a ? r.paidOn : a), '') || '–'}${months.length ? `, invoices ${months[0]} to ${months[months.length - 1]}` : ''}`; }
+    if (kind === 'portal') { const open = (d.open || []).reduce((a, r) => a + r.amount, 0); return `${(d.payouts || []).length} payouts to ${(d.payouts || []).reduce((a, r) => (r.paidOn > a ? r.paidOn : a), '') || '–'}${open ? `, ${Math.round(open).toLocaleString('en-US')} earned not yet paid` : ''}`; }
     if (kind === 'settlements') { const runs = PLATFORMS.reduce((a, p) => a + ((d.platforms[p] && d.platforms[p].rows.length) || 0), 0); return `${runs} bank settlements across ${PLATFORMS.length} platforms, ${(d.contracts || []).length} contracts`; }
     return `${(d.rows || []).length} rates checked against the contracts`;
   }
@@ -749,7 +812,7 @@
   // so /api/sources never reads the workbooks themselves. Settlements are
   // weekly, so stale after 10 days; statements close monthly (45 days); the
   // verified rates change only with a contract (90 days).
-  const STALE_DAYS = { statements: 45, settlements: 10, rates: 90, mail: 14 };
+  const STALE_DAYS = { statements: 45, settlements: 10, rates: 90, mail: 14, portal: 14 };
   function sourceFacts(refIndex) {
     const info = (refIndex && refIndex.finInfo) || {};
     const out = {};
@@ -763,5 +826,5 @@
     return out;
   }
 
-  return { DOC_KEYS, LABELS, asOfOf, summaryOf, sourceFacts, PLATFORM_OF, SETTLED_LOCATION, bankCost, cardFeeFor, adjustmentsIn, feeCountsFrom, feeCoverage, feeList, payoutRows, mailPayoutRows, mergePayouts, mailCharges, chargePart, CHARGE_PARTS, cleanMail, monthsSum, flashMonth, flashHistory, withFlash, FLASH_HISTORY, reconcileLines, costStructure, contractsRegister, PLATFORMS, CHANNEL, OPEX_LABEL, sheetsFrom, detect, parse, parseStatements, parseSettlements, parseRates, clean, validate, serialDay, monthOf, runsOf, vatOnFees, cardFee, costRate, coveredTo, talabatBrands };
+  return { DOC_KEYS, LABELS, asOfOf, summaryOf, sourceFacts, PLATFORM_OF, SETTLED_LOCATION, bankCost, cardFeeFor, adjustmentsIn, feeCountsFrom, feeCoverage, feeList, payoutRows, mailPayoutRows, portalPayoutRows, mergePayouts, cleanPortal, mailCharges, chargePart, CHARGE_PARTS, cleanMail, monthsSum, flashMonth, flashHistory, withFlash, FLASH_HISTORY, reconcileLines, costStructure, contractsRegister, PLATFORMS, CHANNEL, OPEX_LABEL, sheetsFrom, detect, parse, parseStatements, parseSettlements, parseRates, clean, validate, serialDay, monthOf, runsOf, vatOnFees, cardFee, costRate, coveredTo, talabatBrands };
 });

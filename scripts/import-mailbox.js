@@ -12,8 +12,13 @@
  * vat, total }] }. It goes through api/entries.js handle() like a Finance
  * workbook (FHBooks.clean / validate), so only figures, dates and charge
  * names are stored. Before saving, each platform's payouts are checked
- * against the bank settlements already saved: a run both cover must match to
- * the fils, or nothing is saved.
+ * against the bank settlements already saved and any difference is printed
+ * (the bank settlements win for the periods they cover).
+ *
+ * Partner-portal payouts (data/agg_portal.json: { asOf, portals, payouts:
+ * [{ channel, periodFrom, periodTo, paidOn, paid, ref, note }], open:
+ * [{ channel, periodFrom, periodTo, amount, dueOn, note }] }) go through the
+ * same steps with scripts/import-portal.js (or --portal).
  */
 const fs = require('fs');
 const path = require('path');
@@ -43,10 +48,12 @@ async function main() {
     };
   }
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const err = FHBooks.validate({ fin: 'mail', data: raw });
+  const KIND = a.includes('--portal') || raw.portals !== undefined ? 'portal' : 'mail';
+  const SRC = KIND === 'portal' ? 'portal' : 'emails';
+  const err = FHBooks.validate({ fin: KIND, data: raw });
   if (err) { console.log('✗ ' + err); process.exit(1); }
-  const data = FHBooks.clean('mail', raw);
-  console.log(`✓ ${FHBooks.LABELS.mail}: ${FHBooks.summaryOf('mail', data)}`);
+  const data = FHBooks.clean(KIND, raw);
+  console.log(`✓ ${FHBooks.LABELS[KIND]}: ${FHBooks.summaryOf(KIND, data)}`);
   // Cross-check with the saved bank settlements (same credits, run by run).
   const stDoc = io ? await io.readDoc(FHBooks.DOC_KEYS.settlements) : JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'entries', FHBooks.DOC_KEYS.settlements), 'utf8'));
   const st = stDoc && stDoc.data;
@@ -64,15 +71,16 @@ async function main() {
       const got = mails.reduce((x, p) => x + p.paid, 0);
       const gap = got - bank;
       if (Math.abs(gap) >= 0.01) bad++;
-      console.log(`    ${ch} ${from} → ${to}: bank ${bank.toFixed(2)}, emails ${got.toFixed(2)}${Math.abs(gap) < 0.01 ? ' ✓' : ` (difference ${gap.toFixed(2)})`}`);
+      console.log(`    ${ch} ${from} → ${to}: bank ${bank.toFixed(2)}, ${SRC} ${got.toFixed(2)}${Math.abs(gap) < 0.01 ? ' ✓' : ` (difference ${gap.toFixed(2)})`}`);
     });
-    const after = FHBooks.mailPayoutRows(data, st);
+    const after = KIND === 'portal' ? FHBooks.portalPayoutRows(data, st) : FHBooks.mailPayoutRows(data, st);
     console.log(`    ${after.length} payout run(s) after the last bank settlement: ` + after.map(r => `${r.channel} ${r.periodFrom}→${r.periodTo} ${r.received.toFixed(2)} paid ${r.receivedOn}`).join('; '));
   }
-  Object.values(FHBooks.mailCharges(data)).forEach(c => console.log(`    ${c.channel} ${c.month}: invoiced ${c.net.toFixed(2)} ex-VAT (VAT ${c.vat.toFixed(2)})`));
+  (data.open || []).forEach(o => console.log(`    ${o.channel} ${o.periodFrom}→${o.periodTo}: ${o.amount.toFixed(2)} earned, not yet paid${o.dueOn ? ' (due ' + o.dueOn + ')' : ''}`));
+  if (KIND === 'mail') Object.values(FHBooks.mailCharges(data)).forEach(c => console.log(`    ${c.channel} ${c.month}: invoiced ${c.net.toFixed(2)} ex-VAT (VAT ${c.vat.toFixed(2)})`));
   if (bad) console.log(`    ${bad} platform(s) differ from the bank settlements over the same periods; the bank settlements win for those periods`);
   if (!io) { console.log('\nDry run. Add --local or --prod to save.'); return; }
-  const out = await handle({ method: 'POST', body: { fin: 'mail', data, fileName: path.basename(file) } }, io);
+  const out = await handle({ method: 'POST', body: { fin: KIND, data, fileName: path.basename(file) } }, io);
   if (out.status !== 200) throw new Error(out.json.error);
   console.log(`    saved (${PROD ? 'production' : 'local'})`);
 }
