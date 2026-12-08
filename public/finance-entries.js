@@ -658,17 +658,25 @@
     const kinds = new Set(scope.map(r => r.basis));
     const estimated = usedOf([ESTIMATE_CAT]);
     // Closing stock: food & beverage in the latest month in the window with a count.
-    let closing = null, closingMonth = null;
+    // Closing stock is every kitchen counted. Opening, and closingMatched
+    // beside it, cover only kitchens counted at both ends (stockPartial when
+    // one was counted at one end only), so turnover never sets one kitchen's
+    // opening against two kitchens' closing.
+    let closing = null, closingMonth = null, opening = null, closingMatched = null, stockPartial = false;
+    const sumAt = (m, l) => { let t = null; FOOD_CATS.forEach(c => { const v = countOf(m, l, c); if (v != null) t = (t || 0) + v; }); return t; };
     for (const m of months.slice().reverse()) {
-      const vals = [];
-      locs.forEach(l => FOOD_CATS.forEach(c => { const v = countOf(m, l, c); if (v != null) vals.push(v); }));
-      if (vals.length) { closing = round2(vals.reduce((a, b) => a + b, 0)); closingMonth = m; break; }
+      const vals = locs.map(l => sumAt(m, l));
+      if (vals.some(v => v != null)) { closing = round2(vals.reduce((a, v) => a + (v || 0), 0)); closingMonth = m; break; }
     }
-    let opening = null;
     if (closingMonth) {
-      const vals = [];
-      locs.forEach(l => FOOD_CATS.forEach(c => { const v = countOf(addMonths(closingMonth, -1), l, c); if (v != null) vals.push(v); }));
-      if (vals.length) opening = round2(vals.reduce((a, b) => a + b, 0));
+      const prevM = addMonths(closingMonth, -1);
+      const both = locs.filter(l => sumAt(closingMonth, l) != null && sumAt(prevM, l) != null);
+      const counted = locs.filter(l => sumAt(closingMonth, l) != null || sumAt(prevM, l) != null);
+      if (both.length) {
+        opening = round2(both.reduce((a, l) => a + sumAt(prevM, l), 0));
+        closingMatched = round2(both.reduce((a, l) => a + sumAt(closingMonth, l), 0));
+        stockPartial = both.length < counted.length;
+      }
     }
     return {
       purchases, lineTotal, detail: rows,
@@ -678,7 +686,7 @@
       byCat: Object.fromEntries(Object.entries(byCat).map(([k, v]) => [k, round2(v)])),
       foodCogs: usedOf(FOOD_CATS.concat([ESTIMATE_CAT])), packaging: usedOf(['Packaging']), estimated,
       basis: kinds.size === 1 ? [...kinds][0] : kinds.size ? 'mixed' : 'purchases',
-      closing, closingMonth, opening
+      closing, closingMonth, opening, closingMatched, stockPartial
     };
   }
 
@@ -703,7 +711,7 @@
   // Supplier summary lines name no items either ("FOODSTUFF SUPPLY (SEE
   // SOURCE INVOICE)", "… PER VENDOR SOA (PO-362)", "BALANCE OF INVOICE LINES").
   const SUMMARY_LINE = /foodstuff supply|see (source |mnm |safco )?(invoice|statement)|per vendor soa|statement of a(ccount)?|balance of invoice lines|invoice image/i;
-  const isGenericLine = row => GENERIC_KEYS.has(itemKey(row && row.item)) || /^\(no description\)$/i.test(String(row && row.item || '').trim()) || SUMMARY_LINE.test(String(row && row.item || ''));
+  const isGenericLine = row => !!(row && row.credit) || GENERIC_KEYS.has(itemKey(row && row.item)) || /^\(no description\)$/i.test(String(row && row.item || '').trim()) || SUMMARY_LINE.test(String(row && row.item || ''));
   // Why a line is still in Other Food (it stays there, so cost of goods
   // matches Zoho): a lump sum whose supplier has no itemised history, freight
   // or an invoice adjustment, something that is not food but was booked to a
@@ -711,6 +719,7 @@
   const OTHER_FOOD_REASONS = ['No item names on the bill', 'Freight & invoice adjustments', 'Not food, booked to cost of goods', 'Item name not recognised'];
   function otherFoodReason(row) {
     const n = String(row && row.item || '');
+    if (row && row.credit) return OTHER_FOOD_REASONS[1];
     if (/freight|transport|delivery charge|adjustment|round(ing)? ?off|discount/i.test(n)) return OTHER_FOOD_REASONS[1];
     if (/\bamc\b|equipment|maintenance|service|repair|installation|rental/i.test(n) || /uniform|security|safety|equipment|fixing|stationer|printing/i.test(String(row && row.supplier || ''))) return OTHER_FOOD_REASONS[2];
     if (isGenericLine(row)) return OTHER_FOOD_REASONS[0];
@@ -965,6 +974,15 @@
     const soon = addDays(today, 7);
     const bySup = new Map();
     const t = (terms && terms.rows) || [];
+    // A credit limit is per supplier, not per kitchen: credit used counts the
+    // open balance of both kitchens whatever the Branch filter.
+    const openAll = new Map();
+    (bills || []).forEach(b => {
+      const bal = +b.balance || 0;
+      if (bal <= 0 || /draft|void/i.test(b.status || '')) return;
+      const k = partyKey(b.vendor_name || '(no supplier)') || String(b.vendor_name || '(no supplier)').toLowerCase();
+      openAll.set(k, (openAll.get(k) || 0) + bal);
+    });
     (bills || []).forEach(b => {
       const bal = +b.balance || 0;
       if (bal <= 0 || /draft|void/i.test(b.status || '')) return;
@@ -983,7 +1001,7 @@
     });
     const rows = [...bySup.values()].map(s => {
       const term = t.find(x => sameParty(x.supplier, s.name)) || null;
-      return Object.assign(s, { open: round2(s.open), overdue: round2(s.overdue), dueSoon: round2(s.dueSoon), term, creditUsed: term && term.creditLimit ? s.open / term.creditLimit : null, bills: s.bills.sort((a, b) => a.due.localeCompare(b.due)) });
+      return Object.assign(s, { open: round2(s.open), overdue: round2(s.overdue), dueSoon: round2(s.dueSoon), term, openAll: round2(openAll.get(s.key) || s.open), creditUsed: term && term.creditLimit ? (openAll.get(s.key) || s.open) / term.creditLimit : null, bills: s.bills.sort((a, b) => a.due.localeCompare(b.due)) });
     }).sort((a, b) => b.overdue - a.overdue || b.open - a.open);
     const total = k => round2(rows.reduce((a, r) => a + r[k], 0));
     // Terms on the sheet with no open bill still show (credit available).
@@ -991,6 +1009,21 @@
     return { rows, open: total('open'), overdue: total('overdue'), dueSoon: total('dueSoon'), overLimit: rows.filter(r => r.creditUsed != null && r.creditUsed > 1), unused, bills: rows.reduce((a, r) => a + r.bills.length, 0) };
   }
 
+  // Days payable outstanding: open supplier balances ÷ what bills averaged a
+  // day over the last `days` days (bill totals incl. VAT, the same bills as
+  // the balances: every live bill, not only cost of goods), so numerator and
+  // denominator cover the same purchases on credit.
+  function daysPayable(bills, today, locs, days) {
+    const n = days || 30, from = addDays(today, -(n - 1));
+    let open = 0, billed = 0;
+    (bills || []).forEach(b => {
+      if (/draft|void/i.test(b.status || '')) return;
+      if (locs && !locs.includes(zohoBranch('', b.location_name))) return;
+      if ((+b.balance || 0) > 0) open += +b.balance;
+      if (b.date && b.date >= from && b.date <= today) billed += +b.total || 0;
+    });
+    return { open: round2(open), perDay: round2(billed / n), days: billed > 0 ? round2(open / (billed / n)) : null, window: n };
+  }
   // Approved price for a bill line's item name: the same itemKey, else the
   // list item whose words all appear in the bill's name (or the other way
   // round) and make up at least half of the longer name. A one-word name must
@@ -1038,18 +1071,29 @@
       if (!(p.qty > 0) || !(p.unitCost > 0) || isGenericLine(p)) return;
       const a = approvedFor(p.item, ix);
       if (!a) return;
-      const ratio = p.unitCost / a.lowest;
+      // The price agreed for this purchase: the quote of the supplier it was
+      // bought from, else the recommended supplier's, else the lowest. Buying
+      // from another supplier is off-list spend, not "paid above".
+      const own = (a.quotes || []).find(q => sameParty(q.supplier, p.supplier));
+      const recQ = a.recommended ? (a.quotes || []).find(q => sameParty(q.supplier, a.recommended)) : null;
+      const ref = own ? own.price : recQ ? recQ.price : a.lowest;
+      if (!(ref > 0)) return;
+      const ratio = p.unitCost / ref;
       const spend = round2(p.qty * p.unitCost);
-      const pack = ratio < 0.5 || ratio > 2;
-      const extra = !pack && ratio > 1 + ABOVE_TOL ? round2((p.unitCost - a.lowest) * p.qty) : 0;
+      // A pack written on both sides that differs ("5 KG" vs "1 KG") is a
+      // pack-size difference, as is a price outside 0.5–2×.
+      const pb = packOf(p.item), pl = packOf(a.pack || a.item);
+      const packDiff = !!(pb && pl && pb !== pl);
+      const pack = packDiff || ratio < 0.5 || ratio > 2;
+      const extra = !pack && ratio > 1 + ABOVE_TOL ? round2((p.unitCost - ref) * p.qty) : 0;
       const off = !!a.recommended && !sameParty(p.supplier, a.recommended);
       checked += spend;
       above += extra;
       if (off) offList += spend;
       // Purchase price variance: (paid − approved) × qty, signed; pack-size mismatches left out.
-      if (!pack) ppv += (p.unitCost - a.lowest) * p.qty;
+      if (!pack) ppv += (p.unitCost - ref) * p.qty;
       if (a.recommended) { withRec += spend; if (!off) onRec += spend; }
-      lines.push({ p, approved: a, ratio, spend, pack, extra, off });
+      lines.push({ p, approved: a, ref, refFrom: own ? 'supplier' : recQ ? 'recommended' : 'lowest', ratio, spend, pack, extra, off });
     });
     return { lines, above: round2(above), offList: round2(offList), checked: round2(checked), ppv: round2(ppv), withRec: round2(withRec), onRec: round2(onRec), recPct: withRec > 0 ? onRec / withRec : null, aboveLines: lines.filter(l => l.extra > 0), offLines: lines.filter(l => l.off), packLines: lines.filter(l => l.pack) };
   }
@@ -1142,7 +1186,7 @@
   // window, or else the first buy in it). Needs two buys.
   function priceChanges(allPurchases, from, to) {
     const by = new Map();
-    allPurchases.slice().sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0)).forEach(p => {
+    allPurchases.filter(p => !p.credit).sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0)).forEach(p => {
       const k = norm(p.supplier) + '|' + norm(p.item) + '|' + norm(p.unit);
       if (!by.has(k)) by.set(k, []);
       by.get(k).push(p);
@@ -1786,9 +1830,9 @@
   const FOOD_WORDS = [
     ['Meat & Poultry', /chicken|beef|lamb|mutton|meat|mince|burger patt|patty|steak|turkey|sausage|bacon|wing|breast|thigh|kofta|shawarma|liver/i],
     ['Seafood', /shrimp|prawn|fish|salmon|tuna|calamari|squid|seafood|crab|hammour|sea ?bass/i],
-    ['Dairy', /milk|chee?se|chhese|parmesan|mozzarella|cheddar|labneh|laban|yogh?urt|butter|cream|halloumi|feta|ghee|\begg|kashkaval|akkawi|emmental|gouda|ricotta|mascarpone|whip/i],
-    ['Vegetables & Fruit', /kiwi|edamame|tomato|onion|potato|lettuce|cabb?a?ge|cabge|spi?a?nach|capc?i?cum|avacado|pomm?o?granate|chives|rosemar+y|lolo|lollo|iceberg|romaine|cucumber|pepper|capsicum|carrot|garlic|ginger|lemon|lime|apple|banana|orange|berr|avocado|mushroom|cabbage|spinach|pars[le]+y|mint|coriander|herb|thyme|basil|rosemary|dill leaves|broccoli|cauliflower|zucchini|eggplant|radish|beetroot|celery|leek|corn|veg|fruit|salad leaves|rocket|arugula|jalape|olive|pomegranate(?! molasses)/i],
-    ['Beverages', /water|juice|soda|cola|pepsi|7 ?up|sprite|drink|beverage|coffee|tea\b|syrup|\bcan\b|energy|fizz/i],
+    ['Dairy', /milk|chee?se|chhese|parmesan|mozzarella|cheddar|labneh|laban|yogh?urt|butter|cream|halloumi|feta|ghee|\beggs?\b|kashkaval|akkawi|emmental|gouda|ricotta|mascarpone|whip/i],
+    ['Vegetables & Fruit', /kiwi|melon|edamame|tomato|onion|potato|lettuce|cabb?a?ge|cabge|spi?a?nach|capc?i?cum|avacado|pomm?o?granate|chives|rosemar+y|lolo|lollo|iceberg|romaine|cucumber|pepper|capsicum|carrot|garlic|ginger|lemon|lime|apple|banana|orange|berr|avocado|mushroom|cabbage|spinach|pars[le]+y|mint|coriander|herb|thyme|basil|rosemary|dill leaves|broccoli|cauliflower|zucchini|eggplant|radish|beetroot|celery|leek|corn|veg|fruit|salad leaves|rocket|arugula|jalape|olive|pomegranate(?! molasses)/i],
+    ['Beverages', /\bwater\b|juice|soda|cola|pepsi|7 ?up|sprite|drink|beverage|coffee|tea\b|syrup|\bcan\b|energy|fizz/i],
     ['Dry Goods', /sause|snack|dessert|tart shell|shell sweet|rice|flour|oil|sugar|salt|spice|chill?(i|y)|cardamom|quin[oa]+|bulgh?u[rl]|burghul|bran\b|zat?h?a+r|masala|bicarbonate|almond|sauce|mayo|ketchup|mustard|vinegar|pasta|noodle|bread|bun|roll\b|bagel|begal|tortilla|wrap|pita|seed|nut|bean|lentil|chick ?peas?|tahin|honey|powder|crumb|starch|stock|seasoning|dough|frozen|fries|wedges|zaatar|za'atar|molasses|semolina|pickle|dill chips|chile|chili|paprika|cumin|sumac|oregano|yeast|vanilla|chocolate|syrup|jam|dates/i]
   ];
   const CLEANING_WORDS = /baking (sheet|paper)|hair ?net|glove|tissue|napkin|wipe|detergent|sanitiz|soap|bleach|apron|garbage|trash bag|cling|foil|cleaning|mop|sponge|microfib|towel|pot wash|dish ?wash|thermal roll|maxi roll|kitchen roll/i;
@@ -1820,6 +1864,28 @@
     if (!(all > 0)) return total;
     const left = lines.reduce((a, l) => a + Math.max(0, (+l.qty || 0) - (+l.billed || 0)) * (+l.rate || 0), 0);
     return Math.round(total * left / all * 100) / 100;
+  }
+  // Value still to be delivered: lines neither received nor billed in Zoho
+  // (a bill is evidence of delivery: the team rarely marks POs received). A
+  // PO marked received in full has nothing left.
+  function poUndelivered(p) {
+    if (/^received$/i.test(String(p && p.received || ''))) return 0;
+    const total = +(p && p.total) || 0;
+    const lines = (p && p.lines) || null;
+    if (!lines || !lines.length) return poUnbilled(p);
+    const all = lines.reduce((a, l) => a + (+l.qty || 0) * (+l.rate || 0), 0);
+    if (!(all > 0)) return poUnbilled(p);
+    const left = lines.reduce((a, l) => a + Math.max(0, (+l.qty || 0) - Math.max(+l.received || 0, +l.billed || 0)) * (+l.rate || 0), 0);
+    return Math.round(total * left / all * 100) / 100;
+  }
+  // Received (or billed) but not yet invoiced in full: goods in, bill missing.
+  function poReceivedNotBilled(p) {
+    const lines = (p && p.lines) || null;
+    if (!lines || !lines.length) return 0;
+    const all = lines.reduce((a, l) => a + (+l.qty || 0) * (+l.rate || 0), 0);
+    if (!(all > 0)) return 0;
+    const v = lines.reduce((a, l) => a + Math.max(0, Math.min(+l.qty || 0, +l.received || 0) - (+l.billed || 0)) * (+l.rate || 0), 0);
+    return Math.round((+p.total || 0) * v / all * 100) / 100;
   }
   const poIsDraft = p => String(p && p.status || '').toLowerCase() === 'draft';
   // Lump-sum bill lines ("COGS", no item) take the supplier's usual food
@@ -1858,14 +1924,23 @@
     const out = [];
     (bill.lines || []).forEach((l, i) => {
       const category = zohoLineCategory(l);
-      if (!category || !(l.total > 0)) return;
+      if (!category || !l.total) return;
+      // A bill entered VAT-inclusive carries VAT in its line totals: take it
+      // out (the line's tax %, else 5%) so every purchase is ex-VAT.
+      const net = bill.inclusive ? l.total / (1 + (l.tax != null && isFinite(l.tax) ? l.tax : 5) / 100) : l.total;
+      // A negative line (a return or discount) lowers cost of goods; it is
+      // kept as one credit line, never as an item price.
+      if (net < 0) {
+        out.push({ id: `z${bill.id}-${i}`, source: 'zoho', readOnly: true, billId: bill.id, credit: true, date: bill.date, location: zohoBranch(l.account, bill.location), supplier: bill.vendor, invoiceNo: bill.number, category, item: `(credit) ${l.name || 'discount or return'}`, qty: 1, unit: 'unit', unitCost: Math.round(net * 10000) / 10000, account: l.account });
+        return;
+      }
       const qty = l.qty > 0 ? l.qty : 1;
       out.push({
         id: `z${bill.id}-${i}`, source: 'zoho', readOnly: true, billId: bill.id,
         date: bill.date, location: zohoBranch(l.account, bill.location), supplier: bill.vendor, invoiceNo: bill.number,
         category, item: l.name || '(no description)', qty, unit: l.unit || 'unit',
         // Unit cost such that qty x unitCost is Zoho's own line total (ex-VAT).
-        unitCost: Math.round((l.total / qty) * 10000) / 10000, account: l.account
+        unitCost: Math.round((net / qty) * 10000) / 10000, account: l.account
       });
     });
     return out;
@@ -2126,8 +2201,13 @@
   // carries no PO link, so the result is labelled "matched".
   const PO_MATCH_TOL = 0.1, PO_MATCH_DAYS = 30;
   const normRef = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-  function poMatch(bills, pos, from, to, locs) {
-    const list = (bills || []).filter(b => !/draft|void/i.test(b.status || '') && (b.date || '') >= from && (b.date || '') <= to && (!locs || locs.includes(zohoBranch('', b.location_name))))
+  // only: a Set of bill ids to measure (cost-of-goods and packaging bills;
+  // equipment and services are rarely ordered by PO). Bills of the
+  // PO_MATCH_DAYS before `from` are matched first, so a PO they already used
+  // is not matched again, but they are not counted.
+  function poMatch(bills, pos, from, to, locs, only) {
+    const lead = addDaysIso(from, -PO_MATCH_DAYS);
+    const list = (bills || []).filter(b => !/draft|void/i.test(b.status || '') && (b.date || '') >= lead && (b.date || '') <= to && (!locs || locs.includes(zohoBranch('', b.location_name))))
       .slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
     const pool = (pos || []).filter(p => p && !/draft|cancel|void/i.test(p.status || '')).map(p => ({ p, used: false, num: normRef(p.number) }));
     const byNum = new Map(pool.filter(x => x.num).map(x => [x.num, x]));
@@ -2140,7 +2220,7 @@
         .sort((a, z) => Math.abs(r.total - a.p.total) - Math.abs(r.total - z.p.total))[0];
       if (c) { c.used = true; r.m = c; r.how = 'amount'; }
     });
-    const out = rows.map(r => ({ id: String(r.b.bill_id || ''), number: r.b.bill_number || '', date: r.b.date, vendor: r.b.vendor_name || '(no supplier)', total: round2(r.total), branch: zohoBranch('', r.b.location_name), po: r.m ? r.m.p.number : '', poDate: r.m ? r.m.p.date : '', poTotal: r.m ? r.m.p.total : null, how: r.how }));
+    const out = rows.filter(r => (r.b.date || '') >= from && (!only || only.has(String(r.b.bill_id || '')))).map(r => ({ id: String(r.b.bill_id || ''), number: r.b.bill_number || '', date: r.b.date, vendor: r.b.vendor_name || '(no supplier)', total: round2(r.total), branch: zohoBranch('', r.b.location_name), po: r.m ? r.m.p.number : '', poDate: r.m ? r.m.p.date : '', poTotal: r.m ? r.m.p.total : null, how: r.how }));
     const value = out.reduce((a, r) => a + r.total, 0), mv = out.filter(r => r.po).reduce((a, r) => a + r.total, 0);
     const sup = new Map();
     out.forEach(r => { const k = partyKey(r.vendor) || r.vendor.toLowerCase(); const x = sup.get(k) || { vendor: r.vendor, bills: 0, matched: 0, value: 0, matchedValue: 0 }; x.bills++; x.value += r.total; if (r.po) { x.matched++; x.matchedValue += r.total; } sup.set(k, x); });
@@ -2190,14 +2270,14 @@
   }
 
   return {
-    zohoLineCategory, zohoBillToPurchases, zohoBranch, zohoNoKitchen, INV_INDEX_KEY, invDocKey, parseInventory, invLocationOf, invMonthOf, invUnit, invPackSize, invPurchaseUnit, invCategory, valueInventory, validateInventory, cleanInventory, inventoryStock, inventorySummary, supplierCategories, applySupplierCategory, poUnbilled, poIsDraft, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows, zohoReconRows, zohoReconLastDay,
+    zohoLineCategory, zohoBillToPurchases, zohoBranch, zohoNoKitchen, INV_INDEX_KEY, invDocKey, parseInventory, invLocationOf, invMonthOf, invUnit, invPackSize, invPurchaseUnit, invCategory, valueInventory, validateInventory, cleanInventory, inventoryStock, inventorySummary, supplierCategories, applySupplierCategory, poUnbilled, poUndelivered, poReceivedNotBilled, poIsDraft, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows, zohoReconRows, zohoReconLastDay,
     SETTINGS_KEY, ESTIMATE_CAT, defaultSettings, validateSettings, cleanSettings, payrollFor, payrollCost, budgetFor, budgetVsActual, daysOutstanding, poMatch, PO_MATCH_TOL, PO_MATCH_DAYS, priceInflation, stockTurns,
     BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, OTHER_FOOD_REASONS, otherFoodReason, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,
     PAYOUT_DUE_DAYS, PAYOUT_GRACE_DAYS, PRICE_RISE, MAX_POST_ROWS, INDEX_KEY,
     isMonth, isDate, docKey, monthOf, addMonths, monthsBetween, daysInMonth,
     emptyDoc, emptyIndex, cleanRow, validate, merge, touchIndex, rowCount, newId,
     parseTable, parseDate, parseNum, matchOption, mapHeaders, rowsFromTable, templateCsv, dupKey,
-    tenderOf, paidOf, systemByTender, reconcile, expectedPayout, VAT_ON_FEES, receivables, cogs, priceChanges, itemKey, isGenericLine, itemCatalog, packOf, supplierMatrix, supplierKey, recurringEstimates, isRecurringAccount, CONTRACT_COSTS,
+    daysPayable, tenderOf, paidOf, systemByTender, reconcile, expectedPayout, VAT_ON_FEES, receivables, cogs, priceChanges, itemKey, isGenericLine, itemCatalog, packOf, supplierMatrix, supplierKey, recurringEstimates, isRecurringAccount, CONTRACT_COSTS,
     REF_KEYS, REF_INDEX_KEY, partyKey, sameParty, parseSupplierTerms, parsePriceList, validateRef, cleanRef, payables, priceIndex, approvedFor, priceCheck, ABOVE_TOL,
     invPackMath, inventoryMasterIndex, inventoryMasterFor, inventoryMasterPack, parseInventoryMaster,
     invUomPack, invNameIndex, invPackText, invCountPack, inventoryValuation, INV_CAT_CODE, INV_CAT_ORDER

@@ -2994,6 +2994,30 @@ function platformCosts(orders, from, to, opts = {}) {
   };
 }
 const pcRange = () => [S.f.from, S.f.to];
+// Platform cost rate per channel for Targets & Growth: what each platform
+// actually cost (platformCosts: invoices, bank settlements, contracts, fees)
+// ÷ its Net Sales over the 30 days to `latest`. A channel with fewer than 20
+// orders there keeps its contract rate. Cached per day and data version.
+const GROWTH_RATES = {};
+function growthCostRates(latest, channels) {
+  const from = FHGrowth.addDaysKey(latest, -29);
+  const key = [latest, S.orders.length, FE.ver, (FB.docs.mail && FB.docs.mail.savedAt) || 0, (FB.docs.settlements && FB.docs.settlements.savedAt) || 0].join('|');
+  if (GROWTH_RATES.key !== key) {
+    const A = S.orders.filter(o => { const d = dkey(o.receivedAt); return d >= from && d <= latest; });
+    const pcs = platformCosts(A, from, latest);
+    const net = {}, n = {};
+    A.filter(o => !o.cancelled).forEach(o => { net[o.channel] = (net[o.channel] || 0) + (o.netSales || 0); n[o.channel] = (n[o.channel] || 0) + 1; });
+    const out = {};
+    Object.keys(pcs.byCh || {}).forEach(ch => {
+      const c = pcs.byCh[ch];
+      const total = c.commission + c.subsidy + c.marketing + (c.cancel || 0) + (c.above || 0) + (c.card || 0) + (c.adjust || 0) + (c.fixed || 0);
+      if ((n[ch] || 0) >= 20 && net[ch] > 0) out[ch] = total / net[ch];
+    });
+    GROWTH_RATES.key = key; GROWTH_RATES.val = out;
+  }
+  const asOfMs = Date.parse(latest + 'T23:59:59+04:00');
+  return Object.fromEntries((channels || []).map(ch => [ch, GROWTH_RATES.val[ch] != null ? GROWTH_RATES.val[ch] : FHCommission.rateForChannel(ch, asOfMs)]));
+}
 function commissionChannelAgg() {
   const A = base('commission'), O = A.filter(o => !o.cancelled);
   const net = sum(O, o => o.netSales);
@@ -4200,8 +4224,8 @@ function renderAccountingOverdueDrillBody(kind) {
   // "outstanding" filter just above.
   const todayKey = dkey(Date.now());
   const records = ((kind === 'invoices' ? z.invoices : z.bills) || [])
-    .filter(x => (+x.balance || 0) > 0 && x.due_date && x.due_date < todayKey && x.status !== 'draft' && x.status !== 'void')
-    .sort((a, b) => (a.due_date || '').localeCompare(b.due_date || ''));
+    .filter(x => (+x.balance || 0) > 0 && (x.due_date || x.date) && (x.due_date || x.date) < todayKey && x.status !== 'draft' && x.status !== 'void')
+    .sort((a, b) => (a.due_date || a.date || '').localeCompare(b.due_date || b.date || ''));
   const who = kind === 'invoices' ? 'Customer' : 'Vendor';
   const numberLabel = kind === 'invoices' ? 'Invoice #' : 'Bill #';
   body.innerHTML = `
@@ -4747,8 +4771,7 @@ function recomputeSplit(mKey, resetManual = false) {
     sales30[o.channel] = (sales30[o.channel] || 0) + o.netSales;
     orders30[o.channel] = (orders30[o.channel] || 0) + 1;
   });
-  const asOfMs = Math.max(...S.orders.map(o => o.receivedAt));
-  Object.keys(sales30).forEach(ch => { commissionRates[ch] = FHCommission.rateForChannel(ch, asOfMs); });
+  Object.assign(commissionRates, growthCostRates(latest, Object.keys(sales30)));
   const split = FHGrowth.splitTarget({ total: mt.company.sales, orderTotal: mt.company.orders, sales30, orders30, commissionRates });
   // Unlocked channels with no sales in the window get no share: left as they
   // were, an old target made the channels add up to more than the company.
@@ -5069,8 +5092,8 @@ function renderTargets() {
   }
 
   const commissionRates = {};
-  const asOfMs = S.orders.length ? Math.max(...S.orders.map(o => o.receivedAt)) : Date.now();
-  uniq([...S.orders.map(o => o.channel), ...Object.keys(mt.channels)]).filter(Boolean).forEach(ch => { commissionRates[ch] = FHCommission.rateForChannel(ch, asOfMs); });
+  // Actual platform cost rate over the last 30 days (growthCostRates).
+  Object.assign(commissionRates, growthCostRates(latestKey() || dkey(Date.now()), uniq([...S.orders.map(o => o.channel), ...Object.keys(mt.channels)]).filter(Boolean)));
 
   renderTargetSetup(mKey, mt);
   const todayByCh = {};
@@ -5099,7 +5122,9 @@ function renderTargets() {
     history, monthRows, targets, commissionRates,
     forecast: planning ? forecastByCh : undefined,
     elapsedDays: elapsed, totalDays, remainingDays: ach.remainingDays, monthKey: mKey, asOfDay: elapsed, partialDay, todayKey,
-    brandsByCh, brandNet, budgets
+    brandsByCh, brandNet, budgets,
+    // Food-cost target + packaging share: the variable cost besides the platform.
+    variableCostRate: ((FE.settings && FE.settings.foodCostTarget) || 0.25) + 0.05
   });
   const cal = FHGrowth.promoCalendar(plans, { monthKey: mKey, totalDays, asOfDay: elapsed });
 
@@ -7046,6 +7071,7 @@ function feShareOf(month) {
   feShareCache.set(key, out);
   return out;
 }
+const feSameSup = (a, b) => a === b || (FHEntries.supplierKey(a || '') && FHEntries.supplierKey(a || '') === FHEntries.supplierKey(b || ''));
 const feLocs = kitchen => (kitchen === 'All' ? FHEntries.BRANCHES : FHEntries.BRANCHES.filter(k => eq(k, kitchen)));
 // Payroll for the range (up to today: it accrues by day), per month and branch.
 // Zoho expense accounts for the range and kitchen (FHEntries.zohoExpenseRows).
@@ -7092,7 +7118,7 @@ function feCogs(from, to, kitchen, flt) {
   });
   let docs = feProcDocs(), rate = FE.settings.foodCostTarget;
   if (flt && (flt.category || flt.supplier || flt.item)) {
-    const keep = p => (!flt.category || p.category === flt.category) && (!flt.supplier || p.supplier === flt.supplier) && (!flt.item || p.item === flt.item);
+    const keep = p => (!flt.category || p.category === flt.category) && (!flt.supplier || feSameSup(p.supplier, flt.supplier)) && (!flt.item || p.item === flt.item);
     docs = Object.fromEntries(Object.entries(docs).map(([m, d]) => [m, d && { purchases: (d.purchases || []).filter(keep), stock: flt.supplier || flt.item ? [] : (d.stock || []).filter(x => x.category === flt.category) }]));
     rate = 0;
   }
@@ -7162,10 +7188,18 @@ function procFigures(loc, opts) {
   const narrowed = !!(sel.category || sel.supplier || sel.item);
   const cg = feCogs(from, to, kitchen, narrowed ? sel : null);
   const days = feDayCount(from, to);
-  const supp = {};
-  cg.purchases.forEach(p => { supp[p.supplier] = (supp[p.supplier] || 0) + cg.lineTotal(p); });
-  const suppliers = Object.entries(supp).map(([k, v]) => ({ k, v })).sort((a, b) => b.v - a.v);
-  const allP = feRows('proc', 'purchases', { loc: kitchen }).filter(p => (!sel.category || p.category === sel.category) && (!sel.supplier || p.supplier === sel.supplier) && (!sel.item || p.item === sel.item));
+  // One supplier however Zoho spells it (supplierKey); shown under its
+  // most-used spelling.
+  const supp = new Map();
+  cg.purchases.forEach(p => {
+    const key = FHEntries.supplierKey(p.supplier || '') || String(p.supplier || '');
+    const x = supp.get(key) || { v: 0, names: {} };
+    const lt = cg.lineTotal(p);
+    x.v += lt; x.names[p.supplier] = (x.names[p.supplier] || 0) + lt;
+    supp.set(key, x);
+  });
+  const suppliers = [...supp.values()].map(x => ({ k: Object.entries(x.names).sort((a, b) => b[1] - a[1])[0][0], v: x.v })).sort((a, b) => b.v - a.v);
+  const allP = feRows('proc', 'purchases', { loc: kitchen }).filter(p => (!sel.category || p.category === sel.category) && (!sel.supplier || feSameSup(p.supplier, sel.supplier)) && (!sel.item || p.item === sel.item));
   const prices = FHEntries.priceChanges(allP, from, to);
   // Over +100% is almost always a different pack size under the same name,
   // not a price rise: listed with "check pack size", not counted.
@@ -7950,8 +7984,8 @@ function feProcBoardData(f, prev) {
   let newSup = null, single = null;
   if (allReady) {
     const first = {};
-    feRows('proc', 'purchases', { loc: S.f.location }).forEach(p => { if (!first[p.supplier] || p.date < first[p.supplier]) first[p.supplier] = p.date; });
-    newSup = sup.filter(s => first[s.k] >= from).map(s => s.k);
+    feRows('proc', 'purchases', { loc: S.f.location }).forEach(p => { const k = FHEntries.supplierKey(p.supplier || '') || p.supplier; if (!first[k] || p.date < first[k]) first[k] = p.date; });
+    newSup = sup.filter(s => first[FHEntries.supplierKey(s.k || '') || s.k] >= from).map(s => s.k);
     const cat = feItemCatalog();
     const inRange = cat.items.filter(it => it.units.some(u => u.qtyRange > 0) && !it.generic);
     const one = inRange.filter(it => it.supplierCount === 1);
@@ -7967,7 +8001,8 @@ function feProcBoardData(f, prev) {
   const pcx = fePriceCheck();
   // Purchase orders and payables are as of today, whatever the dates.
   const pos = feOpenPos(), live = pos.filter(p => !p.draft);
-  const late = live.filter(p => p.deliveryDate && p.deliveryDate < today && p.unbilled > 0);
+  // Late: past its delivery date with lines neither received nor billed.
+  const late = live.filter(p => p.deliveryDate && p.deliveryDate < today && p.undelivered > 0);
   const oldest = live.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)))[0] || null;
   const pay = fePayables();
   const perDayInclVat = cg.total * 1.05 / f.days;
@@ -7978,7 +8013,7 @@ function feProcBoardData(f, prev) {
   // Like-for-like price inflation against the previous period of the same length.
   const infl = pf ? FHEntries.priceInflation(cg.purchases.concat(pf.cg.purchases), [from, to], [prev.from, prev.to]) : null;
   const poMatch = fePoMatch(from, to);
-  const turns = FHEntries.stockTurns(cg.foodCogs, cg.opening, cg.closing, f.days);
+  const turns = FHEntries.stockTurns(cg.foodCogs, cg.opening, cg.closingMatched != null ? cg.closingMatched : cg.closing, f.days);
   // Count coverage: share of the latest counts' items that carry a price.
   const sums = lastCount.map(x => { const d = x.m && FE.inv.months[x.m]; return d && d.counts && d.counts[x.k] ? FHEntries.inventorySummary(d.counts[x.k]) : null; }).filter(Boolean);
   const cItems = sums.reduce((a, x) => a + x.items, 0), cValued = sums.reduce((a, x) => a + x.valued, 0);
@@ -8038,13 +8073,15 @@ function feProcBoard(f, prev, only) {
     T('Bought from Recommended Supplier', noList || pcx.recPct == null ? '–' : pc(pcx.recPct, 0), { sub: noList ? '' : `of AED ${money(pcx.withRec)} spent on items with a recommended supplier`, tone: noList || pcx.recPct == null ? '' : pcx.recPct < 0.7 ? 'warn' : 'ok', go: noList ? null : () => feDrillPriceCheck('off') }),
     T('Price-list Coverage', noList || !cg.total ? '–' : pc(Math.min(1, pcx.checked / cg.total), 0), { sub: noList ? '' : `AED ${money(pcx.checked)} of spend is on approved-list items`, tone: noList ? '' : pcx.checked / (cg.total || 1) < 0.5 ? 'warn' : '' })
   ] });
-  const lateAed = D.late.reduce((a, p) => a + p.unbilled, 0), drafts = D.pos.filter(p => p.draft);
+  const lateAed = D.late.reduce((a, p) => a + p.undelivered, 0), drafts = D.pos.filter(p => p.draft);
+  const rnb = D.live.reduce((a, p) => a + (p.recvNotBilled || 0), 0);
   const ageDays = p => Math.max(0, Math.round((Date.parse(D.today) - Date.parse(p.date)) / 86400000));
   const poErr = FE.zoho.pos && FE.zoho.pos.error;
   groups.push({ t: 'Purchase orders', note: 'open in Zoho · today', tiles: [
     T('Open POs', FE.zoho.pos ? `${cnt(D.live.length)}` : '…', { sub: poErr ? esc(poErr) : `AED ${money(D.live.reduce((a, p) => a + p.total, 0))} ordered`, go: feOpenTab('pos') }),
     T('Not Yet Invoiced', FE.zoho.pos ? M(D.live.reduce((a, p) => a + p.unbilled, 0)) : '…', { sub: 'ordered, not billed yet', go: feOpenTab('pos') }),
-    T('Late Deliveries', FE.zoho.pos ? cnt(D.late.length) : '…', { sub: D.late.length ? `AED ${money(lateAed)} past expected delivery` : 'none past expected delivery', tone: D.late.length ? 'bad' : 'ok', go: feOpenTab('pos') }),
+    T('Late Deliveries', FE.zoho.pos ? cnt(D.late.length) : '…', { sub: D.late.length ? `AED ${money(lateAed)} not received or billed by the expected date` : 'none past expected delivery', tone: D.late.length ? 'bad' : 'ok', go: feOpenTab('pos') }),
+    T('Received, Not Invoiced', FE.zoho.pos ? M(rnb) : '…', { sub: rnb > 0.005 ? 'goods received in Zoho, bill not booked yet' : 'nothing received without a bill', tone: rnb > 0.005 ? 'warn' : '', go: feOpenTab('pos') }),
     T('Oldest Open PO', D.oldest ? `${ageDays(D.oldest)} days` : '–', { sub: D.oldest ? `${esc(D.oldest.vendor || '')} · ${hrDate(D.oldest.date)}` : '', tone: D.oldest && ageDays(D.oldest) > 30 ? 'warn' : '', go: feOpenTab('pos') }),
     T('Drafts Not Sent', FE.zoho.pos ? cnt(drafts.length) : '…', { sub: drafts.length ? `AED ${money(drafts.reduce((a, p) => a + p.total, 0))} in drafts` : 'no drafts', tone: drafts.length ? 'warn' : '', go: feOpenTab('pos') })
   ] });
@@ -8054,19 +8091,19 @@ function feProcBoard(f, prev, only) {
     T('Bills in Range', pm ? cnt(pm.bills) : '–', { sub: pm ? `AED ${money(pm.value)} incl. VAT` : '' }),
     T('Bills Without a PO', pm ? cnt(pm.bills - pm.matched) : '–', { sub: pm ? `AED ${money(pm.value - pm.matchedValue)} · bought without a matching order` : '', tone: pm && pm.bills - pm.matched ? 'warn' : '', go: () => feScroll('poMatchPanel')() })
   ] });
-  const pay = D.pay, dpo = pay && D.perDayInclVat > 0 ? pay.open / D.perDayInclVat : null;
+  const pay = D.pay, dpoR = Array.isArray(S.zoho && S.zoho.bills) ? FHEntries.daysPayable(S.zoho.bills, D.today, feKitchens()) : null, dpo = dpoR ? dpoR.days : null;
   const overdueSup = pay ? pay.rows.filter(r => r.overdue > 0).sort((a, b) => b.overdue - a.overdue) : [];
   groups.push({ t: 'Payables', note: 'open Zoho bills · today', tiles: [
     T('Open Payables', pay ? M(pay.open) : '…', { sub: pay ? `${cnt(pay.bills)} bills · ${cnt(pay.rows.length)} suppliers` : 'loading Zoho bills', go: pay ? feOpenPayables : null }),
     T('Overdue', pay ? M(pay.overdue) : '…', { sub: pay ? `${pay.open ? pc(pay.overdue / pay.open, 0) : '–'} of open${overdueSup[0] ? ` · largest ${esc(overdueSup[0].name)} AED ${money(overdueSup[0].overdue)}` : ''}` : '', tone: pay && pay.overdue > 0 ? 'bad' : 'ok', go: pay ? feOpenPayables : null }),
     T('Due in 7 Days', pay ? M(pay.dueSoon) : '…', { sub: 'cash to plan this week', go: pay ? feOpenPayables : null }),
-    T('Days Payable', dpo != null ? `${Math.round(dpo)} days` : '–', { sub: 'open payables ÷ daily purchases (incl. VAT)' }),
+    T('Days Payable', dpo != null ? `${Math.round(dpo)} days` : '–', { sub: 'open payables ÷ bills a day, last 30 days (incl. VAT)' }),
     T('Over Credit Limit', pay && FE.ref.terms ? cnt(pay.overLimit.length) : '–', { sub: !FE.ref.terms ? 'upload the supplier terms sheet' : pay && pay.overLimit.length ? esc(pay.overLimit.slice(0, 2).map(r => `${r.name} ${pc(r.creditUsed, 0)}`).join(', ')) : 'all suppliers within limit', tone: pay && pay.overLimit.length ? 'bad' : '', go: feOpenPayables })
   ] });
   const doh = f.daysOnHand;
   groups.push({ t: 'Stock', note: 'from saved counts and month-end stock', tiles: [
     T('Closing Stock', cg.closing != null ? M(cg.closing) : '–', { sub: cg.closing != null ? `counted ${cg.closingMonth ? feMonthName(cg.closingMonth) : ''}` : 'no count for the range\'s last month', s: sp(x => x.cg.closing, money), go: cg.closing != null ? () => feDrillStock(f) : feOpenTab('inventory') }),
-    T('Opening Stock', cg.opening != null ? M(cg.opening) : '–', { sub: cg.opening != null ? `counted ${feMonthName(FHEntries.addMonths(cg.closingMonth, -1))}` : 'no count for the month before', s: sp(x => x.cg.opening, money) }),
+    T('Opening Stock', cg.opening != null ? M(cg.opening) : '–', { sub: cg.opening != null ? `counted ${feMonthName(FHEntries.addMonths(cg.closingMonth, -1))}${cg.stockPartial ? ' · partial: kitchens counted at both month-ends only' : ''}` : 'no count for the month before', tone: cg.stockPartial ? 'warn' : '', s: sp(x => x.cg.opening, money) }),
     T('Stock Turnover', D.turns ? `${D.turns.turns.toFixed(1)}×` : '–', { sub: D.turns ? `cost of goods ÷ ${D.turns.basis === 'average' ? 'average' : 'closing'} stock · ${D.turns.annual.toFixed(0)}× a year` : 'needs a closing count and cost of goods', tone: D.turns ? (D.turns.annual < 12 ? 'warn' : 'ok') : '' }),
     T('Count Coverage', D.coverage ? pc(D.coverage.pct, 0) : '–', { sub: D.coverage ? `${cnt(D.coverage.valued)} of ${cnt(D.coverage.items)} counted items priced (latest counts)` : 'no saved count', tone: D.coverage ? (D.coverage.pct < 0.8 ? 'warn' : 'ok') : '', go: feOpenTab('inventory') }),
     T('Stock Days on Hand', doh != null ? doh.toFixed(1) : '–', { sub: 'closing stock ÷ cost of goods per day', tone: doh == null ? '' : doh < 3 ? 'bad' : doh > 14 ? 'warn' : 'ok', s: sp(x => x.daysOnHand, v => v.toFixed(1)) }),
@@ -8114,7 +8151,12 @@ function fePoMatch(from, to) {
   if (!S.zoho || !Array.isArray(S.zoho.bills) || !Array.isArray(h)) return null;
   const ks = feKitchens();
   const key = [from, to, ks.join(','), FE.ver, S.zoho.lastSync, FE.zoho.pos.checkedAt].join('|');
-  if (FE.poMatchKey !== key) { FE.poMatchKey = key; FE.poMatchVal = FHEntries.poMatch(S.zoho.bills, h, from, to, ks); }
+  if (FE.poMatchKey !== key) {
+    // Only bills with cost-of-goods or packaging lines (the bills read into
+    // purchases); equipment and service bills are not ordered by PO.
+    const only = new Set(feRows('proc', 'purchases', { loc: 'All' }).filter(p => p.billId).map(p => String(p.billId)));
+    FE.poMatchKey = key; FE.poMatchVal = FHEntries.poMatch(S.zoho.bills, h, from, to, ks, only.size ? only : null);
+  }
   return FE.poMatchVal;
 }
 function feDrillInflation(infl) {
@@ -8311,7 +8353,7 @@ function renderProcSales() {
   feRenderItems();
 
   // ---------- tabs section ----------
-  const pRows = cgAll.purchases.filter(p => (!sel.day || p.date === sel.day) && (!sel.category || p.category === sel.category) && (!sel.supplier || p.supplier === sel.supplier) && (!sel.item || p.item === sel.item));
+  const pRows = cgAll.purchases.filter(p => (!sel.day || p.date === sel.day) && (!sel.category || p.category === sel.category) && (!sel.supplier || feSameSup(p.supplier, sel.supplier)) && (!sel.item || p.item === sel.item));
   feSection('proc', 'purchases', pRows, [{ label: 'Line total', val: p => feAmt(cgAll.lineTotal(p)), sum: p => cgAll.lineTotal(p) }], { onRow: p => feSelect('procsales', 'supplier', p.supplier), rowTitle: 'Click a row to show only its supplier, or an item name for its full detail', cells: { item: r => `<td><a href="#" class="fe-ilink" data-item="${esc(r.item)}" title="Open ${esc(r.item)}: every supplier, quantity and price">${esc(r.item)}</a></td>` } });
   feRenderSuppliers();
 }// ---------- suppliers by location (Procurement & Sales tab) ----------
@@ -8333,7 +8375,7 @@ function feOpenPos() {
   const d = FE.zoho.pos;
   if (!d || d.error || !Array.isArray(d.pos)) return [];
   const ks = feKitchens();
-  return d.pos.filter(p => ks.includes(p.branch)).map(p => Object.assign({}, p, { unbilled: FHEntries.poUnbilled(p), draft: FHEntries.poIsDraft(p) }));
+  return d.pos.filter(p => ks.includes(p.branch)).map(p => Object.assign({}, p, { unbilled: FHEntries.poUnbilled(p), undelivered: FHEntries.poUndelivered(p), recvNotBilled: FHEntries.poReceivedNotBilled(p), draft: FHEntries.poIsDraft(p) }));
 }
 function feRenderSuppliers() {
   const el = $('#fe-sec-proc-suppliers');
@@ -8426,13 +8468,13 @@ function feRenderPos() {
   }
   const all = feOpenPos(), ks = feKitchens(), today = dkey(Date.now());
   const pos = all.filter(p => !p.draft), drafts = all.filter(p => p.draft);
-  const late = p => !p.draft && p.deliveryDate && p.deliveryDate < today && p.unbilled > 0;
+  const late = p => !p.draft && p.deliveryDate && p.deliveryDate < today && p.undelivered > 0;
   const amt = L => L.reduce((a, p) => a + p.unbilled, 0);
   const byK = Object.fromEntries(ks.map(k => [k, pos.filter(p => p.branch === k)]));
   const oldest = pos.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)))[0];
   const lateN = pos.filter(late);
   const tile = (label, val, sub) => `<div class="fe-po-tile"><span>${label}</span><b>${val}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
-  const head = `<div class="fe-po-tiles">${ks.map(k => tile(`Open POs · ${esc(k)}`, `${cnt(byK[k].length)} · AED ${feAmt(amt(byK[k]))}`, 'not yet invoiced')).join('')}${tile('Oldest open PO', oldest ? hrDate(oldest.date) : '–', oldest ? `${esc(oldest.vendor)} · ${esc(oldest.number)}` : '')}${tile('Past expected delivery', cnt(lateN.length), lateN.length ? 'AED ' + feAmt(amt(lateN)) + ' not yet invoiced' : '')}${tile('Draft POs', cnt(drafts.length), drafts.length ? 'AED ' + feAmt(drafts.reduce((a, p) => a + p.total, 0)) + ' · not sent' : '')}</div>`;
+  const head = `<div class="fe-po-tiles">${ks.map(k => tile(`Open POs · ${esc(k)}`, `${cnt(byK[k].length)} · AED ${feAmt(amt(byK[k]))}`, 'not yet invoiced')).join('')}${tile('Oldest open PO', oldest ? hrDate(oldest.date) : '–', oldest ? `${esc(oldest.vendor)} · ${esc(oldest.number)}` : '')}${tile('Past expected delivery', cnt(lateN.length), lateN.length ? 'AED ' + feAmt(lateN.reduce((a, p) => a + p.undelivered, 0)) + ' not received or billed' : '')}${tile('Draft POs', cnt(drafts.length), drafts.length ? 'AED ' + feAmt(drafts.reduce((a, p) => a + p.total, 0)) + ' · not sent' : '')}</div>`;
   const st = p => `${esc(p.draft ? 'Draft · not sent' : p.status.replace(/_/g, ' '))}${p.received ? ` <span class="muted small">· ${esc(p.received.replace(/_/g, ' '))}</span>` : ''}`;
   const rowsOf = list => list.map(p => `<tr class="fe-click" data-po="${esc(p.id)}"><td><b>${esc(p.vendor)}</b></td><td>${esc(p.number)}</td><td>${hrDate(p.date)}</td><td class="${late(p) ? 'fe-bad' : ''}">${p.deliveryDate ? hrDate(p.deliveryDate) : '–'}${late(p) ? ' · late' : ''}</td><td>${st(p)}</td><td class="num">${feAmt(p.total)}</td><td class="num">${p.draft ? '–' : feAmt(p.unbilled)}</td></tr>${FE.poOpen === p.id ? `<tr class="fe-sup-items"><td colspan="7">${p.lines ? `<table class="fe-table"><thead><tr><th>Item</th><th class="num">Qty</th><th>Unit</th><th class="num">Rate</th><th class="num">Total</th><th class="num">Received</th><th class="num">Invoiced</th></tr></thead><tbody>${p.lines.map(l => `<tr><td>${esc(l.item)}</td><td class="num">${esc(String(l.qty))}</td><td>${esc(l.unit)}</td><td class="num">${fePrice(l.rate)}</td><td class="num">${feAmt(l.total)}</td><td class="num">${l.received == null ? '' : esc(String(l.received))}</td><td class="num">${l.billed == null ? '' : esc(String(l.billed))}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">Lines are read on the next Zoho sync.</p>'}</td></tr>` : ''}`).join('');
   const thead = '<thead><tr><th>Supplier</th><th>PO</th><th>Date</th><th>Expected</th><th>Status</th><th class="num">PO value</th><th class="num">Not yet invoiced</th></tr></thead>';
@@ -8582,7 +8624,7 @@ function feDrillPriceCheck(kind) {
     { label: 'Price list item', val: l => l.approved.item + (l.approved.pack ? ` (${l.approved.pack})` : '') },
     { label: 'Qty', num: true, val: l => feQty(l.p.qty) },
     { label: 'Paid', num: true, val: l => fePrice(l.p.unitCost) },
-    { label: 'Approved', num: true, val: l => fePrice(l.approved.lowest) },
+    { label: 'Approved', num: true, val: l => fePrice(l.ref != null ? l.ref : l.approved.lowest) + (l.refFrom === 'supplier' ? ' <span class="muted small">its quote</span>' : '') },
     { label: 'Recommended', val: l => l.approved.recommended },
     { label: kind === 'above' ? 'Extra' : 'Spend', num: true, html: l => (kind === 'above' ? `<span class="fe-bad">${feAmt(l.extra)}</span>` : feAmt(l.spend)) }
   ], lines.slice(0, 500)));
@@ -8667,7 +8709,7 @@ function feRenderProcConsolidated() {
   const allInv = ((S.zoho && S.zoho.bills) || []).filter(b => b.status !== 'void' && b.status !== 'draft' && ks.includes(FHEntries.zohoBranch('', b.location_name))).map(b => ({
     id: `inv-${b.bill_id}`, bill: b, ref: b.bill_number || '', supplier: b.vendor_name || '', date: b.date, due: b.due_date || b.date,
     branch: FHEntries.zohoBranch('', b.location_name), total: +b.total || 0, balance: +b.balance || 0,
-    status: b.status || 'open', late: (+b.balance || 0) > 0 && !!(b.due_date && b.due_date < today)
+    status: b.status || 'open', late: (+b.balance || 0) > 0 && !!((b.due_date || b.date) && (b.due_date || b.date) < today)
   }));
   const invs = allInv.filter(i => i.date >= from && i.date <= to).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
   const open = allInv.filter(i => i.balance > 0), overdue = open.filter(i => i.late);

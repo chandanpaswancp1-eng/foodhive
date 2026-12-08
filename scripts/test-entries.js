@@ -326,6 +326,12 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     close(r[2].qty * r[2].unitCost, 220);
     // Each row passes the same validation as typed purchases.
     r.forEach(x => assert.strictEqual(E.cleanRow('proc', 'purchases', x).error, undefined));
+    // VAT-inclusive bills are taken ex-VAT; a negative line is a credit.
+    const inc = E.zohoBillToPurchases({ id: 'i', date: '2026-11-02', vendor: 'V', number: '2', location: 'X', inclusive: true, lines: [
+      { name: 'CHICKEN BREAST', qty: 10, unit: 'kg', rate: 23.1, total: 231, tax: 5, account: 'Cost of Goods Sold' },
+      { name: 'DISCOUNT', qty: 1, unit: '', rate: -21, total: -21, tax: 5, account: 'Cost of Goods Sold' }] });
+    close(inc[0].qty * inc[0].unitCost, 220);
+    assert.ok(inc[1].credit && inc[1].unitCost === -20 && E.isGenericLine(inc[1]), 'credit kept, ex-VAT, never an item');
   });
   await t('zoho: expense accounts by name, spread by days; commission left out', () => {
     assert.strictEqual(E.zohoAccountCategory('Talabat-Commission'), null);
@@ -390,6 +396,10 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
   });
   await t('procurement: misspelt items, lump sums by supplier, kitchen from the Zoho location, PO not yet invoiced', () => {
     const cat = n => E.zohoLineCategory({ name: n, account: 'Cost of Goods Sold' });
+    assert.strictEqual(cat('EGGPLANT 5KG'), 'Vegetables & Fruit', 'eggplant is not an egg');
+    assert.strictEqual(cat('EGGS 30 PCS'), 'Dairy');
+    assert.strictEqual(cat('WATERMELON'), 'Vegetables & Fruit', 'watermelon is not water');
+    assert.strictEqual(cat('MINERAL WATER 500ML X 24'), 'Beverages');
     assert.strictEqual(cat('CABAGE WHITE'), 'Vegetables & Fruit');
     assert.strictEqual(cat('BABY SPIANACH 125GM'), 'Vegetables & Fruit');
     assert.strictEqual(cat('KINGSWAY WHITE QUINAO'), 'Dry Goods');
@@ -418,6 +428,12 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.strictEqual(E.poUnbilled({ total: 80, lines: null }), 80);
     assert.strictEqual(E.poUnbilled({ total: 80, lines: [{ qty: 1, rate: 10, billed: 1 }] }), 0);
     assert.ok(E.poIsDraft({ status: 'draft' })); assert.ok(!E.poIsDraft({ status: 'open' }));
+    // Delivered = received or billed; late counts only lines with neither.
+    const po2 = { total: 105, lines: [{ qty: 2, rate: 25, received: 2, billed: 0 }, { qty: 2, rate: 25, received: 0, billed: 1 }] };
+    assert.strictEqual(E.poUndelivered(po2), 26.25);
+    assert.strictEqual(E.poReceivedNotBilled(po2), 52.5);
+    assert.strictEqual(E.poUndelivered(Object.assign({}, po2, { received: 'received' })), 0);
+    assert.strictEqual(E.poUndelivered({ total: 80, lines: null }), 80);
   });
   await t('zoho sync: the daily cap and a 429 stop the reading', async () => {
     const mem = { 'zoho_bills_state.json': { bills: {}, day: new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 10), calls: ZF.PER_DAY - 1 } };
@@ -1095,6 +1111,12 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     close(r.pct, 1250 / 2500);
     const mc = E.poMatch(bills, pos, '2026-11-01', '2026-11-30', ['Motor City']);
     assert.strictEqual(mc.bills, 4);
+    // Only cost-of-goods bills are measured; a PO used by a bill just before
+    // the range is not matched again.
+    const cogsOnly = E.poMatch(bills, pos, '2026-11-01', '2026-11-30', null, new Set(['1', '2']));
+    assert.strictEqual(cogsOnly.bills, 2); close(cogsOnly.pct, 1050 / 1520);
+    const lead = E.poMatch(bills.concat([{ bill_id: 7, date: '2026-10-28', vendor_name: 'Gulf Bagel', total: 1000, status: 'paid', reference_number: 'PO-001' }]), pos, '2026-11-01', '2026-11-30');
+    assert.strictEqual(lead.rows.find(x => x.id === '1').po, '', 'PO-001 was billed on 28 Oct (by reference), outside the range');
   });
   await t('priceInflation: like-for-like basket at earlier quantities; pack-size jumps left out', () => {
     const P = (date, item, qty, unitCost, unit = 'kg') => ({ date, item, qty, unitCost, unit, category: 'Meat & Poultry' });
@@ -1108,6 +1130,14 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.strictEqual(r.items, 2);
     close(r.pct, (44 * 10 + 2 * 100) / (40 * 10 + 2 * 100) - 1);
     close(r.cost, 80);
+  });
+  await t('cogs: opening and turnover use kitchens counted at both month-ends', () => {
+    const d = {
+      '2026-10': { stock: [{ countedOn: '2026-10-31', location: 'Motor City', category: 'Dairy', closingValue: 100 }], purchases: [] },
+      '2026-11': { stock: [{ countedOn: '2026-11-30', location: 'Motor City', category: 'Dairy', closingValue: 80 }, { countedOn: '2026-11-30', location: 'Jaddaf', category: 'Dairy', closingValue: 50 }], purchases: [] }
+    };
+    const c = E.cogs(d, '2026-11-01', '2026-11-30', 'All');
+    close(c.closing, 130); close(c.opening, 100); close(c.closingMatched, 80); assert.ok(c.stockPartial);
   });
   await t('stockTurns: COGS ÷ average stock, annualised; days on hand', () => {
     const s = E.stockTurns(30000, 8000, 12000, 30);
@@ -1123,6 +1153,17 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     ], list);
     close(r.ppv, 20 - 10);
     close(r.recPct, 420 / 610);
+    // Each supplier is held to its own quote; another pack is not compared.
+    const q = { rows: [{ item: 'Mozzarella', lowest: 30, recommended: 'Cheese Co', pack: '2kg', quotes: [{ supplier: 'Cheese Co', price: 30 }, { supplier: 'Dairy Hub', price: 34 }] }] };
+    const r2 = E.priceCheck([
+      { item: 'Mozzarella 2KG', qty: 1, unitCost: 34, supplier: 'Dairy Hub LLC', unit: 'pcs' },
+      { item: 'Mozzarella 2KG', qty: 1, unitCost: 33, supplier: 'Cheese Co', unit: 'pcs' },
+      { item: 'Mozzarella 5KG', qty: 1, unitCost: 45, supplier: 'Cheese Co', unit: 'pcs' }
+    ], q);
+    close(r2.above, 3, 'only Cheese Co paid above its own quote');
+    assert.strictEqual(r2.lines[0].refFrom, 'supplier');
+    assert.ok(r2.lines[2].pack, '5 KG against a 2 KG quote is a pack difference');
+    close(r2.offList, 34, 'Dairy Hub is off-list');
   });
 
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
