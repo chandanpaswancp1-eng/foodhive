@@ -2970,7 +2970,7 @@ function platformCosts(orders, from, to, opts = {}) {
   const chans = 'channels' in opts ? opts.channels : pcList(S.f.channel);
   const noFixed = opts.noFixed || ('brand' in opts ? !pcAll(opts.brand) : !pcAll(S.f.brand));
   const inScope = ch => (!chans || chans.includes(ch)) && (!locs || locs.includes(FHBooks.SETTLED_LOCATION));
-  const fixed = from && to && !noFixed ? FHCommission.fixedFees(from, to, locs, chans, FHBooks.feeList(FHCommission.FIXED_FEES, st), st ? ch => FHBooks.feeCountsFrom(st, ch) : null, mailInvoiced) : { total: 0, byChannel: {}, rows: [] };
+  const fixed = from && to && !noFixed ? FHCommission.fixedFees(from, to, locs, chans, FHBooks.feeList(FHCommission.FIXED_FEES, st), st ? ch => FHBooks.feeCoverage(st, ch) : null, mailInvoiced) : { total: 0, byChannel: {}, rows: [] };
   Object.entries(fixed.byChannel).forEach(([ch, v]) => { chOf(ch).fixed += v; });
   // One-off deductions are a platform's, not a brand's: like fixed fees, left out under a Brand filter.
   // Bank-netted one-off deductions are left out for a platform whose
@@ -4524,7 +4524,9 @@ function fbFlashInput(m, through) {
   const inp = {
     through, revenue, orders: O.length,
     food: Math.max(0, (pf.cg.foodCogs || 0) - (pf.cg.estimated || 0)), packaging: pf.cg.packaging || 0,
-    platform: pf.platform ? pf.platform.total : null,
+    // Card fees stay out: the statements carry them in bank charges, which
+    // the flash takes from the history (median), so they would count twice.
+    platform: pf.platform ? pf.platform.total - (pf.platform.card || 0) : null,
     payroll: act && act[m] != null && isFinite(act[m]) ? +act[m] : null,
     projectedNet: proj ? proj.value : null, projectedOrders: projO ? projO.value : null
   };
@@ -7050,11 +7052,16 @@ const feLocs = kitchen => (kitchen === 'All' ? FHEntries.BRANCHES : FHEntries.BR
 function feZohoExpenses(from, to, kitchen) {
   const z = S.zoho;
   if (!z || !z.trend) return [];
-  return FHEntries.zohoExpenseRows(z.trend, from, to, feToday(), feLocs(kitchen)).filter(r => (r.location === 'Group' ? kitchen === 'All' : eq(r.location, kitchen)));
+  // A month the HR salary sheet covers takes pay from it (fePayroll), not
+  // from salary booked in Zoho, so that booking is left out here.
+  const hr = (FE.settings && FE.settings.payrollActual) || {};
+  return FHEntries.zohoExpenseRows(z.trend, from, to, feToday(), feLocs(kitchen)).filter(r => (r.location === 'Group' ? kitchen === 'All' : eq(r.location, kitchen)))
+    .filter(r => !(r.category === 'Salaries & Staff' && hr[r.month] != null && isFinite(hr[r.month])));
 }
 function fePayroll(from, to, kitchen) {
   // Salary booked in Zoho, or typed, makes that month's payroll an actual.
-  const zSalary = ((S.zoho && S.zoho.trend) || []).filter(t => t.accounts && (t.accounts.opex || []).concat(t.accounts.nonop || []).some(a => FHEntries.zohoAccountCategory(a.name) === 'Salaries & Staff')).map(t => ({ category: 'Salaries & Staff', date: t.key + '-01' }));
+  // (The HR salary sheet beats a Zoho booking: payrollCost, feZohoExpenses.)
+  const zSalary = ((S.zoho && S.zoho.trend) || []).filter(t => t.accounts && (t.accounts.opex || []).concat(t.accounts.nonop || []).some(a => a.amount > 0 && FHEntries.zohoAccountCategory(a.name) === 'Salaries & Staff')).map(t => ({ category: 'Salaries & Staff', date: t.key + '-01', source: 'zoho' }));
   const allExp = Object.values(FE.docs.acct).flatMap(d => (d && d.expenses) || []).concat(zSalary);
   const end = to < feToday() ? to : feToday();
   return FHEntries.payrollCost(FE.settings, from, end, feShareOf, allExp, feLocs(kitchen));
@@ -7510,7 +7517,9 @@ const feKitchens = () => (S.f.location === 'All' ? FHEntries.BRANCHES : FHEntrie
 function feDso(f) {
   const r = f.recv || {};
   const daysN = feDayCount(f.from, f.to);
-  const balance = (r.outstanding || 0) + (r.dueUnrecorded || 0) + (r.notYetDue || 0);
+  // Each sale once: outstanding holds the tracked ones (due or not), the
+  // other two only sales after the last recorded payout.
+  const balance = (r.outstanding || 0) + (r.dueUnrecorded || 0) + (r.notYetDueUntracked || 0);
   const flow = r.expectedAll || 0;
   return { days: FHEntries.daysOutstanding(balance, flow, daysN), balance, perDay: flow / daysN, daysN };
 }

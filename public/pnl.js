@@ -35,7 +35,7 @@
 
   // Dashboard expense category → P&L line (one table; replaces EBITDA_LINE).
   const CATEGORY_LINE = {
-    'Salaries & Staff': 'labour',
+    'Salaries & Staff': 'labour', 'Visa & Staff Costs': 'labour',
     Rent: 'occupancy', Utilities: 'occupancy',
     Marketing: 'marketing',
     'Repairs & Maintenance': 'ga', 'IT & Software': 'ga', 'Professional & Legal': 'ga', Insurance: 'ga', 'Office & Supplies': 'ga', Vehicle: 'ga',

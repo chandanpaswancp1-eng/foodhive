@@ -155,7 +155,8 @@
     return (cfg.rate || 0) + (cfg.feeRate || 0);
   }
   // Effective rate on ex-VAT net sales (what callers multiply netSales by).
-  function rateForChannel(channel, atMs) { return contractRate(channel, atMs) * BASE_VAT; }
+  // (Keeta's fees include VAT, so its ex-VAT cost on the base is rate ÷ 1.05.)
+  function rateForChannel(channel, atMs) { return contractRate(channel, atMs) * (channel === 'Keeta 2.0' ? 1 : BASE_VAT); }
 
   function minFeeForChannel(channel) {
     const cfg = CHANNEL_RATES[channel];
@@ -171,7 +172,10 @@
     // A per-order minimum floors the commission part only; a separate
     // processing/bank fee (feeRate) is charged on top of it, not inside it.
     const feeRate = cfg.feeRate || 0;
-    return Math.max((rate - feeRate) * b, minFeeForChannel(order.channel)) + feeRate * b;
+    const fee = Math.max((rate - feeRate) * b, minFeeForChannel(order.channel)) + feeRate * b;
+    // Keeta's fees include VAT (General Terms 6.5): the cost here is ex-VAT
+    // like every other platform's, and payouts add the VAT back (VAT_ON_FEES).
+    return order.channel === 'Keeta 2.0' ? fee / BASE_VAT : fee;
   }
   // Keeta: AED 4 on orders with a pre-voucher value >= AED 25, for 12 months
   // from the shop's first trading day.
@@ -181,9 +185,10 @@
     if (!open) return 0;
     const d = dubaiDay(o.receivedAt);
     const end = new Date(Date.UTC(+open.slice(0, 4), +open.slice(5, 7) - 1 + KEETA_SUBSIDY.months, +open.slice(8, 10))).toISOString().slice(0, 10);
-    return d >= open && d < end ? KEETA_SUBSIDY.amount : 0;
+    return d >= open && d < end ? KEETA_SUBSIDY.amount / BASE_VAT : 0; // VAT-inclusive (GTC 6.5)
   }
-  function careemMarketing(o) { return o.channel === 'Careem' && dubaiDay(o.receivedAt) >= CAREEM_MARKETING_FROM ? baseOf(o) * CAREEM_MARKETING : 0; }
+  // Schedule 1: 4% of Net Sales, i.e. ex-VAT (the base ÷ 1.05).
+  function careemMarketing(o) { return o.channel === 'Careem' && dubaiDay(o.receivedAt) >= CAREEM_MARKETING_FROM ? (baseOf(o) / BASE_VAT) * CAREEM_MARKETING : 0; }
   // Noon Annex: "Cancellation Fees equal to 2% of Item Revenue" on an order
   // the merchant cancels after accepting it (cl. 5.a(c)). Only cancelled
   // orders carry it; everything else on them is nil.
@@ -200,18 +205,26 @@
   // settlements already carry the rest; FHBooks.feeCountsFrom).
   // skipDay(channel, day): a day the platform's own invoices already carry
   // the fee (mailbox tax invoices), so it is not prorated again.
+  // countsFrom may also return { from, to }: the first and last day the
+  // settlements cover. A fee that started before `to` then still counts on
+  // days before `from`, which no settlement carries.
   function fixedFees(from, to, locs, channels, fees, countsFrom, skipDay) {
     const out = { total: 0, byChannel: {}, rows: [] };
     if (!from || !to || from > to) return out;
     (fees || FIXED_FEES).forEach(f => {
-      const after = countsFrom ? countsFrom(f.channel) : null;
-      if (after && f.from <= after) return;
+      const cov = countsFrom ? countsFrom(f.channel) : null;
+      const after = cov && typeof cov === 'object' ? cov.to : cov;
+      const before = cov && typeof cov === 'object' ? cov.from : null;
+      // Started before the last settlement: inside the bank cost, except on
+      // days before the first one.
+      const onlyBefore = !!(after && f.from <= after);
+      if (onlyBefore && !(before && f.from < before)) return;
       if (locs && !locs.includes(f.location)) return;
       if (channels && !channels.includes(f.channel)) return;
       let amt = 0;
       for (let t = Date.parse(from + 'T00:00:00Z'), e = Date.parse(to + 'T00:00:00Z'); t <= e; t += DAY) {
         const d = new Date(t).toISOString().slice(0, 10);
-        if (d < f.from || (after && d <= after) || (skipDay && skipDay(f.channel, d))) continue;
+        if (d < f.from || (onlyBefore ? d >= before : after && d <= after) || (skipDay && skipDay(f.channel, d))) continue;
         const y = +d.slice(0, 4), m = +d.slice(5, 7);
         amt += f.perMonth / new Date(Date.UTC(y, m, 0)).getUTCDate();
       }
