@@ -93,9 +93,9 @@
     ['Download P&L (PDF)', 'Profit & Loss', 'The statement above as a PDF', '', 0, '', 'ebitda'],
     // ---- Platform costs ----
     ['Net after Platform Costs', 'Platform costs', 'Net Sales − total platform cost', 'AED', 1, 'Orders, bank, contracts', 'commission'],
-    ['Total Platform Cost', 'Platform costs', 'Commission + Keeta subsidy + Careem marketing + above contract + card fees + one-off deductions + fixed fees', 'AED', -1, 'Bank settlements, contracts', 'commission'],
+    ['Total Platform Cost', 'Platform costs', 'Commission + Keeta subsidy + Careem marketing + Noon cancellation fees (2% on orders cancelled after acceptance) + above contract + card fees + one-off deductions + fixed fees', 'AED', -1, 'Bank settlements, contracts', 'commission'],
     ['Blended Cost % of Net Sales', 'Platform costs', 'Total platform cost ÷ Net Sales', '%', -1, 'As Total Platform Cost', 'commission'],
-    ['Commission', 'Platform costs', 'Contract rate × base (menu items incl. VAT after FoodHive discounts, less charges)', 'AED', -1, 'Signed contracts', 'commission'],
+    ['Commission', 'Platform costs', 'Contract rate × base (menu items incl. VAT after FoodHive discounts, less charges; Keeta keeps packaging fees and leaves out delivery charges only)', 'AED', -1, 'Signed contracts', 'commission'],
     ['Keeta Delivery Subsidy', 'Platform costs', 'AED 4 per Keeta order with items ≥ AED 25, first 12 months of each shop', 'AED', -1, 'Keeta agreement', 'commission'],
     ['Careem Marketing Commitment', 'Platform costs', '4% of Careem base from Sep 2026', 'AED', -1, 'Careem agreement', 'commission'],
     ['Above Contract (bank)', 'Platform costs', 'Bank-settled cost (sales − received, VAT on fees out) − contract model, on orders a settlement covers', 'AED', -1, 'Bank settlements', 'commission'],

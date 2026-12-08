@@ -47,8 +47,9 @@
                  order is charged 23%: overstated for Plus orders). Marketing
                  from the second month (Sep 2026).
      Noon      - Noon Food Merchant Agreement + Annex: 19% of Item Revenue +
-                 2% Payment Processing Fee. Not applied (not on orders): noon
-                 one AED 3/order, 2% cancellation fee, AED 4 over 15 km,
+                 2% Payment Processing Fee; 2% Cancellation Fee on orders
+                 cancelled after acceptance (cancelFee). Not applied (not on
+                 orders): noon one AED 3/order, AED 4 over 15 km,
                  2.8% / 3.4% international / Amex cards.
      Keeta 2.0 - Merchant Agreement AEWM-SE-E3-20028083 (effective 6 Jul
                  2026): Commission 25% with a AED 6/order minimum, Bank Fee 2%
@@ -56,10 +57,16 @@
                  a pre-voucher value >= AED 25 for the first 12 months after
                  each shop opened (keetaSubsidy; first Keeta orders: Motor City
                  28 Sep 2026, Jaddaf 16 Nov 2026). POS AED 500/device: not applied.
+                 General Terms (Version 2025 Nov. 14): the base is Merchant
+                 Revenue (menu items + packaging fees, after merchant-funded
+                 discounts; delivery charges excluded); fees are VAT-inclusive
+                 (no VAT added); payout cycles 1-7 / 8-14 / 15-21 / 22-end,
+                 remitted within 4 business days. Registration AED 0 per shop.
      Take Away / Pickup / Dine in / Phone Order - 0% (no aggregator).
 
    PLATFORM COST per order = commission + Keeta subsidy + Careem marketing
-   (platformCostForOrder). Fixed monthly fees (FIXED_FEES, fixedFees()) are
+   (platformCostForOrder); a Noon order cancelled after acceptance costs its
+   2% cancellation fee (cancelFee). Fixed monthly fees (FIXED_FEES, fixedFees()) are
    prorated by days and counted in profit alongside. Aggregator commission
    bills in Zoho are left out of expenses elsewhere, so nothing counts twice.
    Amounts are ex-VAT; FoodHive reclaims the 5% VAT on these fees. */
@@ -127,7 +134,13 @@
   // orders carry those charges in o.charges (VAT-inclusive, inside net sales);
   // GrubCENTER orders have no such field.
   const chargesOf = o => Math.max(0, +o.charges || 0);
-  const baseOf = o => Math.max(0, (o.netSales || 0) * BASE_VAT - chargesOf(o));
+  // Keeta GTC 6.1: "Merchant Revenue" = menu item prices + packaging fees +
+  // Difference to Minimum Order Value, less merchant-funded discounts. So a
+  // Keeta order keeps its packaging in the base and leaves out only delivery
+  // charges (o.deliveryCharges; when the order does not split its charges,
+  // all of them are left out, as before).
+  const deliveryOf = o => (o.deliveryCharges != null && isFinite(+o.deliveryCharges) ? Math.min(chargesOf(o), Math.max(0, +o.deliveryCharges)) : chargesOf(o));
+  const baseOf = o => Math.max(0, (o.netSales || 0) * BASE_VAT - (o.channel === 'Keeta 2.0' ? deliveryOf(o) : chargesOf(o)));
 
   // Contract rate on the base (commission + fee).
   function contractRate(channel, atMs, brand, location) {
@@ -171,6 +184,11 @@
     return d >= open && d < end ? KEETA_SUBSIDY.amount : 0;
   }
   function careemMarketing(o) { return o.channel === 'Careem' && dubaiDay(o.receivedAt) >= CAREEM_MARKETING_FROM ? baseOf(o) * CAREEM_MARKETING : 0; }
+  // Noon Annex: "Cancellation Fees equal to 2% of Item Revenue" on an order
+  // the merchant cancels after accepting it (cl. 5.a(c)). Only cancelled
+  // orders carry it; everything else on them is nil.
+  const NOON_CANCEL_FEE = 0.02;
+  function cancelFee(o) { return o.channel === 'Noon' && o.cancelled && o.postCancelled ? baseOf(o) * NOON_CANCEL_FEE : 0; }
   function platformCostForOrder(o) { return commissionForOrder(o) + keetaSubsidy(o) + careemMarketing(o); }
   function platformParts(o) { const c = commissionForOrder(o), s = keetaSubsidy(o), m = careemMarketing(o); return { commission: c, subsidy: s, marketing: m, total: c + s + m }; }
 
@@ -213,15 +231,18 @@
   //  - Noon Merchant Agreement 6.c: balance remitted fortnightly; Zoho
   //    transfers 7 Sep, 22 Sep, 7 Oct = 8-10 days after fortnights ending on
   //    Sundays 30 Aug, 13 Sep, 27 Sep.
-  //  - Talabat LOA and Keeta agreement do not state payout timing (in their
-  //    online T&Cs): weekly assumed, as the user chose.
+  //  - Keeta General Terms 6.6-6.7: billing cycles 1st-7th, 8th-14th,
+  //    15th-21st and 22nd-month end; Net Merchant Revenue remitted within 4
+  //    Business Days (banks open; not Sat, Sun or public holidays) after each.
+  //  - Talabat's LOA does not state payout timing (in its online T&Cs):
+  //    weekly assumed, as the user chose.
   // Weekly periods run Monday-Sunday; due = the period's last day + lag days.
   const PAYOUT_TERMS = {
     Deliveroo: { cycle: 'weekly', lagBusinessDays: 2, label: 'Weekly (Mon–Sun), paid within 2 business days', basis: 'Deliveroo Service Pack cl. 11.3–11.5' },
     Careem: { cycle: 'weekly', lagDays: 7, label: 'Weekly', basis: 'Careem Enrollment Agreement, Restaurant Payments & VAT policy' },
     Noon: { cycle: 'fortnightly', anchor: '2026-08-30', lagDays: 10, label: 'Fortnightly', basis: 'Noon Food Merchant Agreement cl. 6.c' },
     Talabat: { cycle: 'weekly', lagDays: 7, assumed: true, label: 'Weekly (assumed)', basis: 'Not in the Talabat LOA (payout timing is in Talabat’s T&Cs); weekly assumed' },
-    'Keeta 2.0': { cycle: 'weekly', lagDays: 7, assumed: true, label: 'Weekly (assumed)', basis: 'Not in the Keeta Merchant Agreement; weekly assumed' }
+    'Keeta 2.0': { cycle: 'quarterMonth', lagBusinessDays: 4, label: '1–7, 8–14, 15–21, 22–month end; paid within 4 business days', basis: 'Keeta General Terms (2025-11-14) cl. 6.6–6.7' }
   };
   const DAY_MS = 86400000;
   const isoAdd = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * DAY_MS).toISOString().slice(0, 10);
@@ -231,12 +252,17 @@
     const t = PAYOUT_TERMS[channel];
     if (!t || !day) return null;
     const dow = new Date(Date.parse(day + 'T00:00:00Z')).getUTCDay(); // 0 Sun
-    let periodEnd;
-    if (t.cycle === 'fortnightly') {
+    let periodEnd, periodFrom;
+    if (t.cycle === 'quarterMonth') {
+      const dd = +day.slice(8, 10), ym = day.slice(0, 8);
+      const last = new Date(Date.UTC(+day.slice(0, 4), +day.slice(5, 7), 0)).getUTCDate();
+      const start = dd <= 7 ? 1 : dd <= 14 ? 8 : dd <= 21 ? 15 : 22, end = start === 22 ? last : start + 6;
+      periodFrom = ym + String(start).padStart(2, '0'); periodEnd = ym + String(end).padStart(2, '0');
+    } else if (t.cycle === 'fortnightly') {
       const n = Math.round((Date.parse(day + 'T00:00:00Z') - Date.parse(t.anchor + 'T00:00:00Z')) / DAY_MS);
       periodEnd = isoAdd(t.anchor, Math.ceil(n / 14) * 14);
     } else periodEnd = isoAdd(day, (7 - dow) % 7);
-    const periodFrom = isoAdd(periodEnd, t.cycle === 'fortnightly' ? -13 : -6);
+    if (!periodFrom) periodFrom = isoAdd(periodEnd, t.cycle === 'fortnightly' ? -13 : -6);
     let dueOn;
     if (t.lagBusinessDays) {
       dueOn = periodEnd;
@@ -250,15 +276,15 @@
   }
 
   // Portal Rate Card panel (display only).
-  const SRC = '~/Documents/Work/Reports, re-read 5 Dec 2026';
+  const SRC = '~/Documents/Work/Reports and Downloads, re-read 8 Dec 2026';
   const RATE_CARD = [
     { channel: 'Talabat', structure: '24% TGO Basic commission + 2% payment fee = 26% of the VAT-inclusive order value after your discount; AED 250 a month subscription (AED 262.50 incl. VAT) from 21 Oct 2026', note: 'tPro AED 4/order ≥ AED 30 (Pro customers not marked on orders); AED 525 registration (one-off). The LOA names Bagel Bloom only; other brands charged the same. It does not state whether the % is on the price with or without VAT (Talabat\'s online T&Cs): taken as with VAT', verified: `LOA OQ-0010978599 (${SRC})` },
     { channel: 'Deliveroo', structure: 'Core Services Fee on menu items incl. VAT after your discounts: 0% to 22 Sep, 10% 23 Sep–23 Oct, 28% from 24 Oct 2026 (86 Sports City sites, 12 Aug contract); Platform Fee AED 50 per site a month from 1 Dec 2026 (86 sites = AED 4,300). The 6 Jul contract\'s 12 brands (Highway Burger, Bagel Bloom…) follow the 12 Aug dates at Sports City (the later contract); its own dates (0% to 13 Aug, 10% to 15 Sep, 28% from 16 Sep) apply only at their other sites', note: 'The 6 Jul contract\'s AED 50 per site from 1 Nov (24 sites): 10 of its 12 brands have never traded, taken as not live. Jaddaf stores: no contract in the folder, charged as above. Deliveroo-funded discounts stay in the base (orders carry your discount only)', verified: `Signed Service Pack (${SRC})` },
     { channel: 'Careem', structure: '23% commission + 2% processing = 25% of the order value after your promotions; plus a 4% monthly marketing commitment (shown as its own line)', note: 'Careem Plus orders pay AED 3 instead of the 23% (Plus not marked on orders, so 23% is charged on all: overstated for Plus orders). Marketing commitment from the second month (Sep 2026). Brands not in Annex A charged the same', verified: `Restaurant Enrollment Agreement + Schedule 1 (${SRC})` },
-    { channel: 'Noon', structure: '19% Noon Food Fee + 2% payment processing = 21% of Item Revenue (incl. VAT, after your discounts, excluding packaging and delivery charges)', note: 'noon one AED 3/order; 2% cancellation fee on orders you cancel after accepting; AED 4 over 15 km; 2.8% / 3.4% international / Amex cards (none of these on orders)', verified: `Noon Food Merchant Agreement + Annex (${SRC})` },
-    { channel: 'Keeta 2.0', structure: '25% commission (AED 6 minimum per order) + 2% bank fee on top; AED 4 merchant-funded delivery subsidy on orders ≥ AED 25 before vouchers, first 12 months of each shop', note: 'POS AED 500 per device (one-off, if supplied)', verified: `Merchant Agreement AEWM-SE-E3-20028083 (${SRC})` },
+    { channel: 'Noon', structure: '19% Noon Food Fee + 2% payment processing = 21% of Item Revenue (incl. VAT, after your discounts, excluding packaging and delivery charges)', note: '2% cancellation fee on orders you cancel after accepting (applied); not on orders: noon one AED 3/order; AED 4 over 15 km; 2.8% / 3.4% international / Amex cards (none of these on orders)', verified: `Noon Food Merchant Agreement + Annex (${SRC})` },
+    { channel: 'Keeta 2.0', structure: '25% commission (AED 6 minimum per order) + 2% bank fee on top, on Merchant Revenue (menu items + packaging fees after your discounts; delivery charges excluded); AED 4 merchant-funded delivery subsidy on orders ≥ AED 25 before vouchers, first 12 months of each shop; paid for 1–7, 8–14, 15–21 and 22–month end within 4 business days', note: 'Fees are VAT-inclusive (no VAT added). Registration AED 0; POS AED 500 per device (one-off, if supplied). Term to 31 Jul 2027, then yearly; 30 days notice', verified: `Merchant Agreement AEWM-SE-E3-20028083 + General Terms 2025-11-14 (${SRC})` },
     { channel: 'Take Away / Direct', structure: '0%: no aggregator', note: 'Pickup, Dine in, Phone Order and any other own channel', verified: 'No contract' }
   ];
 
-  return { PAYOUT_TERMS, payoutDue, CHANNEL_RATES, BASE_VAT, FIXED_FEES, KEETA_SUBSIDY, CAREEM_MARKETING, CAREEM_MARKETING_FROM, DELIVEROO_JULY_BRANDS, baseOf, contractRate, rateForChannel, minFeeForChannel, commissionForOrder, keetaSubsidy, careemMarketing, platformCostForOrder, platformParts, fixedFees, ebitda, RATE_CARD };
+  return { PAYOUT_TERMS, payoutDue, NOON_CANCEL_FEE, cancelFee, CHANNEL_RATES, BASE_VAT, FIXED_FEES, KEETA_SUBSIDY, CAREEM_MARKETING, CAREEM_MARKETING_FROM, DELIVEROO_JULY_BRANDS, baseOf, contractRate, rateForChannel, minFeeForChannel, commissionForOrder, keetaSubsidy, careemMarketing, platformCostForOrder, platformParts, fixedFees, ebitda, RATE_CARD };
 });
