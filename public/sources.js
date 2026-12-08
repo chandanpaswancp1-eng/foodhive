@@ -34,7 +34,8 @@
     { id: 'finPortal', name: 'Aggregator payouts (partner portals)', kitchen: 'Group', staleAfter: 14 * DAY, what: 'Payouts read from the Deliveroo, noon and Keeta partner portals (scripts/import-portal.js); continue the bank settlements, ahead of the payment emails' },
     { id: 'zohoBills', name: 'Zoho bill lines & payouts', kitchen: 'Group', staleAfter: 2 * DAY, what: 'Bill items for Procurement & Sales, aggregator payouts for Accounts & Sales (read a few bills per Zoho sync)' },
     { id: 'zoho', name: 'Zoho Books', kitchen: 'Group', staleAfter: 30 * MIN, what: 'Accounting: income, expenses, bills, invoices' },
-    { id: 'database', name: 'Database (Neon)', kitchen: 'Group', staleAfter: 0, what: 'Stores every source. While it is unreachable the dashboard shows a saved copy and nothing new is saved' }
+    { id: 'database', name: 'Database (Neon)', kitchen: 'Group', staleAfter: 0, what: 'Stores every source. While it is unreachable the dashboard shows a saved copy and nothing new is saved' },
+    { id: 'replica', name: 'Replica (Neon jolly-haze)', kitchen: 'Group', staleAfter: 0, what: 'Copy of every GrubCENTER and Atlas sync (orders, line items, 86 events, sync status) in a second Neon project' }
   ];
 
   function describeSources(facts, now = Date.now()) {

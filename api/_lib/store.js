@@ -31,7 +31,7 @@
  * copy with new orders and saves it over newer data. With no copy either,
  * the read throws: a sync that read [] and wrote back would delete history. */
 const crypto = require('crypto');
-const { db } = require('./db');
+const { db, replicaDb } = require('./db');
 const { TABLES, fromRow, insertSql, selectSql, groupByDay } = require('./rows');
 
 const CHUNK = 5000;
@@ -164,12 +164,13 @@ async function readRowsDb(spec, feed) {
   return clone(assemble(days));
 }
 
-async function writeRows(spec, feed, arr) {
-  assertWritable();
+// One feed's write inside a transaction: rewrites only the days whose hash
+// differs from what that database holds. Used for the main database and the
+// replica, each compared with its own day hashes.
+async function writeGroups(client, spec, feed, groups) {
   const id = `${spec.kind}:${feed}`;
-  const groups = groupByDay(spec, arr);
   const sql = insertSql(spec);
-  const result = await db().$transaction(async tx => {
+  return client.$transaction(async tx => {
     await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', 'fh:' + id);
     const hs = await tx.$queryRawUnsafe('SELECT "day", "hash" FROM "feed_days" WHERE "kind" = $1 AND "feed" = $2', spec.kind, feed);
     const [ver] = await tx.$queryRawUnsafe('SELECT "version"::float8 AS v FROM "feed_versions" WHERE "kind" = $1 AND "feed" = $2', spec.kind, feed);
@@ -203,6 +204,14 @@ async function writeRows(spec, feed, arr) {
       spec.kind, feed);
     return { version: nv.v, wrote: rows.length, changed };
   }, TX);
+}
+
+async function writeRows(spec, feed, arr) {
+  assertWritable();
+  const id = `${spec.kind}:${feed}`;
+  const groups = groupByDay(spec, arr);
+  const result = await writeGroups(db(), spec, feed, groups);
+  if (REPLICA_FEEDS.has(feed)) replicate(id, r => writeGroups(r, spec, feed, groups));
 
   // The feed now holds exactly what was written: keep it, so the next read
   // costs one small query.
@@ -259,8 +268,90 @@ async function writeDoc(key, data) {
     const at = row.at instanceof Date ? row.at.toISOString().replace('Z', '') : String(row.at);
     docs.set(key, { hash, at, data: JSON.parse(json), seen: Date.now() });
     mirror(key, data);
+    if (REPLICA_DOCS.has(key)) replicate(key, r => writeDocTo(r, key, data));
   }
 }
+
+/* Replica: a second Neon project (REPLICA_DATABASE_URL) that receives a copy
+ * of every GrubCENTER and Atlas (UrbanPiper) write: orders, line items and 86
+ * events of both feeds, plus the sync status documents. Finance, HR, Zoho and
+ * sessions are never copied (meta.json goes without its GrubCENTER session).
+ * Each copy runs after the main write has succeeded, in the background
+ * (waitUntil), and compares the replica's own day hashes, so it writes only
+ * what the replica lacks; a failure never affects the main write and the next
+ * write or catchUpReplica() fills the gap. */
+const REPLICA_FEEDS = new Set(['grubcenter', 'urbanpiper']);
+const REPLICA_DOCS = new Set(['meta.json', 'up_meta.json', 'items_meta.json', 'li_meta.json', 'up_catalog.json']);
+const replicaClean = (key, data) => (key === 'meta.json' && data && typeof data === 'object' ? { ...data, session: null } : data);
+let replicaState = { ok: null, at: 0, error: null };
+function replicate(label, fn) {
+  const r = replicaDb();
+  if (!r) return null;
+  const p = fn(r).then(
+    () => { replicaState = { ok: true, at: Date.now(), error: null }; },
+    e => { replicaState = { ok: false, at: Date.now(), error: `${label}: ${String(e && e.message || e).split('\n').pop().slice(0, 200)}` }; console.warn('[replica]', label, e && e.message); });
+  try { require('@vercel/functions').waitUntil(p); } catch (_) { /* not on Vercel: the promise still runs */ }
+  return p;
+}
+async function writeDocTo(client, key, data) {
+  const json = JSON.stringify(replicaClean(key, data === undefined ? null : data));
+  await client.$executeRawUnsafe(
+    'INSERT INTO "documents" ("key", "data", "hash", "updated_at") VALUES ($1, $2::jsonb, $3, now()) ' +
+    'ON CONFLICT ("key") DO UPDATE SET "data" = EXCLUDED."data", "hash" = EXCLUDED."hash", "updated_at" = now() ' +
+    'WHERE "documents"."hash" IS DISTINCT FROM EXCLUDED."hash"', key, json, sha1(json));
+}
+
+// Days whose hash differs between the main database and the replica, per feed.
+async function replicaDiff() {
+  const r = replicaDb();
+  if (!r) return null;
+  const q = 'SELECT "kind", "feed", "day", "hash" FROM "feed_days" WHERE "feed" = ANY($1::text[])';
+  const feeds = [...REPLICA_FEEDS];
+  const [a, b] = await Promise.all([db().$queryRawUnsafe(q, feeds), r.$queryRawUnsafe(q, feeds)]);
+  const key = x => `${x.kind}:${x.feed}`;
+  const have = new Map(b.map(x => [`${key(x)}:${x.day}`, x.hash]));
+  const out = new Map();
+  for (const x of a) {
+    if (!out.has(key(x))) out.set(key(x), { days: 0, behind: 0 });
+    const o = out.get(key(x)); o.days++;
+    if (have.get(`${key(x)}:${x.day}`) !== x.hash) o.behind++;
+  }
+  // Days the replica holds that the main database no longer does count as behind too.
+  const main = new Set(a.map(x => `${key(x)}:${x.day}`));
+  for (const x of b) {
+    if (main.has(`${key(x)}:${x.day}`)) continue;
+    if (!out.has(key(x))) out.set(key(x), { days: 0, behind: 0 });
+    out.get(key(x)).behind++;
+  }
+  return { feeds: Object.fromEntries(out) };
+}
+
+// Copy every feed and status document the replica is missing, within a time
+// budget (one function call). Reads from the main database only the feeds
+// that differ, through the same change-only path as any read.
+async function catchUpReplica({ budgetMs = 40000 } = {}) {
+  const r = replicaDb();
+  if (!r) return { configured: false };
+  const t0 = Date.now(), copied = [];
+  const diff = await replicaDiff();
+  for (const spec of [TABLES.orders, TABLES.itemEvents, TABLES.orderItems]) {
+    for (const feed of REPLICA_FEEDS) {
+      const d = diff.feeds[`${spec.kind}:${feed}`];
+      if (!d || !d.behind) continue;
+      if (Date.now() - t0 > budgetMs) return { configured: true, done: false, copied, diff };
+      const arr = await readRows(spec, feed);
+      const res = await writeGroups(r, spec, feed, groupByDay(spec, arr));
+      copied.push({ feed: `${spec.kind}:${feed}`, rows: res.wrote, days: (res.changed || []).length });
+    }
+  }
+  for (const key of REPLICA_DOCS) {
+    const data = await readDoc(key, undefined);
+    if (data !== undefined) await writeDocTo(r, key, data);
+  }
+  replicaState = { ok: true, at: Date.now(), error: null };
+  return { configured: true, done: true, copied, diff: await replicaDiff() };
+}
+const replicaStatus = () => ({ configured: !!process.env.REPLICA_DATABASE_URL, ...replicaState });
 
 const GC = 'grubcenter';
 const UP = 'urbanpiper';
@@ -383,5 +474,7 @@ module.exports = {
   // Tables and feeds, for scripts/migrate-blob-to-neon.js.
   writeRows, readRows, TABLES, FEEDS: { GC, UP },
   // Database health for /api/sources.
-  storeStatus
+  storeStatus,
+  // Replica (second Neon project) for GrubCENTER and Atlas data.
+  replicaDiff, catchUpReplica, replicaStatus, writeGroups
 };

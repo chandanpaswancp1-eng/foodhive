@@ -1,6 +1,6 @@
 const { configured, readMeta, readItemsMeta, readLiMeta } = require('./_lib/grubcenter');
 const FHBooks = require('../public/fin-workbooks.js');
-const { readUpMeta, readUpOrders, readUpConn, readZoho, readBrandRatings, readEntriesIndex, readDoc, storeStatus } = require('./_lib/store');
+const { readUpMeta, readUpOrders, readUpConn, readZoho, readBrandRatings, readEntriesIndex, readDoc, storeStatus, replicaDiff, replicaStatus } = require('./_lib/store');
 const { upFacts } = require('./_lib/atlas-sync');
 const FHRatings = require('../public/ratings.js');
 const { describeSources, summarize, lineItemsNote, droppedBrandsNote } = require('../public/sources.js');
@@ -19,6 +19,21 @@ function databaseFacts(st) {
   const m = /Message: `([^`]+)`/.exec(st.error);
   const why = (m ? m[1] : st.error.split('\n').map(x => x.trim()).filter(Boolean).pop() || 'connection failed').slice(0, 160);
   return { configured: true, lastSync: st.since, error: `Unreachable since ${dubai(st.since)}: ${why} The dashboard is ${copy}; nothing new is saved until it is back.` };
+}
+
+// Replica Neon project: how many days each GrubCENTER / Atlas feed is behind.
+async function replicaFacts() {
+  const st = replicaStatus();
+  if (!st.configured) return { configured: false };
+  try {
+    const d = await replicaDiff();
+    const behind = Object.entries(d.feeds).filter(([, f]) => f.behind).map(([k, f]) => `${k} ${f.behind} day${f.behind > 1 ? 's' : ''}`);
+    const days = Object.values(d.feeds).reduce((s, f) => s + f.days, 0);
+    if (st.ok === false && behind.length) return { configured: true, lastSync: st.at, error: `Last copy failed (${st.error}); behind: ${behind.join(', ')}` };
+    return { configured: true, lastSync: Date.now(), records: days || null, note: behind.length ? `Catching up: ${behind.join(', ')}` : 'In step with the main database' };
+  } catch (e) {
+    return { configured: true, error: 'Replica unreachable: ' + String(e.message || e).split('\n').pop().slice(0, 160) };
+  }
 }
 
 // Finance entries: when anything was last saved, and how many rows.
@@ -62,6 +77,7 @@ function ratingsFacts(doc) {
 
 module.exports = async (req, res) => {
   const safe = p => p.catch(e => ({ __error: e.message }));
+  const replicaP = replicaFacts();
   const [meta, itemsMeta, upMeta, upOrders, upConn, zoho, ratings, entries, billState, hrDocs, posDoc, refIndex, liMeta] = await Promise.all([
     safe(readMeta()), safe(readItemsMeta()), safe(readUpMeta()), safe(readUpOrders()), safe(readUpConn()), safe(readZoho()), safe(readBrandRatings()), safe(readEntriesIndex()), safe(readDoc('zoho_bills_state.json', null)), safe(readDoc('hr_docs.json', null)), safe(readDoc('zoho_pos.json', null)), safe(readDoc('ref_index.json', null)), safe(readLiMeta())
   ]);
@@ -77,7 +93,8 @@ module.exports = async (req, res) => {
     ...FHBooks.sourceFacts(refIndex),
     zohoBills: zohoBillsFacts(billState, zohoConfigured, posDoc),
     zoho: { configured: zohoConfigured, lastSync: zoho && zoho.lastSync, error: zoho && zoho.__error },
-    database: databaseFacts(storeStatus())
+    database: databaseFacts(storeStatus()),
+    replica: await replicaP
   };
   const sources = describeSources(facts);
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');

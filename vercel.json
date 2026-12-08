@@ -54,6 +54,9 @@
     },
     "api/sync-line-items.js": {
       "maxDuration": 60
+    },
+    "api/replica-sync.js": {
+      "maxDuration": 60
     }
   }
 }
