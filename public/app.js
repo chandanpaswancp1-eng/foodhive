@@ -11594,7 +11594,8 @@ function renderPnlReport() {
     if (x && acc && Math.abs(x.net - acc) / acc > 0.02) notes.push(`${lbl(m)}: the accounts book net revenue of ${FHPnlReport.fmt(acc)}; the dashboard's orders total ${FHPnlReport.fmt(x.net)}. The accounts' figure is used.`);
   });
   if (flash && picked.includes(flash.month)) { const b = flash.data.basis || {}; notes.push(`${lbl(flash.month)} (est.) is a flash estimate to ${flash.through}, until the management accounts cover it: revenue from orders; food ${b.food || ''}; packaging ${b.packaging || ''}; platform ${b.aggregator || ''}; salaries ${b.payroll || ''}; other costs ${(b.rent || '').replace(/,.*/, '')}; depreciation ${b.depreciation || ''}.`); }
-  notes.push('Costs are positive; Offers & Discounts is negative. Lines FoodHive does not use are kept at "-" so the layout matches the report format.');
+  notes.push('Electricity holds all utilities (one account in the books). Other MISC Cost includes government fees. Maintenance - Contracts holds all repairs and maintenance. Employee Benefits is visa and labour-card costs.');
+  notes.push('Costs are positive; Offers & Discounts is negative. Lines FoodHive does not use are kept at "-" so the layout matches the P&L format.');
   const sel = id => `<select id="${id}">${opts.map(m => `<option value="${m}"${(id === 'prFrom' ? PR.from : PR.to) === m ? ' selected' : ''}>${lbl(m)}${flash && m === flash.month ? ' (flash est.)' : ''}</option>`).join('')}</select>`;
   bar.innerHTML = `<div class="pr-ctl"><label>From ${sel('prFrom')}</label><label>To ${sel('prTo')}</label>
     <span class="muted small">Group level (both kitchens), AED. Hover a line for where it comes from.</span>

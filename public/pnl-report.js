@@ -1,11 +1,9 @@
-/* FoodHive · monthly P&L report in the operator's "JLT" layout (the user
- * asked, 8 Dec 2026: "using the format create the PNL report for foodhive",
- * then "add this P&L report to the dashboard").
- * Sections in the JLT order: Sales, Cost of Sales, Gross Margin, Payroll,
- * Controllable Expenses (Direct Operating, Marketing, Online Commissions,
- * Utilities, G&A, Repairs subtotals), Occupancy, Income before interest &
- * depreciation (EBITDA), other gains and losses, Depreciation, Net Income.
- * Lines FoodHive does not use stay in, at 0, so the format is identical.
+/* FoodHive · monthly P&L report in the user's own P&L format (P&L .xlsx,
+ * 8 Dec 2026; first built on an operator's JLT June 2024 P&L).
+ * Sections: Sales, Cost of Sales, Gross Margin, Payroll, Controllable
+ * Expenses (Direct Operating, Marketing, Online Commissions, Utilities, G&A,
+ * Repairs subtotals), Occupancy, Income before Int. & Dep., Interest,
+ * Depreciation, Net Income. Lines FoodHive does not use stay at "-".
  * Figures: the management accounts month objects (FHBooks statements shape,
  * or a flash estimate in the same shape). Gross Sales / Offers & Discounts
  * split the accounts' net revenue by each month's gross ÷ net ratio of the
@@ -21,45 +19,53 @@
   // kind: h section head, l line, S subtotal of the lines since the last
   // subtotal, T total of the section's lines, TS total of the section's
   // subtotals, F formula of other totals (calc: ids, '-' subtracts).
+  // The user's own P&L format (P&L .xlsx, 8 Dec 2026: "use this as the P&L
+  // format"): its section order and line names, kept as written. Its
+  // "Online Commissions, Logistic & Distribution Cost" formula summed from
+  // the payroll rows down (=SUM(B23:B48)); here it is the three lines above it.
   const LAYOUT = [
     { label: 'SALES', kind: 'h' },
-    { label: 'Gross Sales', kind: 'l', get: (x, g) => x.revenue.total * g, note: "Net revenue × the month's gross ÷ net ratio of the dashboard's orders (ex-VAT)" },
-    { label: 'Offers & Discounts', kind: 'l', get: (x, g) => x.revenue.total - x.revenue.total * g, note: 'Gross Sales − net revenue (negative)' },
-    Z('Delivery charges'),
+    { label: 'Gross Sales', kind: 'l', id: 'gross', get: (x, g) => x.revenue.total * g, note: "Net revenue × the month's gross ÷ net ratio of the dashboard's orders (ex-VAT)" },
+    { label: 'Offers & Discounts(Branch Level Offer and Discount)', kind: 'l', id: 'disc', get: (x, g) => x.revenue.total - x.revenue.total * g, note: 'Gross Sales − net revenue (negative)' },
+    Z('Delivery charges/Porter'),
     { label: 'TOTAL NET SALES', kind: 'T', id: 'net' },
     { kind: 'gap' }, { label: 'COST OF SALES', kind: 'h' },
-    L('Raw Materials', x => x.cogs.food, 'Food & beverage cost of sales'), L('Packaging', x => x.cogs.packaging), Z('Gas'), Z('Condiments'),
+    L('Raw Materials', x => x.cogs.food, 'Food & beverage cost of sales'), L('Packaging', x => x.cogs.packaging), Z('Condiments'),
     L('Stock variance + / -', x => x.cogs.inventory, 'Inventory movement booked in the accounts'),
     { label: 'TOTAL COST OF SALES', kind: 'T', id: 'cos' },
     { kind: 'gap' }, { label: 'GROSS MARGIN', kind: 'F', id: 'gm', calc: ['net', '-cos'] },
     { kind: 'gap' }, { label: 'PAYROLL', kind: 'h' },
-    L('Fixed Salaries', x => x.opex.payroll), Z('Variable salaries'), Z('Bonus'), Z('Friday/Holiday Wages'), Z('Staff Meal'),
-    L('Employee Benefits (visa, labour card)', x => x.opex.visa),
+    L('Fixed Salaries', x => x.opex.payroll), Z('Variable salaries(Overtime)'), Z('Recruitment cost (D)'), Z('Provision end of service indemnity (D)'),
+    Z('Bonus'), Z('Friday/Holiday Wages(PH)'), Z('Staff Meal'),
+    L('Employee Benefits', x => x.opex.visa, 'Visa, labour card and work permit costs'),
     { label: 'TOTAL PAYROLL', kind: 'T', id: 'pay' },
     { kind: 'gap' }, { label: 'CONTROLLABLE EXPENSES', kind: 'h' },
-    Z('Waste'), Z('Consumables'), Z('Kitchen Utensils'), Z('Breakage refund'), L('Uniforms', x => x.opex.uniforms), Z('Cleaning Supplies'), Z('Laboratory cost'),
+    Z('Waste'), Z('Consumables(Cleaning utensils, brushes, mops, and maxi rolls.)'), Z('Kitchen Ustensils'), L('Uniforms', x => x.opex.uniforms), Z('Cleaning Supplies'),
+    Z('Laboratory cost(Calibration and product testing.)'),
     { label: 'Direct Operating Expenses', kind: 'S' },
-    L('Marketing Activities', x => x.opex.marketing), Z('Menu Printing'), Z('Research'), Z('Influencer Commission'), Z('Mystery Shopper'),
+    L('Marketing Activities', x => x.opex.marketing), Z('Maintenance - Repairs (D)'), Z('Menu Printing'), Z('Research'), Z('Influncer Marketing.'), Z('Mystery Shopper'),
     { label: 'Marketing', kind: 'S' },
-    Z('Delivery Charges (D)'), L('Online Commissions and Other Related Costs (D)', x => x.opex.aggregator, "Aggregators' commission and charges as booked"),
+    Z('Car Cost (Fuel, Insurance . . .) (D)'), Z('Delivery Charges (D)'),
+    L('Online Commissions and Other Related Costs (D)', x => x.opex.aggregator, "Aggregators' commission and charges as booked"),
     { label: 'Online Commissions, Logistic & Distribution Cost', kind: 'S' },
-    Z('Fuel'), Z('Gaz'), L('Electricity, water & gas', x => x.opex.utilities, 'One account in the books (not split)'),
+    Z('Fuel'), Z('Gas'), Z('Telecommunication (PTT& Mobile)'),
+    L('Electricity', x => x.opex.utilities, 'Utilities: electricity, water and gas are one account in the books (not split)'), Z('Water'),
     { label: 'Utilities', kind: 'S' },
-    Z('Training'), Z('Entertainment Cost'), Z('Stationary'), Z('Travel'), Z('Recruitment cost'), Z('Telecommunication (PTT & Mobile)'), L('Bank Charges', x => x.opex.bank),
-    L('Computer & Internet (software)', x => x.opex.software), Z('Invitations'), Z('Tasting cost'), Z('Car Cost (Fuel, Insurance . . .)'), L('Legal and Audit fees', x => x.opex.professional),
-    Z('Parking refund'), Z('Provision end of service indemnity'), Z('Delivery Charges'), L('Other Operating Taxes (government fees)', x => x.opex.govFees), L('Other Cost', x => x.opex.other),
+    Z('Training'), Z('Staff  Entertainment Cost'), Z('Stationary'), L('Bank Charges', x => x.opex.bank),
+    L('Computer & Internet', x => x.opex.software, 'Software and IT subscriptions'), Z('Tasting cost'),
+    L('Legal and Audit fees', x => x.opex.professional, 'Professional, legal and audit fees'),
+    L('Other MISC Cost', x => (x.opex.govFees || 0) + (x.opex.other || 0), 'Government fees and licences, and other costs'),
     { label: 'General & Administrative Expenses', kind: 'S' },
-    Z('Maintenance - Contracts'), L('Maintenance - Repairs', x => x.opex.repairs),
+    L('Maintenance - Contracts', x => x.opex.repairs, 'Repairs and maintenance as booked (contracts and repairs together)'),
     { label: 'Repairs & Maintenance', kind: 'S' },
     { label: 'TOTAL CONTROLLABLE EXPENSES', kind: 'TS', id: 'ctl' },
     { kind: 'gap' }, { label: 'OCCUPANCY COSTS', kind: 'h' },
-    L('Rent', x => x.opex.rent), Z('Rent Related Charges'), Z('Insurance'), Z('Other related taxes'),
+    L('Rent', x => x.opex.rent), Z('Rent Related Charges'), Z('Insurance'),
     { label: 'TOTAL OCCUPANCY COSTS', kind: 'T', id: 'occ' },
-    { kind: 'gap' }, { label: 'INCOME BEFORE INT. & DEP. (EBITDA)', kind: 'F', id: 'ebitda', calc: ['gm', '-pay', '-ctl', '-occ'] },
-    { kind: 'gap' },
-    Z('Profit (Loss) Rendered Services'), Z('Profit (Loss) on Exchange'), Z('Profit (Loss) Exceptional Charges'), Z('Profit (Loss) Disposal of Assets'), Z('Interest'),
+    { kind: 'gap' }, { label: 'INCOME BEFORE INT.& DEP', kind: 'F', id: 'ebitda', calc: ['gm', '-pay', '-ctl', '-occ'] },
+    { label: 'Interest', kind: 'l', id: 'int', get: null },
     { label: 'Depreciation', kind: 'l', id: 'dep', get: x => x.depreciation },
-    { kind: 'gap' }, { label: 'NET INCOME', kind: 'F', id: 'netinc', calc: ['ebitda', '-dep'] }
+    { kind: 'gap' }, { label: 'NET INCOME', kind: 'F', id: 'netinc', calc: ['ebitda', '-int', '-dep'] }
   ];
   // Every opex key the accounts carry must land on a line, or the totals
   // would not tie; build() checks it.
@@ -67,6 +73,7 @@
 
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const monLabel = m => `${MON[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
+  const monDash = m => `${MON[+m.slice(5, 7) - 1]}-${m.slice(0, 4)}`;
 
   // cols: [{ month: 'YYYY-MM', data: <statements month>, est?: bool, note?: string }]
   // ratio: { 'YYYY-MM': gross ÷ net of the orders } (1 when unknown)
@@ -115,7 +122,7 @@
       cols: cols.map(c => ({ month: c.month, label: monLabel(c.month), est: !!c.est, note: c.note || '' })),
       compare: n >= 2 ? { from: monLabel(all[n - 2].month), to: monLabel(all[n - 1].month) } : null,
       rows, net: netRow.values, netTotal: netRow.total, ids: byId, problems,
-      title: `FOODHIVE  ${shown === 1 ? all[n - 1].month.slice(5) + ' / ' + all[n - 1].month.slice(0, 4) : cols[0].month.slice(5) + '–' + cols[shown - 1].month.slice(5) + ' / ' + cols[shown - 1].month.slice(0, 4)}`
+      title: `FoodHive — Profit & Loss Statement, ${shown === 1 ? monLabel(cols[0].month) : `${MON[+cols[0].month.slice(5, 7) - 1]}${cols[0].month.slice(0, 4) !== cols[shown - 1].month.slice(0, 4) ? ' ' + cols[0].month.slice(0, 4) : ''}–${monLabel(cols[shown - 1].month)}`}`
     };
   }
 
@@ -126,10 +133,10 @@
 
   function headers(rep) {
     const h = [''];
-    rep.cols.forEach(c => { h.push(`A ${c.label}${c.est ? ` (${c.note || 'est.'})` : ''}`, '%'); });
-    if (multi(rep)) h.push(`Total ${rep.cols[0].label.slice(0, 3)}–${rep.cols[rep.cols.length - 1].label.slice(0, 3)}`, '%');
+    rep.cols.forEach(c => { h.push(`${c.est ? 'Estimate' : 'Actual'} ${monDash(c.month)}${c.est ? ` (${(c.note || 'est.').replace(/^est\. /, '')})` : ''}`, '% Sales'); });
+    if (multi(rep)) h.push(`Total ${rep.cols[0].label.slice(0, 3)}–${rep.cols[rep.cols.length - 1].label.slice(0, 3)}`, '% Sales');
     const lastCol = rep.cols[rep.cols.length - 1];
-    if (rep.compare) h.push(`${rep.compare.to.slice(0, 3)}${lastCol.note && /to /.test(lastCol.note) ? ' to date' : ''} v/s ${rep.compare.from.slice(0, 3)}`, 'Δ%');
+    if (rep.compare) h.push(`${rep.compare.to.slice(0, 3)}${lastCol.note && /to /.test(lastCol.note) ? ' to date' : ''} vs ${rep.compare.from.slice(0, 3)}`, 'Var %');
     return h;
   }
 
@@ -177,7 +184,7 @@
       const fill = r.kind === 'F' ? { fill: { fgColor: { rgb: 'FDCB3C' } } } : r.kind === 'T' || r.kind === 'TS' ? { fill: { fgColor: { rgb: 'F2F4F5' } } } : {};
       const st = { font: { bold: strong || sub, italic: sub, color: { rgb: r.kind === 'h' ? '1B2A9B' : '1D1D1D' } }, ...fill };
       const grey = { ...st, font: { ...st.font, color: { rgb: '666666' } } };
-      ws['A' + rr] = { t: 's', v: r.label, s: st };
+      ws['A' + rr] = { t: 's', v: (r.kind === 'l' ? '   ' : '') + r.label, s: st };
       if (r.kind === 'h') return;
       const f = col => {
         if (r.kind === 'l') return null;
@@ -210,5 +217,5 @@
     return ws;
   }
 
-  return { LAYOUT, OPEX_KEYS, build, html, sheet, headers, monLabel, fmt, pct };
+  return { LAYOUT, OPEX_KEYS, monDash, build, html, sheet, headers, monLabel, fmt, pct };
 });

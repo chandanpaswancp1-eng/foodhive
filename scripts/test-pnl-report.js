@@ -35,7 +35,7 @@ function evalSheet(ws) {
   Object.keys(ws).forEach(k => { if (!/^[A-Z]+\d+$/.test(k) || !ws[k].f) return; n++; if (typeof ws[k].v === 'number' && Math.abs(ev(k) - ws[k].v) > 0.005) bad++; });
   return { n, bad, ev };
 }
-const rowOf = (rep, label) => rep.rows.find(r => r.label === label);
+const rowOf = (rep, label) => rep.rows.find(r => r.label === label || (label.endsWith('*') && r.label.startsWith(label.slice(0, -1))));
 
 // Two months.
 {
@@ -43,15 +43,18 @@ const rowOf = (rep, label) => rep.rows.find(r => r.label === label);
   ok(rep.problems.length === 0, 'ties: ' + rep.problems.join('; '));
   near(rowOf(rep, 'TOTAL NET SALES').values[1], 1200, 'net sales');
   near(rowOf(rep, 'Gross Sales').values[1], 2400, 'gross = net × ratio');
-  near(rowOf(rep, 'Offers & Discounts').values[1], -1200, 'discounts negative');
-  near(rowOf(rep, 'INCOME BEFORE INT. & DEP. (EBITDA)').values[1], nov.ebitda, 'EBITDA');
+  near(rowOf(rep, 'Offers & Discounts*').values[1], -1200, 'discounts negative');
+  near(rowOf(rep, 'INCOME BEFORE INT.& DEP').values[1], nov.ebitda, 'EBITDA');
   near(rowOf(rep, 'NET INCOME').total, oct.net + nov.net, 'net income total');
   near(rowOf(rep, 'TOTAL PAYROLL').values[1], 225, 'payroll incl. visa');
   near(rowOf(rep, 'TOTAL CONTROLLABLE EXPENSES').values[0], 150 + 40 + 10, 'controllable = subtotals');
   near(rowOf(rep, 'Rent').change, 0, 'comparison');
   ok(rep.compare && rep.compare.to === 'Nov 2026', 'compare label');
   ok(R.headers(rep).length === 1 + 4 + 2 + 2, 'headers: months, total, comparison');
-  ok(rep.title === 'FOODHIVE  10–11 / 2026', 'title ' + rep.title);
+  ok(rep.title === 'FoodHive — Profit & Loss Statement, Oct–Nov 2026', 'title ' + rep.title);
+  ok(R.headers(rep)[1] === 'Actual Oct-2026' && R.headers(rep)[2] === '% Sales' && R.headers(rep)[8] === 'Var %', 'headers ' + R.headers(rep).join('|'));
+  near(rowOf(rep, 'Online Commissions, Logistic & Distribution Cost').values[1], 180, 'online commissions subtotal = its three lines');
+  near(rowOf(rep, 'Other MISC Cost').values[1], 0, 'misc');
   const ws = R.sheet(rep, ['note']);
   const e = evalSheet(ws);
   ok(e.n > 200 && e.bad === 0, `sheet formulas ${e.n}, mismatches ${e.bad}`);
