@@ -1000,13 +1000,13 @@
     const openAll = new Map();
     (bills || []).forEach(b => {
       const bal = +b.balance || 0;
-      if (bal <= 0 || /draft|void|pending/i.test(b.status || '')) return;
+      if (bal <= 0 || /draft|void/i.test(b.status || '')) return;
       const k = partyKey(b.vendor_name || '(no supplier)') || String(b.vendor_name || '(no supplier)').toLowerCase();
       openAll.set(k, (openAll.get(k) || 0) + bal);
     });
     (bills || []).forEach(b => {
       const bal = +b.balance || 0;
-      if (bal <= 0 || /draft|void|pending/i.test(b.status || '')) return;
+      if (bal <= 0 || /draft|void/i.test(b.status || '')) return;
       const branch = zohoBranch('', b.location_name);
       if (locs && !locs.includes(branch)) return;
       const name = b.vendor_name || '(no supplier)';
@@ -1014,7 +1014,7 @@
       let s = bySup.get(key);
       if (!s) { s = { key, name, open: 0, overdue: 0, dueSoon: 0, bills: [], oldestDue: null }; bySup.set(key, s); }
       const due = b.due_date || b.date || '';
-      const late = due && due < today;
+      const late = due && due < today && !isPendingBill(b);
       s.open += bal;
       if (late) s.overdue += bal; else if (due && due <= soon) s.dueSoon += bal;
       if (due && (!s.oldestDue || due < s.oldestDue)) s.oldestDue = due;
@@ -1038,7 +1038,7 @@
     const n = days || 30, from = addDays(today, -(n - 1));
     let open = 0, billed = 0;
     (bills || []).forEach(b => {
-      if (/draft|void|pending/i.test(b.status || '')) return;
+      if (/draft|void/i.test(b.status || '')) return;
       if (locs && !locs.includes(zohoBranch('', b.location_name))) return;
       if ((+b.balance || 0) > 0) open += +b.balance;
       if (b.date && b.date >= from && b.date <= today) billed += +b.total || 0;
@@ -1941,10 +1941,12 @@
     return hit ? hit[0] : 'Other Food';
   }
   // One stored bill (zoho-finance slimBill) -> purchase rows (read-only, source 'zoho').
-  // A bill awaiting approval in Zoho is not posted yet: Zoho's P&L and
-  // payables leave it out, so purchases, cost of goods, payables and overdue
-  // do too (8 Dec 2026: 81% of December's food purchases were such bills).
-  // Purchasing lists them apart (zohoPendingBills).
+  // A bill awaiting approval in Zoho is goods already received: on an accrual
+  // basis it is a purchase, cost of goods and an open payable, as before.
+  // It is never overdue (nobody can pay it before it is approved), and
+  // Purchasing lists such bills apart (zohoPendingBills). Leaving them out of
+  // purchases (tried 8 Dec 2026, 81% of December's food purchases) put the
+  // month's gross profit at 98%.
   const isPendingBill = b => /pending/i.test(String((b && b.status) || ''));
   function zohoPendingBills(bills, from, to, locs) {
     const list = (bills || []).filter(b => isPendingBill(b) && (!from || (b.date || '') >= from) && (!to || (b.date || '') <= to) &&
@@ -1953,7 +1955,6 @@
   }
   function zohoBillToPurchases(bill) {
     const out = [];
-    if (isPendingBill(bill)) return out;
     (bill.lines || []).forEach((l, i) => {
       const category = zohoLineCategory(l);
       if (!category || !l.total) return;
@@ -2255,7 +2256,7 @@
   // is not matched again, but they are not counted.
   function poMatch(bills, pos, from, to, locs, only) {
     const lead = addDaysIso(from, -PO_MATCH_DAYS);
-    const list = (bills || []).filter(b => !/draft|void|pending/i.test(b.status || '') && (b.date || '') >= lead && (b.date || '') <= to && (!locs || locs.includes(zohoBranch('', b.location_name))))
+    const list = (bills || []).filter(b => !/draft|void/i.test(b.status || '') && (b.date || '') >= lead && (b.date || '') <= to && (!locs || locs.includes(zohoBranch('', b.location_name))))
       .slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
     const pool = (pos || []).filter(p => p && !/draft|cancel|void/i.test(p.status || '')).map(p => ({ p, used: false, num: normRef(p.number) }));
     const byNum = new Map(pool.filter(x => x.num).map(x => [x.num, x]));

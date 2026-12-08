@@ -1199,9 +1199,11 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
       { name: 'Cheese', account: 'Cost of Goods Sold', total: 100, qty: 1 }, { name: 'Oven', account: 'Kitchen Equipment', total: 100, qty: 1 }] });
     close(half.reduce((n, x) => n + x.qty * x.unitCost, 0), 90, 'only the purchase share of the discount');
   });
-  await t('bills pending approval are left out of purchases, payables and overdue', () => {
+  await t('bills pending approval are purchases and open payables, never overdue', () => {
     const b = { id: 'p', date: '2026-12-02', vendor: 'V', number: 'P1', status: 'pending_approval', lines: [{ name: 'Milk', account: 'Cost of Goods Sold', total: 50, qty: 5 }] };
-    assert.deepStrictEqual(E.zohoBillToPurchases(b), []);
+    assert.strictEqual(E.zohoBillToPurchases(b).length, 1, 'goods received: a purchase');
+    const pay = E.payables([{ status: 'pending_approval', date: '2026-11-01', due_date: '2026-11-10', total: 52.5, balance: 52.5, vendor_name: 'V', location_name: 'X - MC' }], [], '2026-12-08');
+    close(pay.open, 52.5); close(pay.overdue, 0);
     const list = [{ status: 'pending_approval', date: '2026-12-02', total: 52.5, balance: 52.5, location_name: 'Smash & Stack - MC' }, { status: 'open', date: '2026-12-02', total: 10, balance: 10, location_name: 'Smash & Stack - MC' }];
     const pend = E.zohoPendingBills(list, '2026-12-01', '2026-12-08', ['Motor City']);
     assert.strictEqual(pend.count, 1); close(pend.amount, 52.5);

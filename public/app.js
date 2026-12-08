@@ -7373,7 +7373,7 @@ function feStatus(page, books, ready) {
   const nkNote = nk.count ? ` <span class="fe-warn" title="${esc(nk.locations.join(', '))}">${cnt(nk.count)} Zoho bill${nk.count === 1 ? '' : 's'} (AED ${feAmt(nk.amount)}) name no kitchen in their location and count as Motor City; set "- MC" or "- J" in Zoho.</span>` : '';
   // Bills awaiting approval in Zoho are left out of purchases and payables.
   const pend = PROC_PAGES.includes(page) && S.zoho ? FHEntries.zohoPendingBills(S.zoho.bills, from, to, FHEntries.BRANCHES.filter(k => eq(k, S.f.location))) : { count: 0 };
-  const pendNote = pend.count ? ` <span class="fe-warn">${cnt(pend.count)} Zoho bill${pend.count === 1 ? '' : 's'} pending approval (AED ${feAmt(pend.amount)} incl. VAT) ${pend.count === 1 ? 'is' : 'are'} not counted in purchases or payables until approved in Zoho.</span>` : '';
+  const pendNote = pend.count ? ` <span class="fe-warn">${cnt(pend.count)} Zoho bill${pend.count === 1 ? '' : 's'} pending approval (AED ${feAmt(pend.amount)} incl. VAT) ${pend.count === 1 ? 'is' : 'are'} counted as purchases and payables (the goods are received) but not as overdue until approved in Zoho.</span>` : '';
   el.innerHTML = msg + (ready ? payNote + billNote + nkNote + pendNote : '');
 }
 const feScroll = id => () => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
@@ -11557,6 +11557,9 @@ function render() { if (pinLocked(S.page)) { renderPinGate(); return; } ensureLi
 
 function show(page) {
   S.page = page;
+  // A drill-down belongs to the page it was opened on (Back or a hash link
+  // used to leave it over the next page).
+  if ($('#kpiModal')) $('#kpiModal').hidden = true;
   destroyAllCharts();
   try { const h = HASH_OF[page] || page; if (location.hash.slice(1) !== h) location.hash = h; } catch (_) {}
   const gate = pinLocked(page);
