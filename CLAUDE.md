@@ -292,6 +292,11 @@ http://localhost:3000
   - Projected Month-End uses the whole dataset's month in progress (`liveDate`).
   - Data Export's P&L also clears Brand.
   - Receiving → Dispatched and Received → Delivered start at acceptance (received when there is none). Pre-orders wait 15+ min for acceptance in 1% of orders, so that stays; the definitions now say so.
+- **Finance**:
+  - Every load of a workbook (`fbLoad`), the finance settings (`feLoadSettings`) or new Zoho data bumps `FE.ver`. The cached flash, month statements and budget baselines used to keep figures built before settlements, payroll or Zoho arrived.
+  - `feCostFor` spreads only the per-order invoice parts (commission, payment, delivery, marketing, other); registration, compensation and subscription are one-offs. Talabat's Sep 2026 expected payout was −4,288.
+  - Monthly platform fees (`platformCosts`), the expense budget and the Net Sales target count up to today, like payroll and Zoho expenses.
+  - A booked recurring Zoho cost (`isRecurringAccount`: rent, utilities…) in the month in progress spreads over the whole month, like its estimate.
 
 ## Executive Summary (`#exec`, nav Reports)
 - A monthly slide deck in the shape of the ops "Executive Summary" PowerPoint, built from order data (`renderExec` and the `ex*` functions in `public/app.js`, styles `.ex-*` in `public/style.css`). Slides are laid out at 1280×720 and scaled (`exScale`); ▶ Present goes full screen (arrows/click to move), Save as PDF prints one slide per page (`body.ex-print`).

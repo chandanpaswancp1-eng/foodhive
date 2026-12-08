@@ -2037,7 +2037,10 @@
       if (a > b) return;
       const span = (Date.parse(mEnd + 'T00:00:00Z') - Date.parse(mStart + 'T00:00:00Z')) / DAY + 1;
       // An estimate or contract amount is a whole month's cost, so it spreads
-      // over every day of the month; a booked amount covers the days to date.
+      // over every day of the month. So does a booked recurring cost (rent,
+      // utilities…): spread over the days to date, booking December's rent
+      // moved 1–8 Dec profit by a whole month's rent. Other booked amounts
+      // cover the days to date.
       const spanFull = daysInMonth(t.key);
       const days = (Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / DAY + 1;
       (t.accounts.opex || []).concat(t.accounts.nonop || []).concat(recurringEstimates(trend, t.key)).forEach(acc => {
@@ -2047,7 +2050,7 @@
         const ct = CONTRACT_COSTS.find(c => c.account === acc.name);
         const location = acc.location || (ct && ct.location) || (/jaddaf/i.test(acc.name) ? 'Jaddaf' : 'Group');
         if (location !== 'Group' && locs && !locs.includes(location)) return;
-        const row = { id: `za-${t.key}-${acc.name}${acc.estimated ? '-est' : ''}`, source: 'zoho', readOnly: true, month: t.key, date: t.key, location, category, vendor: acc.estimated ? `${acc.name} (est.)` : acc.name, account: acc.name, amount: round2(acc.amount * days / (acc.estimated ? spanFull : span)), monthAmount: acc.amount, days, span: acc.estimated ? spanFull : span };
+        const row = { id: `za-${t.key}-${acc.name}${acc.estimated ? '-est' : ''}`, source: 'zoho', readOnly: true, month: t.key, date: t.key, location, category, vendor: acc.estimated ? `${acc.name} (est.)` : acc.name, account: acc.name, amount: round2(acc.amount * days / (acc.estimated || isRecurringAccount(acc.name) ? spanFull : span)), monthAmount: acc.amount, days, span: acc.estimated || isRecurringAccount(acc.name) ? spanFull : span };
         if (acc.estimated) Object.assign(row, { estimated: true, basis: acc.basis, note: acc.contract ? `Not booked in Zoho for ${t.key}: per contract, ${acc.contract}` : `Not booked in Zoho for ${t.key}: median of ${acc.basis.join(', ')}` });
         if (acc.contract) Object.assign(row, { contract: acc.contract, vendor: `${acc.name} (contract)` });
         out.push(row);
