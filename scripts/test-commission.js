@@ -80,7 +80,11 @@ t('Payout dates follow the contracts', () => {
   assert.strictEqual(C.payoutDue('Noon', '2026-09-01').periodEnd, '2026-09-13');
   assert.strictEqual(C.payoutDue('Noon', '2026-09-20').periodEnd, '2026-09-27');
   assert.ok(C.payoutDue('Noon', '2026-09-20').dueOn >= '2026-10-07');
-  assert.strictEqual(C.PAYOUT_TERMS.Talabat.assumed, true);
+  // Talabat: twice a week (Sat–Mon, Tue–Fri), paid about 3 days later, as its
+  // payment emails show (till Mon 23 Nov paid Thu 26 Nov; till Fri 20 Nov paid Mon 23 Nov).
+  assert.deepStrictEqual(C.payoutDue('Talabat', '2026-11-22'), { periodFrom: '2026-11-21', periodEnd: '2026-11-23', dueOn: '2026-11-26' });
+  assert.deepStrictEqual(C.payoutDue('Talabat', '2026-11-17'), { periodFrom: '2026-11-17', periodEnd: '2026-11-20', dueOn: '2026-11-23' });
+  assert.ok(!C.PAYOUT_TERMS.Talabat.assumed);
   assert.strictEqual(C.payoutDue('Take Away', '2026-12-01'), null);
 });
 t('Keeta General Terms: packaging stays in the base, delivery charges do not', () => {

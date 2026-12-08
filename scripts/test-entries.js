@@ -111,7 +111,7 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
   });
   await t('receivables: expected payout, received, overdue when uncovered', () => {
     const com = o => (o.channel === 'Talabat' ? o.netSales * 0.28 : 0);
-    const exp = 210 - 200 * 0.28; // 154: Talabat adds no VAT on its fees
+    const exp = 210 - 200 * 0.28 * 1.05; // 151.2: Talabat adds 5% VAT on its fees (its tax invoices)
     // No payout recorded for the channel at all: not tracked, never "overdue".
     let r = E.receivables(orders, [], dayOf, com, '2026-12-01', '2026-12-31', '2026-12-20');
     close(r.expected, 0); close(r.untracked, exp); close(r.overdue, 0); assert.strictEqual(r.collection, null);
@@ -128,33 +128,33 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     close(r.received, 150); close(r.outstanding, exp - 150); close(r.overdue, 0);
     close(r.collection, 150 / exp);
   });
-  await t('expected payout: VAT on fees only for Careem, Deliveroo, Noon', () => {
+  await t('expected payout: VAT on fees for Careem, Deliveroo, Noon and Talabat, not Keeta', () => {
     const o = ch => ({ channel: ch, receiptTotal: 110, discount: 10, netSales: 95.24 });
     const com = () => 20;
     close(E.expectedPayout(o('Careem'), com), 100 - 21);
     close(E.expectedPayout(o('Deliveroo'), com), 100 - 21);
     close(E.expectedPayout(o('Noon'), com), 100 - 21);
-    close(E.expectedPayout(o('Talabat'), com), 80);
+    close(E.expectedPayout(o('Talabat'), com), 100 - 21);
     close(E.expectedPayout(o('Keeta 2.0'), com), 80);
   });
   await t('receivables: contract payout dates (due, not recorded / not yet due / overdue)', () => {
     const C = require('../public/commission.js');
     const com = o => (o.channel === 'Talabat' ? o.netSales * 0.28 : 0);
-    const exp = 210 - 200 * 0.28;
-    // Talabat sale on Tue 1 Dec: week Mon 30 Nov - Sun 6 Dec, due 13 Dec (weekly, assumed).
-    assert.deepStrictEqual(C.payoutDue('Talabat', '2026-12-01'), { periodFrom: '2026-11-30', periodEnd: '2026-12-06', dueOn: '2026-12-13' });
+    const exp = 210 - 200 * 0.28 * 1.05;
+    // Talabat sale on Tue 1 Dec: run Tue 1 - Fri 4 Dec, paid about 3 days later (7 Dec), as its payment emails show.
+    assert.deepStrictEqual(C.payoutDue('Talabat', '2026-12-01'), { periodFrom: '2026-12-01', periodEnd: '2026-12-04', dueOn: '2026-12-07' });
     // Nothing recorded, after the due date: due, not recorded; never overdue; Expected shown.
     let r = E.receivables(orders, [], dayOf, com, '2026-12-01', '2026-12-31', '2026-12-20', C.payoutDue);
     close(r.expectedAll, exp); close(r.dueUnrecorded, exp); close(r.notYetDue, 0); close(r.overdue, 0); close(r.expected, 0);
     close(r.channels[0].expectedAll, exp); close(r.channels[0].dueUnrecorded, exp);
-    // Before the due date: not yet due, next payout 13 Dec.
+    // Before the due date: not yet due, next payout 7 Dec.
     r = E.receivables(orders, [], dayOf, com, '2026-12-01', '2026-12-31', '2026-12-05', C.payoutDue);
-    close(r.notYetDue, exp); close(r.dueUnrecorded, 0); assert.strictEqual(r.nextDue.date, '2026-12-13'); close(r.nextDue.amount, exp);
-    // Payouts recorded to 30 Dec, none for this week: overdue (13 Dec + 7 days grace < 30 Dec).
+    close(r.notYetDue, exp); close(r.dueUnrecorded, 0); assert.strictEqual(r.nextDue.date, '2026-12-07'); close(r.nextDue.amount, exp);
+    // Payouts recorded to 30 Dec, none for this run: overdue (7 Dec + 7 days grace < 30 Dec).
     r = E.receivables(orders, [{ channel: 'Talabat', location: 'Motor City', periodFrom: '2026-12-10', periodTo: '2026-12-18', received: 0, receivedOn: '2026-12-30' }], dayOf, com, '2026-12-01', '2026-12-31', '2026-12-30', C.payoutDue);
     close(r.overdue, exp); close(r.dueUnrecorded, 0);
-    // Recorded only to 18 Dec: judged as of 18 Dec, still inside the grace: not overdue.
-    r = E.receivables(orders, [{ channel: 'Talabat', location: 'Motor City', periodFrom: '2026-12-10', periodTo: '2026-12-18', received: 0, receivedOn: '2026-12-18' }], dayOf, com, '2026-12-01', '2026-12-31', '2026-12-30', C.payoutDue);
+    // Recorded only to 12 Dec: judged as of 12 Dec, still inside the grace (7 Dec + 7): not overdue.
+    r = E.receivables(orders, [{ channel: 'Talabat', location: 'Motor City', periodFrom: '2026-12-05', periodTo: '2026-12-12', received: 0, receivedOn: '2026-12-12' }], dayOf, com, '2026-12-01', '2026-12-31', '2026-12-30', C.payoutDue);
     close(r.overdue, 0); close(r.outstanding, exp);
   });
   const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') => ({ date, location, category, qty, unitCost, item, unit: 'kg', supplier });

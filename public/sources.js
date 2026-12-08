@@ -30,6 +30,7 @@
     { id: 'finStatements', name: 'Management accounts', kitchen: 'Group', staleAfter: 45 * DAY, what: 'Financial statements workbook: P&L by month, balance sheet, cash flow (official for the months it covers)' },
     { id: 'finSettlements', name: 'Aggregator settlements & contracts', kitchen: 'Group', staleAfter: 10 * DAY, what: 'Bank (EIB) credits per platform and the period each paid, contract dates, cancellation claims' },
     { id: 'finRates', name: 'Aggregator rates (verified)', kitchen: 'Group', staleAfter: 90 * DAY, what: 'Rates checked against the contracts, card acquiring fee, VAT on fees' },
+    { id: 'finMail', name: 'Aggregator payouts & invoices (mailbox)', kitchen: 'Group', staleAfter: 14 * DAY, what: 'Talabat and noon payment notices and Talabat monthly tax invoices from growth@foodhive.ae (scripts/import-mailbox.js); invoices replace the contract model for the months they cover' },
     { id: 'zohoBills', name: 'Zoho bill lines & payouts', kitchen: 'Group', staleAfter: 2 * DAY, what: 'Bill items for Procurement & Sales, aggregator payouts for Accounts & Sales (read a few bills per Zoho sync)' },
     { id: 'zoho', name: 'Zoho Books', kitchen: 'Group', staleAfter: 30 * MIN, what: 'Accounting: income, expenses, bills, invoices' },
     { id: 'database', name: 'Database (Neon)', kitchen: 'Group', staleAfter: 0, what: 'Stores every source. While it is unreachable the dashboard shows a saved copy and nothing new is saved' }
