@@ -33,7 +33,7 @@ function entriesFacts(index, book) {
 // Open purchase orders (zoho_pos.json): a note on the same row.
 function posNote(pos) {
   if (!pos || pos.__error || !pos.checkedAt) return null;
-  return pos.error === 'not-authorised' ? 'Open POs: not authorised (Zoho token needs ZohoBooks.purchaseorders.READ)' : pos.error ? `Open POs: ${pos.error}` : `Open POs: ${pos.pos.length}`;
+  return pos.error === 'not-authorised' ? 'Open POs: not authorised (Zoho token needs ZohoBooks.purchaseorders.READ)' : pos.error === 'partial' ? `Open POs: ${pos.pos.length} (some lines not refreshed: Zoho refused access during the last run)` : pos.error ? `Open POs: ${pos.error}` : `Open POs: ${pos.pos.length}`;
 }
 function zohoBillsFacts(st, zohoOn, pos) {
   const f = zohoBillsFacts0(st, zohoOn), n = posNote(pos);

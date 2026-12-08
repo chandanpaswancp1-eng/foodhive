@@ -26,7 +26,8 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.ok(E.cleanRow('proc', 'purchases', { ...base, location: 'Dubai' }).error);
     assert.ok(E.cleanRow('proc', 'purchases', { ...base, category: 'Toys' }).error);
     assert.ok(E.cleanRow('proc', 'purchases', { ...base, date: '2026-02-30' }).error);
-    assert.ok(E.cleanRow('proc', 'purchases', { ...base, unitCost: -1 }).error);
+    assert.ok(E.cleanRow('proc', 'purchases', { ...base, unitCost: -1 }).row.credit, 'a negative unit cost is a credit note');
+    assert.ok(E.cleanRow('proc', 'purchases', { ...base, qty: -1 }).error);
     assert.ok(E.cleanRow('proc', 'purchases', { ...base, qty: 0 }).error);
     assert.ok(E.cleanRow('acct', 'payouts', { channel: 'Talabat', location: 'Jaddaf', periodFrom: '2026-12-10', periodTo: '2026-12-01', received: 5 }).error);
   });
@@ -1186,6 +1187,38 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.strictEqual(r2.lines[0].refFrom, 'supplier');
     assert.ok(r2.lines[2].pack, '5 KG against a 2 KG quote is a pack difference');
     close(r2.offList, 34, 'Dairy Hub is off-list');
+  });
+
+  // Data reading check (8 Dec 2026).
+  await t('a bill discount becomes a credit line, so purchases equal the bill', () => {
+    const r = E.zohoBillToPurchases({ id: 'k', date: '2026-11-03', vendor: 'Khorakiwala', number: 'M1', location: 'Smash & Stack - MC', discount: 25, lines: [
+      { name: 'Tomato', account: 'Cost of Goods Sold', total: 100, qty: 10 }, { name: 'Onion', account: 'Cost of Goods Sold', total: 55, qty: 5 }] });
+    close(r.reduce((n, x) => n + x.qty * x.unitCost, 0), 130, 'lines 155 less discount 25');
+    const c = r.find(x => x.credit); assert.ok(c && c.qty === 1, 'one credit line');
+    const half = E.zohoBillToPurchases({ id: 'm', date: '2026-11-03', vendor: 'V', number: 'M2', discount: 20, lines: [
+      { name: 'Cheese', account: 'Cost of Goods Sold', total: 100, qty: 1 }, { name: 'Oven', account: 'Kitchen Equipment', total: 100, qty: 1 }] });
+    close(half.reduce((n, x) => n + x.qty * x.unitCost, 0), 90, 'only the purchase share of the discount');
+  });
+  await t('bills pending approval are left out of purchases, payables and overdue', () => {
+    const b = { id: 'p', date: '2026-12-02', vendor: 'V', number: 'P1', status: 'pending_approval', lines: [{ name: 'Milk', account: 'Cost of Goods Sold', total: 50, qty: 5 }] };
+    assert.deepStrictEqual(E.zohoBillToPurchases(b), []);
+    const list = [{ status: 'pending_approval', date: '2026-12-02', total: 52.5, balance: 52.5, location_name: 'Smash & Stack - MC' }, { status: 'open', date: '2026-12-02', total: 10, balance: 10, location_name: 'Smash & Stack - MC' }];
+    const pend = E.zohoPendingBills(list, '2026-12-01', '2026-12-08', ['Motor City']);
+    assert.strictEqual(pend.count, 1); close(pend.amount, 52.5);
+    assert.strictEqual(E.zohoPendingBills(list, '2026-12-01', '2026-12-08', ['Jaddaf']).count, 0);
+  });
+  await t('typed purchases may be credit notes; other amounts stay positive', () => {
+    const ok = E.cleanRow('proc', 'purchases', { date: '2026-11-05', location: 'Motor City', supplier: 'S', category: 'Dairy', item: 'Return', qty: 1, unit: 'unit', unitCost: -40 });
+    assert.ok(ok.row && ok.row.credit, ok.error);
+    const bad = E.cleanRow('proc', 'stock', { countedOn: '2026-11-30', location: 'Motor City', category: 'Dairy', closingValue: -5 });
+    assert.ok(bad.error, 'stock value cannot be negative');
+  });
+  await t('Zoho P&L months re-read when their bills changed', () => {
+    const Z = require('../api/_lib/zoho-finance.js');
+    const trend = [{ key: '2026-09', fetchedAt: Date.parse('2026-12-07T00:00:00Z') }, { key: '2026-10', fetchedAt: Date.parse('2026-12-01T00:00:00Z') }, { key: '2026-11' }, { key: '2026-12' }];
+    const bills = [{ date: '2026-10-20', last_modified_time: '2026-12-06T10:00:00+0400' }, { date: '2026-09-02', last_modified_time: '2026-11-02T10:00:00+0400' }];
+    assert.deepStrictEqual(Z.staleTrendMonths(trend, bills, ['2026-11', '2026-12']), ['2026-10']);
+    assert.deepStrictEqual(Z.staleTrendMonths([{ key: '2026-08' }], [], []), ['2026-08'], 'never stamped = read once');
   });
 
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

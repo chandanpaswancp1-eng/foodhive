@@ -165,7 +165,9 @@
   }
   const num = v => {
     if (v == null || v === '') return null;
-    const n = typeof v === 'number' ? v : parseFloat(String(v).replace(/[^0-9.-]/g, ''));
+    // Accounting negatives "(1,200)" read as −1200 (they came back positive).
+    const t = String(v).trim(), neg = typeof v !== 'number' && /^\(.*\)$/.test(t);
+    const n = typeof v === 'number' ? v : parseFloat(t.replace(/[^0-9.-]/g, '')) * (neg ? -1 : 1);
     return isFinite(n) ? round2(n) : null;
   };
   // An identity document: only whether it is on file and its last 4 characters.
