@@ -347,6 +347,27 @@ http://localhost:3000
   - Typed purchases may be negative (`neg` fields): a credit note, stored with `credit: true`. Excel dates in `cellText` are read in the reader's own day (rounded to the minute). HR amounts "(1,200)" read as −1200.
   - Accounting's "Check in Zoho" lists expense accounts below zero in the last 3 P&L months (Dec 2026: Administrative & Professional −12,488).
 
+## P&L Report (`#pnlreport`, nav Reports; 8 Dec 2026)
+- The user asked for FoodHive's P&L "using the format" of an operator's JLT June 2024 P&L, then "add this P&L report to the dashboard". Behind the dashboard PIN (`PIN_PAGES`); also linked from the Profit & Loss statement ("Monthly P&L report →").
+- Layout and figures in `public/pnl-report.js` (`FHPnlReport`, pure, shared by browser and tests):
+  - `LAYOUT` keeps the JLT sections and line order: Sales, Cost of Sales, Gross Margin, Payroll, Controllable Expenses (Direct Operating, Marketing, Online Commissions, Utilities, G&A and Repairs subtotals), Occupancy, Income before Int. & Dep., other gains and losses, Depreciation, Net Income.
+  - Lines FoodHive does not use stay at "-" so the format matches.
+  - Statement keys map to lines:
+    - `cogs.food` → Raw Materials; `cogs.inventory` → Stock variance.
+    - `opex.payroll` → Fixed Salaries; `visa` → Employee Benefits.
+    - `aggregator` → Online Commissions (D); `utilities` → one Utilities line (the books do not split it).
+    - `software` → Computer & Internet; `professional` → Legal and Audit; `govFees` → Other Operating Taxes.
+    - The rest map by name.
+  - Every opex key must have a line (`OPEX_KEYS`). `build()` reports any other key, and any month whose net sales, EBITDA or net result does not tie to the accounts, in `problems` (shown as a "Check:" line).
+- Gross Sales / Offers & Discounts: the accounts book net revenue only, so it is split by that month's gross ÷ net ratio of the orders (receipt ÷ 1.05 over Net Sales, non-cancelled, both kitchens; `prOrderMonths`).
+- Columns are each month (amount, % of net sales), Total (more than one month), and last month v/s the month before (with one month picked, the earlier month comes from the accounts).
+  - Months: the management accounts, plus the month after them as a flash estimate (`prFlash` → `FHBooks.flashMonth`, offered only once `feEnsureMonths` has its entries; header "est. to 8 Dec", comparison "to date").
+  - Group level only.
+- Notes are written on the page and into the exports: the source, the sales split, months where the accounts' revenue and the orders differ by more than 2%, and the flash basis.
+- ⤓ Excel: `FHPnlReport.sheet` makes every subtotal, total, %, Total and comparison a live formula with a cached value. xlsx-js-style drops formula cells without a value, so always set `v`.
+- ⤓ PDF / Print: `body.pr-print`, named `@page pnlreport` (A4 portrait, so the Executive Summary's landscape `@page` is untouched), scaled by column count (`--prz`) to one page.
+- Tests: `node scripts/test-pnl-report.js` (in `npm test`). It checks ties, evaluates every sheet formula against its value, and runs on the real statements when they are saved locally.
+
 ## Executive Summary (`#exec`, nav Reports)
 - A monthly slide deck in the shape of the ops "Executive Summary" PowerPoint, built from order data (`renderExec` and the `ex*` functions in `public/app.js`, styles `.ex-*` in `public/style.css`). Slides are laid out at 1280×720 and scaled (`exScale`); ▶ Present goes full screen (arrows/click to move), Save as PDF prints one slide per page (`body.ex-print`).
 - Defaults to the last complete calendar month (Dubai); the month in progress is compared with the same days of the month before. Only the Branch filter applies; Financial Snapshot is group-level (Zoho).

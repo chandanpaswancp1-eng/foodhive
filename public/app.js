@@ -6971,7 +6971,7 @@ function feLoadZoho(months) {
       pinFetch('/api/entries?zoho=state', { cache: 'no-store' }).then(r => r.json())
     ]).then(([p, st]) => { FE.zoho.payouts = p || { transfers: [] }; FE.zoho.state = st; }).catch(() => { FE.zoho.payouts = { transfers: [] }; }).finally(() => FE.zoho.pending.delete('payouts')));
   }
-  if (jobs.length) Promise.all(jobs).then(() => { FE.ver++; if (FE_PAGES.concat(['exec']).includes(S.page)) render(); });
+  if (jobs.length) Promise.all(jobs).then(() => { FE.ver++; if (FE_PAGES.concat(['exec', 'pnlreport']).includes(S.page)) render(); });
 }
 // Keeping open pages current. Data is fetched per month and kept, so without
 // this a page opened before a Zoho sync or someone else's entry kept the old
@@ -7082,7 +7082,7 @@ function feEnsureMonths(months) {
   if (!needAcct.length && !needProc.length) return zohoLoaded;
   if (feMonthsReq || Date.now() - FE.failedAt < 30000) return false;
   feMonthsReq = Promise.all([feFetch('acct', needAcct), feFetch('proc', needProc)])
-    .then(() => { feMonthsReq = null; if (S.page === 'exec') setTimeout(render, 0); }, () => { feMonthsReq = null; });
+    .then(() => { feMonthsReq = null; if (S.page === 'exec' || S.page === 'pnlreport') setTimeout(render, 0); }, () => { feMonthsReq = null; });
   return false;
 }
 // Zoho transfers, with the bank settlements (Finance workbooks) and then the
@@ -9889,7 +9889,7 @@ const hrSetPin = p => { hrPinMem = p ? String(p) : ''; };
 // refreshed or locked (hrPin, memory only). The APIs behind them (/api/entries, /api/accounting,
 // /api/ops-review, /api/hr) check it too (api/_lib/pin.js), so the lock is
 // not only on screen.
-const PIN_PAGES = new Set(['finance', 'commission', 'ebitda', 'acctsales', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'hr', 'hrdocs', 'exec', 'weekly', 'hrdeck', 'sources', 'export', 'defs']);
+const PIN_PAGES = new Set(['finance', 'commission', 'ebitda', 'acctsales', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'hr', 'hrdocs', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs']);
 const pinLocked = page => PIN_PAGES.has(page) && !hrPin();
 // fetch with the PIN header. No PIN: rejects without a request. A 401 means
 // the stored PIN is wrong (changed on the server): it is forgotten and the
@@ -11534,6 +11534,91 @@ function renderHrDeck() {
 // From public/metrics.js (FHMetrics) and public/pnl.js (FHPnl). Holds no
 // figures, so it needs no PIN.
 const DEFS = { q: '' };
+// P&L Report (#pnlreport, nav Reports; the user asked, 8 Dec 2026, for the
+// operator's JLT P&L layout on the dashboard). Group level, management
+// accounts by month (FHPnlReport), plus the month after them as a flash
+// estimate when picked. Gross Sales / Offers & Discounts split the accounts'
+// net revenue by the orders' gross ÷ net ratio of that month.
+const PR = { from: null, to: null };
+function prOrderMonths() {
+  const key = 'prm|' + S.orders.length;
+  if (FIN.cache[key]) return FIN.cache[key];
+  const m = {};
+  S.orders.forEach(o => { if (o.cancelled) return; const k = dkey(o.receivedAt).slice(0, 7); const x = m[k] || (m[k] = { gross: 0, net: 0 }); x.gross += (o.receiptTotal || 0) / 1.05; x.net += o.netSales || 0; });
+  return (FIN.cache[key] = m);
+}
+function prFlash(stm) {
+  const last = stm.lastMonth || Object.keys(stm.months).sort().pop();
+  if (!last || !S.orders.length) return null;
+  const y = +last.slice(0, 4), mo = +last.slice(5, 7);
+  const m = mo === 12 ? `${y + 1}-01` : `${y}-${pad(mo + 1)}`;
+  const today = feToday();
+  if (today < m + '-01') return null;
+  const end = `${m}-${pad(FHEntries.daysInMonth(m))}`;
+  const through = today < end ? today : end;
+  // Built only once that month's finance entries and Zoho bills are in.
+  if (!feEnsureMonths([m])) return null;
+  const f = FHBooks.flashMonth(stm, m, fbFlashInput(m, through));
+  return f ? { month: m, data: f, through } : null;
+}
+function renderPnlReport() {
+  const bar = $('#prBar'), el = $('#prSheet');
+  if (!bar || !el) return;
+  const stm = fbDoc('statements');
+  if (stm === null && FB.docs.statements === undefined) { bar.innerHTML = ''; el.innerHTML = '<div class="muted small">Loading the management accounts…</div>'; return; }
+  if (!stm || !stm.months) { bar.innerHTML = ''; el.innerHTML = '<div class="panel"><div class="pb">No management accounts are saved yet. Upload the financial statements workbook on <a href="#sources">Data Sources → Finance workbooks</a>; this report is built from them.</div></div>'; return; }
+  const official = Object.keys(stm.months).sort().filter(m => { const x = stm.months[m]; return x && ((x.revenue && x.revenue.total) || (x.opex && x.opex.total) || (x.cogs && x.cogs.total)); });
+  const flash = prFlash(stm);
+  const opts = official.concat(flash ? [flash.month] : []);
+  if (!opts.length) { el.innerHTML = '<div class="muted">The management accounts hold no months with figures.</div>'; return; }
+  if (!opts.includes(PR.to)) PR.to = official.length ? official[official.length - 1] : opts[opts.length - 1];
+  if (!opts.includes(PR.from)) PR.from = opts[Math.max(0, opts.indexOf(PR.to) - 3)];
+  if (PR.from > PR.to) [PR.from, PR.to] = [PR.to, PR.from];
+  const picked = opts.filter(m => m >= PR.from && m <= PR.to);
+  const dataOf = m => (flash && m === flash.month ? flash.data : stm.months[m]);
+  const lbl = FHPnlReport.monLabel;
+  const cols = picked.map(m => { const e = !!(flash && m === flash.month); return { month: m, data: dataOf(m), est: e, note: e ? (flash.data.partial ? `est. to ${+flash.through.slice(8)} ${lbl(m).slice(0, 3)}` : 'flash est.') : '' }; });
+  const om = prOrderMonths();
+  const ratio = {};
+  picked.forEach(m => { const x = om[m]; if (x && x.net > 0) ratio[m] = x.gross / x.net; });
+  const before = opts[opts.indexOf(picked[0]) - 1];
+  const prev = picked.length === 1 && before ? { month: before, data: dataOf(before) } : null;
+  if (prev) { const x = om[before]; if (x && x.net > 0) ratio[before] = x.gross / x.net; }
+  const rep = FHPnlReport.build(cols, ratio, prev);
+  // Notes: source, the sales split, months where the accounts' revenue and the orders differ, the flash basis.
+  const notes = [`Source: FoodHive management accounts (financial statements workbook${FB.docs.statements && FB.docs.statements.savedAt ? `, saved ${new Date(FB.docs.statements.savedAt).toISOString().slice(0, 10)}` : ''}). Totals tie to the accounts' net revenue, EBITDA and net result.`,
+    "Gross Sales and Offers & Discounts: each month's gross ÷ net ratio of the dashboard's orders (ex-VAT, cancelled orders left out), applied to the accounts' net revenue."];
+  picked.forEach(m => {
+    if (flash && m === flash.month) return;
+    const x = om[m], acc = stm.months[m].revenue.total;
+    if (x && acc && Math.abs(x.net - acc) / acc > 0.02) notes.push(`${lbl(m)}: the accounts book net revenue of ${FHPnlReport.fmt(acc)}; the dashboard's orders total ${FHPnlReport.fmt(x.net)}. The accounts' figure is used.`);
+  });
+  if (flash && picked.includes(flash.month)) { const b = flash.data.basis || {}; notes.push(`${lbl(flash.month)} (est.) is a flash estimate to ${flash.through}, until the management accounts cover it: revenue from orders; food ${b.food || ''}; packaging ${b.packaging || ''}; platform ${b.aggregator || ''}; salaries ${b.payroll || ''}; other costs ${(b.rent || '').replace(/,.*/, '')}; depreciation ${b.depreciation || ''}.`); }
+  notes.push('Costs are positive; Offers & Discounts is negative. Lines FoodHive does not use are kept at "-" so the layout matches the report format.');
+  const sel = id => `<select id="${id}">${opts.map(m => `<option value="${m}"${(id === 'prFrom' ? PR.from : PR.to) === m ? ' selected' : ''}>${lbl(m)}${flash && m === flash.month ? ' (flash est.)' : ''}</option>`).join('')}</select>`;
+  bar.innerHTML = `<div class="pr-ctl"><label>From ${sel('prFrom')}</label><label>To ${sel('prTo')}</label>
+    <span class="muted small">Group level (both kitchens), AED. Hover a line for where it comes from.</span>
+    <span class="pr-act"><button type="button" class="btn-dark" id="prXlsx">⤓ Excel</button><button type="button" class="btn-dark" id="prPdf">⤓ PDF / Print</button></span></div>`;
+  const sub = `Profit & Loss, AED · FoodHive (Motor City and Jaddaf) · management accounts${cols.some(c => c.est) ? ' and flash estimate' : ''}`;
+  const prz = Math.min(0.62, 0.62 * 13 / FHPnlReport.headers(rep).length).toFixed(3);
+  el.innerHTML = `<div class="pr-doc" style="--prz:${prz}"><h2 class="pr-title">${esc(rep.title)}</h2><div class="pr-sub">${esc(sub)}</div>
+    ${rep.problems.length ? `<div class="pr-warn">Check: ${esc(rep.problems.join('; '))}</div>` : ''}
+    <div class="pr-wrap">${FHPnlReport.html(rep)}</div>
+    <div class="pr-notes">${notes.map(n => `<div>${esc(n)}</div>`).join('')}</div></div>`;
+  $('#prFrom').onchange = e => { PR.from = e.target.value; renderPnlReport(); };
+  $('#prTo').onchange = e => { PR.to = e.target.value; renderPnlReport(); };
+  $('#prXlsx').onclick = () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, FHPnlReport.sheet(rep, notes, { subtitle: sub }), `P&L ${picked[0]}${picked.length > 1 ? ' to ' + picked[picked.length - 1] : ''}`.slice(0, 31));
+    XLSX.writeFile(wb, `FoodHive-PnL-${picked[0]}${picked.length > 1 ? '-to-' + picked[picked.length - 1] : ''}.xlsx`);
+  };
+  $('#prPdf').onclick = () => {
+    document.body.classList.add('pr-print');
+    window.addEventListener('afterprint', () => document.body.classList.remove('pr-print'), { once: true });
+    setTimeout(() => window.print(), 50);
+  };
+}
+
 function renderDefs() {
   const el = $('#defsBody');
   if (!el) return;
@@ -11560,7 +11645,7 @@ function renderDefs() {
   const inp = $('#defsQ', el);
   if (inp) inp.oninput = () => { DEFS.q = inp.value; const pos = inp.selectionStart; renderDefs(); const n = $('#defsQ'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } };
 }
-const RENDER = { hr: renderHr, hrdocs: renderHrDocs, hrattend: renderHrAttend, hrdeck: renderHrDeck, sources: renderSources, sales: renderSales, cancel: renderCancel, prep: renderPrep, ratings: renderRatings, items: renderItemsPage, delayed: renderDelayed, commission: renderCommission, ebitda: renderEbitda, targets: renderTargets, comparison: renderComparison, finance: renderFinance, expenses: renderExpenses, procpos: renderProcPos, payables: renderPayablesPage, inventory: renderInventoryPage, acctsales: renderAcctSales, procsales: renderProcSales, export: renderExport, exec: renderExec, weekly: renderWeekly, defs: renderDefs };
+const RENDER = { hr: renderHr, hrdocs: renderHrDocs, hrattend: renderHrAttend, hrdeck: renderHrDeck, sources: renderSources, sales: renderSales, cancel: renderCancel, prep: renderPrep, ratings: renderRatings, items: renderItemsPage, delayed: renderDelayed, commission: renderCommission, ebitda: renderEbitda, targets: renderTargets, comparison: renderComparison, finance: renderFinance, expenses: renderExpenses, procpos: renderProcPos, payables: renderPayablesPage, inventory: renderInventoryPage, acctsales: renderAcctSales, procsales: renderProcSales, export: renderExport, exec: renderExec, weekly: renderWeekly, pnlreport: renderPnlReport, defs: renderDefs };
 // Public names in the address bar (#pnl) for pages whose internal id kept
 // its old name; old links (#ebitda) still open them.
 const HASH_OF = { ebitda: 'pnl', acctsales: 'cash', procsales: 'purchasing' };
