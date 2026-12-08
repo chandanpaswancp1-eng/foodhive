@@ -3026,7 +3026,10 @@ function platformCosts(orders, from, to, opts = {}) {
   const chans = 'channels' in opts ? opts.channels : pcList(S.f.channel);
   const noFixed = opts.noFixed || ('brand' in opts ? !pcAll(opts.brand) : !pcAll(S.f.brand));
   const inScope = ch => (!chans || chans.includes(ch)) && (!locs || locs.includes(FHBooks.SETTLED_LOCATION));
-  const fixed = from && to && !noFixed ? FHCommission.fixedFees(from, to, locs, chans, FHBooks.feeList(FHCommission.FIXED_FEES, st), st ? ch => FHBooks.feeCoverage(st, ch) : null, mailInvoiced) : { total: 0, byChannel: {}, rows: [] };
+  // Monthly fees count only up to today, like payroll and Zoho expenses (a
+  // whole-month range viewed on the 8th used to carry the full month's fees).
+  const feeTo = to && to > feToday() ? feToday() : to;
+  const fixed = from && to && !noFixed && from <= feeTo ? FHCommission.fixedFees(from, feeTo, locs, chans, FHBooks.feeList(FHCommission.FIXED_FEES, st), st ? ch => FHBooks.feeCoverage(st, ch) : null, mailInvoiced) : { total: 0, byChannel: {}, rows: [] };
   Object.entries(fixed.byChannel).forEach(([ch, v]) => { chOf(ch).fixed += v; });
   // One-off deductions are a platform's, not a brand's: like fixed fees, left out under a Brand filter.
   // Bank-netted one-off deductions are left out for a platform whose
@@ -5467,7 +5470,9 @@ function fbLoad(kind) {
   FB.req[kind] = pinFetch('/api/entries?fin=' + kind).then(r => r.json())
     .then(j => { FB.docs[kind] = j && j.data ? j : null; })
     .catch(() => { FB.docs[kind] = null; })
-    .finally(() => { FB.req[kind] = null; if (typeof render === 'function') setTimeout(() => { try { if (S.page) render(); } catch (_) {} }, 0); });
+    // FE.ver keys the cached statements (flash, month comparison, budget
+    // baselines): a workbook arriving after them must rebuild them.
+    .finally(() => { FB.req[kind] = null; FE.ver++; if (typeof render === 'function') setTimeout(() => { try { if (S.page) render(); } catch (_) {} }, 0); });
   return FB.req[kind];
 }
 // The saved workbook's data, or null (starts loading it once).
@@ -7074,7 +7079,11 @@ const feZohoPayouts = () => FHBooks.mergePayouts(FE.zoho.payouts ? FHEntries.zoh
 // the last one), else the contract. A settled run's expected payout then
 // equals what the bank received.
 // A month the platform's tax invoices cover uses its share of them.
-const feCostFor = o => { const m = mailShare(o); if (m) return m.c.net * m.f; const b = FHBooks.bankCost(o, fbDoc('settlements'), fbDoc('rates')); return b ? b.cost : FHCommission.platformCostForOrder(o); };
+// Expected payout cost per order. From an invoiced month only the per-order
+// parts are spread over orders: registration, compensation and subscription
+// are one-offs (their own lines in platformCosts); spread, they made a small
+// month's expected payouts negative (Talabat Sep 2026: −4,288).
+const feCostFor = o => { const m = mailShare(o); if (m) { const P = m.c.parts || {}; return ((P.commission || 0) + (P.payment || 0) + (P.delivery || 0) + (P.marketing || 0) + (P.other || 0)) * m.f; } const b = FHBooks.bankCost(o, fbDoc('settlements'), fbDoc('rates')); return b ? b.cost : FHCommission.platformCostForOrder(o); };
 // Daily sales booked in Zoho as declared reconciliation lines; a typed line
 // for the same day, branch and tender replaces Zoho's.
 function feZohoRecon() {
@@ -7107,6 +7116,7 @@ function feLoadSettings() {
       if (j && Array.isArray(j.payroll)) {
         const changed = JSON.stringify(j) !== JSON.stringify(FE.settings);
         FE.settings = j;
+        if (changed) FE.ver++; // payroll and budgets feed cached statements
         if (changed && FE_PAGES.includes(S.page)) render();
       }
     }).catch(() => { feSettingsReq = null; });
@@ -7649,9 +7659,11 @@ function renderFinance() {
   const f = st.pf;
   // Net Sales target: the company monthly targets (Targets & Growth),
   // prorated to the dates.
-  const tgt = FHEntries.monthsBetween(from.slice(0, 7), to.slice(0, 7)).reduce((acc, m) => {
+  // Up to today: the sales beside it are to date.
+  const tgtTo = to > feToday() ? feToday() : to;
+  const tgt = from > tgtTo ? 0 : FHEntries.monthsBetween(from.slice(0, 7), tgtTo.slice(0, 7)).reduce((acc, m) => {
     const e = `${m}-${pad(FHEntries.daysInMonth(m))}`;
-    return acc + FHEntries.budgetFor(((allTargets[m] || {}).company || {}).sales || 0, from > m + '-01' ? from : m + '-01', to < e ? to : e);
+    return acc + FHEntries.budgetFor(((allTargets[m] || {}).company || {}).sales || 0, from > m + '-01' ? from : m + '-01', tgtTo < e ? tgtTo : e);
   }, 0);
   const groupAll = pcAll(S.f.location);
   const pay = fePayables(feKitchens());
@@ -7747,7 +7759,8 @@ function renderExpenses() {
   const f = acctFigures(null, { sel: false });
   const h = expHistory(from, S.f.location);
   const budget = (FE.settings && FE.settings.budget) || {};
-  const bva = FHEntries.budgetVsActual(f.byCat, budget, h.byCat || [], from, to);
+  // Budget up to today, like the actual costs beside it.
+  const bva = FHEntries.budgetVsActual(f.byCat, budget, h.byCat || [], from, to > feToday() ? feToday() : to);
   const over = bva.rows.filter(r => r.over);
   const topCat = bva.rows.filter(r => r.actual > 0)[0];
   const basisNote = bva.anyBudget ? 'Budget from ⚙ Set budget; categories without one use their baseline (median of the last 3 whole months).' : `No budget set yet: every category is compared with its baseline, the median of ${h.months.map(feMonthName).join(', ')}. Set a budget with ⚙ Set budget.`;
@@ -9842,7 +9855,7 @@ function pinLock() {
 function pinUnlocked() {
   feSettingsReq = null; feIndexReq = null; S.opsReview = null; wkLoading = null;
   if (FE.zoho.pos && FE.zoho.pos.error) FE.zoho.pos = null;
-  pinFetch('/api/accounting').then(r => r.json()).then(z => { S.zoho = z; if (PIN_PAGES.has(S.page)) render(); }).catch(() => {});
+  pinFetch('/api/accounting').then(r => r.json()).then(z => { S.zoho = z; FE.ver++; if (PIN_PAGES.has(S.page)) render(); }).catch(() => {});
   pinUi();
   show(S.page);
 }
@@ -12154,7 +12167,7 @@ async function syncAccountingNow() {
       if (Date.now() > deadline) { done('Still syncing in the background — check back shortly'); return; }
       const z = await pinFetch('/api/accounting').then(r => r.json()).catch(() => null);
       if (z && z.lastSync > before) {
-        S.zoho = z;
+        S.zoho = z; FE.ver++;
         if (S.page === 'finance' || S.page === 'acctsales') render();
         done('✓ Synced', 'ok');
         return;
@@ -12357,6 +12370,7 @@ async function waitForBackgroundSync(since, opts = {}) {
 
   // 2. Accounting KPIs (Zoho Books) — independent of the orders fetch above, non-blocking
   const refreshAccounting = () => pinFetch('/api/accounting').then(r => r.json()).then(z => {
+    if (!S.zoho || !z || S.zoho.lastSync !== z.lastSync) FE.ver++; // Zoho expenses feed cached statements
     S.zoho = z;
     if (FE_PAGES.includes(S.page)) render();
   }).catch(() => {});

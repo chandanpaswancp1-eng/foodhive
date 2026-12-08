@@ -342,9 +342,13 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     close(half.find(r => r.category === 'Rent').amount, 1500);
     assert.strictEqual(half.find(r => r.category === 'Utilities').location, 'Jaddaf');
     assert.ok(!half.some(r => /Commission/.test(r.account)));
-    // A month still running counts its days up to today.
-    const cur = E.zohoExpenseRows([{ key: '2026-12', accounts: { opex: [{ name: 'Office Rent', amount: 300 }], nonop: [] } }], '2026-12-01', '2026-12-31', '2026-12-03', E.BRANCHES);
-    close(cur[0].amount, 300);
+    // A month still running counts its days up to today. A booked recurring
+    // cost (rent) is a whole month's cost, spread over every day of the month;
+    // a one-off booking covers the days to date.
+    const cur = E.zohoExpenseRows([{ key: '2026-12', accounts: { opex: [{ name: 'Office Rent', amount: 310 }, { name: 'Staff Welfare', amount: 90 }], nonop: [] } }], '2026-12-01', '2026-12-31', '2026-12-03', E.BRANCHES);
+    close(cur.find(r => r.account === 'Office Rent').amount, 30);
+    const welfare = cur.find(r => r.account === 'Staff Welfare');
+    if (welfare) close(welfare.amount, 90);
   });
   await t('zoho: payouts from transfers cover the days since the previous one', () => {
     const rows = E.zohoPayoutRows({ transfers: [{ id: '1', channel: 'Careem', date: '2026-10-01', amount: 3081.85, to: 'EI' }, { id: '2', channel: 'Careem', date: '2026-10-03', amount: 1109.4, to: 'EI' }, { id: '3', channel: 'Deliveroo', date: '2026-10-07', amount: 10528.09, to: 'EI' }] });
