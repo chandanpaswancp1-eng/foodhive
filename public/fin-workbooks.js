@@ -387,6 +387,8 @@
     // Talabat's own tax invoices (Sep–Nov 2026, growth@foodhive.ae) add 5%
     // VAT to every fee, whatever the Rates sheet says.
     if (p === 'Talabat') return 0.05;
+    // Keeta: its General Terms (6.5) make every fee VAT-inclusive.
+    if (p === 'Keeta') return 0.05;
     if (r) return r.vatOnFees || 0;
     return { Careem: 0.05, Deliveroo: 0.05, Noon: 0.05, Talabat: 0.05, Keeta: 0 }[p] || 0;
   }
@@ -470,6 +472,15 @@
   // every fee that started before it. Only fees starting after the last
   // covered day are added. Returns the day from which a fee row still
   // counts for a channel (null: no settlements, count as before).
+  // feeCoverage: the first and last day the channel's settlements cover
+  // (fixedFees counts a fee on days before the first).
+  function feeCoverage(st, channel) {
+    const p = PLATFORM_OF[channel];
+    if (!st || !p) return null;
+    const r = runsOf(st, p);
+    if (!r.length) return null;
+    return { from: r.reduce((a, x) => (x.from && x.from < a ? x.from : a), r[0].from || r[0].to), to: coveredTo(st)[p] };
+  }
   function feeCountsFrom(st, channel) {
     const p = PLATFORM_OF[channel];
     if (!st || !p) return null;
@@ -659,13 +670,13 @@
   // and entries, expenses by category) against the statements for the same
   // months. dash: { net, food, packaging, platform, byCat, ebitda }. The
   // dashboard's profit has no depreciation, so it compares with EBITDA.
-  const RECON_NAMED = ['Salaries & Staff', 'Rent', 'Utilities', 'Repairs & Maintenance', 'Office & Supplies', 'Marketing', 'Licences & Fees'];
+  const RECON_NAMED = ['Salaries & Staff', 'Visa & Staff Costs', 'Rent', 'Utilities', 'Repairs & Maintenance', 'Office & Supplies', 'Marketing', 'Licences & Fees'];
   const RECON_MAP = [
     { k: 'Revenue', d: x => x.net, s: m => m.revenue.total, sign: 1, why: 'Statements: net of refunds and accruals; dashboard: order net sales, both kitchens' },
     { k: 'Food & beverage', d: x => x.food, s: m => m.cogs.food + (m.cogs.inventory || 0), sign: -1, why: 'Bills booked to the month (accrual) vs Zoho bill lines and stock counts' },
     { k: 'Packaging & consumables', d: x => x.packaging, s: m => m.cogs.packaging, sign: -1, why: 'Kitchen consumables and smallwares sit here in the statements' },
     { k: 'Platform charges', d: x => x.platform, s: m => m.opex.aggregator, sign: -1, why: 'Statements accrue each payout statement; dashboard: bank settlements (Motor City), contract rates (Jaddaf)' },
-    { k: 'Salaries, visa & labour', d: x => x.byCat['Salaries & Staff'] || 0, s: m => m.opex.payroll + m.opex.visa, sign: -1, why: 'Statements add visa and labour costs, leave and gratuity accruals' },
+    { k: 'Salaries, visa & labour', d: x => (x.byCat['Salaries & Staff'] || 0) + (x.byCat['Visa & Staff Costs'] || 0), s: m => m.opex.payroll + m.opex.visa, sign: -1, why: 'Statements add visa and labour costs, leave and gratuity accruals' },
     { k: 'Rent & lease', d: x => x.byCat.Rent || 0, s: m => m.opex.rent, sign: -1, why: 'Both straight-line; differences are lease commission and timing' },
     { k: 'Utilities', d: x => x.byCat.Utilities || 0, s: m => m.opex.utilities, sign: -1, why: 'Statements accrue unbilled DEWA and gas' },
     { k: 'Repairs, cleaning & uniforms', d: x => (x.byCat['Repairs & Maintenance'] || 0) + (x.byCat['Office & Supplies'] || 0), s: m => m.opex.repairs + m.opex.uniforms, sign: -1, why: '' },
@@ -752,5 +763,5 @@
     return out;
   }
 
-  return { DOC_KEYS, LABELS, asOfOf, summaryOf, sourceFacts, PLATFORM_OF, SETTLED_LOCATION, bankCost, cardFeeFor, adjustmentsIn, feeCountsFrom, feeList, payoutRows, mailPayoutRows, mergePayouts, mailCharges, chargePart, CHARGE_PARTS, cleanMail, monthsSum, flashMonth, flashHistory, withFlash, FLASH_HISTORY, reconcileLines, costStructure, contractsRegister, PLATFORMS, CHANNEL, OPEX_LABEL, sheetsFrom, detect, parse, parseStatements, parseSettlements, parseRates, clean, validate, serialDay, monthOf, runsOf, vatOnFees, cardFee, costRate, coveredTo, talabatBrands };
+  return { DOC_KEYS, LABELS, asOfOf, summaryOf, sourceFacts, PLATFORM_OF, SETTLED_LOCATION, bankCost, cardFeeFor, adjustmentsIn, feeCountsFrom, feeCoverage, feeList, payoutRows, mailPayoutRows, mergePayouts, mailCharges, chargePart, CHARGE_PARTS, cleanMail, monthsSum, flashMonth, flashHistory, withFlash, FLASH_HISTORY, reconcileLines, costStructure, contractsRegister, PLATFORMS, CHANNEL, OPEX_LABEL, sheetsFrom, detect, parse, parseStatements, parseSettlements, parseRates, clean, validate, serialDay, monthOf, runsOf, vatOnFees, cardFee, costRate, coveredTo, talabatBrands };
 });

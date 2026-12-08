@@ -15,25 +15,25 @@ t('commission on the VAT-inclusive base at contract rates', () => {
   close(C.commissionForOrder(O('Deliveroo', '2026-10-24', 100)), 29.40, 'Deliveroo 28% from 24 Oct');
   close(C.commissionForOrder(O('Careem', '2026-11-01', 100)), 26.25, 'Careem 25%');
   close(C.commissionForOrder(O('Noon', '2026-11-01', 100)), 22.05, 'Noon 21%');
-  close(C.commissionForOrder(O('Keeta 2.0', '2026-11-01', 100)), 28.35, 'Keeta 27%');
-  close(C.commissionForOrder(O('Keeta 2.0', '2026-11-01', 15)), 6 + 0.315, 'Keeta AED 6 minimum + 2% on top');
+  close(C.commissionForOrder(O('Keeta 2.0', '2026-11-01', 100)), 28.35 / 1.05, 'Keeta 27%, ex-VAT (its fees include VAT, GTC 6.5)');
+  close(C.commissionForOrder(O('Keeta 2.0', '2026-11-01', 15)), (6 + 0.315) / 1.05, 'Keeta AED 6 minimum + 2% on top, ex-VAT');
   close(C.commissionForOrder(O('Take Away', '2026-11-01', 100)), 0);
   close(C.rateForChannel('Talabat', at('2026-11-01')), 0.273);
   close(C.rateForChannel('Noon', at('2026-11-01')), 0.2205);
 });
-t('Careem marketing commitment 4% of the base, its own line', () => {
-  close(C.careemMarketing(O('Careem', '2026-11-01', 100)), 4.2);
+t('Careem marketing commitment 4% of Net Sales (ex-VAT), its own line', () => {
+  close(C.careemMarketing(O('Careem', '2026-11-01', 100)), 4);
   close(C.careemMarketing(O('Talabat', '2026-11-01', 100)), 0);
-  close(C.platformCostForOrder(O('Careem', '2026-11-01', 100)), 30.45);
+  close(C.platformCostForOrder(O('Careem', '2026-11-01', 100)), 30.25);
 });
 t('Keeta AED 4 subsidy: pre-voucher >= 25, first 12 months of each shop, not cancelled', () => {
-  assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2026-11-01', 10, { receiptTotal: 25 })), 4);
+  assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2026-11-01', 10, { receiptTotal: 25 })), 4 / 1.05);
   assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2026-11-01', 10, { receiptTotal: 24.99 })), 0);
   assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2026-09-27', 30)), 0, 'before Motor City opened');
   assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2027-09-28', 30)), 0, 'after 12 months');
-  assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2027-09-27', 30)), 4);
+  assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2027-09-27', 30)), 4 / 1.05);
   assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2026-11-15', 30, { location: 'Jaddaf' })), 0, 'Jaddaf opened 16 Nov');
-  assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2026-11-16', 30, { location: 'Jaddaf' })), 4);
+  assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2026-11-16', 30, { location: 'Jaddaf' })), 4 / 1.05);
   assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2026-11-01', 30, { cancelled: true })), 0);
   assert.strictEqual(C.keetaSubsidy(O('Talabat', '2026-11-01', 30)), 0);
 });
@@ -53,7 +53,7 @@ t('base is menu items only: delivery / packaging charges (Jaddaf) are left out',
   close(C.commissionForOrder(O('Talabat', '2026-11-20', 100, { charges: 10.5, location: 'Jaddaf' })), 94.5 * 0.26);
   // Keeta subsidy threshold on items before vouchers: receipt 30 with 7 charges -> 23 < 25
   assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2026-11-20', 20, { receiptTotal: 30, charges: 7, location: 'Jaddaf' })), 0);
-  assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2026-11-20', 30, { receiptTotal: 32, charges: 7, location: 'Jaddaf' })), 4);
+  assert.strictEqual(C.keetaSubsidy(O('Keeta 2.0', '2026-11-20', 30, { receiptTotal: 32, charges: 7, location: 'Jaddaf' })), 4 / 1.05);
 });
 t('Deliveroo: the 12 Aug pack governs Sports City; 6 Jul dates only at the brands\' other sites', () => {
   // Motor City (Sports City): 12 Aug schedule for every brand, July brands included.
@@ -69,7 +69,7 @@ t('Deliveroo: the 12 Aug pack governs Sports City; 6 Jul dates only at the brand
 });
 t('Careem marketing commitment starts in the second month (Sep 2026)', () => {
   close(C.careemMarketing(O('Careem', '2026-08-31', 100)), 0);
-  close(C.careemMarketing(O('Careem', '2026-09-01', 100)), 4.2);
+  close(C.careemMarketing(O('Careem', '2026-09-01', 100)), 4);
 });
 t('Payout dates follow the contracts', () => {
   // Deliveroo: week Mon-Sun, paid within 2 business days of the Sunday (Tuesday).
@@ -89,9 +89,9 @@ t('Payout dates follow the contracts', () => {
 });
 t('Keeta General Terms: packaging stays in the base, delivery charges do not', () => {
   // net 100 incl. charges 10.50 of which delivery 6.30: base = 105 - 6.30 = 98.70, 27%
-  close(C.commissionForOrder(O('Keeta 2.0', '2026-11-20', 100, { charges: 10.5, deliveryCharges: 6.3, location: 'Jaddaf' })), 98.7 * 0.27);
+  close(C.commissionForOrder(O('Keeta 2.0', '2026-11-20', 100, { charges: 10.5, deliveryCharges: 6.3, location: 'Jaddaf' })), 98.7 * 0.27 / 1.05);
   // charges not split: all left out, as before
-  close(C.commissionForOrder(O('Keeta 2.0', '2026-11-20', 100, { charges: 10.5, location: 'Jaddaf' })), 94.5 * 0.27);
+  close(C.commissionForOrder(O('Keeta 2.0', '2026-11-20', 100, { charges: 10.5, location: 'Jaddaf' })), 94.5 * 0.27 / 1.05);
   // other channels still leave out every charge
   close(C.commissionForOrder(O('Talabat', '2026-11-20', 100, { charges: 10.5, deliveryCharges: 6.3, location: 'Jaddaf' })), 94.5 * 0.26);
 });

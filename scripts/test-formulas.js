@@ -67,14 +67,15 @@ check('Commission', f => {
   assert.match(f, /less charges/);
   close(C.commissionForOrder(ord('Talabat', 100)), 0.26 * 105);
   close(C.commissionForOrder(ord('Talabat', 100, { charges: 5 })), 0.26 * 100);
-  close(C.commissionForOrder(ord('Keeta 2.0', 10)), 6 + 0.02 * 10.5); // AED 6 floor on the 25%, 2% on top
+  assert.match(f, /Keeta.*ex-VAT/);
+  close(C.commissionForOrder(ord('Keeta 2.0', 10)), (6 + 0.02 * 10.5) / 1.05); // AED 6 floor on the 25%, 2% on top; Keeta fees include VAT
   close(C.commissionForOrder(ord('Deliveroo', 100, { receivedAt: at('2026-11-15') })), 0.28 * 105);
   close(C.commissionForOrder(ord('Deliveroo', 100, { receivedAt: at('2026-09-01') })), 0);
 });
-check('Marketing on Platforms', () => { close(C.careemMarketing(ord('Careem', 100)), 0.04 * 105); close(C.careemMarketing(ord('Careem', 100, { receivedAt: at('2026-08-20') })), 0); });
+check('Marketing on Platforms', f => { assert.match(f, /Careem Net Sales/); close(C.careemMarketing(ord('Careem', 100)), 0.04 * 100); close(C.careemMarketing(ord('Careem', 100, { receivedAt: at('2026-08-20') })), 0); });
 check('Delivery Subsidies', f => {
   assert.match(f, /AED 4/);
-  close(C.keetaSubsidy(ord('Keeta 2.0', 30, { receiptTotal: 30 })), 4);
+  close(C.keetaSubsidy(ord('Keeta 2.0', 30, { receiptTotal: 30 })), 4 / 1.05); // VAT-inclusive
   close(C.keetaSubsidy(ord('Keeta 2.0', 20, { receiptTotal: 24 })), 0);
 });
 

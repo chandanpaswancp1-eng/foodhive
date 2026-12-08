@@ -128,14 +128,14 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     close(r.received, 150); close(r.outstanding, exp - 150); close(r.overdue, 0);
     close(r.collection, 150 / exp);
   });
-  await t('expected payout: VAT on fees for Careem, Deliveroo, Noon and Talabat, not Keeta', () => {
+  await t('expected payout: costs are ex-VAT, so every platform adds 5% back (Keeta: fees VAT-inclusive)', () => {
     const o = ch => ({ channel: ch, receiptTotal: 110, discount: 10, netSales: 95.24 });
     const com = () => 20;
     close(E.expectedPayout(o('Careem'), com), 100 - 21);
     close(E.expectedPayout(o('Deliveroo'), com), 100 - 21);
     close(E.expectedPayout(o('Noon'), com), 100 - 21);
     close(E.expectedPayout(o('Talabat'), com), 100 - 21);
-    close(E.expectedPayout(o('Keeta 2.0'), com), 80);
+    close(E.expectedPayout(o('Keeta 2.0'), com), 100 - 21);
   });
   await t('receivables: contract payout dates (due, not recorded / not yet due / overdue)', () => {
     const C = require('../public/commission.js');
@@ -150,6 +150,12 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     // Before the due date: not yet due, next payout 7 Dec.
     r = E.receivables(orders, [], dayOf, com, '2026-12-01', '2026-12-31', '2026-12-05', C.payoutDue);
     close(r.notYetDue, exp); close(r.dueUnrecorded, 0); assert.strictEqual(r.nextDue.date, '2026-12-07'); close(r.nextDue.amount, exp);
+    close(r.notYetDueUntracked, exp);
+    // Tracked (a later payout is recorded) and not yet due: in outstanding and
+    // not yet due, but only once in the balance DSO uses.
+    r = E.receivables(orders, [{ channel: 'Talabat', location: 'Motor City', periodFrom: '2026-12-05', periodTo: '2026-12-12', received: 0, receivedOn: '2026-12-12' }], dayOf, com, '2026-12-01', '2026-12-31', '2026-12-05', C.payoutDue);
+    close(r.outstanding, exp); close(r.notYetDue, exp); close(r.notYetDueUntracked, 0);
+    close(r.outstanding + r.dueUnrecorded + r.notYetDueUntracked, exp);
     // Payouts recorded to 30 Dec, none for this run: overdue (7 Dec + 7 days grace < 30 Dec).
     r = E.receivables(orders, [{ channel: 'Talabat', location: 'Motor City', periodFrom: '2026-12-10', periodTo: '2026-12-18', received: 0, receivedOn: '2026-12-30' }], dayOf, com, '2026-12-01', '2026-12-31', '2026-12-30', C.payoutDue);
     close(r.overdue, exp); close(r.dueUnrecorded, 0);
@@ -269,6 +275,13 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     const share = () => ({ 'Motor City': 1, Jaddaf: 0 });
     const rows = E.payrollCost(E.defaultSettings(), '2026-10-01', '2026-11-30', share, [{ date: '2026-11-28', location: 'Group', category: 'Salaries & Staff', amount: 60000 }, { date: '2026-10-05', location: 'Motor City', category: 'Rent', amount: 1 }], E.BRANCHES);
     assert.deepStrictEqual(rows.map(r => r.month), ['2026-10']);
+    // The HR salary sheet beats a Zoho salary booking, not a typed entry; a
+    // zero entry replaces nothing.
+    const st = Object.assign(E.defaultSettings(), { payrollActual: { '2026-11': 80000 } });
+    const z = [{ date: '2026-11-01', category: 'Salaries & Staff', source: 'zoho' }];
+    close(E.payrollCost(st, '2026-11-01', '2026-11-30', share, z, E.BRANCHES).reduce((a, r) => a + r.amount, 0), 80000);
+    assert.strictEqual(E.payrollCost(st, '2026-11-01', '2026-11-30', share, [{ date: '2026-11-03', category: 'Salaries & Staff', amount: 500 }], E.BRANCHES).length, 0);
+    assert.strictEqual(E.payrollCost(E.defaultSettings(), '2026-11-01', '2026-11-30', share, [{ date: '2026-11-03', category: 'Salaries & Staff', amount: 0 }], E.BRANCHES).length, 1);
   });
   await t('cogs: 25% estimate only for branch-months with no food purchases or counts', () => {
     const d = { '2026-11': { purchases: [P('2026-11-05', 'Motor City', 'Dairy', 10, 10), P('2026-11-05', 'Jaddaf', 'Packaging', 10, 1)], stock: [] } };
@@ -614,14 +627,22 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.deepStrictEqual(est.map(e => [e.name, e.amount]).sort(), [['Insurance Expense', 700], ['Rent Expense-Al Jaddaf', 10000]], 'booked rent kept; marketing and salary never estimated');
     const rows = E.zohoExpenseRows(tr, '2026-10-01', '2026-10-31', '2026-12-05', ['Motor City', 'Jaddaf']);
     const rent = rows.filter(r => r.category === 'Rent');
-    assert.deepStrictEqual(rent.map(r => [r.location, r.amount, !!r.estimated]).sort(), [['Group', 16666.67, true], ['Jaddaf', 10000, true]]);
+    assert.deepStrictEqual(rent.map(r => [r.location, r.amount, !!r.estimated]).sort(), [['Jaddaf', 10000, true], ['Motor City', 16666.67, true]], 'Motor City rent sits with Motor City (its Ejari), not Group');
     assert.ok(rows.find(r => r.vendor === 'Freelance Fee' && !r.estimated), 'booked rows unchanged');
-    const mcRent = rent.find(r => r.location === 'Group'), jdRent = rent.find(r => r.location === 'Jaddaf');
+    const mcRent = rent.find(r => r.location === 'Motor City'), jdRent = rent.find(r => r.location === 'Jaddaf');
     assert.ok(/per contract, Ejari/.test(mcRent.note) && mcRent.vendor === 'Rent Expense (contract)', 'Motor City rent from the Ejari contract');
     assert.ok(/per contract, Management accounts/.test(jdRent.note) && jdRent.vendor === 'Rent Expense-Al Jaddaf (contract)', 'Jaddaf rent from the management accounts (AED 120,000 a year)');
     // The contract covers a month even with no booking history at all.
     const bare = E.recurringEstimates([{ key: '2026-12', accounts: { opex: [] } }], '2026-12');
     assert.deepStrictEqual(bare.map(e => [e.name, e.amount, !!e.contract]), [['Rent Expense', 16666.67, true], ['Rent Expense-Al Jaddaf', 10000, true]]);
+    // Month to date: an estimate is a whole month's cost, spread over all of
+    // the month's days (8 of 31 days, not the whole month in 8 days).
+    const mtd = E.zohoExpenseRows([{ key: '2026-12', accounts: { opex: [] } }], '2026-12-01', '2026-12-08', '2026-12-08', ['Motor City', 'Jaddaf']).find(r => r.account === 'Rent Expense');
+    assert.ok(Math.abs(mtd.amount - 16666.67 * 8 / 31) < 0.01, 'MTD contract rent ' + mtd.amount);
+    assert.strictEqual(E.zohoAccountCategory('Talabat Marketing Fee'), null, 'platform charges booked in Zoho come from platformCosts');
+    assert.strictEqual(E.zohoAccountCategory('Merchant Fee'), null);
+    assert.strictEqual(E.zohoAccountCategory('Visa Expenses'), 'Visa & Staff Costs', 'visa is a staff cost (labour), not a licence');
+    assert.strictEqual(E.zohoAccountCategory('Trade Licence Fee'), 'Licences & Fees');
     assert.strictEqual(E.recurringEstimates([], '2027-07').length, 1, 'Jaddaf: first year only (no lease on file)');
     assert.strictEqual(E.recurringEstimates([], '2029-05').length, 0, 'not after the contract ends');
     const spike = E.recurringEstimates([{ key: '2026-07', accounts: { opex: [{ name: 'Software Subscription', amount: 42164.08 }] } }, { key: '2026-08', accounts: { opex: [{ name: 'Software Subscription', amount: 55.19 }] } }, { key: '2026-09', accounts: { opex: [{ name: 'Software Subscription', amount: 2132.96 }] } }], '2026-11');

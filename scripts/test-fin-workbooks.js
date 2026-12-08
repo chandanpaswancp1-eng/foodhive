@@ -87,6 +87,16 @@ ok(B.cardFeeFor({ channel: 'Take Away', payment: 'CASH', receiptTotal: 100, disc
 const adj = B.adjustmentsIn(cd, rt, '2026-11-01', '2026-11-30');
 ok(adj.length === 5 && adj.every(a => a.amount === 100 || Math.abs(a.amount - 100 / 1.05) < 1e-9), 'one-off deductions dated, VAT on fees out');
 ok(B.feeCountsFrom(cd, 'Talabat') === '2026-11-14' && B.feeCountsFrom(null, 'Talabat') === null, 'fees count only after the last settlement');
+{
+  const C = require('../public/commission.js');
+  const fee = [{ channel: 'Talabat', label: 'x', location: 'Motor City', perMonth: 300, from: '2026-11-01' }];
+  const cov = () => ({ from: '2026-11-11', to: '2026-11-20' });
+  near(C.fixedFees('2026-11-01', '2026-11-30', null, null, fee, cov).total, 300 * 10 / 30, 'a fee before the first settlement counts on those days only');
+  near(C.fixedFees('2026-11-01', '2026-11-30', null, null, fee, () => '2026-11-20').total, 0, 'a plain last day: inside the bank cost');
+  const late = [{ channel: 'Talabat', label: 'x', location: 'Motor City', perMonth: 300, from: '2026-11-25' }];
+  near(C.fixedFees('2026-11-01', '2026-11-30', null, null, late, cov).total, 300 * 6 / 30, 'a fee after the last settlement counts from its start');
+  const fc = B.feeCoverage(cd, 'Talabat'); ok(fc && fc.to === '2026-11-14' && fc.from <= fc.to, 'feeCoverage gives first and last covered day');
+}
 const fl = B.feeList([{ channel: 'Deliveroo', perMonth: 4300, from: '2026-12-01', location: 'Motor City' }, { channel: 'Talabat', perMonth: 250, from: '2026-10-21', location: 'Motor City' }], r.data);
 ok(fl.length === 2 && fl.filter(f => f.channel === 'Talabat').length === 1, 'one Talabat subscription per brand LOA on file');
 

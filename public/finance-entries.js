@@ -27,7 +27,7 @@
   // 'Other' holds only what no other category names (8 Dec 2026, the user asked
   // that "Other" say what is in it: software, professional fees, insurance,
   // office supplies and vehicles used to sit there unnamed).
-  const EXPENSE_CATS = ['Rent', 'Salaries & Staff', 'Utilities', 'Marketing', 'Repairs & Maintenance', 'IT & Software', 'Professional & Legal', 'Insurance', 'Office & Supplies', 'Vehicle', 'Petty Cash', 'Licences & Fees', 'Other'];
+  const EXPENSE_CATS = ['Rent', 'Salaries & Staff', 'Visa & Staff Costs', 'Utilities', 'Marketing', 'Repairs & Maintenance', 'IT & Software', 'Professional & Legal', 'Insurance', 'Office & Supplies', 'Vehicle', 'Petty Cash', 'Licences & Fees', 'Other'];
   // Food cost covers food and beverage only; packaging has its own ratio and
   // cleaning is an operating supply (in Total Purchases, not in COGS).
   const FOOD_CATS = ['Meat & Poultry', 'Seafood', 'Vegetables & Fruit', 'Dairy', 'Dry Goods', 'Beverages', 'Other Food'];
@@ -429,7 +429,7 @@
   // verified rates (Finance workbooks, 15 Nov 2026): Careem, Deliveroo and
   // Noon add 5%, and so does Talabat (its tax invoices); Keeta's fees are tax-inclusive. An
   // estimate unless commissionFor gives the bank-settled cost.
-  const VAT_ON_FEES = { Careem: VAT, Deliveroo: VAT, Noon: VAT, Talabat: VAT, 'Keeta 2.0': 0 }; // Talabat: its tax invoices add 5% (Sep–Nov 2026)
+  const VAT_ON_FEES = { Careem: VAT, Deliveroo: VAT, Noon: VAT, Talabat: VAT, 'Keeta 2.0': VAT }; // Talabat: its tax invoices add 5% (Sep–Nov 2026); Keeta: fees VAT-inclusive (GTC 6.5), costs are ex-VAT
   function expectedPayout(o, commissionFor) {
     const c = commissionFor(o);
     return paidOf(o) - c * (1 + (VAT_ON_FEES[o.channel] || 0));
@@ -489,8 +489,8 @@
     for (const p of pays) { const k = p.channel + '|' + p.location, d = String(p.receivedOn || p.periodTo || ''); if (d > (lastPay.get(k) || '')) lastPay.set(k, d); }
     const cutOf = d => (d ? new Date(Date.parse(d + 'T00:00:00Z') - PAYOUT_DUE_DAYS * DAY).toISOString().slice(0, 10) : '');
     const byChannel = new Map();
-    const row = ch => byChannel.get(ch) || byChannel.set(ch, { channel: ch, expected: 0, received: 0, unsettled: 0, overdue: 0, extra: 0, untracked: 0, trackedTo: null, dueUnrecorded: 0, notYetDue: 0, next: new Map() }).get(ch);
-    let expected = 0, overdue = 0, received = 0, untracked = 0, dueUnrecorded = 0, notYetDue = 0;
+    const row = ch => byChannel.get(ch) || byChannel.set(ch, { channel: ch, expected: 0, received: 0, unsettled: 0, overdue: 0, extra: 0, untracked: 0, trackedTo: null, dueUnrecorded: 0, notYetDue: 0, notYetDueUntracked: 0, next: new Map() }).get(ch);
+    let expected = 0, overdue = 0, received = 0, untracked = 0, dueUnrecorded = 0, notYetDue = 0, notYetDueUntracked = 0;
     const nextAll = new Map();
     for (const [k, list] of lists) {
       const ch = k.split('|')[0];
@@ -505,7 +505,10 @@
         const tracked = !(!known || (x.d > known && x.paid <= 0.005));
         if (due && today && due.dueOn > today && x.paid <= 0.005) {
           // Not due yet under the contract, tracked or not.
+          // A tracked sale is also in outstanding; only the untracked part
+          // adds to the balance (notYetDueUntracked, used by DSO).
           c.notYetDue += x.e; notYetDue += x.e;
+          if (!tracked) { c.notYetDueUntracked += x.e; notYetDueUntracked += x.e; }
           c.next.set(due.dueOn, (c.next.get(due.dueOn) || 0) + x.e);
           nextAll.set(due.dueOn, (nextAll.get(due.dueOn) || 0) + x.e);
         }
@@ -526,10 +529,10 @@
     const firstOf = m => { const d = [...m.keys()].sort()[0]; return d ? { date: d, amount: round2(m.get(d)) } : null; };
     // Extra money shows with the channel when the window reaches its payouts.
     for (const p of pays) if (extraBy.has(p.channel) && inWin(p.periodTo)) { row(p.channel).extra = extraBy.get(p.channel); }
-    const channels = [...byChannel.values()].map(c => ({ channel: c.channel, expected: round2(c.expected), received: round2(c.received), outstanding: round2(Math.max(0, c.expected - c.received)), unsettled: round2(c.unsettled), overdue: round2(c.overdue), extra: round2(c.extra), untracked: round2(c.untracked), trackedTo: c.trackedTo, expectedAll: round2(c.expected + c.untracked), dueUnrecorded: round2(c.dueUnrecorded), notYetDue: round2(c.notYetDue), nextDue: firstOf(c.next) }))
+    const channels = [...byChannel.values()].map(c => ({ channel: c.channel, expected: round2(c.expected), received: round2(c.received), outstanding: round2(Math.max(0, c.expected - c.received)), unsettled: round2(c.unsettled), overdue: round2(c.overdue), extra: round2(c.extra), untracked: round2(c.untracked), trackedTo: c.trackedTo, expectedAll: round2(c.expected + c.untracked), dueUnrecorded: round2(c.dueUnrecorded), notYetDue: round2(c.notYetDue), notYetDueUntracked: round2(c.notYetDueUntracked), nextDue: firstOf(c.next) }))
       .sort((a, b) => b.expectedAll - a.expectedAll);
     const tracked = [...lastPay.values()].sort();
-    return { expected: round2(expected), received: round2(received), outstanding: round2(Math.max(0, expected - received)), overdue: round2(overdue), collection: expected ? received / expected : null, untracked: round2(untracked), trackedTo: tracked.length ? tracked[tracked.length - 1] : null, expectedAll: round2(expected + untracked), dueUnrecorded: round2(dueUnrecorded), notYetDue: round2(notYetDue), nextDue: firstOf(nextAll), channels };
+    return { expected: round2(expected), received: round2(received), outstanding: round2(Math.max(0, expected - received)), overdue: round2(overdue), collection: expected ? received / expected : null, untracked: round2(untracked), trackedTo: tracked.length ? tracked[tracked.length - 1] : null, expectedAll: round2(expected + untracked), dueUnrecorded: round2(dueUnrecorded), notYetDue: round2(notYetDue), notYetDueUntracked: round2(notYetDueUntracked), nextDue: firstOf(nextAll), channels };
   }
 
   // Cost of goods for [from, to], per branch and category. For a calendar
@@ -1871,7 +1874,12 @@
   // expense here (aggregator commission comes from the orders).
   function zohoAccountCategory(name) {
     const n = String(name || '');
-    if (/commission/i.test(n) && /talabat|deliveroo|careem|keeta|noon|aggregat|portal|delivery hero/i.test(n)) return null;
+    // Platform charges (commission, marketing, fees booked against an
+    // aggregator, card or merchant fees) come from the orders, invoices and
+    // bank settlements (platformCosts); counting the Zoho account too would
+    // charge them twice.
+    if (/talabat|deliveroo|careem|keeta|\bnoon\b|aggregat|delivery hero|merchant (fee|charge|discount)|card (fee|charge)|payment gateway|acquir/i.test(n)) return null;
+    if (/commission/i.test(n) && /portal/i.test(n)) return null;
     if (/rent|lease/i.test(n)) return 'Rent';
     // Only real pay: a booked salary replaces the monthly payroll setting for
     // that month, so staff welfare, gratuity or freelance stay under Other.
@@ -1879,10 +1887,14 @@
     // Depreciation is below EBITDA (the management accounts give it); it is
     // never an operating expense here (it used to fall into Other).
     if (/deprec|amorti[sz]/i.test(n)) return null;
+    // Visa, labour card and work permits are staff costs (the management
+    // accounts put them under payroll & visa), not a booked salary: they do
+    // not replace the payroll setting.
+    if (/\bvisa\b|labou?r card|work permit|\bmohre\b|emirates id/i.test(n)) return 'Visa & Staff Costs';
     if (/utilit|dewa|electric|water|internet|telephone|etisalat|\bdu\b|gas/i.test(n)) return 'Utilities';
     if (/market|advert|promotion|social media|influencer/i.test(n)) return 'Marketing';
     if (/repair|maintenance/i.test(n)) return 'Repairs & Maintenance';
-    if (/licen|government|visa|permit|municipal|registration|bank (fee|charge)/i.test(n)) return 'Licences & Fees';
+    if (/licen|government|permit|municipal|registration|bank (fee|charge)/i.test(n)) return 'Licences & Fees';
     if (/petty/i.test(n)) return 'Petty Cash';
     if (/software|subscription|\bsaas\b|licen[cs]e fee.*software/i.test(n)) return 'IT & Software';
     if (/professional|legal|audit|accounting fee|consult|freelance|administrative/i.test(n)) return 'Professional & Legal';
@@ -1926,7 +1938,7 @@
     const out = [];
     CONTRACT_COSTS.forEach(c => {
       if (booked.has(c.account) || !contractFor(c.account, key)) return;
-      out.push({ name: c.account, amount: c.monthly, estimated: true, contract: c.source, basis: [] });
+      out.push({ name: c.account, amount: c.monthly, estimated: true, contract: c.source, location: c.location, basis: [] });
     });
     hist.forEach((list, name) => {
       if (booked.has(name) || out.some(o => o.name === name)) return;
@@ -1949,13 +1961,18 @@
       const a = from > mStart ? from : mStart, b = end < mEnd ? end : mEnd;
       if (a > b) return;
       const span = (Date.parse(mEnd + 'T00:00:00Z') - Date.parse(mStart + 'T00:00:00Z')) / DAY + 1;
+      // An estimate or contract amount is a whole month's cost, so it spreads
+      // over every day of the month; a booked amount covers the days to date.
+      const spanFull = daysInMonth(t.key);
       const days = (Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / DAY + 1;
       (t.accounts.opex || []).concat(t.accounts.nonop || []).concat(recurringEstimates(trend, t.key)).forEach(acc => {
         const category = zohoAccountCategory(acc.name);
         if (!category || !acc.amount) return;
-        const location = /jaddaf/i.test(acc.name) ? 'Jaddaf' : 'Group';
+        // A contract names its kitchen (Motor City rent); else the account.
+        const ct = CONTRACT_COSTS.find(c => c.account === acc.name);
+        const location = acc.location || (ct && ct.location) || (/jaddaf/i.test(acc.name) ? 'Jaddaf' : 'Group');
         if (location !== 'Group' && locs && !locs.includes(location)) return;
-        const row = { id: `za-${t.key}-${acc.name}${acc.estimated ? '-est' : ''}`, source: 'zoho', readOnly: true, month: t.key, date: t.key, location, category, vendor: acc.estimated ? `${acc.name} (est.)` : acc.name, account: acc.name, amount: round2(acc.amount * days / span), monthAmount: acc.amount, days, span };
+        const row = { id: `za-${t.key}-${acc.name}${acc.estimated ? '-est' : ''}`, source: 'zoho', readOnly: true, month: t.key, date: t.key, location, category, vendor: acc.estimated ? `${acc.name} (est.)` : acc.name, account: acc.name, amount: round2(acc.amount * days / (acc.estimated ? spanFull : span)), monthAmount: acc.amount, days, span: acc.estimated ? spanFull : span };
         if (acc.estimated) Object.assign(row, { estimated: true, basis: acc.basis, note: acc.contract ? `Not booked in Zoho for ${t.key}: per contract, ${acc.contract}` : `Not booked in Zoho for ${t.key}: median of ${acc.basis.join(', ')}` });
         if (acc.contract) Object.assign(row, { contract: acc.contract, vendor: `${acc.name} (contract)` });
         out.push(row);
@@ -2069,13 +2086,19 @@
   // Payroll cost for [from, to] per month and branch: the month's payroll ×
   // the days of it inside the window ÷ its days, split by each branch's share
   // of that whole month's Net Sales (shareOf(month) -> { Branch: share }).
-  // A month with any "Salaries & Staff" expense entry uses those entries
-  // instead (expenseRows: every loaded expense row), so salary is never
-  // counted twice. locs: the branches in scope.
+  // Sources, first that has the month: the HR salary sheet (payrollActual),
+  // then salary entries (typed, or booked in Zoho: expenseRows, every loaded
+  // expense row, above 0), then the payroll setting. A typed salary entry
+  // still replaces the sheet (the team's own record); a Zoho booking does not
+  // (hrMonthBeatsZoho: the caller drops Zoho salary rows for those months).
+  // So salary is never counted twice. locs: the branches in scope.
   function payrollCost(settings, from, to, shareOf, expenseRows, locs) {
     const out = [];
     if (!from || !to || from > to) return out;
-    const actual = new Set((expenseRows || []).filter(r => r.category === 'Salaries & Staff').map(r => String(r.date).slice(0, 7)));
+    const act = (settings && settings.payrollActual) || {};
+    const hasHr = m => act[m] != null && isFinite(act[m]);
+    const actual = new Set((expenseRows || []).filter(r => r.category === 'Salaries & Staff' && !(r.amount != null && !(+r.amount > 0)))
+      .filter(r => !(r.source === 'zoho' && hasHr(String(r.date).slice(0, 7)))).map(r => String(r.date).slice(0, 7)));
     for (const m of monthsBetween(from.slice(0, 7), to.slice(0, 7))) {
       const monthly = payrollFor(settings, m);
       if (!monthly || actual.has(m)) continue;
