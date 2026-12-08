@@ -72,6 +72,14 @@ function slimBill(b) {
     // Prices entered VAT-inclusive: line totals then include VAT
     // (FHEntries.zohoBillToPurchases takes it out with each line's tax %).
     inclusive: !!b.is_inclusive_tax,
+    // Bill-level discount (ex-VAT when taken before tax, Zoho's default) and
+    // adjustment: line totals are before them, so without the discount a
+    // bill's purchases came out above the bill (Khorakiwala: lines 155,
+    // bill 130 + VAT). zohoBillToPurchases adds the discount as a credit line.
+    discount: Math.round((+b.discount_amount || 0) * 100) / 100,
+    discountBeforeTax: b.is_discount_before_tax !== false,
+    adjustment: Math.round((+b.adjustment || 0) * 100) / 100,
+    subTotal: b.sub_total == null ? null : +b.sub_total,
     lines: (b.line_items || []).map(l => ({
       name: String(l.name || l.description || '').trim().slice(0, 160),
       qty: +l.quantity || 0,
@@ -83,6 +91,11 @@ function slimBill(b) {
     }))
   };
 }
+// What slimBill keeps changed: 2 = discount, adjustment and sub-total (8 Dec
+// 2026; bills read before carry no `inclusive`/`discount`). Bills stored at an
+// older version are read again, after every new or changed bill, within the
+// same per-run and daily caps.
+const SLIM_V = 2;
 const liveBill = b => b && b.status !== 'void' && b.status !== 'draft' && /^\d{4}-\d{2}-\d{2}$/.test(b.date || '');
 
 // io: readDoc(key) / writeDoc(key, data). zget: (path, query) => json.
@@ -134,6 +147,9 @@ async function syncBillLinesLocked({ zget, io, allBills, log = () => {}, perRun 
   // New or changed since we read it; newest first so recent months fill first.
   const todo = live.filter(b => { const s = state.bills[String(b.bill_id)]; return !s || s.modified !== (b.last_modified_time || '') || moved.has(String(b.bill_id)); })
     .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const todoIds = new Set(todo.map(b => String(b.bill_id)));
+  live.filter(b => { const s = state.bills[String(b.bill_id)]; return s && (s.v || 1) < SLIM_V && !todoIds.has(String(b.bill_id)); })
+    .sort((a, b) => (b.date || '').localeCompare(a.date || '')).forEach(b => todo.push(b));
   const budget = Math.max(0, Math.min(perRun, PER_DAY - state.calls));
   const fetched = [];
   let stopped = null;
@@ -169,7 +185,7 @@ async function syncBillLinesLocked({ zget, io, allBills, log = () => {}, perRun 
     if (!state.monthStamps) state.monthStamps = {};
     state.monthStamps[m] = doc.updatedAt;
   }
-  fetched.forEach(b => { state.bills[b.id] = { modified: b.modified, month: b.date.slice(0, 7) }; });
+  fetched.forEach(b => { state.bills[b.id] = { modified: b.modified, month: b.date.slice(0, 7), v: SLIM_V }; });
   // Months whose completeness may have changed without a fetch (all done earlier).
   const pending = live.filter(b => { const s = state.bills[String(b.bill_id)]; return !s || s.modified !== (b.last_modified_time || ''); }).length;
   state.total = live.length;
@@ -282,15 +298,18 @@ async function syncPurchaseOrders({ zget, io, force = false, log = () => {} }) {
   }
   const open = list.filter(p => !PO_CLOSED.has(String(p.status || '').toLowerCase()) && String(p.received_status || '').toLowerCase() !== 'received');
   const prev = new Map((doc.pos || []).map(p => [p.id, p]));
-  let used = 0;
+  let used = 0, authLost = false;
   const pos = [];
   for (const p of open) {
     const id = String(p.purchaseorder_id);
     const old = prev.get(id);
     if (old && old.lines && old.modified === (p.last_modified_time || '')) { pos.push(Object.assign(slimPo(p, null), { lines: old.lines, branch: old.branch === 'Jaddaf' ? 'Jaddaf' : slimPo(p, null).branch })); continue; }
-    if (used < PO_DETAIL_PER_RUN && calls + used < PO_DETAIL_PER_DAY) {
+    // An authorisation error stops the detail reads only: the loop goes on,
+    // so every open PO is still listed (its earlier copy or header). A
+    // `break` here used to drop every PO after it, saved with error null.
+    if (!authLost && used < PO_DETAIL_PER_RUN && calls + used < PO_DETAIL_PER_DAY) {
       used++;
-      try { const j = await zget('/purchaseorders/' + encodeURIComponent(id)); pos.push(slimPo(p, j.purchaseorder || {})); continue; } catch (e) { if (isAuthError(e)) break; }
+      try { const j = await zget('/purchaseorders/' + encodeURIComponent(id)); pos.push(slimPo(p, j.purchaseorder || {})); continue; } catch (e) { if (isAuthError(e)) authLost = true; }
     }
     pos.push(old ? Object.assign(slimPo(p, null), { lines: old.lines, branch: old.branch === 'Jaddaf' ? 'Jaddaf' : slimPo(p, null).branch }) : slimPo(p, null));
   }
@@ -298,10 +317,28 @@ async function syncPurchaseOrders({ zget, io, force = false, log = () => {} }) {
   // status, total, branch): what bills are matched against (PO match %).
   const since = new Date(Date.now() - 400 * 86400000).toISOString().slice(0, 10);
   const history = list.filter(p => (p.date || '') >= since).map(p => { const h = slimPo(p, null); return { number: h.number, date: h.date, vendor: h.vendor, status: h.status, billedStatus: h.billedStatus, total: h.total, branch: h.branch }; });
-  const out = { pos, history, listed: list.length, checkedAt: Date.now(), error: null, callsDay: today, calls: calls + used };
+  const out = { pos, history, listed: list.length, checkedAt: Date.now(), error: authLost ? 'partial' : null, callsDay: today, calls: calls + used };
   await io.writeDoc(POS_KEY, out);
   log(`[Zoho POs] ${pos.length} open of ${list.length}; ${used} detail calls`);
   return { open: pos.length, details: used };
 }
 
-module.exports = { plAccounts, syncBillLines, syncPayouts, syncPurchaseOrders, slimPo, slimBill, STATE_KEY, PAYOUTS_KEY, POS_KEY, monthDocKey, PER_RUN, PER_DAY };
+
+// Closed P&L months to read again: a bill dated in the month was created or
+// changed after the month was last read (8 Dec 2026: nine October bills keyed
+// in on 6 Dec never reached October's P&L, since only this month and last
+// were refreshed). A month read before `fetchedAt` was kept counts as never
+// read, so each is refreshed once. At most `max` a run, newest first.
+const zohoTime = s => { const t = Date.parse(String(s || '').replace(/([+-]\d\d)(\d\d)$/, '$1:$2')); return isFinite(t) ? t : 0; };
+function staleTrendMonths(trend, bills, skip, max = 2) {
+  const changed = {};
+  (bills || []).forEach(b => {
+    const m = String(b.date || '').slice(0, 7);
+    const t = Math.max(zohoTime(b.last_modified_time), zohoTime(b.created_time));
+    if (m && t > (changed[m] || 0)) changed[m] = t;
+  });
+  return (trend || []).filter(t => !skip.includes(t.key) && (!t.fetchedAt || (changed[t.key] || 0) > t.fetchedAt))
+    .map(t => t.key).sort().reverse().slice(0, max);
+}
+
+module.exports = { staleTrendMonths, plAccounts, syncBillLines, syncPayouts, syncPurchaseOrders, slimPo, slimBill, STATE_KEY, PAYOUTS_KEY, POS_KEY, monthDocKey, PER_RUN, PER_DAY };

@@ -315,6 +315,14 @@ http://localhost:3000
   - `readAllOrders`/`readAllOrderItems` no longer swallow a Jaddaf read error as `[]`.
   - Date slider and Prev day use Dubai midnight (`T00:00:00+04:00`, `addDays`), not the browser's.
   - GrubCENTER sends no estimated prep time (order-details and ops reports carry only `driverETA`), so `estPrep` is null for Motor City and delays use `EST_DEFAULT`.
+- **Finance and procurement**:
+  - **Upload Purchases** (Procurement, `feUploadPurchases`) reads like the entry form's uploader (Excel `raw: true`, CSV through `FHEntries.parseTable`, so dd/mm stays day first) and posts per month in batches of `MAX_POST_ROWS`. It used to send no month and read dates as Date objects, so it never saved a row.
+  - **Zoho P&L months**: each trend month keeps `fetchedAt`; a closed month whose bills were created or changed after it was read is read again (`ZohoFinance.staleTrendMonths`, 2 a run, newest first; never-stamped months once each). Only this month and last were refreshed, so October's bills keyed in on 6 Dec never reached its P&L.
+  - **Bills pending approval** (`FHEntries.isPendingBill`) are not purchases, cost of goods, payables or overdue, as in Zoho's P&L; procurement pages say how many and how much (`zohoPendingBills`).
+  - **Bill discounts**: `slimBill` keeps `discount`, `discountBeforeTax`, `adjustment`, `subTotal`; `zohoBillToPurchases` adds the purchase lines' share of the discount as one credit line. Bills stored before this (`state.bills[id].v` < `SLIM_V` = 2) are read again after new and changed bills, within the per-run and daily caps.
+  - **Open POs**: an authorisation error mid-run stops detail reads but every open PO is still listed; the document says `error: 'partial'`.
+  - Typed purchases may be negative (`neg` fields): a credit note, stored with `credit: true`. Excel dates in `cellText` are read in the reader's own day (rounded to the minute). HR amounts "(1,200)" read as −1200.
+  - Accounting's "Check in Zoho" lists expense accounts below zero in the last 3 P&L months (Dec 2026: Administrative & Professional −12,488).
 
 ## Executive Summary (`#exec`, nav Reports)
 - A monthly slide deck in the shape of the ops "Executive Summary" PowerPoint, built from order data (`renderExec` and the `ex*` functions in `public/app.js`, styles `.ex-*` in `public/style.css`). Slides are laid out at 1280×720 and scaled (`exScale`); ▶ Present goes full screen (arrows/click to move), Save as PDF prints one slide per page (`body.ex-print`).

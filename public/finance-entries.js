@@ -102,8 +102,10 @@
           F('item', 'Item', 'text', { required: true, aliases: ['description', 'product', 'item name'] }),
           F('qty', 'Qty', 'num', { required: true, aliases: ['quantity'] }),
           F('unit', 'Unit', 'unit', { required: true, aliases: ['uom'] }),
-          F('unitCost', 'Unit cost ex-VAT (AED)', 'num', { required: true, aliases: ['rate', 'price', 'unit price', 'cost'] }),
-          F('vat', 'VAT (AED)', 'num', { aliases: ['tax', 'vat amount'] })
+          // Negative = a supplier credit note (return or discount): kept as a
+          // credit line, in totals only, never as an item price.
+          F('unitCost', 'Unit cost ex-VAT (AED)', 'num', { required: true, neg: true, aliases: ['rate', 'price', 'unit price', 'cost'] }),
+          F('vat', 'VAT (AED)', 'num', { neg: true, aliases: ['tax', 'vat amount'] })
         ]
       },
       stock: {
@@ -151,7 +153,8 @@
       }
       if (f.type === 'num') {
         if (typeof v !== 'number' || !isFinite(v)) return { error: `${f.label} must be a number` };
-        if (v < 0) return { error: `${f.label} cannot be negative` };
+        if (v < 0 && !f.neg) return { error: `${f.label} cannot be negative` };
+        if (v < -1e8) return { error: `${f.label} is too large` };
         if (v > 1e8) return { error: `${f.label} is too large` };
         v = round2(v);
         if (f.key === 'qty' && v === 0) return { error: 'Qty must be more than 0' };
@@ -175,6 +178,7 @@
       row[f.key] = v;
     }
     if (section === 'payouts' && row.periodFrom > row.periodTo) return { error: 'Sales from is after Sales to' };
+    if (section === 'purchases' && row.unitCost < 0) row.credit = true;
     if (typeof raw.id === 'string' && /^[a-z0-9_-]{4,40}$/i.test(raw.id)) row.id = raw.id;
     return { row };
   }
@@ -834,7 +838,12 @@
     const [s, l] = x.length <= y.length ? [x, y] : [y, x];
     return s.length >= 2 && (l + ' ').startsWith(s + ' ');
   }
-  const cellText = v => (v == null ? '' : v instanceof Date ? v.toISOString().slice(0, 10) : String(v)).replace(/\s+/g, ' ').trim();
+  // A Date from SheetJS (cellDates) is built in the reader's own time zone and
+  // can sit a few seconds before midnight (29 Nov 23:59:48 for 30 Nov), so
+  // round to the minute and read the local date; toISOString gave the day
+  // before in Dubai.
+  const localDay = d => { const t = new Date(Math.round(d.getTime() / 60e3) * 60e3); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
+  const cellText = v => (v == null ? '' : v instanceof Date ? localDay(v) : String(v)).replace(/\s+/g, ' ').trim();
   const cellNum = v => { if (typeof v === 'number') return isFinite(v) ? v : null; const n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isFinite(n) ? n : null; };
   // The header row (the first holding every test) and a column finder.
   function headerOf(rows, tests) {
@@ -991,13 +1000,13 @@
     const openAll = new Map();
     (bills || []).forEach(b => {
       const bal = +b.balance || 0;
-      if (bal <= 0 || /draft|void/i.test(b.status || '')) return;
+      if (bal <= 0 || /draft|void|pending/i.test(b.status || '')) return;
       const k = partyKey(b.vendor_name || '(no supplier)') || String(b.vendor_name || '(no supplier)').toLowerCase();
       openAll.set(k, (openAll.get(k) || 0) + bal);
     });
     (bills || []).forEach(b => {
       const bal = +b.balance || 0;
-      if (bal <= 0 || /draft|void/i.test(b.status || '')) return;
+      if (bal <= 0 || /draft|void|pending/i.test(b.status || '')) return;
       const branch = zohoBranch('', b.location_name);
       if (locs && !locs.includes(branch)) return;
       const name = b.vendor_name || '(no supplier)';
@@ -1029,7 +1038,7 @@
     const n = days || 30, from = addDays(today, -(n - 1));
     let open = 0, billed = 0;
     (bills || []).forEach(b => {
-      if (/draft|void/i.test(b.status || '')) return;
+      if (/draft|void|pending/i.test(b.status || '')) return;
       if (locs && !locs.includes(zohoBranch('', b.location_name))) return;
       if ((+b.balance || 0) > 0) open += +b.balance;
       if (b.date && b.date >= from && b.date <= today) billed += +b.total || 0;
@@ -1932,8 +1941,19 @@
     return hit ? hit[0] : 'Other Food';
   }
   // One stored bill (zoho-finance slimBill) -> purchase rows (read-only, source 'zoho').
+  // A bill awaiting approval in Zoho is not posted yet: Zoho's P&L and
+  // payables leave it out, so purchases, cost of goods, payables and overdue
+  // do too (8 Dec 2026: 81% of December's food purchases were such bills).
+  // Purchasing lists them apart (zohoPendingBills).
+  const isPendingBill = b => /pending/i.test(String((b && b.status) || ''));
+  function zohoPendingBills(bills, from, to, locs) {
+    const list = (bills || []).filter(b => isPendingBill(b) && (!from || (b.date || '') >= from) && (!to || (b.date || '') <= to) &&
+      (!locs || locs.includes(zohoBranch('', b.location_name || b.location))));
+    return { count: list.length, amount: list.reduce((n, b) => n + (+b.total || 0), 0) };
+  }
   function zohoBillToPurchases(bill) {
     const out = [];
+    if (isPendingBill(bill)) return out;
     (bill.lines || []).forEach((l, i) => {
       const category = zohoLineCategory(l);
       if (!category || !l.total) return;
@@ -1955,6 +1975,19 @@
         unitCost: Math.round((net / qty) * 10000) / 10000, account: l.account
       });
     });
+    // A bill-level discount lowers what the bill cost: one credit line under
+    // the category of the bill's largest purchase line, so the bill's
+    // purchases equal its sub-total after discount.
+    const disc = +bill.discount || 0;
+    const top = out.filter(x => !x.credit).sort((x, y) => y.qty * y.unitCost - x.qty * x.unitCost)[0];
+    if (disc > 0 && top) {
+      // Only the share on purchase lines (a bill may also carry equipment or
+      // services, which are not purchases).
+      const allLines = (bill.lines || []).reduce((n, l) => n + Math.max(+l.total || 0, 0), 0);
+      const bought = out.filter(x => !x.credit).reduce((n, x) => n + x.qty * x.unitCost, 0);
+      const d = (bill.discountBeforeTax === false ? disc / 1.05 : disc) * (allLines > 0 ? Math.min(1, bought / allLines) : 1);
+      out.push({ id: `z${bill.id}-disc`, source: 'zoho', readOnly: true, billId: bill.id, credit: true, date: bill.date, location: top.location, supplier: bill.vendor, invoiceNo: bill.number, category: top.category, item: '(credit) bill discount', qty: 1, unit: 'unit', unitCost: -Math.round(d * 10000) / 10000, account: top.account });
+    }
     return out;
   }
   // A Zoho P&L expense account -> an expense category; null = not an
@@ -2222,7 +2255,7 @@
   // is not matched again, but they are not counted.
   function poMatch(bills, pos, from, to, locs, only) {
     const lead = addDaysIso(from, -PO_MATCH_DAYS);
-    const list = (bills || []).filter(b => !/draft|void/i.test(b.status || '') && (b.date || '') >= lead && (b.date || '') <= to && (!locs || locs.includes(zohoBranch('', b.location_name))))
+    const list = (bills || []).filter(b => !/draft|void|pending/i.test(b.status || '') && (b.date || '') >= lead && (b.date || '') <= to && (!locs || locs.includes(zohoBranch('', b.location_name))))
       .slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
     const pool = (pos || []).filter(p => p && !/draft|cancel|void/i.test(p.status || '')).map(p => ({ p, used: false, num: normRef(p.number) }));
     const byNum = new Map(pool.filter(x => x.num).map(x => [x.num, x]));
@@ -2284,7 +2317,7 @@
     return { avg: round2(avg), turns: round2(turns), annual: round2(turns * 365 / days), daysOnHand: round2(closing / (cogsAmt / days)), basis: opening > 0 ? 'average' : 'closing' };
   }
 
-  return {
+  return { isPendingBill, zohoPendingBills,
     zohoLineCategory, zohoBillToPurchases, zohoBranch, zohoNoKitchen, INV_INDEX_KEY, invDocKey, parseInventory, invLocationOf, invMonthOf, invUnit, invPackSize, invPurchaseUnit, invCategory, valueInventory, validateInventory, cleanInventory, inventoryStock, inventorySummary, supplierCategories, applySupplierCategory, poUnbilled, poUndelivered, poReceivedNotBilled, poIsDraft, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows, zohoReconRows, zohoReconLastDay,
     SETTINGS_KEY, ESTIMATE_CAT, defaultSettings, validateSettings, cleanSettings, payrollFor, payrollCost, budgetFor, budgetVsActual, daysOutstanding, poMatch, PO_MATCH_TOL, PO_MATCH_DAYS, priceInflation, stockTurns,
     BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, OTHER_FOOD_REASONS, otherFoodReason, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,

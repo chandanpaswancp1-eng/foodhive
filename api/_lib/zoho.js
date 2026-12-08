@@ -238,6 +238,9 @@ async function syncOnceInner() {
     // breakdown was kept (finance pages read it: zoho-finance plAccounts).
     offsetsToFetch = [-1, 0];
     [...prevByKey.values()].filter(t => !t.accounts).map(t => -monthsBack(t.key + '-01')).filter(o => o < -1).slice(0, 4).forEach(o => offsetsToFetch.unshift(o));
+    // Closed months whose bills changed since they were last read.
+    ZohoFinance.staleTrendMonths([...prevByKey.values()], prevZoho && prevZoho.bills, [monthRange(-1).key, monthRange(0).key])
+      .map(k => -monthsBack(k + '-01')).filter(o => !offsetsToFetch.includes(o)).forEach(o => offsetsToFetch.unshift(o));
   }
 
   // Sequential, not parallel: Zoho's reports endpoints enforce a fairly
@@ -249,7 +252,7 @@ async function syncOnceInner() {
   for (const offset of offsetsToFetch) {
     const { key, label, from, to } = monthRange(offset);
     const { income, expenses, netProfit, rawTree } = await fetchPLTotals(from, to, session);
-    fetched.push({ key, label, income, expenses, netProfit, accounts: ZohoFinance.plAccounts(rawTree) });
+    fetched.push({ key, label, income, expenses, netProfit, accounts: ZohoFinance.plAccounts(rawTree), fetchedAt: Date.now() });
     if (offset === 0) currentMonthTree = rawTree;
   }
   fetched.forEach(f => prevByKey.set(f.key, f));
@@ -274,7 +277,7 @@ async function syncOnceInner() {
   // and past due, so a status==='overdue' filter alone silently drops those
   // records.
   // Drafts and voids are not yet (or no longer) owed, so never overdue -- same rule as Total Procurement.
-  const isOverdue = x => (+x.balance || 0) > 0 && (x.due_date || x.date) && (x.due_date || x.date) < toDate && x.status !== 'draft' && x.status !== 'void';
+  const isOverdue = x => (+x.balance || 0) > 0 && (x.due_date || x.date) && (x.due_date || x.date) < toDate && x.status !== 'draft' && x.status !== 'void' && !/pending/i.test(x.status || '');
   const overdueInvoices = allInvoices.filter(isOverdue);
   const overdueBills = allBills.filter(isOverdue);
 

@@ -4540,6 +4540,11 @@ function acctDataChecks(z) {
   }
   const st = FE.zoho.state;
   if (st && st.pending) out.push(`Reading bill lines from Zoho: ${cnt(st.total - st.pending)} of ${cnt(st.total)} bills so far; purchases fill in over the next syncs.`);
+  // An expense account below zero in a recent month (a reversal or a credit
+  // booked to the wrong side) lowers that month's costs and raises profit.
+  const negAcc = [];
+  (z.trend || []).slice(-3).forEach(t => ['cogs', 'opex', 'nonop'].forEach(k => ((t.accounts || {})[k] || []).forEach(a => { if (a.amount < -0.5) negAcc.push(`${a.name} ${money(a.amount)} (${t.label || t.key})`); })));
+  if (negAcc.length) out.push(`${negAcc.join(', ')} ${negAcc.length === 1 ? 'is' : 'are'} below zero in Zoho's P&L: a reversal or credit booked against an expense, which lowers costs and raises profit until corrected.`);
   const nk = FHEntries.zohoNoKitchen(z.bills);
   if (nk.count) out.push(`${cnt(nk.count)} bill${nk.count === 1 ? '' : 's'} (AED ${feAmt(nk.amount)}) sit at a Zoho location that names no kitchen (${nk.locations.join(', ')}): counted as Motor City. Set the location to "- MC" or "- J" in Zoho so each lands in the right kitchen.`);
   if (FE.dupTyped.length) out.push(`${FE.dupTyped.length} typed purchase${FE.dupTyped.length === 1 ? '' : 's'} match a Zoho bill (same supplier and invoice) and ${FE.dupTyped.length === 1 ? 'is' : 'are'} left out to avoid counting twice.`);
@@ -7366,7 +7371,10 @@ function feStatus(page, books, ready) {
   const billNote = PROC_PAGES.includes(page) && st && st.pending ? ` <span class="fe-warn">Reading Zoho bills: ${cnt(st.total - st.pending)} of ${cnt(st.total)} so far (newest first); older months fill in over the next syncs.</span>` : '';
   const nk = PROC_PAGES.includes(page) && S.zoho ? FHEntries.zohoNoKitchen(S.zoho.bills) : { count: 0 };
   const nkNote = nk.count ? ` <span class="fe-warn" title="${esc(nk.locations.join(', '))}">${cnt(nk.count)} Zoho bill${nk.count === 1 ? '' : 's'} (AED ${feAmt(nk.amount)}) name no kitchen in their location and count as Motor City; set "- MC" or "- J" in Zoho.</span>` : '';
-  el.innerHTML = msg + (ready ? payNote + billNote + nkNote : '');
+  // Bills awaiting approval in Zoho are left out of purchases and payables.
+  const pend = PROC_PAGES.includes(page) && S.zoho ? FHEntries.zohoPendingBills(S.zoho.bills, from, to, FHEntries.BRANCHES.filter(k => eq(k, S.f.location))) : { count: 0 };
+  const pendNote = pend.count ? ` <span class="fe-warn">${cnt(pend.count)} Zoho bill${pend.count === 1 ? '' : 's'} pending approval (AED ${feAmt(pend.amount)} incl. VAT) ${pend.count === 1 ? 'is' : 'are'} not counted in purchases or payables until approved in Zoho.</span>` : '';
+  el.innerHTML = msg + (ready ? payNote + billNote + nkNote + pendNote : '');
 }
 const feScroll = id => () => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
 
@@ -7992,10 +8000,20 @@ function renderAcctSales() {
 async function feUploadPurchases(file) {
   const msg = t => { const m = $('#fe-status-procsales'); if (m) m.innerHTML = t; };
   try {
-    if (typeof XLSX === 'undefined') throw new Error('The spreadsheet reader has not loaded; reload the page');
     msg(`Reading ${esc(file.name)}…`);
-    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
-    const sheets = wb.SheetNames.map(n => ({ name: n, rows: XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, blankrows: false, defval: '' }) }));
+    // Read like the entry form's uploader: Excel day numbers as numbers and
+    // CSV text through FHEntries.parseTable, so dd/mm/yyyy stays day first.
+    // (With cellDates every Excel date arrived as a Date that parseDate
+    // refused, a CSV "05/12/2026" became 12 May, and the post had no month,
+    // so this button never saved a row.)
+    let sheets;
+    if (/\.xlsx?$/i.test(file.name)) {
+      if (typeof XLSX === 'undefined') throw new Error('The spreadsheet reader has not loaded; reload the page');
+      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+      sheets = wb.SheetNames.map(n => ({ name: n, rows: XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, blankrows: false, defval: '' }) }));
+    } else {
+      sheets = [{ name: file.name, rows: FHEntries.parseTable(await file.text()) }];
+    }
     // Find the sheet with a Date, Supplier, Item, Qty, Unit, Unit cost header row
     let best = null, lastErr = '';
     for (const s of sheets) {
@@ -8004,18 +8022,23 @@ async function feUploadPurchases(file) {
       if (!best || r.items.length > best.items.length) best = r;
     }
     if (!best) throw new Error(lastErr || 'No sheet with Date, Supplier, Item, Qty, Unit, Unit cost columns');
-    const valid = best.items.filter(x => !x.error);
+    const valid = best.items.filter(x => x.row && !x.error);
     const invalid = best.items.filter(x => x.error);
-    if (!valid.length) throw new Error('No valid purchase rows found');
-    // Post valid rows to the entries API
-    const res = await pinFetch('/api/entries', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ book: 'proc', section: 'purchases', op: 'upsert', rows: valid.map(x => x.row), fileName: file.name })
-    });
-    const j = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(j.error || 'HTTP ' + res.status);
-    msg(`<span class="fe-ok">✓ Uploaded ${cnt(j.merged || valid.length)} purchase rows from ${esc(file.name)}${invalid.length ? ` · ${cnt(invalid.length)} skipped` : ''}</span>`);
+    if (!valid.length) throw new Error('No valid purchase rows found' + (invalid[0] ? `: ${invalid[0].error}` : ''));
+    // One post per month (a row belongs to the month of its date), at most
+    // MAX_POST_ROWS each, as the API takes one section of one month.
+    const byMonth = {};
+    valid.forEach(x => { const m = FHEntries.monthOf('proc', 'purchases', x.row); (byMonth[m] = byMonth[m] || []).push(x.row); });
+    let done = 0;
+    for (const [m, list] of Object.entries(byMonth).sort()) {
+      for (let i = 0; i < list.length; i += FHEntries.MAX_POST_ROWS) {
+        const part = list.slice(i, i + FHEntries.MAX_POST_ROWS);
+        msg(`Saving ${cnt(done + part.length)} of ${cnt(valid.length)}…`);
+        await fePost({ book: 'proc', section: 'purchases', month: m, op: 'upsert', rows: part });
+        done += part.length;
+      }
+    }
+    msg(`<span class="fe-ok">✓ Uploaded ${cnt(done)} purchase rows from ${esc(file.name)} into ${Object.keys(byMonth).length} month${Object.keys(byMonth).length === 1 ? '' : 's'}${invalid.length ? ` · ${cnt(invalid.length)} skipped` : ''}</span>`);
     setTimeout(() => { render(); }, 800);
   } catch (e) { msg(`<span class="fe-bad">${esc(e.message)}</span>`); }
 }
