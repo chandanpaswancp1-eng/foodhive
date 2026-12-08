@@ -47,6 +47,39 @@ async function t(name, fn) { try { await fn(); pass++; console.log('ok  ', name)
     assert.strictEqual(G.closesDay('2026-12-05', '2026-12-07', '2026-12-06', at(0)), true, 'older day');
     assert.strictEqual(G.closesDay('2026-12-07', '2026-12-07', '2026-12-06', at(23)), false, 'today never');
   });
+  // Reading checks (8 Dec 2026 data audit).
+  const N = require('../public/normalize.js');
+  await t('the same dish twice in one page stays two lines; a repeat on the next page is skipped', async () => {
+    const line = { orderId: 'o1', recipeName: 'Lemon Pepper Grill', quantity: 1, itemTotalPrice: 58 };
+    const p1 = G.pageKeys(G.CFG.orderItemsPath, [line, { ...line }, { orderId: 'o1', recipeName: 'Rice' }]);
+    assert.strictEqual(new Set(p1).size, 3);
+    const p2 = G.pageKeys(G.CFG.orderItemsPath, [{ ...line }]);
+    assert.ok(p1.includes(p2[0]), 'an overlapping row matches its first copy');
+    const o = G.pageKeys(G.CFG.ordersPath, [{ orderId: '9' }, { orderId: '9' }]);
+    assert.strictEqual(new Set(o).size, 1, 'orders still dedupe by id');
+  });
+  await t('a failed cancellation report never un-cancels a stored order', async () => {
+    const prev = { id: '1', receivedAt: 1, cancelled: true, reason: 'Customer change the mind', postCancelled: true };
+    const next = { id: '1', receivedAt: 1, cancelled: false, reason: '', postCancelled: false };
+    assert.deepStrictEqual(N.keepCancellation(prev, next, () => false), { ...next, cancelled: true, reason: prev.reason, postCancelled: true });
+    assert.strictEqual(N.keepCancellation(prev, next, () => true), next, 'a report that came back can clear it (reopened)');
+    assert.strictEqual(N.keepCancellation(null, next, () => false), next);
+  });
+  await t('live view: no cancellation report means no cancellation fields', async () => {
+    const sale = { orderId: 'L1', brandName: 'Bagel Bloom', orderChannel: 'Talabat', orderCreatedTime: '2026-12-08T10:00:00Z', grossPrice: 50, netPrice: 47.62 };
+    const off = G.liveNormalize([sale], null, null);
+    assert.strictEqual(off.length, 1); assert.strictEqual(off[0].cancelled, null);
+    const on = G.liveNormalize([sale], [{ orderId: 'L1', reason: 'Out of stock' }], null);
+    assert.strictEqual(on[0].cancelled, true);
+  });
+  await t('brands missing from the official list are reported', async () => {
+    const d = G.droppedBrandsOf([{ brand: 'Smash & Stack' }, { brand: 'Smash & Stack' }, { brand: 'Bagel Bloom' }, { brand: 'TEST BRAND' }], new Set(['bagel bloom']));
+    assert.deepStrictEqual(d, [{ brand: 'Smash & Stack', orders: 2 }]);
+    assert.match(S.droppedBrandsNote(d), /Smash & Stack \(2\)/);
+    assert.strictEqual(S.droppedBrandsNote([]), null);
+    const list = require('../data/official_foodhive_brands.json').map(b => b.toLowerCase());
+    ['the healthy society', 'house of healthy bowl', 'smash & stack'].forEach(b => assert.ok(list.includes(b), b));
+  });
   console.log(`\n${pass} passed${fail ? `, ${fail} failed` : ''}`);
   process.exit(fail ? 1 : 0);
 })();

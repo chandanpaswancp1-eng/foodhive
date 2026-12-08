@@ -198,6 +198,21 @@ function pagedRowKey(pathPart, r) {
   return id ? 'id:' + String(id) : 'json:' + JSON.stringify(r);
 }
 
+// Keys for one page of rows. A line-item row has no id of its own, and the
+// same dish ordered twice in one order comes back as two identical rows in
+// the same page (6 Dec 2026: 6 such pairs in 923 lines). Numbering each
+// repeat within the page keeps both, while a row a later page serves again
+// (an overlapping window) still matches its first copy and is skipped.
+function pageKeys(pathPart, rows) {
+  const n = new Map();
+  return rows.map(r => {
+    const k = pagedRowKey(pathPart, r);
+    if (!k.startsWith('json:')) return k;
+    const i = (n.get(k) || 0) + 1; n.set(k, i);
+    return k + '#' + i;
+  });
+}
+
 // Fetch one single-day range, with offset pagination for busy days.
 // If a base returns page 0 but some subsequent pages fail, we retry the
 // failed pages up to 3 times before falling back to the next API base,
@@ -226,8 +241,9 @@ async function fetchPagedOneRange(pathPart, from, to, maxPages, s, pid) {
         const rows = await fetchOnePage(base, pathPart, pid, { ...bounds(from, to), limit: CFG.pageSize, offset });
         if (!rows.length) break;
         let added = 0;
-        for (const r of rows) {
-          const key = pagedRowKey(pathPart, r);
+        const keys = pageKeys(pathPart, rows);
+        for (let i = 0; i < rows.length; i++) {
+          const r = rows[i], key = keys[i];
           if (seen.has(key)) continue;
           seen.add(key);
           all.push(r);
@@ -320,6 +336,7 @@ async function fetchPaged(pathPart, from, to, maxPages = 20) {
     // Small delay between batches to further reduce rate-limit risk
     if (i + CONCURRENCY < days.length) await new Promise(res => setTimeout(res, 500));
   }
+  all.failedDays = failedDays;
   if (failedDays.length) console.warn(`[GrubCENTER Sync] ${pathPart}: ${failedDays.length} day(s) could not be fetched and are MISSING from this sync: ${failedDays.join(', ')}`);
   return all;
 }
@@ -493,7 +510,8 @@ async function runSync(from, to, itemsFrom) {
     // trigger rate-limiting/transient failures on GrubCENTER's side.
     const rawSales = await fetchPaged(CFG.ordersPath, f, t, 25);
     const rawOps = await fetchPaged(CFG.opsPath, f, t, 20).catch(err => { console.warn('Ops warning:', err.message); return []; });
-    const rawCancels = await fetchPaged(CFG.cancelPath, f, t, 10).catch(err => { console.warn('Cancel warning:', err.message); return []; });
+    let cancelFailed = false;
+    const rawCancels = await fetchPaged(CFG.cancelPath, f, t, 10).catch(err => { console.warn('Cancel warning:', err.message); cancelFailed = true; return []; });
     const rawOrderItems = await fetchPaged(CFG.orderItemsPath, oiFrom, t, 25).catch(err => { console.warn('Order-items warning:', err.message); return []; });
     // Current item availability (one snapshot, not a date range).
     const rawItemsSnapshot = await fetchItemsSnapshot().catch(err => { console.warn('Item availability warning:', err.message); return []; });
@@ -549,6 +567,13 @@ async function runSync(from, to, itemsFrom) {
       try { official = new Set(JSON.parse(fs.readFileSync(officialBrandsFile, 'utf8')).map(b => b.toLowerCase().trim())); } catch (_) {}
     }
     const filteredLive = official ? normLive.filter(o => o.brand && official.has(String(o.brand).toLowerCase().trim())) : normLive;
+    // Brands left out because the official list lacks them (Data Sources note).
+    const dropped = new Map();
+    if (official) normLive.forEach(o => {
+      if (o.brand === 'TEST BRAND' || o.channel === 'Grubtech Test' || (o.brand && official.has(String(o.brand).toLowerCase().trim()))) return;
+      dropped.set(o.brand || '(no brand)', (dropped.get(o.brand || '(no brand)') || 0) + 1);
+    });
+    STORE.droppedBrands = [...dropped].map(([brand, orders]) => ({ brand, orders })).sort((x, y) => y.orders - x.orders);
 
     // GrubCENTER's recurring sandbox fixture (brand "TEST BRAND" / channel
     // "Grubtech Test") is already excluded from new syncs by the official-
@@ -561,9 +586,11 @@ async function runSync(from, to, itemsFrom) {
 
     // Merge into in-memory master map
     let newCount = 0;
+    const cancelGap = new Set(rawCancels.failedDays || []);
+    const cancelKnown = o => !cancelFailed && !cancelGap.has(dubaiDateKey(o.receivedAt));
     filteredLive.forEach(o => {
       if (!STORE.ordersMap.has(o.id)) newCount++;
-      STORE.ordersMap.set(o.id, o);
+      STORE.ordersMap.set(o.id, N.keepCancellation(STORE.ordersMap.get(o.id), o, cancelKnown));
     });
 
     // Also enrich any historical orders that match ops/cancel IDs
@@ -594,7 +621,7 @@ async function runSync(from, to, itemsFrom) {
     // store, then keep anything older untouched -- a deeper local backfill
     // must not be wiped out just because this sync only covers oiFrom..t.
     // A day GrubCENTER did not return keeps the lines already stored for it.
-    const normOrderItems = N.normalizeOrderItems(rawOrderItems);
+    const normOrderItems = N.normalizeOrderItems(rawOrderItems).filter(x => x.brand !== 'TEST BRAND' && x.channel !== 'Grubtech Test');
     const oiFailed = rawOrderItems.failedDays || [];
     const touchedDays = new Set(dayChunks(oiFrom, t).filter(d => !oiFailed.includes(d)));
     // An invalid/missing `at` makes dubaiDateKey() return "NaN-NaN-NaN", which
@@ -646,10 +673,11 @@ async function liveToday() {
     const day = today();
     const [rawSales, rawCancels] = await Promise.all([
       fetchPagedOneRange(CFG.ordersPath, day, day, 5, s, pid),
-      fetchPagedOneRange(CFG.cancelPath, day, day, 2, s, pid).catch(() => [])
+      fetchPagedOneRange(CFG.cancelPath, day, day, 2, s, pid).catch(() => null)
     ]);
+    const cancelOk = !!rawCancels;
     const cancelMap = new Map();
-    rawCancels.forEach(c => {
+    (rawCancels || []).forEach(c => {
       if (c.uniqueOrderId) cancelMap.set(String(c.uniqueOrderId), c);
       if (c.orderId) cancelMap.set(String(c.orderId), c);
     });
@@ -668,7 +696,11 @@ async function liveToday() {
     const orders = N.normalizeOrders(merged).map(o => ({ ...o, source: 'grubcenter' })).filter(o =>
       o.brand !== 'TEST BRAND' && o.channel !== 'Grubtech Test' &&
       (!official || (o.brand && official.has(String(o.brand).toLowerCase().trim()))));
-    live.data = { day, at: Date.now(), orders };
+    // Without the cancellation report every order would read "not
+    // cancelled", and the client would un-cancel today's cancellations;
+    // send no cancellation fields instead (the client keeps what it has).
+    if (!cancelOk) orders.forEach(o => { o.cancelled = null; o.reason = null; o.postCancelled = null; });
+    live.data = { day, at: Date.now(), orders, cancelPartial: !cancelOk || undefined };
     live.at = live.data.at;
     return live.data;
   })().finally(() => { live.promise = null; });
@@ -1164,7 +1196,7 @@ http.createServer(async (req, res) => {
       const zohoConfigured = !!(CFG.zohoClientId && CFG.zohoClientSecret && CFG.zohoRefreshToken && CFG.zohoOrgId);
       const gcConfigured = !!(CFG.email && CFG.password);
       const sources = FHSources.describeSources({
-        grubcenter: { configured: gcConfigured, lastSync: STORE.lastSync },
+        grubcenter: { configured: gcConfigured, lastSync: STORE.lastSync, note: FHSources.droppedBrandsNote(STORE.droppedBrands) },
         items86: { configured: gcConfigured, lastSync: STORE.itemsLastSync || 0, records: STORE.itemsArray.length },
         ...AtlasSync.upFacts(STORE.upMeta, STORE.upOrders.length, STORE.upConn),
         aggRatings: { configured: true, lastSync: FHRatings.lastCapture(STORE.brandRatings), records: STORE.brandRatings ? FHRatings.cellCount(STORE.brandRatings) : null, note: STORE.brandRatings ? null : 'No ratings imported yet' },

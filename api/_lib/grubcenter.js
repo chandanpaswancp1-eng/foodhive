@@ -150,6 +150,19 @@ const LIMITS = {
   lineItemsMs: 48_000 // the GrubCENTER pull inside /api/sync-line-items (60 s; saving changed days to Neon takes a few seconds)
 };
 
+// Brands GrubCENTER sent that the official list leaves out (the test fixture
+// aside), with their order counts, for Data Sources.
+function droppedBrandsOf(orders, official) {
+  if (!official) return [];
+  const n = new Map();
+  orders.forEach(o => {
+    if (o.brand === 'TEST BRAND' || o.channel === 'Grubtech Test') return;
+    if (o.brand && official.has(String(o.brand).toLowerCase().trim())) return;
+    const b = o.brand || '(no brand)'; n.set(b, (n.get(b) || 0) + 1);
+  });
+  return [...n].map(([brand, orders]) => ({ brand, orders })).sort((a, b) => b.orders - a.orders);
+}
+
 // Dedupe key for paginated rows. Order-level reports (order-details, ops,
 // cancellations) carry one row per order, so the order id is the natural
 // key. Order-items rows are one row per LINE ITEM and share their parent
@@ -161,6 +174,21 @@ function pagedRowKey(pathPart, r) {
   if (isLineItems) return 'json:' + JSON.stringify(r);
   const id = r.orderId || r.id || r.uniqueOrderId || r.externalId;
   return id ? 'id:' + String(id) : 'json:' + JSON.stringify(r);
+}
+
+// Keys for one page of rows. A line-item row has no id of its own, and the
+// same dish ordered twice in one order comes back as two identical rows in
+// the same page (6 Dec 2026: 6 such pairs in 923 lines). Numbering each
+// repeat within the page keeps both, while a row a later page serves again
+// (an overlapping window) still matches its first copy and is skipped.
+function pageKeys(pathPart, rows) {
+  const n = new Map();
+  return rows.map(r => {
+    const k = pagedRowKey(pathPart, r);
+    if (!k.startsWith('json:')) return k;
+    const i = (n.get(k) || 0) + 1; n.set(k, i);
+    return k + '#' + i;
+  });
 }
 
 // Fetch one single-day range, with offset pagination for busy days.
@@ -191,8 +219,9 @@ async function fetchPagedOneRange(pathPart, from, to, maxPages, session, pid) {
         const rows = await fetchOnePage(base, pathPart, pid, { ...bounds(from, to), limit: CFG.pageSize, offset }, session);
         if (!rows.length) break;
         let added = 0;
-        for (const r of rows) {
-          const key = pagedRowKey(pathPart, r);
+        const keys = pageKeys(pathPart, rows);
+        for (let i = 0; i < rows.length; i++) {
+          const r = rows[i], key = keys[i];
           if (seen.has(key)) continue;
           seen.add(key);
           all.push(r);
@@ -333,7 +362,8 @@ async function syncOnce(from, to) {
   // for the same documented reason and has not hit this failure locally.
   const rawSales = await fetchPaged(CFG.ordersPath, f, t, 25, session);
   const rawOps = await fetchPaged(CFG.opsPath, f, t, 20, session).catch(() => []);
-  const rawCancels = await fetchPaged(CFG.cancelPath, f, t, 10, session).catch(() => []);
+  let cancelFailed = false;
+  const rawCancels = await fetchPaged(CFG.cancelPath, f, t, 10, session).catch(() => { cancelFailed = true; return []; });
   const failedDays = {
     orders: rawSales.failedDays || [],
     ops: rawOps.failedDays || [],
@@ -383,6 +413,7 @@ async function syncOnce(from, to) {
     return list ? new Set(list.map(b => b.toLowerCase().trim())) : null;
   })();
   const filteredLive = official ? normLive.filter(o => o.brand && official.has(String(o.brand).toLowerCase().trim())) : normLive;
+  const droppedBrands = droppedBrandsOf(normLive, official);
 
   const ordersMap = new Map((await readOrders()).map(o => [o.id, o]));
   // GrubCENTER's recurring sandbox fixture (brand "TEST BRAND" / channel
@@ -395,9 +426,11 @@ async function syncOnce(from, to) {
     if (o.brand === 'TEST BRAND' || o.channel === 'Grubtech Test') ordersMap.delete(id);
   }
   let newCount = 0;
+  const cancelGap = new Set(failedDays.cancel);
+  const cancelKnown = o => !cancelFailed && !cancelGap.has(dubaiDateKey(o.receivedAt));
   filteredLive.forEach(o => {
     if (!ordersMap.has(o.id)) newCount++;
-    ordersMap.set(o.id, o);
+    ordersMap.set(o.id, N.keepCancellation(ordersMap.get(o.id), o, cancelKnown));
   });
   ordersMap.forEach(o => {
     const op = opsMap.get(o.id);
@@ -435,7 +468,8 @@ async function syncOnce(from, to) {
     lastSync: allDaysFailed ? (meta.lastSync || 0) : Date.now(),
     session,
     liveOpsCount: rawOps.length,
-    liveCancelCount: rawCancels.length
+    liveCancelCount: rawCancels.length,
+    droppedBrands
   });
 
   return {
@@ -495,7 +529,8 @@ async function syncLineItems(opts = {}) {
     return { ok: false, day, error: `GrubCENTER did not return ${day}; stored lines kept` };
   }
   const hasValidDate = x => !dubaiDateKey(x.at).includes('NaN');
-  const fresh = N.normalizeOrderItems(raw).filter(x => hasValidDate(x) && dubaiDateKey(x.at) === day);
+  // GrubCENTER's sandbox fixture is left out here too, as in syncOnce.
+  const fresh = N.normalizeOrderItems(raw).filter(x => hasValidDate(x) && dubaiDateKey(x.at) === day && x.brand !== 'TEST BRAND' && x.channel !== 'Grubtech Test');
   const existing = await readOrderItems();
   const next = existing.filter(x => hasValidDate(x) && dubaiDateKey(x.at) !== day).concat(fresh);
   await writeOrderItems(next);
@@ -572,7 +607,8 @@ async function liveFetchDay(pathPart, day, session, pid) {
   for (let offset = 0; offset < 5 * LIMIT; offset += LIMIT) {
     const rows = await fetchOnePage(CFG.apiBases[0], pathPart, pid, { ...bounds(day, day), limit: LIMIT, offset }, session, LIMITS.livePage);
     let added = 0;
-    for (const r of rows) { const k = pagedRowKey(pathPart, r); if (!seen.has(k)) { seen.add(k); all.push(r); added++; } }
+    const keys = pageKeys(pathPart, rows);
+    rows.forEach((r, i) => { const k = keys[i]; if (!seen.has(k)) { seen.add(k); all.push(r); added++; } });
     if (rows.length < LIMIT * 0.8 || !added) break;
   }
   return all;
@@ -587,9 +623,10 @@ async function liveToday() {
     const day = today();
     const [rawSales, rawCancels] = await Promise.all([
       liveFetchDay(CFG.ordersPath, day, session, pid),
-      liveFetchDay(CFG.cancelPath, day, session, pid).catch(() => [])
+      liveFetchDay(CFG.cancelPath, day, session, pid).catch(() => null)
     ]);
     const data = { day, at: Date.now(), orders: liveNormalize(rawSales, rawCancels, await liveOfficialBrands()) };
+    if (!rawCancels) data.cancelPartial = true;
     live.data = data; live.at = data.at;
     return data;
   })(), LIMITS.liveMs, 'GrubCENTER live orders')
@@ -602,9 +639,13 @@ async function liveToday() {
 
 // Same cancellation, reopen, official-brand and test-fixture rules as
 // syncOnce, applied to one day's rows.
+// rawCancels null = the cancellation report failed: every order then carries
+// null cancellation fields, which the client's merge leaves alone, instead of
+// "not cancelled", which un-cancelled today's cancellations while GrubCENTER
+// was slow.
 function liveNormalize(rawSales, rawCancels, official) {
   const cancelMap = new Map();
-  rawCancels.forEach(c => {
+  (rawCancels || []).forEach(c => {
     if (c.uniqueOrderId) cancelMap.set(String(c.uniqueOrderId), c);
     if (c.orderId) cancelMap.set(String(c.orderId), c);
   });
@@ -618,9 +659,11 @@ function liveNormalize(rawSales, rawCancels, official) {
       reason: reopened ? (s.cancellationReason || s.reason || '') : (cl.reason || s.cancellationReason || s.reason || '')
     };
   });
-  return N.normalizeOrders(merged).map(o => ({ ...o, source: 'grubcenter' })).filter(o =>
+  const out = N.normalizeOrders(merged).map(o => ({ ...o, source: 'grubcenter' })).filter(o =>
     o.brand !== 'TEST BRAND' && o.channel !== 'Grubtech Test' &&
     (!official || (o.brand && official.has(String(o.brand).toLowerCase().trim()))));
+  if (!rawCancels) out.forEach(o => { o.cancelled = null; o.reason = null; o.postCancelled = null; });
+  return out;
 }
 
-module.exports = { CFG, LIMITS, withDeadline, fetchOnePage, closesDay, configured, ensureSession, findPartnerId, fetchPaged, syncOnce, syncLineItems, readLiMeta, syncItems, readItemsMeta, liveToday, liveNormalize, readOrders, writeOrders, readItems, readOrderItems, writeOrderItems, readMeta, dubaiDateKey };
+module.exports = { CFG, LIMITS, pageKeys, droppedBrandsOf, withDeadline, fetchOnePage, closesDay, configured, ensureSession, findPartnerId, fetchPaged, syncOnce, syncLineItems, readLiMeta, syncItems, readItemsMeta, liveToday, liveNormalize, readOrders, writeOrders, readItems, readOrderItems, writeOrderItems, readMeta, dubaiDateKey };

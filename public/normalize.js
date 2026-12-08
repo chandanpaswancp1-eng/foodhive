@@ -310,5 +310,17 @@
     }).filter(x => x.orderId && x.at);
   }
 
-  return { normalizeOrders, normalizeItems, normalizeOrderItems, snapshotToItemEvents, mergeItemEvents, itemEventKey, SNAPSHOT_SOURCE, isItemDataset, toDate, key, inferCuisine };
+
+  // A GrubCENTER sync whose cancellation report failed for a day (or
+  // altogether) sees every order of that day as not cancelled. Keep what was
+  // stored for those orders: only a report that came back can clear a
+  // cancellation (e.g. "Order reopened"). On 27 Oct 2026 an order cancelled
+  // for "Customer change the mind" was saved back as a sale this way.
+  // cancelKnown(order) says whether that order's day had a report.
+  function keepCancellation(prev, next, cancelKnown) {
+    if (!prev || !prev.cancelled || next.cancelled || cancelKnown(next)) return next;
+    return Object.assign({}, next, { cancelled: true, reason: prev.reason || next.reason, postCancelled: !!prev.postCancelled });
+  }
+
+  return { keepCancellation, normalizeOrders, normalizeItems, normalizeOrderItems, snapshotToItemEvents, mergeItemEvents, itemEventKey, SNAPSHOT_SOURCE, isItemDataset, toDate, key, inferCuisine };
 });

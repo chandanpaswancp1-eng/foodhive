@@ -3,7 +3,7 @@ const FHBooks = require('../public/fin-workbooks.js');
 const { readUpMeta, readUpOrders, readUpConn, readZoho, readBrandRatings, readEntriesIndex, readDoc, storeStatus } = require('./_lib/store');
 const { upFacts } = require('./_lib/atlas-sync');
 const FHRatings = require('../public/ratings.js');
-const { describeSources, summarize, lineItemsNote } = require('../public/sources.js');
+const { describeSources, summarize, lineItemsNote, droppedBrandsNote } = require('../public/sources.js');
 
 // Health of every data source behind the dashboard, for the Data Sources
 // page and the sidebar status pill. Reads small metadata files only.
@@ -67,7 +67,7 @@ module.exports = async (req, res) => {
   ]);
   const zohoConfigured = !!(process.env.ZOHO_CLIENT_ID && process.env.ZOHO_CLIENT_SECRET && process.env.ZOHO_REFRESH_TOKEN && process.env.ZOHO_ORG_ID);
   const facts = {
-    grubcenter: { configured: configured(), lastSync: meta.lastSync, error: meta.__error, note: configured() ? lineItemsNote(liMeta) : null },
+    grubcenter: { configured: configured(), lastSync: meta.lastSync, error: meta.__error, note: configured() ? [lineItemsNote(liMeta), droppedBrandsNote(meta.droppedBrands)].filter(Boolean).join(' · ') || null : null },
     items86: { configured: configured(), lastSync: itemsMeta.lastSync, records: itemsMeta.events, error: itemsMeta.__error },
     ...upFacts(upMeta, Array.isArray(upOrders) ? upOrders.length : null, upConn && !upConn.__error ? upConn : null),
     aggRatings: ratingsFacts(ratings),
