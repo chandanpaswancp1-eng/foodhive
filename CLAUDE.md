@@ -348,15 +348,16 @@ http://localhost:3000
   - Accounting's "Check in Zoho" lists expense accounts below zero in the last 3 P&L months (Dec 2026: Administrative & Professional −12,488).
 
 ## P&L Report (`#pnlreport`, nav Reports; 8 Dec 2026)
-- The user asked for FoodHive's P&L "using the format" of an operator's JLT June 2024 P&L, then "add this P&L report to the dashboard". Behind the dashboard PIN (`PIN_PAGES`); also linked from the Profit & Loss statement ("Monthly P&L report →").
+- The user asked for FoodHive's P&L "using the format" of an operator's JLT June 2024 P&L, then "add this P&L report to the dashboard", then gave their own `P&L .xlsx` ("use this as the P&L format"). Behind the dashboard PIN (`PIN_PAGES`); also linked from the Profit & Loss statement ("Monthly P&L report →").
+- **The layout is the user's `P&L .xlsx`**: its sections, line names (as written, typos included: "Kitchen Ustensils", "Influncer Marketing.") and columns ("Actual Mon-YYYY", "% Sales", "Var %"). Its "Online Commissions, Logistic & Distribution Cost" formula was `=SUM(B23:B48)` (from the payroll rows down); the report sums only the three lines above it. Its Budget and prior-year columns are not filled: FoodHive has no line budget and no prior year.
 - Layout and figures in `public/pnl-report.js` (`FHPnlReport`, pure, shared by browser and tests):
-  - `LAYOUT` keeps the JLT sections and line order: Sales, Cost of Sales, Gross Margin, Payroll, Controllable Expenses (Direct Operating, Marketing, Online Commissions, Utilities, G&A and Repairs subtotals), Occupancy, Income before Int. & Dep., other gains and losses, Depreciation, Net Income.
+  - `LAYOUT`: Sales, Cost of Sales, Gross Margin, Payroll, Controllable Expenses (Direct Operating, Marketing, Online Commissions, Utilities, G&A and Repairs subtotals), Occupancy, Income before Int. & Dep., Interest, Depreciation, Net Income.
   - Lines FoodHive does not use stay at "-" so the format matches.
   - Statement keys map to lines:
     - `cogs.food` → Raw Materials; `cogs.inventory` → Stock variance.
     - `opex.payroll` → Fixed Salaries; `visa` → Employee Benefits.
-    - `aggregator` → Online Commissions (D); `utilities` → one Utilities line (the books do not split it).
-    - `software` → Computer & Internet; `professional` → Legal and Audit; `govFees` → Other Operating Taxes.
+    - `aggregator` → Online Commissions (D); `utilities` → Electricity (the books do not split utilities); `repairs` → Maintenance - Contracts.
+    - `software` → Computer & Internet; `professional` → Legal and Audit; `govFees` + `other` → Other MISC Cost.
     - The rest map by name.
   - Every opex key must have a line (`OPEX_KEYS`). `build()` reports any other key, and any month whose net sales, EBITDA or net result does not tie to the accounts, in `problems` (shown as a "Check:" line).
 - Gross Sales / Offers & Discounts: the accounts book net revenue only, so it is split by that month's gross ÷ net ratio of the orders (receipt ÷ 1.05 over Net Sales, non-cancelled, both kitchens; `prOrderMonths`).

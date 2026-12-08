@@ -2893,3 +2893,4 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
   body.pr-print .pr-table th { position: static; }
   body.pr-print .pr-table td.pr-l { position: static; }
 }
+.pr-table tr.pr-l td.pr-l { padding-left: 22px; }
