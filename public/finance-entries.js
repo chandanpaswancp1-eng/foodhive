@@ -460,6 +460,48 @@
   // recorded payout show as `dueUnrecorded` (due by contract, no payout
   // recorded; not Overdue, since the payout may simply not be booked), and
   // Overdue is judged from the contract due date + PAYOUT_GRACE_DAYS.
+  // A platform pays both kitchens in one credit (bank settlements, partner
+  // portals and payment emails are company-wide), but receivables match
+  // payouts per channel and kitchen. Each row marked `companyWide` becomes
+  // one row per kitchen:
+  //  - by `split` ({ kitchen: amount }) where the platform itemises it (Keeta
+  //    Statement of Account, per shop), scaled to the row's total;
+  //  - else by each kitchen's expected payout for that channel over the row's
+  //    period (`allocated: 'expected'`); a period only one kitchen sold in
+  //    goes wholly to it. A row with no sales in its period stays as it is.
+  // orders: every kitchen's orders (whole history).
+  function splitPayouts(rows, orders, dayOf, commissionFor) {
+    const exp = new Map(); // channel -> [{ d, loc, e }]
+    for (const o of orders || []) {
+      if (o.cancelled || !AGGREGATORS.includes(o.channel)) continue;
+      if (!exp.has(o.channel)) exp.set(o.channel, []);
+      exp.get(o.channel).push({ d: dayOf(o.receivedAt), loc: o.location, e: expectedPayout(o, commissionFor) });
+    }
+    const out = [];
+    for (const r of rows || []) {
+      if (!r.companyWide) { out.push(r); continue; }
+      let shares = null, how = 'expected';
+      if (r.split && Object.values(r.split).some(v => v > 0)) {
+        shares = { ...r.split }; how = 'statement';
+      } else {
+        const from = r.periodFrom || r.periodTo, to = r.periodTo || r.periodFrom;
+        shares = {};
+        (exp.get(r.channel) || []).forEach(x => { if (x.d >= from && x.d <= to && x.e > 0) shares[x.loc] = (shares[x.loc] || 0) + x.e; });
+      }
+      const locs = Object.keys(shares).filter(k => shares[k] > 0);
+      const tot = locs.reduce((a, k) => a + shares[k], 0);
+      if (!locs.length) { out.push(r); continue; }
+      if (locs.length === 1) { out.push({ ...r, location: locs[0], allocated: how }); continue; }
+      let left = Math.round((r.received || 0) * 100);
+      locs.sort().forEach((k, i) => {
+        const cents = i === locs.length - 1 ? left : Math.round((r.received || 0) * 100 * shares[k] / tot);
+        left -= cents;
+        out.push({ ...r, id: `${r.id}-${k.replace(/\s+/g, '')}`, location: k, received: cents / 100, allocated: how, splitOf: r.received,
+          ref: `${r.ref || ''} · ${k} ${shares[k] / tot < 0.01 ? '<1' : Math.round(shares[k] / tot * 100)}% ${how === 'statement' ? 'per the platform statement' : 'by expected payout'}`.trim() });
+      });
+    }
+    return out;
+  }
   function receivables(orders, payoutRows, dayOf, commissionFor, from, to, today, dueFor) {
     const inWin = d => (!from || d >= from) && (!to || d <= to);
     const days = new Map(); // channel|location -> [{ d, e, paid }] by date
@@ -2318,7 +2360,7 @@
     return { avg: round2(avg), turns: round2(turns), annual: round2(turns * 365 / days), daysOnHand: round2(closing / (cogsAmt / days)), basis: opening > 0 ? 'average' : 'closing' };
   }
 
-  return { isPendingBill, zohoPendingBills,
+  return { isPendingBill, zohoPendingBills, splitPayouts,
     zohoLineCategory, zohoBillToPurchases, zohoBranch, zohoNoKitchen, INV_INDEX_KEY, invDocKey, parseInventory, invLocationOf, invMonthOf, invUnit, invPackSize, invPurchaseUnit, invCategory, valueInventory, validateInventory, cleanInventory, inventoryStock, inventorySummary, supplierCategories, applySupplierCategory, poUnbilled, poUndelivered, poReceivedNotBilled, poIsDraft, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows, zohoReconRows, zohoReconLastDay,
     SETTINGS_KEY, ESTIMATE_CAT, defaultSettings, validateSettings, cleanSettings, payrollFor, payrollCost, budgetFor, budgetVsActual, daysOutstanding, poMatch, PO_MATCH_TOL, PO_MATCH_DAYS, priceInflation, stockTurns,
     BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, OTHER_FOOD_REASONS, otherFoodReason, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,

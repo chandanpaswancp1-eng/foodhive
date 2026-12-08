@@ -7087,7 +7087,21 @@ function feEnsureMonths(months) {
 }
 // Zoho transfers, with the bank settlements (Finance workbooks) and then the
 // mailbox payment notices replacing them for each platform up to its last credit.
-const feZohoPayouts = () => FHBooks.mergePayouts(FE.zoho.payouts ? FHEntries.zohoPayoutRows(FE.zoho.payouts) : [], fbDoc('settlements'), fbDoc('mail'), fbDoc('portal'));
+// Bank, portal and email payouts are company-wide credits; they are split
+// per kitchen (FHEntries.splitPayouts: the platform's own split where it
+// itemises one, else by expected payout) before receivables match them.
+// Cached per data version, since the split reads every order.
+const FE_PAYS = { key: '', rows: [] };
+function feZohoPayouts() {
+  const saved = k => (FB.docs[k] && FB.docs[k].savedAt) || 0;
+  const key = [FE.ver, S.orders.length, FE.zoho.payouts ? FE.zoho.payouts.checkedAt || 1 : 0, saved('settlements'), saved('mail'), saved('portal')].join('|');
+  if (FE_PAYS.key !== key) {
+    const merged = FHBooks.mergePayouts(FE.zoho.payouts ? FHEntries.zohoPayoutRows(FE.zoho.payouts) : [], fbDoc('settlements'), fbDoc('mail'), fbDoc('portal'));
+    FE_PAYS.rows = FHEntries.splitPayouts(merged, S.orders, dkey, feCostFor);
+    FE_PAYS.key = key;
+  }
+  return FE_PAYS.rows;
+}
 // Platform cost per order for expected payouts: what the platform actually
 // kept where a bank settlement covers the order (or its last runs' rate after
 // the last one), else the contract. A settled run's expected payout then
