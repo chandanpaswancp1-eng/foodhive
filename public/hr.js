@@ -19,10 +19,13 @@
      = 5). Both are accepted; anything else is listed as a check.
    - Standard split of the package: 40% basic, 30% housing, 20% travel,
      10% other.
-   - UAE estimates (labelled as estimates): end-of-service gratuity accrues
-     21 days' basic a year (basic ÷ 30 × 21 × years), payable after one year;
-     annual leave accrues 30 days a year, paid on basic + housing, assuming
-     none taken; probation ends 6 months after joining. */
+   - UAE estimates (labelled as estimates): end-of-service gratuity is a
+     provision accrued from the first day (payable only after one year):
+     21 days' basic a year for the first 5 years, 30 days a year after,
+     never more than 2 years' total pay; annual leave accrues 30 days a
+     year from the first day (a provision; taking it starts at 6 months),
+     paid on basic + housing, assuming none taken; probation ends 6 months
+     after joining. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.FHHR = factory();
@@ -302,7 +305,12 @@
   }
   const serviceDays = (p, asOf) => (p.joiningDate && p.joiningDate <= asOf ? dayDiff(p.joiningDate, asOf) + 1 : 0);
   // Estimates as of a day (see the header for the rules).
-  const gratuity = (p, asOf) => round2(p.basic / 30 * 21 * serviceDays(p, asOf) / 365);
+  // 21 days' basic a year for the first 5 years, 30 after; capped at 2 years' pay.
+  const gratuity = (p, asOf) => {
+    const years = serviceDays(p, asOf) / 365, daily = (p.basic || 0) / 30;
+    const g = daily * 21 * Math.min(years, 5) + daily * 30 * Math.max(0, years - 5);
+    return round2(Math.min(g, (p.total || 0) * 24 || g));
+  };
   const leaveDays = (p, asOf) => Math.round(30 * serviceDays(p, asOf) / 365 * 10) / 10;
   const leaveValue = (p, asOf) => round2((p.basic + p.housing) / 30 * leaveDays(p, asOf));
   const probationEnd = p => (p.joiningDate ? addMonthsToDate(p.joiningDate, 6) : null);

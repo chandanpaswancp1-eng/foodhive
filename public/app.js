@@ -7246,7 +7246,8 @@ function acctFigures(loc, opts) {
 // the whole range for the charts and tables.
 function procFigures(loc, opts) {
   const kitchen = loc == null ? S.f.location : loc;
-  const sel = opts && opts.sel === false ? {} : FE.sel.procsales;
+  // opts.sel: false = whole range, an object = that selection, else the page's.
+  const sel = opts && opts.sel === false ? {} : opts && opts.sel && typeof opts.sel === 'object' ? opts.sel : FE.sel.procsales;
   let [from, to] = (opts && opts.range) || feRange();
   if (sel.day) from = to = sel.day;
   const live = S.orders.filter(o => { const d = dkey(o.receivedAt); return !o.cancelled && d >= from && d <= to && eq(o.location, kitchen); });
@@ -7280,7 +7281,8 @@ function procFigures(loc, opts) {
     // supplier or item (the target is for all food): no comparison.
     vsTarget: foodPct == null || cg.basis === 'estimate' || narrowed ? null : foodPct - target, gapAed: foodPct == null ? null : cg.foodCogs - target * net,
     perOrder: live.length ? cg.total / live.length : null,
-    daysOnHand: cg.closing != null && perDay > 0 ? cg.closing / perDay : null
+    // Against the cost of goods of the kitchens the count covers only.
+    daysOnHand: (() => { if (cg.closing == null) return null; const pd = (cg.foodCogsOf ? cg.foodCogsOf(cg.closingLocs) : cg.foodCogs) / days; return pd > 0 ? cg.closing / pd : null; })()
   };
 }
 // Food cost against target: green at or under, amber up to 2 points over, red beyond.
@@ -8022,7 +8024,12 @@ function feOpenTab(s) {
 }
 let feProcPrevCache = { key: '', f: null };
 const feProcPrevAsked = new Set();
-function feProcPrev(from, to, kitchen) {
+// The period before, of the same length, under the same selection: a clicked
+// day compares with the day before, a supplier with that supplier (the board
+// used to set a narrowed period against the whole previous range).
+function feProcPrev(from, to, kitchen, sel) {
+  const { day, ...narrow } = sel || {};
+  if (day) from = to = day;
   const days = feDayCount(from, to);
   const pTo = addDays(from, -1), pFrom = addDays(from, -days);
   const ms = FHEntries.monthsBetween(FHEntries.addMonths(pFrom.slice(0, 7), -1), pTo.slice(0, 7));
@@ -8034,8 +8041,8 @@ function feProcPrev(from, to, kitchen) {
   if (zFresh.length) { zFresh.forEach(m => feProcPrevAsked.add(m)); feLoadZoho(zFresh); } // redraws itself when done
   const zReady = ms.every(m => m in FE.zoho.proc || (feProcPrevAsked.has(m) && !FE.zoho.pending.has(m)));
   if (docMissing.length || !zReady) return { from: pFrom, to: pTo, f: null };
-  const key = [FE.ver, pFrom, pTo, JSON.stringify(kitchen), Object.keys(FE.docs.proc).length, Object.keys(FE.zoho.proc).length, S.orders.length].join('|');
-  if (feProcPrevCache.key !== key) feProcPrevCache = { key, f: procFigures(kitchen, { sel: false, range: [pFrom, pTo] }) };
+  const key = [FE.ver, pFrom, pTo, JSON.stringify(kitchen), JSON.stringify(narrow), Object.keys(FE.docs.proc).length, Object.keys(FE.zoho.proc).length, S.orders.length].join('|');
+  if (feProcPrevCache.key !== key) feProcPrevCache = { key, f: procFigures(kitchen, { sel: Object.keys(narrow).length ? narrow : false, range: [pFrom, pTo] }) };
   return { from: pFrom, to: pTo, f: feProcPrevCache.f };
 }
 // Distinct bills (supplier + invoice) behind purchase lines.
@@ -8047,7 +8054,9 @@ function feProcBoardData(f, prev) {
   const pf = prev.f;
   const bills = feBillCount(cg.purchases);
   // Suppliers: concentration, new suppliers, single-source items (need every month loaded).
-  const sup = f.suppliers, supTotal = cg.total || 0;
+  // Active = net spend above zero (a supplier with only a credit in the
+  // dates is not active); shares over that same positive spend.
+  const sup = f.suppliers.filter(s => s.v > 0.005), supTotal = sup.reduce((a, s) => a + s.v, 0);
   const top = sup[0] || null, top5 = sup.slice(0, 5).reduce((a, s) => a + s.v, 0);
   const allReady = feAllProcReady();
   let newSup = null, single = null;
@@ -8067,7 +8076,10 @@ function feProcBoardData(f, prev) {
   let inflation = 0;
   cg.purchases.forEach(p => { const r = riseBy.get(`${nk(p.supplier)}|${nk(p.item)}|${nk(p.unit)}`); if (r && p.unitCost > r.prevCost) inflation += (p.unitCost - r.prevCost) * p.qty; });
   const biggest = f.rises.slice().sort((a, b) => b.change - a.change)[0] || null;
-  const pcx = fePriceCheck();
+  const pcx = fePriceCheck(null, f.sel);
+  // Coverage base: food and packaging lines actually bought (no credits, no
+  // cleaning), like the lines the price list can check.
+  const pcBase = sum(cg.purchases.filter(p => p.unitCost > 0 && p.qty > 0 && !p.credit && !/clean/i.test(p.category || '')), p => cg.lineTotal(p));
   // Purchase orders and payables are as of today, whatever the dates.
   const pos = feOpenPos(), live = pos.filter(p => !p.draft);
   // Late: past its delivery date with lines neither received nor billed.
@@ -8082,12 +8094,13 @@ function feProcBoardData(f, prev) {
   // Like-for-like price inflation against the previous period of the same length.
   const infl = pf ? FHEntries.priceInflation(cg.purchases.concat(pf.cg.purchases), [from, to], [prev.from, prev.to]) : null;
   const poMatch = fePoMatch(from, to);
-  const turns = FHEntries.stockTurns(cg.foodCogs, cg.opening, cg.closingMatched != null ? cg.closingMatched : cg.closing, f.days);
+  // Turnover: cost of goods of the kitchens counted at both month-ends only.
+  const turns = FHEntries.stockTurns(cg.foodCogsOf && cg.matchedLocs && cg.matchedLocs.length ? cg.foodCogsOf(cg.matchedLocs) : cg.foodCogs, cg.opening, cg.closingMatched != null ? cg.closingMatched : cg.closing, f.days);
   // Count coverage: share of the latest counts' items that carry a price.
   const sums = lastCount.map(x => { const d = x.m && FE.inv.months[x.m]; return d && d.counts && d.counts[x.k] ? FHEntries.inventorySummary(d.counts[x.k]) : null; }).filter(Boolean);
   const cItems = sums.reduce((a, x) => a + x.items, 0), cValued = sums.reduce((a, x) => a + x.valued, 0);
   const coverage = cItems ? { items: cItems, valued: cValued, pct: cValued / cItems } : null;
-  return { cg, pf, split, bills, sup, top, top5, supTotal, allReady, newSup, single, inflation, biggest, pcx, pos, live, late, oldest, pay, perDayInclVat, lastCount, today, prev, infl, poMatch, turns, coverage };
+  return { cg, pf, split, bills, sup, top, top5, supTotal, pcBase, allReady, newSup, single, inflation, biggest, pcx, pos, live, late, oldest, pay, perDayInclVat, lastCount, today, prev, infl, poMatch, turns, coverage };
 }
 function feProcBoard(f, prev, only) {
   const D = feProcBoardData(f, prev), cg = D.cg, pf = D.pf;
@@ -8140,7 +8153,7 @@ function feProcBoard(f, prev, only) {
     T('Price Inflation (like-for-like)', D.infl && D.infl.pct != null ? (D.infl.pct > 0 ? '+' : '') + pc(D.infl.pct, 1) : '–', { sub: D.infl && D.infl.items ? `${cnt(D.infl.items)} items bought in both periods · AED ${money(D.infl.cost)} on this period's quantities` : pf ? 'no item bought in both periods' : 'loading the previous period', tone: D.infl && D.infl.pct != null ? (D.infl.pct > 0.02 ? 'bad' : D.infl.pct > 0 ? 'warn' : 'ok') : '', go: D.infl && D.infl.items ? () => feDrillInflation(D.infl) : null }),
     T('Purchase Price Variance', noList ? '–' : (pcx.ppv > 0 ? '+' : '') + M(pcx.ppv), { sub: noList ? 'needs the approved price list' : 'Σ (paid − approved) × qty, net of lines bought below the list', tone: noList ? '' : pcx.ppv > 0 ? 'bad' : 'ok', go: noList ? null : () => feDrillPriceCheck('above') }),
     T('Bought from Recommended Supplier', noList || pcx.recPct == null ? '–' : pc(pcx.recPct, 0), { sub: noList ? '' : `of AED ${money(pcx.withRec)} spent on items with a recommended supplier`, tone: noList || pcx.recPct == null ? '' : pcx.recPct < 0.7 ? 'warn' : 'ok', go: noList ? null : () => feDrillPriceCheck('off') }),
-    T('Price-list Coverage', noList || !cg.total ? '–' : pc(Math.min(1, pcx.checked / cg.total), 0), { sub: noList ? '' : `AED ${money(pcx.checked)} of spend is on approved-list items`, tone: noList ? '' : pcx.checked / (cg.total || 1) < 0.5 ? 'warn' : '' })
+    T('Price-list Coverage', noList || !D.pcBase ? '–' : pc(pcx.checked / D.pcBase, 0), { sub: noList ? '' : `AED ${money(pcx.checked)} of AED ${money(D.pcBase)} food & packaging spend is on approved-list items`, tone: noList ? '' : pcx.checked / (D.pcBase || 1) < 0.5 ? 'warn' : '' })
   ] });
   const lateAed = D.late.reduce((a, p) => a + p.undelivered, 0), drafts = D.pos.filter(p => p.draft);
   const rnb = D.live.reduce((a, p) => a + (p.recvNotBilled || 0), 0);
@@ -8336,7 +8349,7 @@ function renderProcSales() {
   const [from, to] = feRange();
   const locLabel = S.f.location === 'All' ? 'All Branches' : esc(S.f.location);
   const monLabel = `${shortDay(from)} – ${shortDay(to)}`;
-  const prev = feProcPrev(from, to, S.f.location);
+  const prev = feProcPrev(from, to, S.f.location, sel);
   const board = feProcBoard(f, prev, PROC_BOARD.procsales);
 
   const exceptionAlerts = [];
@@ -8599,13 +8612,19 @@ function fePriceIx() {
 }
 // Purchases in the dates against the approved list (null without a list).
 let fePcKey = '', fePc = null;
-function fePriceCheck(locs) {
+// sel: a Purchasing selection (day, category, supplier, item), so the
+// price-list tiles narrow with the tiles around them.
+function fePriceCheck(locs, sel) {
   const ix = fePriceIx();
   if (!ix) return null;
-  const [a, b] = feRange(), ks = locs || feKitchens();
-  const key = [FE.ver, a, b, ks.join(','), Object.keys(FE.docs.proc).length, Object.keys(FE.zoho.proc).length].join('|');
+  let [a, b] = feRange();
+  const ks = locs || feKitchens(), s = sel || {};
+  if (s.day) a = b = s.day;
+  const key = [FE.ver, a, b, ks.join(','), JSON.stringify(s), Object.keys(FE.docs.proc).length, Object.keys(FE.zoho.proc).length].join('|');
   if (!locs && key === fePcKey) return fePc;
-  const out = FHEntries.priceCheck(feRows('proc', 'purchases', { from: a, to: b }).filter(p => ks.includes(p.location)), ix);
+  const rows = feRows('proc', 'purchases', { from: a, to: b }).filter(p => ks.includes(p.location) &&
+    (!s.category || p.category === s.category) && (!s.supplier || feSameSup(p.supplier, s.supplier)) && (!s.item || p.item === s.item));
+  const out = FHEntries.priceCheck(rows, ix);
   if (!locs) { fePcKey = key; fePc = out; }
   return out;
 }
@@ -10072,7 +10091,7 @@ function hrDrill(kind, ctx) {
     visa: () => hrPeopleModal('Visa pending', 'Visa status other than "Done"', staff.filter(p => p.visaStatus && !/^done$/i.test(p.visaStatus)), [{ label: 'Joined', val: p => hrDate(p.joiningDate) }, { label: 'Visa', val: p => `<span class="fe-warn">${esc(p.visaStatus)}</span>` }, { label: 'Emirates ID', val: doc('eid') }, { label: 'MOL', val: doc('mol') }]),
     eid: () => hrPeopleModal('Missing Emirates ID', 'No Emirates ID number on the sheet', staff.filter(p => !p.docs.eid.onFile), [{ label: 'Joined', val: p => hrDate(p.joiningDate) }, { label: 'Visa', val: p => esc(p.visaStatus || '–') }, { label: 'Emirates ID', val: doc('eid') }]),
     mol: () => hrPeopleModal('Missing MOL', 'No MOL (work permit) number on the sheet', staff.filter(p => !p.docs.mol.onFile), [{ label: 'Joined', val: p => hrDate(p.joiningDate) }, { label: 'Visa', val: p => esc(p.visaStatus || '–') }, { label: 'MOL', val: doc('mol') }]),
-    gratuity: () => hrPeopleModal('Gratuity accrued (estimate)', `Basic ÷ 30 × 21 days × years of service, as of ${hrDate(today)}`, active.slice().sort((a, b) => FHHR.gratuity(b, today) - FHHR.gratuity(a, today)), [{ label: 'Basic', num: true, val: p => feAmt(p.basic) }, { label: 'Service', num: true, val: p => FHHR.serviceDays(p, today) + ' days' }, { label: 'Gratuity', num: true, val: p => `<b>${feAmt(FHHR.gratuity(p, today))}</b>`, total: L => feAmt(sum(L, p => FHHR.gratuity(p, today))) }], true),
+    gratuity: () => hrPeopleModal('Gratuity accrued (estimate)', `Basic ÷ 30 × 21 days a year for the first 5 years, 30 days after, at most 2 years' pay; as of ${hrDate(today)}`, active.slice().sort((a, b) => FHHR.gratuity(b, today) - FHHR.gratuity(a, today)), [{ label: 'Basic', num: true, val: p => feAmt(p.basic) }, { label: 'Service', num: true, val: p => FHHR.serviceDays(p, today) + ' days' }, { label: 'Gratuity', num: true, val: p => `<b>${feAmt(FHHR.gratuity(p, today))}</b>`, total: L => feAmt(sum(L, p => FHHR.gratuity(p, today))) }], true),
     leave: () => hrPeopleModal('Leave accrued (estimate)', `30 days a year on basic + housing, none taken, as of ${hrDate(today)}`, active.slice().sort((a, b) => FHHR.leaveValue(b, today) - FHHR.leaveValue(a, today)), [{ label: 'Basic + housing', num: true, val: p => feAmt(p.basic + p.housing) }, { label: 'Days', num: true, val: p => FHHR.leaveDays(p, today).toFixed(1), total: L => sum(L, p => FHHR.leaveDays(p, today)).toFixed(1) }, { label: 'Value', num: true, val: p => `<b>${feAmt(FHHR.leaveValue(p, today))}</b>`, total: L => feAmt(sum(L, p => FHHR.leaveValue(p, today))) }], true),
     probation: () => hrPeopleModal('In probation', `6 months from joining; soonest first, as of ${hrDate(today)}`, active.filter(p => (FHHR.probationEnd(p) || '') > today).sort((a, b) => FHHR.probationEnd(a).localeCompare(FHHR.probationEnd(b))), [{ label: 'Joined', val: p => hrDate(p.joiningDate) }, { label: 'Probation ends', val: p => hrDate(FHHR.probationEnd(p)) }, { label: 'Days left', num: true, val: p => { const d = Math.round((Date.parse(FHHR.probationEnd(p)) - Date.parse(today)) / 864e5); return `<span class="${d <= 30 ? 'fe-warn' : ''}">${d}</span>`; } }])
   };

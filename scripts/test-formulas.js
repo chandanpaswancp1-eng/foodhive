@@ -147,7 +147,12 @@ check('Status', f => {
 
 // ---------- HR (FHHR) ----------
 const staff = { basic: 3000, housing: 2250, travel: 1500, other: 750, total: 7500, joiningDate: '2025-12-01' };
-check('Gratuity Accrued', f => { assert.match(f, /21 days/); close(H.gratuity(staff, '2026-11-30'), 3000 / 30 * 21, 0.01); /* service days count the joining day: one year to 30 Nov */ });
+check('Gratuity Accrued', f => { assert.match(f, /21 days/); close(H.gratuity(staff, '2026-11-30'), 3000 / 30 * 21, 0.01); /* service days count the joining day: one year to 30 Nov */
+  /* After 5 years, 30 days a year; capped at 2 years' total pay. */
+  const veteran = { ...staff, joiningDate: '2018-12-01' };
+  const yrs = H.serviceDays(veteran, '2026-11-30') / 365;
+  close(H.gratuity(veteran, '2026-11-30'), 100 * 21 * 5 + 100 * 30 * (yrs - 5), 0.01);
+  close(H.gratuity({ ...staff, total: 3000, joiningDate: '1990-01-01' }, '2026-11-30'), 3000 * 24, 0.01); });
 check('In Probation', f => { assert.match(f, /6 months/); assert.strictEqual(H.probationEnd({ joiningDate: '2026-07-15' }), '2027-01-15'); });
 
 console.log(`\n${pass} passed${fail ? `, ${fail} failed` : ''}`);

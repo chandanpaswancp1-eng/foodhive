@@ -204,6 +204,11 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     const part = E.cogs(docs, '2026-11-01', '2026-11-15', 'Motor City');
     close(part.foodCogs, 500);
     assert.strictEqual(part.basis, 'purchases');
+    // Stock as of the range's end: 1–15 Nov shows the 31 Oct count, not 30 Nov's.
+    close(part.closing, 1000); assert.strictEqual(part.closingMonth, '2026-10');
+    // Stock days and turnover use the cost of the counted kitchen only.
+    assert.deepStrictEqual(all.closingLocs, ['Motor City']);
+    close(all.foodCogsOf(all.closingLocs), 700);
   });
   await t('receivables split a payout that crosses the window edge', () => {
     const com = () => 0;
@@ -669,6 +674,13 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.strictEqual(spike.find(e => !e.contract).amount, 2132.96, 'median: a one-off yearly bill does not set the month');
     assert.strictEqual(E.recurringEstimates([{ key: '2026-01', accounts: { opex: [{ name: 'Insurance Expense', amount: 5 }] } }, { key: '2026-11', accounts: { opex: [] } }], '2026-11').filter(e => !e.contract).length, 0, 'nothing older than 6 months');
   });
+  await t('supplierMatrix: credit lines count in totals, never in prices', () => {
+    const P = o => Object.assign({ supplier: 'Agro', invoiceNo: 'B1', location: 'Motor City', date: '2026-11-10', category: 'Produce' }, o);
+    const m = E.supplierMatrix([P({ item: 'TOMATO', unit: 'kg', qty: 10, unitCost: 5 }), P({ item: 'Return', unit: '', qty: 1, unitCost: -20, credit: true })], ['Motor City']);
+    close(m.total, 30, 'net of the credit, like Total Purchases');
+    const tom = m.suppliers[0].items.find(i => /tomato/i.test(i.name));
+    assert.strictEqual(tom.cells['Motor City'].latest, 5);
+  });
   await t('supplierMatrix: suppliers merged, spend and bills per kitchen, items by kitchen', () => {
     const P = (id, date, location, supplier, invoiceNo, item, qty, unit, unitCost) => ({ id, date, location, supplier, invoiceNo, item, qty, unit, unitCost });
     const rows = [
@@ -1050,6 +1062,12 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.strictEqual(by['BEEF TOPSIDE'].cost, 36);
     // tender chicken: not in master history? it IS in master but test item bought in unit... 
     assert.ok(by['TENDER CHICKEN BREAST BULK'], 'unmatched items still listed');
+    // An earlier count valued through the master is in the count unit (kg):
+    // it gives the opening as counted, never dropped or converted again.
+    const counts2 = { 'Motor City': [{ item: 'CLING FILM 45CM 1.3KG 1X6', matched: 'CLING FILM 45CM 1.3KG 1X6', qty: 15.6, unit: 'kg', price: 11.54, priceUnit: 'kg', qtyInUnit: 2, basis: 'master', status: 'valued' }] };
+    const m2 = S.model({ items, counts: counts2, branch: 'Motor City', month: '2026-12', today: '2026-12-05', master });
+    const cf = m2.sections.flatMap(s => s.rows).find(r => r.item === 'CLING FILM 45CM 1.3KG 1X6');
+    assert.strictEqual(cf.opening, 15.6, 'master-valued opening kept in kg');
   });
 
   await t('inventory sheet model with master: team override wins over master', () => {

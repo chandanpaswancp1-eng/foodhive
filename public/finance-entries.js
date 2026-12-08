@@ -598,6 +598,9 @@
     const kinds = new Set(scope.map(r => r.basis));
     return Object.assign({}, actual, {
       detail, foodCogs: usedOf(FOOD_CATS.concat([ESTIMATE_CAT])), packaging: usedOf(['Packaging']), estimated: usedOf([ESTIMATE_CAT]),
+      // Food cost of goods of the given kitchens only: stock days and turnover
+      // set a count against the cost of the kitchens that count covers.
+      foodCogsOf: ls => round2(detail.filter(r => (ls || []).includes(r.location) && FOOD_CATS.concat([ESTIMATE_CAT]).includes(r.category)).reduce((t, r) => t + r.used, 0)),
       basis: kinds.size === 1 ? [...kinds][0] : kinds.size ? 'mixed' : 'purchases',
       allocated: detail.some(r => r.allocated)
     });
@@ -662,16 +665,22 @@
     // beside it, cover only kitchens counted at both ends (stockPartial when
     // one was counted at one end only), so turnover never sets one kitchen's
     // opening against two kitchens' closing.
+    // Only counts taken by the range's end: a month-end inside the range, or
+    // the one just before it (Nov 1–15 shows the 31 Oct count, not 30 Nov's).
     let closing = null, closingMonth = null, opening = null, closingMatched = null, stockPartial = false;
+    let closingLocs = [], matchedLocs = [];
     const sumAt = (m, l) => { let t = null; FOOD_CATS.forEach(c => { const v = countOf(m, l, c); if (v != null) t = (t || 0) + v; }); return t; };
-    for (const m of months.slice().reverse()) {
+    const endKey = m => `${m}-${String(daysInMonth(m)).padStart(2, '0')}`;
+    const stockMonths = (from ? [addMonths(from.slice(0, 7), -1)] : []).concat(months.filter(m => !to || endKey(m) <= to));
+    for (const m of stockMonths.slice().reverse()) {
       const vals = locs.map(l => sumAt(m, l));
-      if (vals.some(v => v != null)) { closing = round2(vals.reduce((a, v) => a + (v || 0), 0)); closingMonth = m; break; }
+      if (vals.some(v => v != null)) { closing = round2(vals.reduce((a, v) => a + (v || 0), 0)); closingMonth = m; closingLocs = locs.filter((l, i) => vals[i] != null); break; }
     }
     if (closingMonth) {
       const prevM = addMonths(closingMonth, -1);
       const both = locs.filter(l => sumAt(closingMonth, l) != null && sumAt(prevM, l) != null);
       const counted = locs.filter(l => sumAt(closingMonth, l) != null || sumAt(prevM, l) != null);
+      matchedLocs = both;
       if (both.length) {
         opening = round2(both.reduce((a, l) => a + sumAt(prevM, l), 0));
         closingMatched = round2(both.reduce((a, l) => a + sumAt(closingMonth, l), 0));
@@ -686,7 +695,8 @@
       byCat: Object.fromEntries(Object.entries(byCat).map(([k, v]) => [k, round2(v)])),
       foodCogs: usedOf(FOOD_CATS.concat([ESTIMATE_CAT])), packaging: usedOf(['Packaging']), estimated,
       basis: kinds.size === 1 ? [...kinds][0] : kinds.size ? 'mixed' : 'purchases',
-      closing, closingMonth, opening, closingMatched, stockPartial
+      closing, closingMonth, opening, closingMatched, stockPartial, closingLocs, matchedLocs,
+      foodCogsOf: ls => round2(rows.filter(r => (ls || []).includes(r.location) && FOOD_CATS.concat([ESTIMATE_CAT]).includes(r.category)).reduce((t, r) => t + r.used, 0))
     };
   }
 
@@ -762,7 +772,9 @@
     const sup = new Map();
     const byKitchen = Object.fromEntries(ks.map(k => [k, 0]));
     let total = 0;
-    const sorted = (purchases || []).filter(p => ks.includes(p.location) && p.qty > 0 && p.unitCost >= 0)
+    // Credit lines (returns, discounts: negative, `credit`) are in the totals,
+    // so the matrix adds up to Total Purchases; they never set an item's price.
+    const sorted = (purchases || []).filter(p => ks.includes(p.location) && p.qty > 0 && (p.unitCost >= 0 || p.credit))
       .slice().sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.id).localeCompare(String(b.id)));
     for (const p of sorted) {
       const key = supplierKey(p.supplier) || '(none)', spend = lineTotal(p), k = p.location;
@@ -780,8 +792,8 @@
       it.names[p.item] = (it.names[p.item] || 0) + spend;
       it.total += spend;
       const ic = it.cells[k] = it.cells[k] || { qty: 0, spend: 0, latest: null, latestDate: '' };
-      ic.qty += p.qty; ic.spend += spend;
-      if (p.date >= ic.latestDate) { ic.latest = p.unitCost; ic.latestDate = p.date; }
+      ic.spend += spend;
+      if (!p.credit) { ic.qty += p.qty; if (p.date >= ic.latestDate) { ic.latest = p.unitCost; ic.latestDate = p.date; } }
     }
     const top = o => Object.entries(o).sort((a, b) => b[1] - a[1])[0][0];
     const suppliers = [...sup.values()].map(s => ({
