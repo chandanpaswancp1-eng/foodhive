@@ -1,0 +1,11 @@
+{
+  "name": "foodhive-neon-sync",
+  "private": true,
+  "type": "module",
+  "description": "Neon Function on jolly-haze-86862905 that copies the dashboard's GrubCENTER and Atlas data into that project every 10 minutes",
+  "dependencies": {
+    "@neon/config": "^1.14.8",
+    "@neon/functions": "^0.11.0",
+    "pg": "8.23.1"
+  }
+}
