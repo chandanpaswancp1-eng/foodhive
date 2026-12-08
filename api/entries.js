@@ -1,5 +1,26 @@
 const FHEntries = require('../public/finance-entries.js');
 const FHBooks = require('../public/fin-workbooks.js');
+const FHPnlReport = require('../public/pnl-report.js');
+const crypto = require('crypto');
+
+// P&L Report edits: a device label (browser and OS, plus 6 hex of a hash of
+// address + user-agent; neither is stored) and at most 120 writes per 10
+// minutes per address, like attendance.
+const PNL_WINDOW = 10 * 60 * 1000, PNL_MAX = 120;
+const pnlHits = new Map();
+function pnlDevice(meta) {
+  const ua = (meta && meta.ua) || '', ip = (meta && meta.ip) || '';
+  let label = 'Browser';
+  try { label = require('../public/hr.js').deviceLabel(ua); } catch (_) {}
+  return `${label} · ${crypto.createHash('sha256').update(`${ip}|${ua}`).digest('hex').slice(0, 6)}`;
+}
+function pnlLimited(ip) {
+  const now = Date.now(), key = ip || '-';
+  const list = (pnlHits.get(key) || []).filter(t => now - t < PNL_WINDOW);
+  list.push(now);
+  pnlHits.set(key, list);
+  return list.length > PNL_MAX;
+}
 
 // Accounts & Sales and Procurement & Sales entries (public/finance-entries.js).
 //   GET  ?book=acct|proc&from=YYYY-MM&to=YYYY-MM  -> { book, months: { 'YYYY-MM': doc|null } } (at most 13 months)
@@ -8,14 +29,16 @@ const FHBooks = require('../public/fin-workbooks.js');
 //   GET  ?settings=1 / POST { settings }          -> food-cost target and monthly payroll (+ refsAt)
 //   GET  ?ref=terms|prices / POST { ref, rows, fileName } -> supplier terms / approved price list
 //   GET  ?fin=statements|settlements|rates / POST { fin, data, fileName } -> finance workbooks (public/fin-workbooks.js)
+//   GET  ?pnl=1 / POST { pnl: op }                    -> P&L Report edits (public/pnl-report.js validateEdit / applyEdit)
 //   GET  ?inv=index|YYYY-MM / POST { inv: { month, location, countedOn, fileName, rows } | { month, location, delete } } -> inventory counts
 // Each month is its own document, so a read only carries the months asked
 // for. Writes take one lock so two people saving at once never overwrite each
 // other. server.js reuses handle() with its data/ files.
 const MAX_MONTHS = 13;
 
-async function handle({ method, query, body }, io) {
+async function handle({ method, query, body, meta }, io) {
   if (method === 'GET') {
+    if (query.pnl) return { status: 200, json: FHPnlReport.publicDoc(await io.readDoc(FHPnlReport.DOC_KEY)) };
     if (query.index) return { status: 200, json: (await io.readIndex()) || FHEntries.emptyIndex() };
     if (query.settings) {
       // Actual monthly pay from the HR salary sheet (totals only, no names)
@@ -79,6 +102,19 @@ async function handle({ method, query, body }, io) {
       const doc = FHEntries.cleanSettings(body.settings, Date.now());
       await io.writeSettings(doc);
       return { status: 200, json: { ok: true, settings: doc } };
+    });
+  }
+  if (body && body.pnl) {
+    if (pnlLimited(meta && meta.ip)) return { status: 429, json: { ok: false, error: 'Too many changes; wait a few minutes' } };
+    return io.withLock('entries', async () => {
+      const doc = await io.readDoc(FHPnlReport.DOC_KEY);
+      const now = Date.now();
+      const out = FHPnlReport.applyEdit(doc, body.pnl, { now, device: pnlDevice(meta) });
+      if (out.error) return { status: out.status || 400, json: { ok: false, error: out.error } };
+      await io.writeDoc(FHPnlReport.DOC_KEY, out.doc);
+      const ix = Object.assign({}, (await io.readDoc(FHEntries.REF_INDEX_KEY)) || {}, { pnl_report: now });
+      await io.writeDoc(FHEntries.REF_INDEX_KEY, ix);
+      return { status: 200, json: { ok: true, doc: FHPnlReport.publicDoc(out.doc) } };
     });
   }
   if (body && body.inv) {
@@ -174,7 +210,8 @@ module.exports = async (req, res) => {
     if (req.method === 'POST') {
       try { body = await readJsonBody(req); } catch (_) { res.status(400).json({ ok: false, error: 'Body is not valid JSON' }); return; }
     }
-    const out = await handle({ method: req.method, query: req.query || {}, body }, io);
+    const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || (req.socket && req.socket.remoteAddress) || '';
+    const out = await handle({ method: req.method, query: req.query || {}, body, meta: { ip, ua: req.headers['user-agent'] || '' } }, io);
     if (out.allow) res.setHeader('Allow', out.allow);
     res.status(out.status).json(out.json);
   } catch (e) {
