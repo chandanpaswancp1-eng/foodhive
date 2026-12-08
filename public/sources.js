@@ -76,5 +76,13 @@
     return `Line items: ${li.lastDay || 'last day'} synced ${dubai(li.lastSync)}`;
   }
 
-  return { SOURCES, describeSources, summarize, lineItemsNote };
+  // GrubCENTER brands the sync left out because they are not on the official
+  // brand list (data/official_foodhive_brands.json, document of the same
+  // name): their orders are missing from every figure until it is added.
+  function droppedBrandsNote(list) {
+    if (!Array.isArray(list) || !list.length) return null;
+    return 'Not on the brand list, left out: ' + list.slice(0, 5).map(x => `${x.brand} (${x.orders})`).join(', ') + (list.length > 5 ? ` +${list.length - 5} more` : '');
+  }
+
+  return { SOURCES, describeSources, summarize, lineItemsNote, droppedBrandsNote };
 });

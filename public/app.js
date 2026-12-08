@@ -869,8 +869,11 @@ function dateChanged() {
 function initDateSlider() {
   const [minD, maxD] = fullRange();
   if (!minD || !maxD) return;
-  const tMin = new Date(minD + 'T00:00:00').getTime();
-  const tMax = new Date(maxD + 'T00:00:00').getTime();
+  // Dubai midnight, whatever the viewer's own time zone: browser-local
+  // midnight east of Dubai is still the day before in Dubai, so the slider's
+  // right end and Prev day landed a day early for viewers in India.
+  const tMin = Date.parse(minD + 'T00:00:00+04:00');
+  const tMax = Date.parse(maxD + 'T00:00:00+04:00');
   const span = Math.max(tMax - tMin, 864e5);
 
   const targetId = S.page === 'prep' ? 'filters-prep' : 'filters-' + S.page;
@@ -908,8 +911,8 @@ function initDateSlider() {
   }
 
   function syncFromDates() {
-    const curFr = fr.value ? new Date(fr.value + 'T00:00:00').getTime() : tMin;
-    const curTo = to.value ? new Date(to.value + 'T00:00:00').getTime() : tMax;
+    const curFr = fr.value ? Date.parse(fr.value + 'T00:00:00+04:00') : tMin;
+    const curTo = to.value ? Date.parse(to.value + 'T00:00:00+04:00') : tMax;
     slFr.value = Math.max(0, Math.min(1000, Math.round(((curFr - tMin) / span) * 1000)));
     slTo.value = Math.max(0, Math.min(1000, Math.round(((curTo - tMin) / span) * 1000)));
     updateBar();
@@ -2704,8 +2707,14 @@ function renderItems86() {
 function itemSalesBase() {
   const f = S.f;
   const cancelledIds = new Set(S.orders.filter(o => o.cancelled).map(o => o.id));
+  // A line whose order the dashboard does not have (a brand the sync leaves
+  // out, GrubCENTER's test fixture) is not a sale. Only days the loaded
+  // orders cover are judged, so a line older than them still counts.
+  const orderIds = new Set(S.orders.map(o => String(o.id)));
+  let firstOrderAt = Infinity; S.orders.forEach(o => { if (o.receivedAt < firstOrderAt) firstOrderAt = o.receivedAt; });
+  const hasOrder = x => orderIds.has(String(x.orderId)) || +x.at < firstOrderAt;
   const preItemFilter = S.lineItems.filter(x =>
-    !cancelledIds.has(x.orderId) && x.type === 'Menu Item' &&
+    !cancelledIds.has(x.orderId) && x.type === 'Menu Item' && hasOrder(x) &&
     // Items has no Channel control, so a channel picked on another page
     // must not narrow it unseen.
     eq(x.brand, f.brand) && eq(x.location, f.location) &&
@@ -11601,9 +11610,7 @@ $('#btnAll').onclick = () => {
 $('#btnPrev').onclick = () => {
   const [, hi] = fullRange();
   if (hi) {
-    const d = new Date(hi + 'T00:00:00');
-    d.setDate(d.getDate() - 1);
-    const k = dkey(d);
+    const k = addDays(hi, -1);
     setDates(k, k);
     render();
   }

@@ -307,6 +307,15 @@ http://localhost:3000
   - Gratuity: 21 days' basic a year for the first 5 years, 30 after, capped at 2 years' total pay.
   - Leave keeps accruing from the first day: a provision. Taking leave starts at 6 months (`leaveEarned`, attendance).
 
+## Data reading check (8 Dec 2026, user: "check there is no mistake in the data reading")
+- **Orders** (read-only audits `scripts/audit-data.js`, `scripts/audit-procurement.js --prod`, plus a code review; storage round trip, webhook vs Atlas, VAT and day grouping were all exact):
+  - GrubCENTER line items have no line id, and the same dish twice in one order comes back as two identical rows in one page (6 Dec 2026: 6 pairs in 923 lines). Paging dedupes by `pageKeys`: a repeat inside a page is numbered and kept; a row a later page serves again is still skipped. The whole-row dedupe had merged them (108 orders' lines below their receipt, AED 5.8K).
+  - A failed cancellation report (a day in `failedDays.cancel`, or the whole report) keeps each stored order's `cancelled`, `reason` and `postCancelled` (`NZ.keepCancellation`); only a report that came back can clear one. The live view sends `cancelled: null` and `cancelPartial` when its cancellation fetch fails, which the client merge ignores.
+  - The official brand list gained The Healthy society, House of Healthy Bowl and Smash & Stack (Motor City orders under them were dropped). The sync records brands it leaves out in `meta.droppedBrands`; Data Sources' GrubCENTER row names them (`FHSources.droppedBrandsNote`). Line syncs drop the TEST BRAND fixture, and Item Sales counts only lines whose order is loaded (`itemSalesBase` `hasOrder`).
+  - `readAllOrders`/`readAllOrderItems` no longer swallow a Jaddaf read error as `[]`.
+  - Date slider and Prev day use Dubai midnight (`T00:00:00+04:00`, `addDays`), not the browser's.
+  - GrubCENTER sends no estimated prep time (order-details and ops reports carry only `driverETA`), so `estPrep` is null for Motor City and delays use `EST_DEFAULT`.
+
 ## Executive Summary (`#exec`, nav Reports)
 - A monthly slide deck in the shape of the ops "Executive Summary" PowerPoint, built from order data (`renderExec` and the `ex*` functions in `public/app.js`, styles `.ex-*` in `public/style.css`). Slides are laid out at 1280×720 and scaled (`exScale`); ▶ Present goes full screen (arrows/click to move), Save as PDF prints one slide per page (`body.ex-print`).
 - Defaults to the last complete calendar month (Dubai); the month in progress is compared with the same days of the month before. Only the Branch filter applies; Financial Snapshot is group-level (Zoho).
