@@ -2429,7 +2429,18 @@
     open.forEach(x => { b[x._bucket].amount += +x.balance || 0; });
     return b.map(x => ({ label: x.label, amount: Math.round(x.amount * 100) / 100 }));
   }
-  return { zohoOpenItems, zohoPendingItems, zohoAgingBuckets, zohoStatusLabel, AGE_BUCKETS, ageBucket, isPendingBill, billBranch, zohoPendingBills, splitPayouts,
+  // The channel table and the payout-period table are built from the same
+  // matching, so they must agree: per channel, Expected payout (expected plus
+  // not tracked) and Received add up to the sum of its periods.
+  function receivableCheck(recv) {
+    const P = (recv && recv.periods) || [], C = (recv && recv.channels) || [];
+    const sum = (a, f) => a.reduce((s, x) => s + (+f(x) || 0), 0);
+    const expP = sum(P, p => p.expected + p.untracked), expC = sum(C, c => c.expectedAll);
+    const recP = sum(P, p => p.received), recC = sum(C, c => c.received);
+    const dE = round2(expP - expC), dR = round2(recP - recC);
+    return { ok: Math.abs(dE) < 0.5 && Math.abs(dR) < 0.5, expected: round2(expC), received: round2(recC), diffExpected: dE, diffReceived: dR };
+  }
+  return { receivableCheck, zohoOpenItems, zohoPendingItems, zohoAgingBuckets, zohoStatusLabel, AGE_BUCKETS, ageBucket, isPendingBill, billBranch, zohoPendingBills, splitPayouts,
     zohoLineCategory, zohoBillToPurchases, zohoBranch, zohoNoKitchen, INV_INDEX_KEY, invDocKey, parseInventory, invLocationOf, invMonthOf, invUnit, invPackSize, invPurchaseUnit, invCategory, valueInventory, validateInventory, cleanInventory, inventoryStock, inventorySummary, supplierCategories, applySupplierCategory, poUnbilled, poUndelivered, poReceivedNotBilled, poIsDraft, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows, zohoReconRows, zohoReconLastDay,
     SETTINGS_KEY, ESTIMATE_CAT, defaultSettings, validateSettings, cleanSettings, payrollFor, payrollCost, budgetFor, budgetVsActual, daysOutstanding, poMatch, PO_MATCH_TOL, PO_MATCH_DAYS, priceInflation, stockTurns,
     BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, OTHER_FOOD_REASONS, otherFoodReason, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,

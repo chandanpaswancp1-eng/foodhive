@@ -147,6 +147,22 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     // The period's received is the same money the channel total reports.
     close(p.received, r.received);
   });
+  await t('receivables: channel totals equal the sum of their payout periods', () => {
+    const com = o => (o.channel === 'Talabat' ? o.netSales * 0.28 : 0);
+    const dueFor = () => ({ periodFrom: '2026-12-01', periodEnd: '2026-12-07', dueOn: '2026-12-10' });
+    const sales = [
+      { channel: 'Talabat', location: 'Motor City', receivedAt: Date.parse('2026-12-02T12:00:00+04:00'), netSales: 100, receiptTotal: 105, discount: 0, cancelled: false },
+      { channel: 'Talabat', location: 'Motor City', receivedAt: Date.parse('2026-12-04T12:00:00+04:00'), netSales: 80, receiptTotal: 84, discount: 0, cancelled: false },
+      { channel: 'Deliveroo', location: 'Jaddaf', receivedAt: Date.parse('2026-12-03T12:00:00+04:00'), netSales: 60, receiptTotal: 63, discount: 0, cancelled: false }
+    ];
+    const pays = [{ channel: 'Talabat', location: 'Motor City', periodFrom: '2026-12-01', periodTo: '2026-12-07', received: 90, receivedOn: '2026-12-10' }];
+    const r = E.receivables(sales, pays, dayOf, com, '2026-12-01', '2026-12-31', '2026-12-20', dueFor);
+    const chk = E.receivableCheck(r);
+    assert.strictEqual(chk.ok, true, 'periods and channels agree');
+    close(chk.expected, r.channels.reduce((s, c) => s + c.expectedAll, 0));
+    const broken = Object.assign({}, r, { periods: r.periods.slice(1) });
+    assert.strictEqual(E.receivableCheck(broken).ok, false, 'a missing period is reported');
+  });
   await t('zoho open items: open today, days overdue, pending never overdue, buckets add up', () => {
     const today = '2026-12-20';
     const list = [
