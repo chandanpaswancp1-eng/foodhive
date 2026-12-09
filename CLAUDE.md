@@ -86,6 +86,18 @@ http://localhost:3000
 - Table rows are wired with `data-key` and a listener, never an inline `onclick` built from a name (a quote in a brand name would break it). "Top" tiles show their figure next to the name (brand, channel, supplier, 86 hotspots).
 - `mk()` in `public/app.js` unregisters a destroyed chart (`delete charts[id]`); without that, any empty-data redraw left a destroyed chart in `charts` and `patchPct()` crashed Chart.js.
 
+## Grubtech vs aggregators sheet (Google Sheet, Dec 2026)
+- The team's sheet (id `1ceOyc_GH__pLh0HeLhIr3_GUvzCkekMFC4R1M9E_U6w`) is read from its public CSV export by `public/aggregator-sheet.js` (`FHSheet`): section 1 (sales and expected vs received payouts) and section 2 (bank receipts checked against statements); other sections are left out.
+- `GET /api/entries?sheet=1` (PIN) refreshes it from Google at most every 10 minutes per instance and writes the document `aggregator_sheet.json` only when the content hash changed. If Google fails, it serves the stored copy marked `stale`. Cash & Receivables shows it in the "Grubtech vs Aggregators" panel (`feLoadSheet`, `feSheetHtml`).
+- `scripts/sync-aggregator-sheet.js` does the same from the command line into `data/aggregator_sheet.json` (gitignored).
+
+## ERP: recipes and live stock (in progress, Dec 2026)
+- `public/erp.js` (`FHErp`, pure, shared by browser, `api/entries.js` and tests): unit conversion (g→kg, ml→l, pieces), recipe parsing (Menu item | Ingredient | Qty | Unit), usage of ingredients from sales lines, stock estimate = last count − usage since, variance at the next count, recipe cost. Units it does not know are refused; a count in BOX/PACK is not depleted; a menu item with no recipe is reported, never guessed.
+- Recipe sheet: reference `recipes` (`REF_KEYS.recipes`, `recipes.json`, max 5,000 rows), uploaded with ⤒ Recipes on Inventory & COGS. Validation in `FHEntries.validateRef` uses `FHErp.validRecipeRow`.
+- Live stock panel (`feLiveStockHtml` in `public/app.js`, under the Inventory page): per kitchen, last saved count less the sales since (non-cancelled order lines of `S.lineItems`).
+- Not built yet: purchase requests and approvals (flag-only), an audit log for them, recipe cost on Items Detail, metric definitions for the new figures.
+- Tests: `node scripts/test-erp.js` (in `npm test`).
+
 ## Commission (`#commission`) and aggregator contracts
 - Rules in `public/commission.js` (`FHCommission`), from the signed contracts in `~/Documents/Work/Reports` (re-read 5 Dec 2026; Careem and Noon are scans): Talabat LOA OQ-0010978599, Deliveroo Service Pack (all 86 sites on one fee schedule), Careem Restaurant Enrollment Agreement + Schedule 1, Noon Food Merchant Agreement + Annex, Keeta Merchant Agreement AEWM-SE-E3-20028083. The `noon-doc-*.pdf` files in Downloads are shopping receipts, not contracts.
 - **Net Sales** of a GrubCENTER order is (receipt − discount) ÷ 1.05 (`public/normalize.js`), the same formula as FHMetrics and the other feeds. GrubCENTER's own `netSales` field is used only when the receipt is missing. It differed by AED 559 across Aug–Dec 2026 (AED 399 of it in Nov), and stored rows keep the old figure until they are saved again.

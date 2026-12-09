@@ -16,6 +16,7 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.FHEntries = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
+  const ERP = typeof require === 'function' ? require('./erp.js') : globalThis.FHErp;
   const DAY = 86400000;
   const VAT = 0.05;
   const BRANCHES = ['Motor City', 'Jaddaf'];
@@ -883,9 +884,9 @@
   // supplier_terms.json / price_list.json (REF_KEYS), with ref_index.json
   // holding their save times. Cheque numbers are never kept: only the
   // security cheque's amount and whether a PDC was given.
-  const REF_KEYS = { terms: 'supplier_terms.json', prices: 'price_list.json', items: 'inventory_master.json' };
+  const REF_KEYS = { terms: 'supplier_terms.json', prices: 'price_list.json', items: 'inventory_master.json', recipes: 'recipes.json' };
   const REF_INDEX_KEY = 'ref_index.json';
-  const REF_MAX = { terms: 500, prices: 3000, items: 1000 };
+  const REF_MAX = { terms: 500, prices: 3000, items: 1000, recipes: 5000 };
   // Supplier names differ between Zoho, the tracker and the price list
   // ("M.H. ENTERPRISES (L.L.C.)", "MH Enterprises L.L.C", "MH"): dots are
   // dropped, then legal and trade words, then plurals.
@@ -1020,7 +1021,7 @@
     return out.length ? { rows: out } : { error: 'No items under the header' };
   }
   // POST { ref: 'terms'|'prices'|'items', rows, fileName } -> error text or null.
-  const REF_ROW = { terms: ['supplier', 'supplier'], prices: ['item', 'item'], items: ['item', 'item'] };
+  const REF_ROW = { terms: ['supplier', 'supplier'], prices: ['item', 'item'], items: ['item', 'item'], recipes: ['item', 'menu item'] };
   function validateRef(body) {
     if (!body || !REF_KEYS[body.ref]) return 'ref must be ' + Object.keys(REF_KEYS).join(', ');
     if (!Array.isArray(body.rows) || !body.rows.length) return 'No rows';
@@ -1028,6 +1029,10 @@
     const [field, label] = REF_ROW[body.ref];
     const bad = body.rows.findIndex(r => !r || typeof r !== 'object' || !String(r[field] || '').trim());
     if (bad >= 0) return `Row ${bad + 1} has no ${label}`;
+    if (body.ref === 'recipes') {
+      const badR = body.rows.findIndex(r => !ERP.validRecipeRow(r));
+      if (badR >= 0) return `Row ${badR + 1} needs an ingredient, a qty above zero and a known unit`;
+    }
     return null;
   }
   // Whitelisted fields only (a cheque number never gets stored).
@@ -1047,6 +1052,8 @@
       ? body.rows.map(r => ({ supplier: str(r.supplier, 120).trim(), terms: str(r.terms, 80), creditLimit: num(r.creditLimit), creditDays: num(r.creditDays), basis: ['soa', 'month-end', 'delivery', 'invoice'].includes(r.basis) ? r.basis : null, security: num(r.security), pdc: !!r.pdc, status: str(r.status, 40) }))
       : body.ref === 'items'
         ? body.rows.map(cleanItemMaster)
+        : body.ref === 'recipes'
+          ? body.rows.map(r => ({ item: str(r.item, 160).trim(), ingredient: str(r.ingredient, 160).trim(), qty: num(r.qty), unit: str(r.unit, 20).trim() }))
         : body.rows.map(r => ({ code: str(r.code, 30), item: str(r.item, 160).trim(), pack: str(r.pack, 60), category: str(r.category, 40), quotes: (Array.isArray(r.quotes) ? r.quotes : []).slice(0, 3).map(x => ({ supplier: str(x && x.supplier, 80), price: num(x && x.price) })).filter(x => x.supplier && x.price > 0), lowest: num(r.lowest), recommended: str(r.recommended, 80), status: str(r.status, 60) }));
     return { rows, fileName: str(body.fileName, 120), savedAt: now };
   }

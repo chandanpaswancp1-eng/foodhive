@@ -2,7 +2,34 @@ const FHEntries = require('../public/finance-entries.js');
 const FHBooks = require('../public/fin-workbooks.js');
 const FHPnlReport = require('../public/pnl-report.js');
 const FHGrpo = require('../public/grpo.js');
+const FHSheet = require('../public/aggregator-sheet.js');
 const crypto = require('crypto');
+
+// Grubtech vs aggregators sheet (public/aggregator-sheet.js). Google is asked at most every 10 minutes
+// per instance; the document is written only when the sheet's content changed, so the dashboard shows
+// a change within about 10 minutes without a scheduler. If Google fails, the stored copy is served, marked stale.
+const SHEET_TTL = 10 * 60 * 1000, SHEET_KEY = 'aggregator_sheet.json';
+let sheetChecked = 0, sheetMemo = null;
+async function sheetDoc(io, force) {
+  const now = Date.now();
+  if (!force && sheetMemo && now - sheetChecked < SHEET_TTL) return sheetMemo;
+  const cur = (await io.readDoc(SHEET_KEY)) || null;
+  sheetChecked = now;
+  try {
+    const res = await fetch(FHSheet.CSV_URL, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) throw new Error(`Google answered HTTP ${res.status}`);
+    const text = await res.text();
+    const hash = crypto.createHash('sha256').update(text).digest('hex');
+    if (cur && cur.sourceHash === hash) { sheetMemo = cur; return cur; }
+    const doc = { ...FHSheet.build(text), sourceHash: hash, fetchedAt: now };
+    await io.writeDoc(SHEET_KEY, doc);
+    sheetMemo = doc;
+    return doc;
+  } catch (e) {
+    sheetMemo = null; sheetChecked = 0; // retry on the next request
+    return cur ? { ...cur, stale: true, error: e.message } : { error: e.message, sales_and_payouts: [], bank_vs_statements: [] };
+  }
+}
 
 // P&L Report edits: a device label (browser and OS, plus 6 hex of a hash of
 // address + user-agent; neither is stored) and at most 120 writes per 10
@@ -71,9 +98,11 @@ async function handle({ method, query, body, meta }, io) {
     }
     // Supplier terms and the approved price list (uploaded on Procurement & Sales).
     if (query.ref) {
-      if (!FHEntries.REF_KEYS[query.ref]) return { status: 400, json: { ok: false, error: 'ref must be terms, prices or items' } };
+      if (!FHEntries.REF_KEYS[query.ref]) return { status: 400, json: { ok: false, error: 'ref must be terms, prices, items or recipes' } };
       return { status: 200, json: (await io.readDoc(FHEntries.REF_KEYS[query.ref])) || { rows: [], savedAt: 0 } };
     }
+    // Grubtech vs aggregators sheet (refreshed from Google, see sheetDoc above).
+    if (query.sheet) return { status: 200, json: await sheetDoc(io, query.force === '1') };
     // Zoho Books data for the finance pages (written by the Zoho sync,
     // api/_lib/zoho-finance.js): bill lines by month, payouts, progress.
     if (query.zoho === 'payouts') return { status: 200, json: (await io.readZoho('zoho_payouts.json')) || { transfers: [], checkedAt: 0, lastActivity: {} } };

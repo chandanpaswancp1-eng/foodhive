@@ -7886,6 +7886,35 @@ function expOpenBudget(bva) {
   };
 }
 
+// The Grubtech vs aggregators sheet (api/entries.js ?sheet=1 refreshes it from Google
+// at most every 10 minutes; this page asks again every 5 minutes).
+let feSheetReq = null;
+function feLoadSheet(force) {
+  const K = FE.sheet || (FE.sheet = { doc: null, at: 0 });
+  if (feSheetReq || (!force && K.at && Date.now() - K.at < 5 * 60 * 1000)) return;
+  feSheetReq = pinFetch('/api/entries?sheet=1' + (force ? '&force=1' : ''), { cache: 'no-store' }).then(r => r.json())
+    .then(j => { K.doc = j; K.at = Date.now(); })
+    .catch(e => { K.doc = { error: e.message }; K.at = Date.now(); })
+    .finally(() => { feSheetReq = null; if (S.page === 'acctsales') render(); });
+}
+function feSheetHtml() {
+  const K = FE.sheet;
+  if (!K || !K.doc) return '<p class="muted small">Loading the sheet…</p>';
+  const d = K.doc;
+  const f = v => (v == null || v === '' ? '–' : typeof v === 'number' ? (+v).toLocaleString('en', { maximumFractionDigits: 2 }) : esc(v));
+  const pct = v => (typeof v === 'number' ? (+v).toFixed(1) + '%' : v == null ? '–' : esc(v));
+  const note = d.error ? `<span class="fe-bad">${d.stale ? 'Showing the last saved copy: ' : ''}${esc(d.error)}</span>` : '';
+  const head = `<p class="small muted" style="margin:0 0 6px">${note}${note ? ' · ' : ''}Sheet prepared ${esc(d.prepared || '–')}${d.fetchedAt ? ` · saved ${esc(hrDate(d.fetchedAt))}` : ''}</p>`;
+  const sales = d.sales_and_payouts || [], bank = d.bank_vs_statements || [];
+  if (!sales.length && !bank.length) return head;
+  const cols = ['Aggregator', 'Payout cycle', 'Grubtech orders', 'Grubtech gross sales', 'Grubtech earnings (after discount)', 'Payout % used', 'Est. payout on sales', 'Received so far for those sales', 'Est. still to come', 'Next payout (est.)'];
+  const key = ['Aggregator', 'Payout cycle', 'Grubtech orders', 'Grubtech gross sales', 'Grubtech earnings (after discount)', 'Payout % used', 'Est. payout on 1-9 Dec sales', 'Received so far for Dec sales', 'Est. still to come', 'Next payout (est.)'];
+  const t1 = `<div class="tbl-wrap"><table class="fe-table"><thead><tr>${cols.map((c, i) => `<th${i > 1 && i < 9 ? ' class="num"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>${sales.map(r => `<tr>${key.map((k, i) => `<td${i > 1 && i < 9 ? ' class="num"' : ''}>${i === 5 ? pct(r[k]) : f(r[k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  const bcols = ['Aggregator', 'Bank credits', 'Received in bank', 'Checked against a statement', 'Statement amount', 'Difference', 'Not checkable (no statement)'];
+  const bkey = ['Aggregator', 'Bank credits', 'Received in bank', 'Of which checked against a statement', 'Statement amount', 'Difference', 'Not checkable (no statement)'];
+  const t2 = `<div class="tbl-wrap" style="margin-top:8px"><table class="fe-table"><thead><tr>${bcols.map((c, i) => `<th${i > 0 ? ' class="num"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>${bank.map(r => `<tr>${bkey.map((k, i) => `<td${i > 0 ? ' class="num"' : ''}>${f(r[k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  return head + t1 + t2;
+}
 function renderAcctSales() {
   const ready = feEnsure(['acct', 'proc']);
   feStatus('acctsales', ['acct'], ready);
@@ -7969,6 +7998,8 @@ function renderAcctSales() {
 
   // Each contract payout period: what was received against its sales and what
   // is still to come, with the payout due date (FHEntries.receivables periods).
+  feLoadSheet(false);
+  $('#fe-sheet') && ($('#fe-sheet').innerHTML = feSheetHtml());
   const pt = $('#fe-periods');
   if (pt) {
     const T = FHCommission.PAYOUT_TERMS;
@@ -8732,7 +8763,7 @@ function feWireRefUpload(el) {
 }
 // Reads the workbook here and sends only the parsed rows (no cheque numbers).
 async function feUploadRef(kind, file) {
-  const msg = t => { if (kind === 'items') { feInvMsg(t); return; } const m = $('#fe-ref-msg'); if (m) m.innerHTML = t; };
+  const msg = t => { if (kind === 'items' || kind === 'recipes') { feInvMsg(t); return; } const m = $('#fe-ref-msg'); if (m) m.innerHTML = t; };
   try {
     if (typeof XLSX === 'undefined') throw new Error('The spreadsheet reader has not loaded; reload the page');
     msg(`Reading ${esc(file.name)}…`);
@@ -8747,6 +8778,7 @@ async function feUploadRef(kind, file) {
       let r;
       if (kind === 'terms') r = FHEntries.parseSupplierTerms(rows);
       else if (kind === 'items') r = FHEntries.parseInventoryMaster(rows);
+      else if (kind === 'recipes') r = FHErp.parseRecipes(rows);
       else r = FHEntries.parsePriceList(rows);
       if (r.error) { lastErr = r.error; continue; }
       if (kind === 'terms' && /terms master/i.test(n)) { best = r; break; }
@@ -8759,7 +8791,7 @@ async function feUploadRef(kind, file) {
     FE.ref[kind] = null;
     FE.priceIx = null;
     feLoadRef(kind);
-    msg(`<span class="fe-ok">✓ Saved ${cnt(j.rows)} ${kind === 'terms' ? 'suppliers' : kind === 'items' ? 'inventory items' : 'items'} from ${esc(file.name)}.</span>`);
+    msg(`<span class="fe-ok">✓ Saved ${cnt(j.rows)} ${kind === 'terms' ? 'suppliers' : kind === 'items' ? 'inventory items' : kind === 'recipes' ? 'recipe rows' : 'items'} from ${esc(file.name)}.</span>`);
   } catch (e) {
     msg(`<span class="fe-bad">${esc(e.message)}</span>`);
   }
@@ -9307,11 +9339,54 @@ async function feInvValSheet() {
     msg(`<span class="fe-ok">✓ Inventory Valuation: ${cnt(v.summary.items)} items, ${cnt(v.summary.review)} to review, stock AED ${feAmt(v.summary.stockTotal)}.</span>`);
   } catch (e) { msg(`<span class="fe-bad">${esc(e.message)}</span>`); }
 }
+// Live stock estimate per kitchen (FHErp): the last count, less what the sales
+// since have used through the recipes; at the last count, the variance is the
+// counted quantity less what the count before, plus its sales, had left.
+function feLiveStockHtml() {
+  const head = '<div class="panel fe-live" id="fe-live-stock" style="margin-top:14px"><div class="panel-head"><b>Live stock estimate</b> <span class="small muted">last count less what the sales since have used (recipes); variance = what the last count found against the estimate before it</span></div>';
+  const rec = FE.ref.recipes;
+  if (!rec || !Array.isArray(rec.rows)) return head + '<p class="muted small">Loading the recipes…</p></div>';
+  if (!rec.rows.length) return head + '<p class="muted small">No recipe sheet yet. Upload one with ⤒ Recipes (menu item, ingredient, qty, unit). Until then no stock is estimated.</p></div>';
+  const index = FHErp.recipeIndex(rec.rows);
+  const okOrders = new Set((S.orders || []).filter(o => !o.cancelled).map(o => o.id));
+  const lines = (S.lineItems || []).filter(x => x.type === 'Menu Item' && okOrders.has(x.orderId));
+  const months = Object.keys(FE.inv.months || {}).sort().reverse();
+  const f = n => (n == null || !isFinite(n) ? '–' : (+n).toLocaleString('en', { maximumFractionDigits: 2 }));
+  let out = head;
+  ['Motor City', 'Jaddaf'].forEach(loc => {
+    const counts = months.map(m => FE.inv.months[m] && FE.inv.months[m].counts && FE.inv.months[m].counts[loc]).filter(c => c && c.countedOn && c.rows);
+    if (!counts.length) { out += `<p class="small"><b>${esc(loc)}</b> · no count saved yet</p>`; return; }
+    const last = counts[0], prev = counts[1] || null;
+    const ll = lines.filter(x => x.location === loc).map(x => ({ item: x.item, qty: x.qty, location: loc, day: dkey(x.at) }));
+    const { use, unmatched } = FHErp.usage(ll.filter(l => l.day > last.countedOn), index, { location: loc });
+    const stock = FHErp.stockAt(last.rows.map(r => ({ location: loc, item: r.item, qty: r.qty, uom: r.uom })), use);
+    // Variance at the last count: what the count before, plus the sales in between, should have left.
+    const prevEst = new Map();
+    if (prev) {
+      const { use: u2 } = FHErp.usage(ll.filter(l => l.day > prev.countedOn && l.day <= last.countedOn), index, { location: loc });
+      FHErp.stockAt(prev.rows.map(r => ({ location: loc, item: r.item, qty: r.qty, uom: r.uom })), u2).forEach(x => { if (x.status === 'ok') prevEst.set(FHErp.ingKey(x.item) + '|' + x.dim, x.estimate); });
+    }
+    const rows = stock.map(x => {
+      const u = FHErp.unitOf(last.rows.find(r => r.item === x.item).uom);
+      const cu = u ? u.f : 1;
+      const pe = x.status === 'ok' && prev ? prevEst.get(FHErp.ingKey(x.item) + '|' + x.dim) : null;
+      const varBase = pe != null ? x.counted_base - pe : null;
+      return { item: x.item, status: x.status, counted: x.counted, used: x.status === 'ok' ? x.used / cu : null, estimate: x.status === 'ok' ? x.estimate / cu : null, variance: varBase != null ? varBase / cu : null };
+    }).sort((a, b) => String(a.item).localeCompare(String(b.item)));
+    const sizeless = rows.filter(r => r.status !== 'ok').length;
+    const un = [...unmatched.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+    out += `<p class="small" style="margin:8px 0 4px"><b>${esc(loc)}</b> · last count ${esc(hrDate(last.countedOn))}${prev ? ` · variance against the count before (${esc(hrDate(prev.countedOn))})` : ' · first count, no variance yet'}${sizeless ? ` · ${cnt(sizeless)} counted in box, pack or unknown units (not depleted)` : ''}</p>`;
+    out += `<div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Item</th><th class="num">Counted</th><th class="num">Used since</th><th class="num">Estimate now</th><th class="num">Variance at last count</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r.item)}</td><td class="num">${f(r.counted)}</td><td class="num">${f(r.used)}</td><td class="num">${f(r.estimate)}</td><td class="num${r.variance < 0 ? ' fe-bad' : ''}">${f(r.variance)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No counted items.</td></tr>'}</tbody></table></div>`;
+    if (un.length) out += `<p class="small muted">Sold with no recipe, not depleted: ${un.map(([k, q]) => `${esc(k)} (${f(q)})`).join(', ')}</p>`;
+  });
+  return out + '</div>';
+}
 function feRenderInventory() {
   const el = $('#fe-sec-proc-inventory');
   if (!el) return;
   feLoadInv();
   feLoadRef('items');
+  feLoadRef('recipes');
   const I = FE.inv;
   const ks = feKitchens();
   const im = FE.ref.items;
@@ -9340,6 +9415,7 @@ function feRenderInventory() {
       <div class="fe-inv-head-act">
         <button type="button" class="btn-yellow" id="fe-inv-dl" title="Download the Excel count sheet for ${locLabel} · ${monLabel}">⤓ Inventory sheet</button>
         <label class="btn-yellow fe-inv-up" title="Upload a filled count file (Excel/CSV)">⤒ Upload count<input type="file" id="fe-inv-file" accept=".xlsx,.xls,.csv" hidden></label>
+        <label class="btn-yellow fe-inv-up" style="margin-left:6px" title="Upload the recipe sheet: menu item, ingredient, qty and unit (drives the live stock estimate and recipe cost)">⤒ Recipes<input type="file" id="fe-inv-recipes" accept=".xlsx,.xls,.csv" hidden></label>
         <label class="btn-yellow fe-inv-up" style="margin-left:6px" title="Upload corrections: the Inventory Valuation sheet (or the team's item master) with Count unit / Qty per pack fixed">⤒ Item master<input type="file" id="fe-inv-master" accept=".xlsx,.xls" hidden></label>
       </div>
     </div>
@@ -9406,6 +9482,8 @@ function feRenderInventory() {
   $('#fe-inv-dl', el).onclick = () => feInvSheet(I.loc, I.month);
   $('#fe-inv-file', el).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) feInvUpload(f); };
   $('#fe-inv-master', el).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) feUploadRef('items', f); };
+  $('#fe-inv-recipes', el).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) feUploadRef('recipes', f); };
+  el.insertAdjacentHTML('beforeend', feLiveStockHtml());
   feRenderInvValuation($('#fe-iv', el));
   $$('#fe-inv-saved tr[data-i]', el).forEach(tr => { tr.onclick = e => { if (e.target.closest('[data-del]')) return; const x = saved[+tr.dataset.i]; I.month = x.month; I.monthPicked = true; I.loc = x.loc; feRenderInventory(); }; });
   $$('[data-del]', el).forEach(b => { b.onclick = () => feInvDelete(saved[+b.dataset.del], b); });
