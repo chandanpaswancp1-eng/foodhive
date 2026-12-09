@@ -1,0 +1,154 @@
+/* FoodHive profit figures (FHPnlFigures), shared by the browser, the server
+ * and the tests. Pure: nothing here reads page state. The caller passes what
+ * the figures need in a context object, so the same code runs in the dashboard
+ * (public/app.js builds the context from its state) and on the server (the
+ * monthly P&L build, when it is added).
+ *
+ * Context (ctx):
+ *   settlements, rates  bank settlements and Rates documents (FHBooks), or null
+ *   mail                mail index from mailIndex(doc, orders): { charges, base }
+ *   dkey                Dubai day key of a timestamp: t => 'YYYY-MM-DD'
+ *   filters             { location, channel, brand } as the page's filters (All or lists)
+ *   today               'YYYY-MM-DD' (fees and payroll count only up to today)
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./commission.js'), require('./fin-workbooks.js'));
+  else root.FHPnlFigures = factory(root.FHCommission, root.FHBooks);
+})(typeof self !== 'undefined' ? self : this, function (FHCommission, FHBooks) {
+  const pcAll = v => !v || v === 'All' || (Array.isArray(v) && !v.length);
+  const pcList = v => (pcAll(v) ? null : [].concat(v));
+  const mailPaid = o => (o.receiptTotal || 0) - (o.discount || 0);
+
+  // Platform tax invoices from the mailbox, by platform and month, with the
+  // customer-paid value of that month's orders (both kitchens, every brand).
+  function mailIndex(doc, orders, dkey) {
+    const out = { key: '', charges: {}, base: {} };
+    out.charges = doc && FHBooks ? FHBooks.mailCharges(doc) : {};
+    if (Object.keys(out.charges).length) orders.forEach(o => {
+      if (o.cancelled) return;
+      const k = o.channel + '|' + dkey(o.receivedAt).slice(0, 7);
+      if (out.charges[k]) out.base[k] = (out.base[k] || 0) + mailPaid(o);
+    });
+    return out;
+  }
+
+  // The invoiced share of one order: its platform's invoices for its month,
+  // spread by customer-paid value. null when the month is not invoiced.
+  function mailShareOf(mail, o, dkey) {
+    if (o.cancelled || !FHBooks.PLATFORM_OF[o.channel]) return null;
+    const k = o.channel + '|' + dkey(o.receivedAt).slice(0, 7);
+    const c = mail.charges[k], b = mail.base[k];
+    return c && b > 0 ? { c, f: mailPaid(o) / b, key: k } : null;
+  }
+
+  // Cost of one order for the sales figures: invoices, else the bank's cost,
+  // else the contract model.
+  function orderCost(o, ctx) {
+    const m = mailShareOf(ctx.mail, o, ctx.dkey);
+    if (m) { const P = m.c.parts || {}; return ((P.commission || 0) + (P.payment || 0) + (P.delivery || 0) + (P.marketing || 0) + (P.other || 0)) * m.f; }
+    const b = FHBooks.bankCost(o, ctx.settlements, ctx.rates);
+    return b ? b.cost : FHCommission.platformCostForOrder(o);
+  }
+
+  // Share of a month's net sales by kitchen (equal split when no sales).
+  function shareOf(orders, month, dkey, branches) {
+    const by = {};
+    let tot = 0;
+    orders.forEach(o => { if (!o.cancelled && dkey(o.receivedAt).slice(0, 7) === month) { by[o.location] = (by[o.location] || 0) + o.netSales; tot += o.netSales; } });
+    const out = {};
+    branches.forEach(b => { out[b] = tot > 0 ? (by[b] || 0) / tot : 1 / branches.length; });
+    return out;
+  }
+
+  // Aggregator and payment costs for profit, the one place every page takes
+  // them from. Parts (each ex-VAT; they add up to total):
+  //  - commission, subsidy, marketing: the signed contracts, every order;
+  //  - above: where a bank settlement covers the order, what the platform kept
+  //    less the contract parts (marketing, ads, adjustments);
+  //  - card: acquiring fee on own-channel card sales (1.62%, Rates sheet);
+  //  - adjust: one-off deductions between runs (Talabat registration fees);
+  //  - fixed: monthly fees not already netted from a settlement.
+  // A platform month that was invoiced takes its invoices line by line instead.
+  function platformCosts(orders, from, to, opts, ctx) {
+    opts = opts || {};
+    const st = ctx.settlements, rt = ctx.rates, mail = ctx.mail, F = ctx.filters || {};
+    let commission = 0, subsidy = 0, marketing = 0, cancel = 0, above = 0, card = 0, invoiced = 0, bankActual = 0, bankEst = 0, contractOfBank = 0, nActual = 0, nEst = 0;
+    const byCh = {};
+    const chOf = k => byCh[k] || (byCh[k] = { commission: 0, subsidy: 0, marketing: 0, cancel: 0, above: 0, card: 0, adjust: 0, fixed: 0, invoiced: 0, contractInvoiced: 0, bankActual: 0, bankEst: 0, contractOfBank: 0, contractActual: 0, salesActual: 0, salesEst: 0, nActual: 0, nEst: 0 });
+    const invMonths = {};
+    let invAdjust = 0, invFixed = 0; const invFixedBy = {};
+    orders.forEach(o => {
+      // Cancelled orders cost nothing except Noon's 2% fee on a cancellation
+      // after acceptance (FHCommission.cancelFee); callers pass them in. Where
+      // a bank settlement rate applies, what Noon kept already includes it.
+      if (o.cancelled) {
+        const f = FHCommission.cancelFee(o);
+        if (f && !(st && FHBooks.bankCost(Object.assign({}, o, { cancelled: false }), st, rt))) { cancel += f; chOf(o.channel).cancel += f; }
+        return;
+      }
+      const p = FHCommission.platformParts(o);
+      const c = chOf(o.channel);
+      // A month the platform invoiced: its invoices, line by line (accrual),
+      // instead of the contract and the bank-netted figures.
+      const ms = mailShareOf(mail, o, ctx.dkey);
+      if (ms) {
+        const P = ms.c.parts, f = ms.f;
+        const add = (k, v) => { v *= f; if (!v) return; c[k] += v; if (k === 'commission') commission += v; else if (k === 'subsidy') subsidy += v; else if (k === 'marketing') marketing += v; else if (k === 'adjust') { invAdjust += v; } else if (k === 'fixed') { invFixed += v; invFixedBy[o.channel] = (invFixedBy[o.channel] || 0) + v; } else above += v; };
+        add('commission', (P.commission || 0) + (P.payment || 0));
+        add('subsidy', P.delivery || 0);
+        add('marketing', P.marketing || 0);
+        add('adjust', (P.registration || 0) + (P.compensation || 0));
+        add('fixed', P.subscription || 0);
+        add('above', P.other || 0);
+        // Like for like with the contract's per-order parts (subscription and
+        // one-off invoices have their own lines).
+        const perOrderInv = ((P.commission || 0) + (P.payment || 0) + (P.delivery || 0) + (P.marketing || 0) + (P.other || 0)) * f;
+        invoiced += perOrderInv; c.invoiced += perOrderInv; c.contractInvoiced += p.total;
+        invMonths[ms.key] = ms.c;
+        return;
+      }
+      commission += p.commission; subsidy += p.subsidy; marketing += p.marketing;
+      c.commission += p.commission; c.subsidy += p.subsidy; c.marketing += p.marketing;
+      const b = st ? FHBooks.bankCost(o, st, rt) : null;
+      if (b) {
+        above += b.cost - p.total; c.above += b.cost - p.total;
+        contractOfBank += p.total; c.contractOfBank += p.total;
+        const paid = (o.receiptTotal || 0) - (o.discount || 0);
+        if (b.actual) { bankActual += b.cost; c.bankActual += b.cost; c.contractActual += p.total; c.salesActual += paid; c.nActual++; nActual++; } else { bankEst += b.cost; c.bankEst += b.cost; c.salesEst += paid; c.nEst++; nEst++; }
+      }
+      const cf = rt ? FHBooks.cardFeeFor(o, rt) : 0;
+      if (cf) { card += cf; c.card += cf; }
+    });
+    const locs = 'locs' in opts ? opts.locs : pcList(F.location);
+    const chans = 'channels' in opts ? opts.channels : pcList(F.channel);
+    const noFixed = opts.noFixed || ('brand' in opts ? !pcAll(opts.brand) : !pcAll(F.brand));
+    const inScope = ch => (!chans || chans.includes(ch)) && (!locs || locs.includes(FHBooks.SETTLED_LOCATION));
+    // Monthly fees count only up to today, like payroll and Zoho expenses.
+    const feeTo = to && to > ctx.today ? ctx.today : to;
+    const mailInvoiced = (ch, day) => !!mail.charges[ch + '|' + String(day).slice(0, 7)];
+    const fixed = from && to && !noFixed && from <= feeTo ? FHCommission.fixedFees(from, feeTo, locs, chans, FHBooks.feeList(FHCommission.FIXED_FEES, st), st ? ch => FHBooks.feeCoverage(st, ch) : null, mailInvoiced) : { total: 0, byChannel: {}, rows: [] };
+    Object.entries(fixed.byChannel).forEach(([ch, v]) => { chOf(ch).fixed += v; });
+    // One-off deductions are a platform's, not a brand's: left out under a
+    // Brand filter. Bank-netted ones are left out for a platform whose
+    // invoices cover that month or an earlier one (the invoices carry them).
+    const firstInv = {};
+    Object.values(mail.charges).forEach(x => { if (!firstInv[x.channel] || x.month < firstInv[x.channel]) firstInv[x.channel] = x.month; });
+    const adjRows = st && from && to && !noFixed ? FHBooks.adjustmentsIn(st, rt, from, to).filter(a => inScope(a.channel) && !(firstInv[a.channel] && firstInv[a.channel] <= a.date.slice(0, 7))) : [];
+    // Invoiced registration and subscription follow the orders' share (part of
+    // the month, kitchen); under a Brand filter, like fixed fees, none.
+    if (noFixed) { Object.values(byCh).forEach(c => { c.adjust = 0; c.fixed = 0; }); invAdjust = 0; invFixed = 0; }
+    const adjust = adjRows.reduce((a, r) => a + r.amount, 0) + invAdjust;
+    adjRows.forEach(r => { chOf(r.channel).adjust += r.amount; });
+    fixed.total += invFixed;
+    Object.entries(invFixedBy).forEach(([ch, v]) => { if (noFixed || !v) return; fixed.byChannel[ch] = (fixed.byChannel[ch] || 0) + v; fixed.rows.push({ channel: ch, label: 'Subscription (tax invoices)', location: 'Both kitchens', amount: Math.round(v * 100) / 100, perMonth: null, from: null, invoiced: true }); });
+    const perOrder = commission + subsidy + marketing + cancel + above + card;
+    const covered = st ? FHBooks.coveredTo(st) : {};
+    return {
+      commission, subsidy, marketing, cancel, above, card, adjust, adjRows, perOrder, fixed, fixedTotal: fixed.total,
+      total: perOrder + adjust + fixed.total, byCh, invoiced, invMonths,
+      bank: { on: !!st, actual: bankActual, est: bankEst, contract: contractOfBank, nActual, nEst, coveredTo: covered }
+    };
+  }
+
+  return { pcAll, pcList, mailIndex, mailShareOf, orderCost, shareOf, platformCosts };
+});
