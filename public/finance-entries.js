@@ -2296,14 +2296,25 @@
   // equipment and services are rarely ordered by PO). Bills of the
   // PO_MATCH_DAYS before `from` are matched first, so a PO they already used
   // is not matched again, but they are not counted.
-  function poMatch(bills, pos, from, to, locs, only) {
+  // links: Map of bill id -> PO numbers the team wrote against that invoice in
+  // its PO & invoice tracker (FHGrpo.billLinks). Such a bill matches first
+  // (how 'grpo'), even when Zoho's PO history does not hold the PO.
+  function poMatch(bills, pos, from, to, locs, only, links) {
     const lead = addDaysIso(from, -PO_MATCH_DAYS);
     const list = (bills || []).filter(b => !/draft|void/i.test(b.status || '') && (b.date || '') >= lead && (b.date || '') <= to && (!locs || locs.includes(zohoBranch('', b.location_name))))
       .slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
     const pool = (pos || []).filter(p => p && !/draft|cancel|void/i.test(p.status || '')).map(p => ({ p, used: false, num: normRef(p.number) }));
     const byNum = new Map(pool.filter(x => x.num).map(x => [x.num, x]));
     const rows = list.map(b => ({ b, total: +b.total || 0, m: null, how: '' }));
-    rows.forEach(r => { const x = byNum.get(normRef(r.b.reference_number)); if (x && normRef(r.b.reference_number)) { r.m = x; r.how = 'reference'; x.used = true; } });
+    if (links && links.size) rows.forEach(r => {
+      const nums = links.get(String(r.b.bill_id || ''));
+      if (!nums || !nums.length) return;
+      const x = nums.map(n => byNum.get(normRef(n))).find(c => c && !c.used);
+      if (x) x.used = true;
+      r.m = x || { p: { number: nums.join(', '), date: '', total: null } };
+      r.how = 'grpo';
+    });
+    rows.forEach(r => { if (r.m) return; const x = byNum.get(normRef(r.b.reference_number)); if (x && normRef(r.b.reference_number)) { r.m = x; r.how = 'reference'; x.used = true; } });
     rows.forEach(r => {
       if (r.m || !(r.total > 0)) return;
       const lo = addDaysIso(r.b.date, -PO_MATCH_DAYS);
@@ -2316,7 +2327,7 @@
     const sup = new Map();
     out.forEach(r => { const k = partyKey(r.vendor) || r.vendor.toLowerCase(); const x = sup.get(k) || { vendor: r.vendor, bills: 0, matched: 0, value: 0, matchedValue: 0 }; x.bills++; x.value += r.total; if (r.po) { x.matched++; x.matchedValue += r.total; } sup.set(k, x); });
     const bySupplier = [...sup.values()].map(x => Object.assign(x, { value: round2(x.value), matchedValue: round2(x.matchedValue), pct: x.value > 0 ? x.matchedValue / x.value : null })).sort((a, b) => (b.value - b.matchedValue) - (a.value - a.matchedValue));
-    return { rows: out, bills: out.length, matched: out.filter(r => r.po).length, value: round2(value), matchedValue: round2(mv), pct: value > 0 ? mv / value : null, bySupplier };
+    return { rows: out, bills: out.length, matched: out.filter(r => r.po).length, stated: out.filter(r => r.how === 'grpo').length, value: round2(value), matchedValue: round2(mv), pct: value > 0 ? mv / value : null, bySupplier };
   }
 
   // Like-for-like price inflation: the items (item, unit and pack) bought in

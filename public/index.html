@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FOOD HIVE · Operations &amp; Sales Dashboard</title>
 <link rel="icon" href="assets/favicon.png">
-<link rel="stylesheet" href="style.css?v=3.93">
+<link rel="stylesheet" href="style.css?v=3.94">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 <!-- xlsx-js-style: a drop-in SheetJS fork (same XLSX.* API used for CSV/XLSX import)
@@ -464,6 +464,7 @@
       <div class="grid fe-grid">
         <div class="panel fe-full fe-tblp" id="poMatchPanel"><div class="ph">PO Match by Supplier <span class="muted small">(Zoho bills in the dates matched to a purchase order: PO number in the bill's reference, else same supplier, PO up to 30 days earlier, amount within 10%; click a supplier for its bills)</span></div><div class="tbl-wrap"><table class="fe-table" id="poMatch"></table></div></div>
         <div class="panel fe-full"><div class="proc-consolidated-wrap" id="fe-consolidated-placeholder"></div></div>
+        <div class="panel fe-full"><div class="proc-consolidated-wrap" id="grpoPanel"></div></div>
         <div class="panel fe-full fe-entries" id="posOpenPanel"><div class="fe-sec" id="fe-sec-proc-pos"></div></div>
       </div>
     </section>
@@ -779,8 +780,9 @@
 <script src="atlas.js?v=1.6"></script>
 <script src="growth.js?v=1.8"></script>
 <script src="ops-review.js?v=1.1"></script>
-<script src="finance-entries.js?v=2.23"></script>
+<script src="finance-entries.js?v=2.24"></script>
 <script src="fin-workbooks.js?v=1.9"></script>
+<script src="grpo.js?v=1.0"></script>
 <script src="pnl.js?v=1.2"></script>
 <script src="pnl-report.js?v=1.5"></script>
 <script src="metrics.js?v=1.10"></script>
@@ -790,6 +792,6 @@
 <script src="hr-deck.js?v=1.2"></script>
 <script src="hr-ocr.js?v=1.0"></script>
 <script src="hr-crop.js?v=1.2"></script>
-<script src="app.js?v=5.01"></script>
+<script src="app.js?v=5.02"></script>
 </body>
 </html>

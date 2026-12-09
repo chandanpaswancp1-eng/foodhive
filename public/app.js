@@ -7012,6 +7012,7 @@ async function feRefresh() {
     if (set && set.refsAt) {
       ['terms', 'prices'].forEach(k => { if (FE.refsAt && (set.refsAt[k] || 0) !== (FE.refsAt[k] || 0) && FE.ref[k]) { FE.ref[k] = null; FE.priceIx = null; changed = true; } });
       if (FE.refsAt && (set.refsAt.inventory || 0) !== (FE.refsAt.inventory || 0) && FE.inv.index) { feInvReset(); changed = true; }
+      if (FE.refsAt && (set.refsAt.grpo || 0) !== (FE.refsAt.grpo || 0) && FE.grpo.index) { feGrpoReset(); changed = true; }
       if (fbRefsChanged(set.refsAt, FE.refsAt)) changed = true;
       if (FE.refsAt && (set.refsAt.pnl_report || 0) !== (FE.refsAt.pnl_report || 0) && PR.doc && !PR.saving) { prLoadDoc(true); }
       FE.refsAt = set.refsAt;
@@ -7034,7 +7035,9 @@ let feMergedKey = '', feMerged = null;
 FE.dupTyped = [];
 function feProcDocs() {
   feLoadInv();
-  const key = FE.ver + '|' + Object.keys(FE.docs.proc).length + '|' + Object.keys(FE.zoho.proc).length + '|' + FE.inv.ver;
+  // Tracker (GRPO) invoices Zoho does not have, as purchases by month.
+  const gp = feGrpo();
+  const key = FE.ver + '|' + Object.keys(FE.docs.proc).length + '|' + Object.keys(FE.zoho.proc).length + '|' + FE.inv.ver + '|' + FE.grpo.cacheKey;
   if (key === feMergedKey && feMerged) return feMerged;
   const norm = x => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
   const zohoKeys = new Set();
@@ -7046,6 +7049,9 @@ function feProcDocs() {
       FHEntries.zohoBillToPurchases(b).forEach(r => zrows[m].push(r));
     });
   });
+  // A tracker invoice counts only in a month whose Zoho bills are loaded
+  // (the same months the page asked for).
+  Object.keys(gp.purchases).forEach(m => { if (zrows[m]) gp.purchases[m].forEach(r => { zrows[m].push(r); zohoKeys.add(norm(r.supplier) + '|' + norm(r.invoiceNo)); }); });
   // Lump-sum "COGS" lines take their supplier's usual food category.
   const supCat = FHEntries.supplierCategories([].concat(...Object.values(zrows), ...Object.values(FE.docs.proc).map(d => (d && d.purchases) || [])));
   Object.keys(zrows).forEach(m => { zrows[m] = FHEntries.applySupplierCategory(zrows[m], supCat); });
@@ -8216,7 +8222,7 @@ function feProcBoard(f, prev, only) {
   ] });
   const pm = D.poMatch;
   groups.push({ t: 'Invoices & PO matching', note: 'Zoho bills dated in the range', tiles: [
-    T('PO Match %', pm && pm.pct != null ? pc(pm.pct, 0) : '–', { sub: pm ? `AED ${money(pm.matchedValue)} of AED ${money(pm.value)} billed matched a purchase order` : 'needs Zoho bills and the PO history', tone: pm && pm.pct != null ? (pm.pct < 0.5 ? 'bad' : pm.pct < 0.8 ? 'warn' : 'ok') : '', go: () => feScroll('poMatchPanel')() }),
+    T('PO Match %', pm && pm.pct != null ? pc(pm.pct, 0) : '–', { sub: pm ? `AED ${money(pm.matchedValue)} of AED ${money(pm.value)} billed matched a purchase order${pm.stated ? ` · ${cnt(pm.stated)} bills linked in the team's tracker` : ''}` : 'needs Zoho bills and the PO history', tone: pm && pm.pct != null ? (pm.pct < 0.5 ? 'bad' : pm.pct < 0.8 ? 'warn' : 'ok') : '', go: () => feScroll('poMatchPanel')() }),
     T('Bills in Range', pm ? cnt(pm.bills) : '–', { sub: pm ? `AED ${money(pm.value)} incl. VAT` : '' }),
     T('Bills Without a PO', pm ? cnt(pm.bills - pm.matched) : '–', { sub: pm ? `AED ${money(pm.value - pm.matchedValue)} · bought without a matching order` : '', tone: pm && pm.bills - pm.matched ? 'warn' : '', go: () => feScroll('poMatchPanel')() })
   ] });
@@ -8279,12 +8285,13 @@ function fePoMatch(from, to) {
   const h = FE.zoho.pos && FE.zoho.pos.history;
   if (!S.zoho || !Array.isArray(S.zoho.bills) || !Array.isArray(h)) return null;
   const ks = feKitchens();
-  const key = [from, to, ks.join(','), FE.ver, S.zoho.lastSync, FE.zoho.pos.checkedAt].join('|');
+  const g = feGrpo();
+  const key = [from, to, ks.join(','), FE.ver, S.zoho.lastSync, FE.zoho.pos.checkedAt, FE.grpo.cacheKey].join('|');
   if (FE.poMatchKey !== key) {
     // Only bills with cost-of-goods or packaging lines (the bills read into
     // purchases); equipment and service bills are not ordered by PO.
     const only = new Set(feRows('proc', 'purchases', { loc: 'All' }).filter(p => p.billId).map(p => String(p.billId)));
-    FE.poMatchKey = key; FE.poMatchVal = FHEntries.poMatch(S.zoho.bills, h, from, to, ks, only.size ? only : null);
+    FE.poMatchKey = key; FE.poMatchVal = FHEntries.poMatch(S.zoho.bills, h, from, to, ks, only.size ? only : null, g.links);
   }
   return FE.poMatchVal;
 }
@@ -8324,14 +8331,15 @@ function renderProcPos() {
         rows.length ? rows.map((r, i) => `<tr class="fe-click" data-i="${i}" title="List this supplier's bills"><td>${esc(r.vendor)}</td><td class="num">${cnt(r.bills)}</td><td class="num">${feAmt(r.value)}</td><td class="num">${feAmt(r.matchedValue)}</td><td class="num ${r.pct != null && r.pct < 0.5 ? 'fe-bad' : ''}">${r.pct == null ? '–' : pc(r.pct, 0)}</td><td class="num">${feAmt(r.value - r.matchedValue)}</td></tr>`).join('')
           : '<tr><td colspan="6" class="fe-empty">No Zoho bills dated in the range.</td></tr>'
       }${rows.length ? `<tr class="fe-total"><td>Total</td><td class="num">${cnt(pm.bills)}</td><td class="num">${feAmt(pm.value)}</td><td class="num">${feAmt(pm.matchedValue)}</td><td class="num">${pm.pct == null ? '–' : pc(pm.pct, 0)}</td><td class="num">${feAmt(pm.value - pm.matchedValue)}</td></tr>` : ''}</tbody>`;
-      $$('tr.fe-click', t).forEach(tr => { tr.onclick = () => { const r = rows[+tr.dataset.i]; const bills = pm.rows.filter(x => FHEntries.sameParty(x.vendor, r.vendor)); feModal(r.vendor, `${cnt(bills.length)} bills in ${shortDay(from)} – ${shortDay(to)}: matched by the PO number in the bill's reference, else a PO from the same supplier up to ${FHEntries.PO_MATCH_DAYS} days earlier within ${pc(FHEntries.PO_MATCH_TOL, 0)} of the amount.`, feTable([
+      $$('tr.fe-click', t).forEach(tr => { tr.onclick = () => { const r = rows[+tr.dataset.i]; const bills = pm.rows.filter(x => FHEntries.sameParty(x.vendor, r.vendor)); feModal(r.vendor, `${cnt(bills.length)} bills in ${shortDay(from)} – ${shortDay(to)}: matched by the PO the team's PO & invoice tracker names for the invoice, else the PO number in the bill's reference, else a PO from the same supplier up to ${FHEntries.PO_MATCH_DAYS} days earlier within ${pc(FHEntries.PO_MATCH_TOL, 0)} of the amount.`, feTable([
         { label: 'Date', val: x => hrDate(x.date) }, { label: 'Bill', val: x => x.number }, { label: 'Branch', val: x => x.branch }, { label: 'Total', num: true, val: x => feAmt(x.total) },
-        { label: 'PO', val: x => x.po || '—' }, { label: 'PO date', val: x => (x.poDate ? hrDate(x.poDate) : '') }, { label: 'PO total', num: true, val: x => (x.poTotal == null ? '' : feAmt(x.poTotal)) }, { label: 'Matched by', val: x => (x.how === 'reference' ? 'reference no.' : x.how === 'amount' ? 'supplier + amount' : '') }
+        { label: 'PO', val: x => x.po || '—' }, { label: 'PO date', val: x => (x.poDate ? hrDate(x.poDate) : '') }, { label: 'PO total', num: true, val: x => (x.poTotal == null ? '' : feAmt(x.poTotal)) }, { label: 'Matched by', val: x => (x.how === 'grpo' ? 'stated in the tracker' : x.how === 'reference' ? 'reference no.' : x.how === 'amount' ? 'supplier + amount' : '') }
       ], bills)); }; });
     }
   }
   const n = feRenderProcConsolidated() || {};
   if (!inv) feRenderPos();
+  feRenderGrpo(inv);
   const bar = $('#procposView');
   if (bar) {
     const b = (v, label, count, note) => `<button type="button" class="fe-subtab${FE.posView === v ? ' on' : ''}" role="tab" aria-selected="${FE.posView === v}" data-v="${v}" title="${esc(note)}">${label} <span class="fe-tab-n">${count == null ? '–' : cnt(count)}</span></button>`;
@@ -8558,7 +8566,7 @@ function feSupplierCell(m, key, k) {
   const rows = m.rows.filter(p => p.location === k && FHEntries.supplierKey(p.supplier) === key).sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const tot = rows.reduce((a, p) => a + (p.qty || 0) * (p.unitCost || 0), 0);
   feModal(`${s.name} · ${k}`, `${rows.length} lines · ${hrDate(m.from)} – ${hrDate(m.to)} · AED ${feAmt(tot)}`, `<div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Date</th><th>Invoice</th><th>Item</th><th class="num">Qty</th><th>Unit</th><th class="num">Unit price</th><th class="num">Total</th><th></th></tr></thead><tbody>${
-    rows.map(p => `<tr><td>${hrDate(p.date)}</td><td>${esc(p.invoiceNo || '')}</td><td>${esc(p.item)}</td><td class="num">${esc(String(p.qty))}</td><td>${esc(p.unit || '')}</td><td class="num">${fePrice(p.unitCost)}</td><td class="num">${feAmt((p.qty || 0) * (p.unitCost || 0))}</td><td>${p.source === 'zoho' ? '<span class="fe-ro fe-ro-z">Zoho</span>' : '<span class="fe-ro">Typed</span>'}</td></tr>`).join('')
+    rows.map(p => `<tr><td>${hrDate(p.date)}</td><td>${esc(p.invoiceNo || '')}</td><td>${esc(p.item)}</td><td class="num">${esc(String(p.qty))}</td><td>${esc(p.unit || '')}</td><td class="num">${fePrice(p.unitCost)}</td><td class="num">${feAmt((p.qty || 0) * (p.unitCost || 0))}</td><td>${p.source === 'zoho' ? '<span class="fe-ro fe-ro-z">Zoho</span>' : p.source === 'grpo' ? '<span class="fe-ro fe-ro-z" title="From the team\u2019s PO &amp; invoice tracker">GRPO</span>' : '<span class="fe-ro">Typed</span>'}</td></tr>`).join('')
   }<tr class="fe-total"><td colspan="6">Total</td><td class="num">${feAmt(tot)}</td><td></td></tr></tbody></table></div>`);
   $('#kpiModal').classList.add('fe-wide');
 }
@@ -8931,6 +8939,175 @@ function feRenderProcConsolidated() {
     ['PO Number', 'Supplier', 'PO Date', 'Expected Delivery', 'Branch', 'PO Value (AED)', 'Not Yet Invoiced (AED)', 'Status', 'Late'],
     pos.map(d => [d.ref || '', d.supplier, d.date || '', d.due || '', d.branch, d.total, d.unbilled, d.status, d.late ? 'yes' : '']));
   return counts;
+}
+
+// ---------- PO & invoice trackers (GRPO workbooks; rules in public/grpo.js) ----------
+// The procurement team's item-wise workbooks (user, 9 Dec 2026). Kept whole
+// per month; which invoices Zoho already has is decided here against Zoho's
+// bill list (FHGrpo.dedupe), so only invoices Zoho lacks become purchases
+// (badge GRPO), and an invoice booked in Zoho later drops out by itself.
+// Nothing is added until Zoho's bill list has loaded: without it every
+// invoice would read as new and Purchasing would count them twice.
+FE.grpo = { index: null, months: {}, ver: 0, loading: false, failedAt: 0, cache: null, cacheKey: '' };
+function feGrpoReset() { FE.grpo.index = null; FE.grpo.months = {}; FE.grpo.ver++; FE.grpo.cacheKey = ''; feMergedKey = ''; }
+function feLoadGrpo() {
+  const G = FE.grpo;
+  if (G.loading || G.failedAt > Date.now() - 30000) return;
+  if (!G.index) {
+    G.loading = true;
+    pinFetch('/api/entries?grpo=index', { cache: 'no-store' }).then(r => r.json()).then(j => { G.index = j && j.months ? j : { months: {} }; })
+      .catch(() => { G.failedAt = Date.now(); })
+      .finally(() => { G.loading = false; G.ver++; feMergedKey = ''; if (G.index) feLoadGrpo(); if (FE_PAGES.includes(S.page)) render(); });
+    return;
+  }
+  const need = Object.keys(G.index.months).filter(m => !G.months[m]);
+  if (!need.length) return;
+  G.loading = true;
+  Promise.all(need.map(m => pinFetch(`/api/entries?grpo=${m}`, { cache: 'no-store' }).then(r => r.json()).then(j => { G.months[m] = j && Array.isArray(j.lines) ? j : { month: m, lines: [] }; })))
+    .catch(() => { G.failedAt = Date.now(); })
+    .finally(() => { G.loading = false; G.ver++; feMergedKey = ''; if (FE_PAGES.includes(S.page)) render(); });
+}
+// Every saved line, the invoices across all months matched to Zoho bills,
+// purchase rows for the ones Zoho lacks (by month) and the bill → PO links.
+function feGrpo() {
+  feLoadGrpo();
+  const G = FE.grpo;
+  const bills = S.zoho && Array.isArray(S.zoho.bills) && S.zoho.bills.length ? S.zoho.bills : null;
+  const key = [G.ver, bills ? bills.length : 0, S.zoho && S.zoho.lastSync].join('|');
+  if (G.cacheKey === key && G.cache) return G.cache;
+  const months = Object.keys(G.months).sort();
+  const lines = [];
+  months.forEach(m => (G.months[m].lines || []).forEach(l => lines.push(Object.assign({ month: m }, l))));
+  const out = { lines, months, ready: !!bills, dedupe: null, purchases: {}, links: new Map(), newCount: 0, newNet: 0 };
+  if (bills && lines.length) {
+    const d = FHGrpo.dedupe(FHGrpo.invoices(lines), bills);
+    out.dedupe = d;
+    out.links = FHGrpo.billLinks(d);
+    FHGrpo.purchases(lines, d, 'x').forEach((r, i) => { const m = String(r.date || '').slice(0, 7); r.id = `g-${i}`; (out.purchases[m] = out.purchases[m] || []).push(r); });
+    out.newCount = d.notInZoho.length; out.newNet = d.notInZoho.reduce((n, x) => n + x.net, 0);
+  }
+  G.cacheKey = key; G.cache = out;
+  return out;
+}
+const feGrpoIn = (date, from, to) => (date || '') >= from && (date || '') <= to;
+// Upload: read the workbook in the browser, preview, then save the month.
+async function feUploadGrpo(file) {
+  let p;
+  try {
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    const sheets = {};
+    wb.SheetNames.forEach(n => { sheets[n] = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null }); });
+    p = FHGrpo.parse(sheets, file.name);
+  } catch (e) { p = { error: 'Could not read the file: ' + (e && e.message || e) }; }
+  if (p.error) { feModal('Upload PO & invoice tracker', esc(file.name), `<p class="fe-bad">${esc(p.error)}</p>`); return; }
+  const bills = S.zoho && Array.isArray(S.zoho.bills) ? S.zoho.bills : [];
+  const d = FHGrpo.dedupe(FHGrpo.invoices(p.lines), bills);
+  const pos = FHGrpo.purchaseOrders(p.lines, (FE.zoho.pos && FE.zoho.pos.history) || []);
+  const v = FHGrpo.variance(p.lines);
+  const had = FE.grpo.index && FE.grpo.index.months && p.month ? FE.grpo.index.months[p.month] : null;
+  const html = `<div class="grpo-prev">
+    <p><label>Month <input type="month" id="grpoMonth" value="${esc(p.month || '')}"></label> <span class="muted small">read from the ${esc(p.monthFrom || '—')}${had ? ` · <b>replaces</b> the saved ${esc(had.fileName || 'copy')} (${cnt(had.lines)} lines)` : ''}</span></p>
+    <ul class="grpo-facts">
+      <li><b>${cnt(p.lines.length)}</b> line${p.lines.length === 1 ? '' : 's'} from sheet ${esc(p.sheets.join(', '))}${p.skipped ? ` · ${cnt(p.skipped)} total/blank rows skipped` : ''}</li>
+      <li><b>${cnt(d.invoices.length)}</b> invoice${d.invoices.length === 1 ? '' : 's'}: <b>${cnt(d.inZoho.length)}</b> already in Zoho (left out), <b>${cnt(d.notInZoho.length)}</b> not in Zoho (AED ${feAmt(d.notInZoho.reduce((n, x) => n + x.net, 0))} ex-VAT, added to purchases)${d.drafts.length ? `, ${cnt(d.drafts.length)} draft (never counted)` : ''}${bills.length ? '' : ' <span class="fe-bad">· Zoho bills are not loaded yet, so every invoice reads as new here; the page checks again once they load</span>'}</li>
+      <li><b>${cnt(pos.length)}</b> purchase order${pos.length === 1 ? '' : 's'} (${cnt(pos.filter(x => x.inZoho).length)} also in Zoho's PO history)</li>
+      <li>PO vs invoice: ${cnt(v.compared)} line${v.compared === 1 ? ' carries' : 's carry'} both · AED ${feAmt(v.above)} invoiced above the PO price · ${cnt(v.short)} short, ${cnt(v.over)} over</li>
+      ${p.fixedDates.map(f => `<li class="fe-warn">Date corrected: ${esc(f.supplier)} ${esc(f.no || '')} ${esc(f.from)} → ${esc(f.to)} (a year off from the workbook's month)</li>`).join('')}
+    </ul>
+    ${d.notInZoho.length ? feTable([{ label: 'Date', val: x => hrDate(x.date) }, { label: 'Supplier', val: x => x.supplier }, { label: 'Invoice', val: x => x.invNo }, { label: 'Lines', num: true, val: x => cnt(x.lines.length) }, { label: 'Net (AED)', num: true, val: x => feAmt(x.net) }], d.notInZoho) : '<p class="muted small">Every invoice in this workbook is already a Zoho bill.</p>'}
+    <p><button type="button" class="btn-yellow" id="grpoSave">Save ${esc(p.month || 'month')}</button> <span class="small muted" id="grpoMsg"></span></p>
+  </div>`;
+  feModal('Upload PO & invoice tracker', esc(file.name), html);
+  $('#kpiModal').classList.add('fe-wide');
+  $('#grpoSave').onclick = async () => {
+    const month = $('#grpoMonth').value, msg = $('#grpoMsg');
+    const body = { grpo: { month, fileName: file.name, lines: p.lines } };
+    const err = FHGrpo.validate(body);
+    if (err) { msg.textContent = err; msg.className = 'small fe-bad'; return; }
+    $('#grpoSave').disabled = true; msg.textContent = 'Saving…'; msg.className = 'small muted';
+    try {
+      const r = await pinFetch('/api/entries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const j = await r.json();
+      if (!r.ok || !j.ok) throw new Error(j && j.error || r.status);
+      msg.textContent = `Saved ${month}: ${cnt(j.summary.lines)} lines.`; msg.className = 'small fe-ok';
+      feGrpoReset(); FE.ver++; render();
+    } catch (e) { msg.textContent = 'Not saved: ' + (e && e.message || e); msg.className = 'small fe-bad'; $('#grpoSave').disabled = false; }
+  };
+}
+async function feDeleteGrpo(month) {
+  const r = await pinFetch('/api/entries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ grpo: { month, delete: true } }) });
+  if (r.ok) { feGrpoReset(); FE.ver++; render(); }
+}
+// The GRPO section on POs & Invoices: PO vs Invoice on the invoice view, PO
+// history on the PO view; both follow the dates and the Branch filter.
+function feRenderGrpo(inv) {
+  const el = $('#grpoPanel');
+  if (!el) return;
+  const g = feGrpo();
+  const [from, to] = feRange();
+  const ks = feKitchens();
+  const inK = b => ks.includes(FHGrpo.branchOf(b));
+  const ix = (FE.grpo.index && FE.grpo.index.months) || {};
+  const saved = Object.keys(ix).sort();
+  const savedList = saved.length ? saved.map(m => `<span class="grpo-chip" title="${esc(ix[m].fileName || '')} · ${cnt(ix[m].lines)} lines · saved ${ix[m].savedAt ? new Date(ix[m].savedAt).toLocaleString() : ''}">${esc(FHPnlReport.monLabel(m))} <button type="button" class="fe-ico" data-gdel="${m}" title="Delete this month's tracker" aria-label="Delete ${esc(m)}">✕</button></span>`).join(' ') : '<span class="muted small">none saved yet</span>';
+  const head = `<div class="grpo-bar"><b>PO & invoice trackers (GRPO)</b> <span class="small muted">months saved:</span> ${savedList}
+    <label class="btn-yellow grpo-up" title="The procurement team's item-wise PO & invoice workbook for a month (.xlsx); uploading a month again replaces it">⤒ Upload GRPO<input type="file" accept=".xlsx,.xls" id="grpoFile" hidden></label>
+    ${g.ready && g.newCount ? `<span class="small muted">· ${cnt(g.newCount)} invoices not in Zoho (AED ${feAmt(g.newNet)}) are in Purchasing with the badge GRPO</span>` : ''}</div>`;
+  let body = '';
+  const lines = g.lines.filter(l => inK(l.branch));
+  if (!saved.length) body = '<p class="fe-empty">Upload the team\'s monthly PO & invoice workbook to compare PO and invoice prices and quantities, see every PO\'s lines, and link invoices to their POs for PO Match %.</p>';
+  else if (inv) {
+    const v = FHGrpo.variance(lines.filter(l => feGrpoIn(l.invDate || l.poDate, from, to)));
+    const sup = v.bySupplier;
+    body = feDocSection({
+      id: 'fe-grpo-var', title: 'PO vs Invoice', panel: `Lines with both a PO and an invoice, invoiced ${shortDay(from)}${from === to ? '' : ' – ' + shortDay(to)}`,
+      sub: 'From the team\'s PO & invoice trackers: the invoice price against the PO price, and the quantity invoiced against the quantity ordered. A price over twice or under half the PO price is taken as a different pack size and left out.',
+      tiles: feDocTiles([
+        { k: 'PO Lines Compared', v: cnt(v.compared), sub: v.pack ? `${cnt(v.pack)} pack-size differences left out` : 'lines with PO and invoice' },
+        { k: 'Invoiced above PO Price', v: 'AED ' + money(v.above), sub: `${cnt(v.aboveLines)} lines · AED ${money(-v.below)} below on ${cnt(v.belowLines)}`, badge: v.above > 0 ? 'Recover or approve' : 'At PO price', tone: v.above > 0 ? 'bad' : 'ok' },
+        { k: 'Qty Short / Over', v: `${cnt(v.short)} / ${cnt(v.over)}`, sub: `AED ${money(v.shortValue)} ordered and not invoiced`, badge: v.short ? 'Check deliveries' : '', tone: v.short ? 'warn' : 'ok' }
+      ]),
+      table: sup.length ? `<div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Supplier</th><th class="num">Lines</th><th class="num">Above PO (AED)</th><th class="num">Below PO (AED)</th><th class="num">Short</th><th class="num">Over</th><th class="num">Short value (AED)</th></tr></thead><tbody>${sup.map((r, i) => `<tr class="fe-click" data-gi="${i}" title="List this supplier's lines"><td>${esc(r.supplier)}</td><td class="num">${cnt(r.lines)}</td><td class="num ${r.above > 0 ? 'fe-bad' : ''}">${feAmt(r.above)}</td><td class="num">${feAmt(r.below)}</td><td class="num">${cnt(r.short)}</td><td class="num">${cnt(r.over)}</td><td class="num">${feAmt(r.shortValue)}</td></tr>`).join('')}</tbody><tr class="fe-total"><td>Total</td><td class="num">${cnt(v.compared)}</td><td class="num">${feAmt(v.above)}</td><td class="num">${feAmt(v.below)}</td><td class="num">${cnt(v.short)}</td><td class="num">${cnt(v.over)}</td><td class="num">${feAmt(v.shortValue)}</td></tr></table></div>`
+        : '<div class="fe-cons-empty"><p>No tracker lines with both a PO and an invoice in these dates.</p></div>'
+    });
+    el.innerHTML = head + body;
+    const rowsOf = s => v.rows.filter(r => FHEntries.sameParty(r.supplier, s.supplier) || r.supplier === s.supplier);
+    $$('tr[data-gi]', el).forEach(tr => { tr.onclick = () => { const s = sup[+tr.dataset.gi]; feModal(`${esc(s.supplier)} · PO vs invoice`, `${cnt(s.lines)} lines · AED ${feAmt(s.above)} above the PO price`, feTable([
+      { label: 'Invoiced', val: r => hrDate(r.date) }, { label: 'PO', val: r => r.poNo }, { label: 'Invoice', val: r => r.invNo }, { label: 'Item', val: r => r.item }, { label: 'UOM', val: r => r.uom || '' },
+      { label: 'PO qty', num: true, val: r => (r.poQty == null ? '' : r.poQty) }, { label: 'Inv. qty', num: true, val: r => r.invQty }, { label: 'PO price', num: true, val: r => fePrice(r.poPrice) }, { label: 'Inv. price', num: true, val: r => fePrice(r.invPrice) },
+      { label: 'Price diff (AED)', num: true, html: r => (r.pack ? '<span class="muted">pack size</span>' : feVar(r.price)) }
+    ], rowsOf(s))); $('#kpiModal').classList.add('fe-wide'); }; });
+    const csv = el.querySelector('[data-csv="fe-grpo-var"]');
+    if (csv) csv.onclick = () => feCsvDownload(`FoodHive-PO-vs-Invoice-${from}-to-${to}.csv`, ['Invoice date', 'Supplier', 'Branch', 'PO', 'Invoice', 'Item', 'UOM', 'PO qty', 'Invoice qty', 'PO unit price', 'Invoice unit price', 'Price difference (AED)', 'Qty difference', 'Pack size difference'],
+      v.rows.map(r => [r.date || '', r.supplier, r.branch, r.poNo, r.invNo, r.item, r.uom || '', r.poQty == null ? '' : r.poQty, r.invQty, r.poPrice, r.invPrice, r.price, r.qty == null ? '' : r.qty, r.pack ? 'yes' : '']));
+  } else {
+    const hist = ((FE.zoho.pos && FE.zoho.pos.history) || []).concat(Object.values((FE.zoho.pos && FE.zoho.pos.pos) || {}));
+    const pos = FHGrpo.purchaseOrders(lines, hist).filter(p => feGrpoIn(p.date, from, to));
+    const sumOf = f => pos.reduce((n, p) => n + f(p), 0);
+    body = feDocSection({
+      id: 'fe-grpo-pos', title: 'PO History', panel: `Purchase orders dated ${shortDay(from)}${from === to ? '' : ' – ' + shortDay(to)} in the trackers`,
+      sub: 'Every PO in the team\'s PO & invoice trackers with its lines, including POs Zoho has closed or billed (Zoho\'s own list keeps only open POs and headers). Invoiced = the invoice lines written against the PO.',
+      tiles: feDocTiles([
+        { k: 'POs in Trackers', v: cnt(pos.length), sub: `${cnt(pos.filter(p => p.inZoho).length)} also in Zoho` },
+        { k: 'PO Value', v: 'AED ' + money(sumOf(p => p.poNet)), sub: 'ex-VAT' },
+        { k: 'Invoiced against POs', v: 'AED ' + money(sumOf(p => p.invNet)), sub: `AED ${money(sumOf(p => p.open))} ordered, not invoiced` }
+      ]),
+      table: pos.length ? `<div class="tbl-wrap"><table class="fe-table"><thead><tr><th>PO</th><th>Date</th><th>Supplier</th><th>Branch</th><th>Status</th><th class="num">Lines</th><th class="num">PO value (AED)</th><th class="num">Invoiced (AED)</th><th class="num">Not invoiced (AED)</th><th>Invoices</th></tr></thead><tbody>${pos.slice(0, 1000).map((p, i) => `<tr class="fe-click" data-pi="${i}" title="Show this PO's lines"><td>${esc(p.number)}${p.inZoho ? ' <span class="fe-ro fe-ro-z" title="Also in Zoho">Zoho</span>' : ''}</td><td>${p.date ? hrDate(p.date) : '–'}</td><td>${esc(p.supplier)}</td><td>${esc(p.branch)}</td><td>${esc(p.status || (p.zoho && p.zoho.status) || '')}</td><td class="num">${cnt(p.lines.length)}</td><td class="num">${feAmt(p.poNet)}</td><td class="num">${feAmt(p.invNet)}</td><td class="num">${p.open > 0.5 ? feAmt(p.open) : '–'}</td><td>${esc(p.invoices.slice(0, 3).join(', '))}${p.invoices.length > 3 ? '…' : ''}</td></tr>`).join('')}</tbody><tr class="fe-total"><td colspan="6">Total · ${cnt(pos.length)} POs</td><td class="num">${feAmt(sumOf(p => p.poNet))}</td><td class="num">${feAmt(sumOf(p => p.invNet))}</td><td class="num">${feAmt(sumOf(p => p.open))}</td><td></td></tr></table></div>`
+        : '<div class="fe-cons-empty"><p>No tracker POs dated in these dates for this branch.</p></div>'
+    });
+    el.innerHTML = head + body;
+    $$('tr[data-pi]', el).forEach(tr => { tr.onclick = () => { const p = pos[+tr.dataset.pi]; feModal(`PO ${esc(p.number)} · ${esc(p.supplier)}`, `${p.date ? hrDate(p.date) : ''} · ${esc(p.branch)} · AED ${feAmt(p.poNet)} ordered, AED ${feAmt(p.invNet)} invoiced`, feTable([
+      { label: 'Item', val: l => l.item }, { label: 'UOM', val: l => l.uom || '' }, { label: 'PO qty', num: true, val: l => (l.poQty == null ? '' : l.poQty) }, { label: 'PO price', num: true, val: l => (l.poPrice == null ? '' : fePrice(l.poPrice)) }, { label: 'PO net', num: true, val: l => (l.poNet == null ? '' : feAmt(l.poNet)) },
+      { label: 'Invoice', val: l => l.invNo || '' }, { label: 'Inv. qty', num: true, val: l => (l.invQty == null ? '' : l.invQty) }, { label: 'Inv. price', num: true, val: l => (l.invPrice == null ? '' : fePrice(l.invPrice)) }, { label: 'Inv. net', num: true, val: l => (l.invNet == null ? '' : feAmt(l.invNet)) }
+    ], p.lines)); $('#kpiModal').classList.add('fe-wide'); }; });
+    const csv = el.querySelector('[data-csv="fe-grpo-pos"]');
+    if (csv) csv.onclick = () => feCsvDownload(`FoodHive-PO-History-${from}-to-${to}.csv`, ['PO', 'PO date', 'Supplier', 'Branch', 'Status', 'Item', 'UOM', 'PO qty', 'PO unit price', 'PO net (AED)', 'Invoice', 'Invoice qty', 'Invoice unit price', 'Invoice net (AED)'],
+      [].concat(...pos.map(p => p.lines.map(l => [p.number, p.date || '', p.supplier, p.branch, p.status || '', l.item, l.uom || '', l.poQty == null ? '' : l.poQty, l.poPrice == null ? '' : l.poPrice, l.poNet == null ? '' : l.poNet, l.invNo || '', l.invQty == null ? '' : l.invQty, l.invPrice == null ? '' : l.invPrice, l.invNet == null ? '' : l.invNet]))));
+  }
+  if (!saved.length) el.innerHTML = head + body;
+  const f = $('#grpoFile');
+  if (f) f.onchange = () => { const x = f.files && f.files[0]; f.value = ''; if (x) feUploadGrpo(x); };
+  $$('[data-gdel]', el).forEach(b => { b.onclick = e => { e.stopPropagation(); const m = b.dataset.gdel; if (b.dataset.arm) feDeleteGrpo(m); else { b.dataset.arm = '1'; b.textContent = 'Delete?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.arm; b.textContent = '✕'; } }, 4000); } }; });
 }
 
 // Wire consolidated report into renderProcSales dashboard grid
@@ -9573,7 +9750,7 @@ function feSection(book, section, rows, extra = [], { onRow, rowTitle, cells = {
     <p class="fe-help muted small">${esc(spec.help)}${onRow && rows.length ? ' ' + esc(rowTitle || '') + '.' : ''}</p>
     <div class="tbl-wrap fe-tw"><table class="fe-table">
       <thead><tr>${spec.fields.map(fd => `<th${fd.type === 'num' ? ' class="num"' : ''}>${esc(head(fd.label))}</th>`).join('')}${extra.map(x => `<th class="num">${esc(x.label)}</th>`).join('')}<th class="fe-act"></th></tr></thead>
-      <tbody>${shown.length ? shown.map(r => `<tr data-id="${esc(r.id)}"${onRow ? ` class="fe-click" title="${esc(rowTitle || '')}"` : ''}>${spec.fields.map(fd => cell(fd, r)).join('')}${extra.map(x => `<td class="num">${x.val(r)}</td>`).join('')}<td class="fe-act">${r.readOnly ? (r.source === 'zoho' ? `<span class="fe-ro fe-ro-z" title="${esc('From Zoho Books' + (r.invoiceNo ? ': bill ' + r.invoiceNo : r.account ? ': ' + r.account : ''))}">Zoho</span>` : r.source === 'inventory' ? `<span class="fe-ro" title="${esc('From the inventory count' + (r.fileName ? ' ' + r.fileName : '') + ' (Inventory tab)')}">count</span>` : r.source === 'email' ? `<span class="fe-ro fe-ro-z" title="${esc('From the platform\u2019s payment email (company mailbox)' + (r.ref ? ': ' + r.ref : ''))}">Email</span>` : r.source === 'portal' ? `<span class="fe-ro fe-ro-z" title="${esc('From the platform\u2019s partner portal' + (r.ref ? ': ' + r.ref : ''))}">Portal</span>` : r.source === 'bank' ? `<span class="fe-ro fe-ro-z" title="${esc('Bank (EIB) credit in the settlements workbook' + (r.ref ? ': ' + r.ref : ''))}">Bank</span>` : '<span class="fe-ro" title="Set under ⚙ Targets &amp; payroll">auto</span>') : '<button type="button" class="fe-ico" data-act="edit" title="Edit" aria-label="Edit">✎</button><button type="button" class="fe-ico" data-act="del" title="Delete" aria-label="Delete">✕</button>'}</td></tr>`).join('')
+      <tbody>${shown.length ? shown.map(r => `<tr data-id="${esc(r.id)}"${onRow ? ` class="fe-click" title="${esc(rowTitle || '')}"` : ''}>${spec.fields.map(fd => cell(fd, r)).join('')}${extra.map(x => `<td class="num">${x.val(r)}</td>`).join('')}<td class="fe-act">${r.readOnly ? (r.source === 'grpo' ? `<span class="fe-ro fe-ro-z" title="${esc('From the team\u2019s PO & invoice tracker (not booked in Zoho)' + (r.invoiceNo ? ': invoice ' + r.invoiceNo : ''))}">GRPO</span>` : r.source === 'zoho' ? `<span class="fe-ro fe-ro-z" title="${esc('From Zoho Books' + (r.invoiceNo ? ': bill ' + r.invoiceNo : r.account ? ': ' + r.account : ''))}">Zoho</span>` : r.source === 'inventory' ? `<span class="fe-ro" title="${esc('From the inventory count' + (r.fileName ? ' ' + r.fileName : '') + ' (Inventory tab)')}">count</span>` : r.source === 'email' ? `<span class="fe-ro fe-ro-z" title="${esc('From the platform\u2019s payment email (company mailbox)' + (r.ref ? ': ' + r.ref : ''))}">Email</span>` : r.source === 'portal' ? `<span class="fe-ro fe-ro-z" title="${esc('From the platform\u2019s partner portal' + (r.ref ? ': ' + r.ref : ''))}">Portal</span>` : r.source === 'bank' ? `<span class="fe-ro fe-ro-z" title="${esc('Bank (EIB) credit in the settlements workbook' + (r.ref ? ': ' + r.ref : ''))}">Bank</span>` : '<span class="fe-ro" title="Set under ⚙ Targets &amp; payroll">auto</span>') : '<button type="button" class="fe-ico" data-act="edit" title="Edit" aria-label="Edit">✎</button><button type="button" class="fe-ico" data-act="del" title="Delete" aria-label="Delete">✕</button>'}</td></tr>`).join('')
         + (rows.length > 1 && total.length ? `<tr class="fe-total">${spec.fields.map((fd, i) => (total.includes(fd) ? `<td class="num">${feAmt(sum(rows, x => x[fd.key] || 0))}</td>` : `<td>${i === 0 ? 'Total' : ''}</td>`)).join('')}${extra.map(x => (x.sum ? `<td class="num">${feAmt(sum(rows, x.sum))}</td>` : '<td></td>')).join('')}<td></td></tr>` : '')
         : `<tr><td colspan="${spec.fields.length + extra.length + 1}" class="fe-empty">${narrowed ? 'Nothing matches the selection. Clear it above the tiles.' : 'Nothing entered for this range yet. Use + Add, or Upload / paste from Excel.'}</td></tr>`}</tbody>
     </table>${rows.length > FE_LIMIT ? `<p class="muted small fe-more">Showing the latest ${FE_LIMIT} of ${cnt(rows.length)}. Export CSV for all of them.</p>` : ''}</div>`;

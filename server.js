@@ -17,6 +17,7 @@ const FHRatings = require('./public/ratings.js');
 const FHOpsReview = require('./public/ops-review.js');
 const FHEntries = require('./public/finance-entries.js');
 const FHBooks = require('./public/fin-workbooks.js');
+const FHGrpo = require('./public/grpo.js');
 const { handle: handleEntries } = require('./api/entries.js');
 const { checkPin } = require('./api/_lib/pin.js');
 const { handle: handleHr } = require('./api/hr.js');
@@ -1207,6 +1208,7 @@ http.createServer(async (req, res) => {
         procEntries: entriesSourceFacts('proc'),
         hrDocs: (() => { let ix = null; try { ix = JSON.parse(fs.readFileSync(path.join(HR_DIR, 'hr_docs.json'), 'utf8')); } catch (_) {} const n = ix && Array.isArray(ix.docs) ? ix.docs.length : 0; return { configured: true, lastSync: (ix && ix.updatedAt) || 0, records: n || null, note: n ? null : 'No documents uploaded yet' }; })(),
         ...FHBooks.sourceFacts(readEntriesFile(FHEntries.REF_INDEX_KEY)),
+        ...FHGrpo.sourceFacts(readEntriesFile(FHEntries.REF_INDEX_KEY)),
         zohoBills: (() => { let st = null; try { st = JSON.parse(fs.readFileSync(path.join(ZOHO_FIN_DIR, 'zoho_bills_state.json'), 'utf8')); } catch (_) {} if (!zohoConfigured) return { configured: false }; if (!st || !st.lastRun) return { configured: true, note: 'Starts with the next Zoho sync' }; const read = (st.total || 0) - (st.pending || 0); let pos = null; try { pos = JSON.parse(fs.readFileSync(path.join(ZOHO_FIN_DIR, 'zoho_pos.json'), 'utf8')); } catch (_) {} const pn = pos && pos.checkedAt ? (pos.error === 'not-authorised' ? 'Open POs: not authorised (Zoho token needs ZohoBooks.purchaseorders.READ)' : pos.error ? `Open POs: ${pos.error}` : `Open POs: ${pos.pos.length}`) : null; const bn = st.pending ? `${read} of ${st.total} bills read; the rest follow over the next syncs` : null; return { configured: true, lastSync: st.lastRun, records: read, note: [bn, pn].filter(Boolean).join(' · ') || null }; })(),
         zoho: { configured: zohoConfigured, lastSync: STORE.zoho && STORE.zoho.lastSync }
       });
