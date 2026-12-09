@@ -15,6 +15,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const FHGrpo = require('../public/grpo.js');
 const FE = require('../public/finance-entries.js');
 
 const PROD = process.argv.includes('--prod');
@@ -40,8 +41,15 @@ const n0 = x => Math.round(x).toLocaleString('en-US');
   const months = [...new Set(live.map(b => b.date.slice(0, 7)))].sort();
   const docs = {};
   for (const m of months) docs[m] = await readDoc(`zoho_proc_${m}.json`);
+  // The team's PO & invoice trackers give the kitchen of the bills they match
+  // (the dashboard does the same: FHGrpo.billKitchens).
+  const gIdx = (await readDoc(FHGrpo.INDEX_KEY)) || { months: {} };
+  const gLines = [];
+  for (const gm of Object.keys(gIdx.months || {})) { const gd = await readDoc(FHGrpo.docKey(gm)); (gd && gd.lines || []).forEach(l => gLines.push(l)); }
+  const kitchens = FHGrpo.billKitchens(FHGrpo.dedupe(FHGrpo.invoices(gLines), z.bills));
+  const billK = b => { const k = kitchens.get(String(b.bill_id || b.id)); return k ? Object.assign({}, b, { kitchen: k }) : b; };
   const allRows = [];
-  months.forEach(m => Object.values((docs[m] && docs[m].bills) || {}).forEach(b => FE.zohoBillToPurchases(b).forEach(r => allRows.push(r))));
+  months.forEach(m => Object.values((docs[m] && docs[m].bills) || {}).forEach(b => FE.zohoBillToPurchases(billK(b)).forEach(r => allRows.push(r))));
   const supCat = FE.supplierCategories(allRows);
   let missing = 0;
   console.log(`Zoho bills (${PROD ? 'production' : 'local'}): ${live.length} live of ${z.bills.length}\n`);
@@ -53,7 +61,7 @@ const n0 = x => Math.round(x).toLocaleString('en-US');
     missing += miss.length;
     const total = list.reduce((a, b) => a + (+b.total || 0), 0);
     const lines = Object.values(bills).reduce((a, b) => a + b.lines.reduce((x, l) => x + l.total, 0), 0);
-    const rows = FE.applySupplierCategory(Object.values(bills).flatMap(b => FE.zohoBillToPurchases(b)), supCat);
+    const rows = FE.applySupplierCategory(Object.values(bills).flatMap(b => FE.zohoBillToPurchases(billK(b))), supCat);
     const spend = rows.reduce((a, r) => a + r.qty * r.unitCost, 0);
     console.log(`${m}  ${String(list.length).padStart(5)}  ${String(Object.keys(bills).length).padStart(6)}  ${String(miss.length).padStart(7)}  ${n0(total).padStart(14)}  ${n0(lines).padStart(12)}  ${n0(lines - total / 1.05).padStart(9)}  ${n0(spend).padStart(9)}`);
     miss.slice(0, 5).forEach(b => console.log(`           missing: ${b.date} ${b.vendor_name} ${b.bill_number} ${b.total}`));
