@@ -2934,12 +2934,12 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 .grpo-prev input[type="month"] { font: inherit; padding: 3px 6px; border: 1px solid #d9dfe1; border-radius: 6px; }
 
 /* ================= PAGE HEADERS AND PANELS (Dec 2026) =================
-   Layout restructure, batches so far: Order Details, Cancellations, Prep Time,
-   Delayed Orders, Ratings, Items Detail; the finance pages (Finance Overview,
-   Profit & Loss, Platform Costs, Cash & Receivables, Expenses & Budget); and
-   the procurement pages (Purchasing, POs & Invoices, Payables & Terms,
-   Inventory & COGS). Each rule is written per page and descends from the page
-   section, so the other pages keep their look until their batch. */
+   Layout restructure: Order Details, Cancellations, Prep Time, Delayed Orders,
+   Ratings, Items Detail; the finance and procurement pages; then Targets &
+   Growth, Staff & Payroll, Staff Documents, Attendance & Salary, Data Sources,
+   Data Export and Definitions. The deck pages (HR Review, Executive Summary,
+   Weekly Ops) and P&L Report keep their own layouts. Each rule is written per
+   page and descends from the page section. */
 #page-sales .pg-head,
 #page-cancel .pg-head,
 #page-prep .pg-head,
@@ -2954,7 +2954,14 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 #page-procsales .pg-head,
 #page-procpos .pg-head,
 #page-payables .pg-head,
-#page-inventory .pg-head {
+#page-inventory .pg-head,
+#page-targets .pg-head,
+#page-hr .pg-head,
+#page-hrdocs .pg-head,
+#page-hrattend .pg-head,
+#page-sources .pg-head,
+#page-export .pg-head,
+#page-defs .pg-head {
   margin: 0 0 10px; display: flex; flex-direction: column; gap: 2px;
 }
 #page-sales .pg-title,
@@ -2971,7 +2978,14 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 #page-procsales .pg-title,
 #page-procpos .pg-title,
 #page-payables .pg-title,
-#page-inventory .pg-title {
+#page-inventory .pg-title,
+#page-targets .pg-title,
+#page-hr .pg-title,
+#page-hrdocs .pg-title,
+#page-hrattend .pg-title,
+#page-sources .pg-title,
+#page-export .pg-title,
+#page-defs .pg-title {
   margin: 0; font-size: 20px; font-weight: 700; color: var(--k); letter-spacing: -0.01em;
 }
 #page-sales .pg-sub,
@@ -2988,7 +3002,14 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 #page-procsales .pg-sub,
 #page-procpos .pg-sub,
 #page-payables .pg-sub,
-#page-inventory .pg-sub {
+#page-inventory .pg-sub,
+#page-targets .pg-sub,
+#page-hr .pg-sub,
+#page-hrdocs .pg-sub,
+#page-hrattend .pg-sub,
+#page-sources .pg-sub,
+#page-export .pg-sub,
+#page-defs .pg-sub {
   margin: 0; font-size: 12.5px; color: #6b7477;
 }
 #page-sales .grid,
@@ -3005,7 +3026,14 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 #page-procsales .grid,
 #page-procpos .grid,
 #page-payables .grid,
-#page-inventory .grid {
+#page-inventory .grid,
+#page-targets .grid,
+#page-hr .grid,
+#page-hrdocs .grid,
+#page-hrattend .grid,
+#page-sources .grid,
+#page-export .grid,
+#page-defs .grid {
   gap: 12px;
 }
 #page-sales .ph,
@@ -3022,7 +3050,14 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 #page-procsales .ph,
 #page-procpos .ph,
 #page-payables .ph,
-#page-inventory .ph {
+#page-inventory .ph,
+#page-targets .ph,
+#page-hr .ph,
+#page-hrdocs .ph,
+#page-hrattend .ph,
+#page-sources .ph,
+#page-export .ph,
+#page-defs .ph {
   text-align: left; padding: 7px 12px; font-size: 13px; font-weight: 700; letter-spacing: 0.01em; border-bottom: 1px solid #e6c64f;
 }
 #page-sales .pb,
@@ -3039,7 +3074,14 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 #page-procsales .pb,
 #page-procpos .pb,
 #page-payables .pb,
-#page-inventory .pb {
+#page-inventory .pb,
+#page-targets .pb,
+#page-hr .pb,
+#page-hrdocs .pb,
+#page-hrattend .pb,
+#page-sources .pb,
+#page-export .pb,
+#page-defs .pb {
   padding: 8px 12px 6px;
 }
 #page-sales .panel,
@@ -3056,6 +3098,13 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 #page-procsales .panel,
 #page-procpos .panel,
 #page-payables .panel,
-#page-inventory .panel {
+#page-inventory .panel,
+#page-targets .panel,
+#page-hr .panel,
+#page-hrdocs .panel,
+#page-hrattend .panel,
+#page-sources .panel,
+#page-export .panel,
+#page-defs .panel {
   border-radius: 8px; overflow: hidden;
 }

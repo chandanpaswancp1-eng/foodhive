@@ -6807,9 +6807,13 @@ function procFigures(loc, opts) {
   const perDay = cg.foodCogs / days;
   const target = FE.settings.foodCostTarget;
   const foodPct = net && cg.foodCogs ? cg.foodCogs / net : null;
+  // Gross and Net Sales of the same kitchen and dates (FHEntries.salesByBranch: the
+  // definitions of the Order Details tiles). Branch 'All' is the total of both kitchens.
+  const sales = FHEntries.salesByBranch(S.orders, o => dkey(o.receivedAt), from, to, FHEntries.BRANCHES);
+  const sold = kitchen === 'All' || !kitchen ? sales.total : (sales.byBranch[kitchen] || { gross: 0, discount: 0, net: 0, orders: 0 });
   return {
-    from, to, sel, narrowed, net, orders: live.length, cg, days, suppliers, prices, rises, target,
-    foodPct, packPct: net ? cg.packaging / net : null, purchPct: net ? cg.total / net : null,
+    from, to, sel, narrowed, net, gross: sold.gross, discount: sold.discount, orders: live.length, cg, days, suppliers, prices, rises, target,
+    foodPct, packPct: net ? cg.packaging / net : null, purchPct: net ? cg.total / net : null, grossPct: sold.gross && !narrowed ? cg.total / sold.gross : null,
     // Only an estimate (equals the target by construction), or one category,
     // supplier or item (the target is for all food): no comparison.
     vsTarget: foodPct == null || cg.basis === 'estimate' || narrowed ? null : foodPct - target, gapAed: foodPct == null ? null : cg.foodCogs - target * net,
@@ -7726,6 +7730,11 @@ function feProcBoard(f, prev, only) {
   const tgt = f.target, gapAed = f.gapAed;
   const fcTone = f.vsTarget == null ? '' : feTargetKind(f.vsTarget);
   const groups = [];
+  groups.push({ t: 'Sales by branch', note: 'gross and net sales in the dates, both kitchens', tiles: [
+    T('Gross Sales', M(f.gross), { sub: `discounts AED ${money(f.discount || 0)} · incl. VAT, before discounts`, s: sp(x => x.gross, money) }),
+    T('Net Sales', M(f.net), { sub: 'ex-VAT, after discounts', s: sp(x => x.net, money) }),
+    T('Purchases % of Gross Sales', f.grossPct != null && cg.total ? P1(f.grossPct) : '–', { sub: `AED ${money(cg.total)} bought on AED ${money(f.gross || 0)} gross sales`, s: sp(x => x.grossPct, P1) }),
+  ] });
   groups.push({ t: 'Cost of goods', note: 'food & beverage, ex-VAT', tiles: [
     T('Food Cost %', f.foodPct != null && has ? P1(f.foodPct) + est : '–', { sub: f.foodPct == null ? 'needs purchases and sales' : `${feVsWord(f.foodPct - tgt)} · target ${pc(tgt, 0)}${gapAed != null && f.vsTarget != null ? ` · ${gapAed > 0 ? 'AED ' + money(gapAed) + ' over' : 'AED ' + money(-gapAed) + ' under'}` : ''}`, d: vs(f.foodPct, pf && pf.foodPct, P1, 'down', true), s: sp(x => x.net >= FE_MIN_NET ? x.foodPct : null, P1), tone: fcTone, go: () => feDrillCogs(f) }),
     T('Cost of Goods', has ? M(cg.foodCogs) + est : '–', { sub: cg.basis === 'stock' ? 'opening + purchases − closing' : cg.basis === 'estimate' ? 'estimate at target' : cg.basis === 'mixed' ? 'counts where available, else purchases' : 'purchases basis (no count)', d: vs(cg.foodCogs, pf && pf.cg.foodCogs, M, 'down'), s: sp(x => x.cg.foodCogs, money), go: () => feDrillCogs(f) }),
@@ -7810,7 +7819,7 @@ function feProcBoard(f, prev, only) {
 // own sections; the sections are the ones the old Procurement & Sales tabs
 // held, drawn by the same renderers.
 const PROC_BOARD = {
-  procsales: ['Cost of goods', 'Spend', 'Suppliers', 'Prices & compliance'],
+  procsales: ['Sales by branch', 'Cost of goods', 'Spend', 'Suppliers', 'Prices & compliance'],
   procpos: ['Purchase orders', 'Invoices & PO matching'],
   payables: ['Payables'],
   inventory: ['Cost of goods', 'Stock']
@@ -8385,6 +8394,17 @@ function feRenderProcConsolidated() {
   const today = dkey(Date.now());
   const [from, to] = feRange();
   const plural = (n, w) => `${cnt(n)} ${w}${n === 1 ? '' : 's'}`;
+  // Net Sales of the kitchens in view for the same dates (ex-VAT, after discounts).
+  // PO and invoice values are VAT-inclusive, so they are divided by 1.05 before the ratio.
+  const soldNet = FHEntries.salesByBranch(S.orders, o => dkey(o.receivedAt), from, to, FHEntries.BRANCHES);
+  const netSel = sum(ks, k => (soldNet.byBranch[k] ? soldNet.byBranch[k].net : 0));
+  const ofNet = v => (netSel > 0 ? pc(v / 1.05 / netSel, 1) : '–');
+  // Open POs are not tied to dates (they are commitments from any day), so they are
+  // set against the last 30 days of Net Sales, not the range above.
+  const from30 = new Date(Date.parse(today + 'T00:00:00Z') - 29 * 864e5).toISOString().slice(0, 10);
+  const net30 = FHEntries.salesByBranch(S.orders, o => dkey(o.receivedAt), from30, today, FHEntries.BRANCHES);
+  const net30Sel = sum(ks, k => (net30.byBranch[k] ? net30.byBranch[k].net : 0));
+  const poOfNet30 = () => (net30Sel > 0 ? pc(poTotal / 1.05 / net30Sel, 1) : '–');
 
   // ---- Purchase orders (today) ----
   const pos = feOpenPos().filter(p => !p.draft).map(p => ({
@@ -8438,6 +8458,7 @@ function feRenderProcConsolidated() {
     tiles: feDocTiles([
       { k: 'Open POs', v: cnt(pos.length), sub: `AED ${money(poTotal)} ordered` },
       { k: 'Not Yet Invoiced', v: 'AED ' + money(poUnbilled), sub: 'ordered, no invoice yet' },
+      { k: 'Open POs ÷ Net Sales', v: poOfNet30(), sub: `open POs AED ${money(poTotal / 1.05)} ex-VAT on AED ${money(net30Sel)} Net Sales, last 30 days` },
       { k: 'Late Deliveries', v: cnt(poLate.length), sub: `AED ${money(poLateAmt)} past expected delivery`, badge: poLate.length ? 'Follow up' : 'On schedule', tone: poLate.length ? 'bad' : 'ok' },
       { k: 'Drafts Not Sent', v: cnt(drafts.length), sub: `AED ${money(sum(drafts, p => +p.total || 0))} in drafts` }
     ]),
@@ -8449,6 +8470,7 @@ function feRenderProcConsolidated() {
     tiles: feDocTiles([
       { k: 'Invoices in Range', v: cnt(invs.length), sub: `from ${cnt(new Set(invs.map(i => FHEntries.supplierKey(i.supplier))).size)} suppliers` },
       { k: 'Invoiced Amount', v: 'AED ' + money(invTotal), sub: `AED ${money(invBal)} of it still unpaid` },
+      { k: 'Invoices ÷ Net Sales', v: ofNet(invTotal), sub: `of AED ${money(netSel)} Net Sales in the dates, ex-VAT` },
       { k: 'Outstanding · today', v: 'AED ' + money(sum(open, i => i.balance)), sub: plural(open.length, 'unpaid invoice') },
       { k: 'Overdue · today', v: 'AED ' + money(sum(overdue, i => i.balance)), sub: plural(overdue.length, 'invoice') + ' past due', badge: overdue.length ? 'Action needed' : 'Current', tone: overdue.length ? 'bad' : 'ok' }
     ]),

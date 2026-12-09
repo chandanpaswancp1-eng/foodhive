@@ -1307,5 +1307,24 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     assert.ok(r.length === 2 && r.every(x => x.location === 'Motor City' && !x.allocated), 'non company-wide rows and periods with no sales are kept');
   });
 
+  await t('salesByBranch: Gross, Discount and Net per kitchen, cancelled and out-of-range orders left out, totals add up', () => {
+    const orders = [
+      { location: 'Motor City', receiptTotal: 105, discount: 5, netSales: 95, receivedAt: at('2026-12-09') },
+      { location: 'Jaddaf', receiptTotal: 210.5, discount: 10.5, netSales: 190, receivedAt: at('2026-12-09') },
+      { location: 'Motor City', receiptTotal: 50, discount: 0, netSales: 45, receivedAt: at('2026-12-09'), cancelled: true },
+      { location: 'Motor City', receiptTotal: 80, discount: 0, netSales: 76.19, receivedAt: at('2026-12-08') },
+    ];
+    const r = E.salesByBranch(orders, o => dayOf(o.receivedAt), '2026-12-09', '2026-12-09');
+    assert.deepStrictEqual(r.byBranch['Motor City'], { gross: 105, discount: 5, net: 95, orders: 1 });
+    assert.deepStrictEqual(r.byBranch.Jaddaf, { gross: 210.5, discount: 10.5, net: 190, orders: 1 });
+    assert.deepStrictEqual(r.total, { gross: 315.5, discount: 15.5, net: 285, orders: 2 });
+    // a range with no orders gives zeros, never NaN
+    const empty = E.salesByBranch([], () => '2026-12-09', '2026-12-01', '2026-12-02');
+    assert.deepStrictEqual(empty.total, { gross: 0, discount: 0, net: 0, orders: 0 });
+    // an order whose kitchen is not in the list is ignored
+    const other = E.salesByBranch([{ location: 'Elsewhere', receiptTotal: 9, netSales: 9, receivedAt: at('2026-12-09') }], o => dayOf(o.receivedAt), '2026-12-09', '2026-12-09');
+    assert.strictEqual(other.total.orders, 0);
+  });
+
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
 })();
