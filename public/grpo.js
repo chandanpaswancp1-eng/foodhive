@@ -283,6 +283,14 @@
     return out;
   }
 
+  // Zoho bill id -> kitchen the team's tracker gives the matched invoice. Zoho
+  // often books Jaddaf food under Motor City's location, so the dashboard takes
+  // the kitchen from here for every bill a tracker invoice matches.
+  function billKitchens(deduped) {
+    const m = new Map();
+    (deduped.invoices || []).forEach(x => { if (x.bill && x.bill.id) m.set(String(x.bill.id), x.branch); });
+    return m;
+  }
   // Zoho bill id -> PO numbers the team wrote against its invoice.
   function billLinks(deduped) {
     const m = new Map();
@@ -412,5 +420,5 @@
     return { grpo: { configured: true, lastSync: i.savedAt, records: i.lines, staleAfter: 45 * 86400000, note: `${lab(i.first)}${i.last !== i.first ? ' – ' + lab(i.last) : ''} · ${i.invoices} invoices, ${i.pos} POs (invoices already in Zoho are left out of purchases)` } };
   }
 
-  return { DOC_PREFIX, INDEX_KEY, docKey, MAX_LINES, FIELDS, parse, day, monthOfText, sameNumber, partyLike, editDistance, invoices, billOf, dedupe, purchases, billLinks, purchaseOrders, variance, validate, clean, summary, branchOf, sourceFacts };
+  return { DOC_PREFIX, INDEX_KEY, docKey, MAX_LINES, FIELDS, parse, day, monthOfText, sameNumber, partyLike, editDistance, invoices, billOf, dedupe, purchases, billLinks, purchaseOrders, variance, validate, clean, summary, branchOf, billKitchens, sourceFacts };
 });

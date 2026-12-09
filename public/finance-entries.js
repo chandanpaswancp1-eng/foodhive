@@ -1049,7 +1049,7 @@
     (bills || []).forEach(b => {
       const bal = +b.balance || 0;
       if (bal <= 0 || /draft|void/i.test(b.status || '')) return;
-      const branch = zohoBranch('', b.location_name);
+      const branch = billBranch(b);
       if (locs && !locs.includes(branch)) return;
       const name = b.vendor_name || '(no supplier)';
       const key = partyKey(name) || name.toLowerCase();
@@ -1081,7 +1081,7 @@
     let open = 0, billed = 0;
     (bills || []).forEach(b => {
       if (/draft|void/i.test(b.status || '')) return;
-      if (locs && !locs.includes(zohoBranch('', b.location_name))) return;
+      if (locs && !locs.includes(billBranch(b))) return;
       if ((+b.balance || 0) > 0) open += +b.balance;
       if (b.date && b.date >= from && b.date <= today) billed += +b.total || 0;
     });
@@ -1908,6 +1908,10 @@
   // Anything else is Motor City and is listed by zohoNoKitchen.
   const JADDAF_LOC = /\s-\s*J$/i, MC_LOC = /\s-\s*MC$/i;
   const zohoBranch = (account, location) => (/jaddaf/i.test(account || '') || /jaddaf/i.test(location || '') || JADDAF_LOC.test(String(location || '').trim()) ? 'Jaddaf' : 'Motor City');
+  // A Zoho bill's kitchen. When the team's PO & invoice tracker has the invoice
+  // (public/grpo.js), the tracker's branch is set on a copy as bill.kitchen:
+  // Zoho often books Jaddaf food under Motor City's location. Else Zoho's location.
+  const billBranch = b => (b && b.kitchen) || zohoBranch('', (b && (b.location_name || b.location)) || '');
   // Live Zoho bills whose location names no kitchen (user, 5 Dec 2026: it
   // depends on the bill, so they stay Motor City and are flagged to fix in Zoho).
   function zohoNoKitchen(bills) {
@@ -1992,7 +1996,7 @@
   const isPendingBill = b => /pending/i.test(String((b && b.status) || ''));
   function zohoPendingBills(bills, from, to, locs) {
     const list = (bills || []).filter(b => isPendingBill(b) && (!from || (b.date || '') >= from) && (!to || (b.date || '') <= to) &&
-      (!locs || locs.includes(zohoBranch('', b.location_name || b.location))));
+      (!locs || locs.includes(billBranch(b))));
     return { count: list.length, amount: list.reduce((n, b) => n + (+b.total || 0), 0) };
   }
   function zohoBillToPurchases(bill) {
@@ -2006,13 +2010,13 @@
       // A negative line (a return or discount) lowers cost of goods; it is
       // kept as one credit line, never as an item price.
       if (net < 0) {
-        out.push({ id: `z${bill.id}-${i}`, source: 'zoho', readOnly: true, billId: bill.id, credit: true, date: bill.date, location: zohoBranch(l.account, bill.location), supplier: bill.vendor, invoiceNo: bill.number, category, item: `(credit) ${l.name || 'discount or return'}`, qty: 1, unit: 'unit', unitCost: Math.round(net * 10000) / 10000, account: l.account });
+        out.push({ id: `z${bill.id}-${i}`, source: 'zoho', readOnly: true, billId: bill.id, credit: true, date: bill.date, location: bill.kitchen || zohoBranch(l.account, bill.location), supplier: bill.vendor, invoiceNo: bill.number, category, item: `(credit) ${l.name || 'discount or return'}`, qty: 1, unit: 'unit', unitCost: Math.round(net * 10000) / 10000, account: l.account });
         return;
       }
       const qty = l.qty > 0 ? l.qty : 1;
       out.push({
         id: `z${bill.id}-${i}`, source: 'zoho', readOnly: true, billId: bill.id,
-        date: bill.date, location: zohoBranch(l.account, bill.location), supplier: bill.vendor, invoiceNo: bill.number,
+        date: bill.date, location: bill.kitchen || zohoBranch(l.account, bill.location), supplier: bill.vendor, invoiceNo: bill.number,
         category, item: l.name || '(no description)', qty, unit: l.unit || 'unit',
         // Unit cost such that qty x unitCost is Zoho's own line total (ex-VAT).
         unitCost: Math.round((net / qty) * 10000) / 10000, account: l.account
@@ -2301,7 +2305,7 @@
   // (how 'grpo'), even when Zoho's PO history does not hold the PO.
   function poMatch(bills, pos, from, to, locs, only, links) {
     const lead = addDaysIso(from, -PO_MATCH_DAYS);
-    const list = (bills || []).filter(b => !/draft|void/i.test(b.status || '') && (b.date || '') >= lead && (b.date || '') <= to && (!locs || locs.includes(zohoBranch('', b.location_name))))
+    const list = (bills || []).filter(b => !/draft|void/i.test(b.status || '') && (b.date || '') >= lead && (b.date || '') <= to && (!locs || locs.includes(billBranch(b))))
       .slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
     const pool = (pos || []).filter(p => p && !/draft|cancel|void/i.test(p.status || '')).map(p => ({ p, used: false, num: normRef(p.number) }));
     const byNum = new Map(pool.filter(x => x.num).map(x => [x.num, x]));
@@ -2322,7 +2326,7 @@
         .sort((a, z) => Math.abs(r.total - a.p.total) - Math.abs(r.total - z.p.total))[0];
       if (c) { c.used = true; r.m = c; r.how = 'amount'; }
     });
-    const out = rows.filter(r => (r.b.date || '') >= from && (!only || only.has(String(r.b.bill_id || '')))).map(r => ({ id: String(r.b.bill_id || ''), number: r.b.bill_number || '', date: r.b.date, vendor: r.b.vendor_name || '(no supplier)', total: round2(r.total), branch: zohoBranch('', r.b.location_name), po: r.m ? r.m.p.number : '', poDate: r.m ? r.m.p.date : '', poTotal: r.m ? r.m.p.total : null, how: r.how }));
+    const out = rows.filter(r => (r.b.date || '') >= from && (!only || only.has(String(r.b.bill_id || '')))).map(r => ({ id: String(r.b.bill_id || ''), number: r.b.bill_number || '', date: r.b.date, vendor: r.b.vendor_name || '(no supplier)', total: round2(r.total), branch: billBranch(r.b), po: r.m ? r.m.p.number : '', poDate: r.m ? r.m.p.date : '', poTotal: r.m ? r.m.p.total : null, how: r.how }));
     const value = out.reduce((a, r) => a + r.total, 0), mv = out.filter(r => r.po).reduce((a, r) => a + r.total, 0);
     const sup = new Map();
     out.forEach(r => { const k = partyKey(r.vendor) || r.vendor.toLowerCase(); const x = sup.get(k) || { vendor: r.vendor, bills: 0, matched: 0, value: 0, matchedValue: 0 }; x.bills++; x.value += r.total; if (r.po) { x.matched++; x.matchedValue += r.total; } sup.set(k, x); });
@@ -2371,7 +2375,7 @@
     return { avg: round2(avg), turns: round2(turns), annual: round2(turns * 365 / days), daysOnHand: round2(closing / (cogsAmt / days)), basis: opening > 0 ? 'average' : 'closing' };
   }
 
-  return { isPendingBill, zohoPendingBills, splitPayouts,
+  return { isPendingBill, billBranch, zohoPendingBills, splitPayouts,
     zohoLineCategory, zohoBillToPurchases, zohoBranch, zohoNoKitchen, INV_INDEX_KEY, invDocKey, parseInventory, invLocationOf, invMonthOf, invUnit, invPackSize, invPurchaseUnit, invCategory, valueInventory, validateInventory, cleanInventory, inventoryStock, inventorySummary, supplierCategories, applySupplierCategory, poUnbilled, poUndelivered, poReceivedNotBilled, poIsDraft, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows, zohoReconRows, zohoReconLastDay,
     SETTINGS_KEY, ESTIMATE_CAT, defaultSettings, validateSettings, cleanSettings, payrollFor, payrollCost, budgetFor, budgetVsActual, daysOutstanding, poMatch, PO_MATCH_TOL, PO_MATCH_DAYS, priceInflation, stockTurns,
     BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, OTHER_FOOD_REASONS, otherFoodReason, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,

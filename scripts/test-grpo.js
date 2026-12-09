@@ -135,6 +135,33 @@ ok(G.validate({ grpo: { month: '2026-11', lines: [{ supplier: 'X' }] } }), 'a li
 ok(G.validate({ grpo: { month: '2026-11', lines: [{ supplier: 'X', invNo: '1', invNet: 'abc' }] } }), 'text in a number field refused');
 eq(G.validate({ grpo: { month: '2026-11', delete: true } }), null, 'delete needs only the month');
 
+// ---------- kitchen from the tracker ----------
+// Zoho books Jaddaf food under Motor City's location; the tracker's branch wins
+// for every bill it matches. Unmatched bills keep Zoho's location.
+const kb = [
+  { bill_id: 'k1', vendor_name: 'INDOGUNA. DUBAI (L. L. C.)', bill_number: '77001', date: '2026-10-05', total: 1300, status: 'paid', location_name: 'Manakeesh Corner - MC' },
+  { bill_id: 'k2', vendor_name: 'MH Enterprises L.L.C', bill_number: '77002', date: '2026-10-06', total: 725, balance: 725, status: 'open', location_name: 'Manakeesh Corner - MC' },
+  { bill_id: 'k3', vendor_name: 'Some Other Supplier', bill_number: '99999', date: '2026-10-07', total: 50, status: 'open', location_name: 'Manakeesh Corner - MC' }
+];
+const kl = [
+  { supplier: 'INDOGUNA. DUBAI (L. L. C.)', invNo: '77001', invDate: '2026-10-05', branch: 'Al Jadaf', item: 'Chicken breast', invQty: 5, invNet: 1300, invPrice: 260, account: 'Cost of Goods Sold' },
+  { supplier: 'MH Enterprises L.L.C', invNo: '77002', invDate: '2026-10-06', branch: 'Al Jadaf', item: 'Dry lemon', invQty: 1, invNet: 725, invPrice: 725, account: 'Cost of Goods Sold' }
+];
+const kd = G.dedupe(G.invoices(kl), kb);
+const kmap = G.billKitchens(kd);
+eq([kmap.get('k1'), kmap.get('k2'), kmap.has('k3')], ['Jaddaf', 'Jaddaf', false], 'tracker kitchen for matched bills only');
+const kbK = kb.map(b => (kmap.get(String(b.bill_id)) ? Object.assign({}, b, { kitchen: kmap.get(String(b.bill_id)) }) : b));
+eq([E.billBranch(kbK[0]), E.billBranch(kbK[2])], ['Jaddaf', 'Motor City'], 'billBranch: tracker kitchen, else Zoho location');
+eq(E.billBranch({ location_name: 'Smash & Stack - J' }), 'Jaddaf', 'billBranch: Zoho location still used when no tracker');
+const kp = E.zohoBillToPurchases(Object.assign({ id: 'k1', vendor: 'INDOGUNA', number: '77001', date: '2026-10-05', location: 'Manakeesh Corner - MC', lines: [{ name: 'Chicken breast', qty: 5, unit: 'kg', total: 1300, account: 'Cost of Goods Sold' }] }, { kitchen: 'Jaddaf' }));
+eq(kp.map(r => r.location), ['Jaddaf'], 'purchase row takes the tracker kitchen');
+const kp2 = E.zohoBillToPurchases({ id: 'k3', vendor: 'X', number: '1', date: '2026-10-07', location: 'Manakeesh Corner - MC', lines: [{ name: 'Lemon', qty: 1, unit: 'kg', total: 50, account: 'Cost of Goods Sold' }] });
+eq(kp2.map(r => r.location), ['Motor City'], 'unmatched purchase keeps Zoho location');
+const pay = E.payables(kbK, null, '2026-10-20', ['Jaddaf']);
+eq(pay.rows.map(r => r.supplier || r.vendor || r.name).sort(), ['MH Enterprises L.L.C'], 'payables by kitchen: only the open Jaddaf bill (MH) is owed by Jaddaf');
+const dp = E.daysPayable(kbK, '2026-10-20', ['Jaddaf'], 30);
+near(dp.perDay * 30, 1300 + 725, 'days payable: Jaddaf billed in the window = matched Jaddaf bills only');
+
 // ---------- API round trip ----------
 (async () => {
   const docs = {};
