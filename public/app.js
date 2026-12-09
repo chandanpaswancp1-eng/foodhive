@@ -7046,7 +7046,8 @@ function feProcDocs() {
     zrows[m] = [];
     Object.values((d && d.bills) || {}).forEach(b => {
       zohoKeys.add(norm(b.vendor) + '|' + norm(b.number));
-      FHEntries.zohoBillToPurchases(b).forEach(r => zrows[m].push(r));
+      const k = gp.kitchens.get(String(b.id));
+      FHEntries.zohoBillToPurchases(k ? Object.assign({}, b, { kitchen: k }) : b).forEach(r => zrows[m].push(r));
     });
   });
   // A tracker invoice counts only in a month whose Zoho bills are loaded
@@ -7393,7 +7394,7 @@ function feStatus(page, books, ready) {
   const nk = PROC_PAGES.includes(page) && S.zoho ? FHEntries.zohoNoKitchen(S.zoho.bills) : { count: 0 };
   const nkNote = nk.count ? ` <span class="fe-warn" title="${esc(nk.locations.join(', '))}">${cnt(nk.count)} Zoho bill${nk.count === 1 ? '' : 's'} (AED ${feAmt(nk.amount)}) name no kitchen in their location and count as Motor City; set "- MC" or "- J" in Zoho.</span>` : '';
   // Bills awaiting approval in Zoho are left out of purchases and payables.
-  const pend = PROC_PAGES.includes(page) && S.zoho ? FHEntries.zohoPendingBills(S.zoho.bills, from, to, FHEntries.BRANCHES.filter(k => eq(k, S.f.location))) : { count: 0 };
+  const pend = PROC_PAGES.includes(page) && S.zoho ? FHEntries.zohoPendingBills(feBillsK(), from, to, FHEntries.BRANCHES.filter(k => eq(k, S.f.location))) : { count: 0 };
   const pendNote = pend.count ? ` <span class="fe-warn">${cnt(pend.count)} Zoho bill${pend.count === 1 ? '' : 's'} pending approval (AED ${feAmt(pend.amount)} incl. VAT) ${pend.count === 1 ? 'is' : 'are'} counted as purchases and payables (the goods are received) but not as overdue until approved in Zoho.</span>` : '';
   el.innerHTML = msg + (ready ? payNote + billNote + nkNote + pendNote : '');
 }
@@ -8226,7 +8227,7 @@ function feProcBoard(f, prev, only) {
     T('Bills in Range', pm ? cnt(pm.bills) : '–', { sub: pm ? `AED ${money(pm.value)} incl. VAT` : '' }),
     T('Bills Without a PO', pm ? cnt(pm.bills - pm.matched) : '–', { sub: pm ? `AED ${money(pm.value - pm.matchedValue)} · bought without a matching order` : '', tone: pm && pm.bills - pm.matched ? 'warn' : '', go: () => feScroll('poMatchPanel')() })
   ] });
-  const pay = D.pay, dpoR = Array.isArray(S.zoho && S.zoho.bills) ? FHEntries.daysPayable(S.zoho.bills, D.today, feKitchens()) : null, dpo = dpoR ? dpoR.days : null;
+  const pay = D.pay, dpoR = Array.isArray(S.zoho && S.zoho.bills) ? FHEntries.daysPayable(feBillsK(), D.today, feKitchens()) : null, dpo = dpoR ? dpoR.days : null;
   const overdueSup = pay ? pay.rows.filter(r => r.overdue > 0).sort((a, b) => b.overdue - a.overdue) : [];
   groups.push({ t: 'Payables', note: 'open Zoho bills · today', tiles: [
     T('Open Payables', pay ? M(pay.open) : '…', { sub: pay ? `${cnt(pay.bills)} bills · ${cnt(pay.rows.length)} suppliers` : 'loading Zoho bills', go: pay ? feOpenPayables : null }),
@@ -8291,7 +8292,7 @@ function fePoMatch(from, to) {
     // Only bills with cost-of-goods or packaging lines (the bills read into
     // purchases); equipment and service bills are not ordered by PO.
     const only = new Set(feRows('proc', 'purchases', { loc: 'All' }).filter(p => p.billId).map(p => String(p.billId)));
-    FE.poMatchKey = key; FE.poMatchVal = FHEntries.poMatch(S.zoho.bills, h, from, to, ks, only.size ? only : null, g.links);
+    FE.poMatchKey = key; FE.poMatchVal = FHEntries.poMatch(feBillsK(), h, from, to, ks, only.size ? only : null, g.links);
   }
   return FE.poMatchVal;
 }
@@ -8654,9 +8655,8 @@ function feLoadRef(kind) {
 // Open Zoho bills per supplier (Branch filter applies), or null until Zoho loads.
 function fePayables(locs) {
   feLoadRef('terms');
-  const bills = S.zoho && S.zoho.bills;
-  if (!Array.isArray(bills)) return null;
-  return FHEntries.payables(bills, FE.ref.terms, feToday(), locs || feKitchens());
+  if (!S.zoho || !Array.isArray(S.zoho.bills)) return null;
+  return FHEntries.payables(feBillsK(), FE.ref.terms, feToday(), locs || feKitchens());
 }
 function fePriceIx() {
   feLoadRef('prices');
@@ -8849,9 +8849,9 @@ function feRenderProcConsolidated() {
 
   // ---- Supplier invoices (Zoho bills) ----
   const linesOf = b => { const d = FE.zoho.proc[String(b.date || '').slice(0, 7)]; const x = d && d.bills && d.bills[String(b.bill_id)]; return x ? x.lines || [] : null; };
-  const allInv = ((S.zoho && S.zoho.bills) || []).filter(b => b.status !== 'void' && b.status !== 'draft' && ks.includes(FHEntries.zohoBranch('', b.location_name))).map(b => ({
+  const allInv = feBillsK().filter(b => b.status !== 'void' && b.status !== 'draft' && ks.includes(FHEntries.billBranch(b))).map(b => ({
     id: `inv-${b.bill_id}`, bill: b, ref: b.bill_number || '', supplier: b.vendor_name || '', date: b.date, due: b.due_date || b.date,
-    branch: FHEntries.zohoBranch('', b.location_name), total: +b.total || 0, balance: +b.balance || 0,
+    branch: FHEntries.billBranch(b), total: +b.total || 0, balance: +b.balance || 0,
     status: b.status || 'open', late: (+b.balance || 0) > 0 && !!((b.due_date || b.date) && (b.due_date || b.date) < today)
   }));
   const invs = allInv.filter(i => i.date >= from && i.date <= to).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
@@ -8978,15 +8978,28 @@ function feGrpo() {
   const months = Object.keys(G.months).sort();
   const lines = [];
   months.forEach(m => (G.months[m].lines || []).forEach(l => lines.push(Object.assign({ month: m }, l))));
-  const out = { lines, months, ready: !!bills, dedupe: null, purchases: {}, links: new Map(), newCount: 0, newNet: 0 };
+  const out = { lines, months, ready: !!bills, dedupe: null, purchases: {}, links: new Map(), kitchens: new Map(), newCount: 0, newNet: 0 };
   if (bills && lines.length) {
     const d = FHGrpo.dedupe(FHGrpo.invoices(lines), bills);
     out.dedupe = d;
     out.links = FHGrpo.billLinks(d);
+    out.kitchens = FHGrpo.billKitchens(d);
     FHGrpo.purchases(lines, d, 'x').forEach((r, i) => { const m = String(r.date || '').slice(0, 7); r.id = `g-${i}`; (out.purchases[m] = out.purchases[m] || []).push(r); });
     out.newCount = d.notInZoho.length; out.newNet = d.notInZoho.reduce((n, x) => n + x.net, 0);
   }
   G.cacheKey = key; G.cache = out;
+  return out;
+}
+// Zoho's bills with the kitchen the tracker gives them where it matches one
+// (copies; the stored bills are not changed). Every page that counts bills by
+// kitchen reads these, so purchases, payables and PO match agree.
+function feBillsK() {
+  const bills = S.zoho && Array.isArray(S.zoho.bills) ? S.zoho.bills : null;
+  if (!bills) return [];
+  const g = feGrpo();
+  if (FE.billsK && FE.billsK.src === bills && FE.billsK.g === g) return FE.billsK.out;
+  const out = bills.map(b => { const k = g.kitchens.get(String(b.bill_id)); return k ? Object.assign({}, b, { kitchen: k }) : b; });
+  FE.billsK = { src: bills, g, out };
   return out;
 }
 const feGrpoIn = (date, from, to) => (date || '') >= from && (date || '') <= to;
