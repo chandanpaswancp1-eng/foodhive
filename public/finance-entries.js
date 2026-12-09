@@ -2448,7 +2448,31 @@
     const dE = round2(expP - expC), dR = round2(recP - recC);
     return { ok: Math.abs(dE) < 0.5 && Math.abs(dR) < 0.5, expected: round2(expC), received: round2(recC), diffExpected: dE, diffReceived: dR };
   }
-  return { receivableCheck, zohoOpenItems, zohoPendingItems, zohoAgingBuckets, zohoStatusLabel, AGE_BUCKETS, ageBucket, isPendingBill, billBranch, zohoPendingBills, splitPayouts,
+  // Gross and Net Sales per kitchen for the days in [from, to] (YYYY-MM-DD).
+  // Gross = receipt total incl. VAT before discounts; Discount = discounts;
+  // Net = ex-VAT net sales (the same definitions as the Order Details tiles
+  // and FHMetrics). Cancelled orders are left out. dayOf(order) gives the
+  // order's Dubai day. Totals are the sum of the kitchens, so they add up.
+  function salesByBranch(orders, dayOf, from, to, locs) {
+    const LOC = locs || BRANCHES;
+    const blank = () => ({ gross: 0, discount: 0, net: 0, orders: 0 });
+    const byBranch = {};
+    LOC.forEach(l => { byBranch[l] = blank(); });
+    const total = blank();
+    (orders || []).forEach(o => {
+      if (!o || o.cancelled) return;
+      const d = dayOf(o);
+      if (!d || d < from || d > to) return;
+      const k = byBranch[o.location];
+      if (!k) return;
+      const gross = Number(o.receiptTotal) || 0, disc = Number(o.discount) || 0, net = Number(o.netSales) || 0;
+      [k, total].forEach(x => { x.gross += gross; x.discount += disc; x.net += net; x.orders += 1; });
+    });
+    [...Object.values(byBranch), total].forEach(r => { r.gross = Math.round(r.gross * 100) / 100; r.discount = Math.round(r.discount * 100) / 100; r.net = Math.round(r.net * 100) / 100; });
+    return { byBranch, total };
+  }
+
+  return { salesByBranch, receivableCheck, zohoOpenItems, zohoPendingItems, zohoAgingBuckets, zohoStatusLabel, AGE_BUCKETS, ageBucket, isPendingBill, billBranch, zohoPendingBills, splitPayouts,
     zohoLineCategory, zohoBillToPurchases, zohoBranch, zohoNoKitchen, INV_INDEX_KEY, invDocKey, parseInventory, invLocationOf, invMonthOf, invUnit, invPackSize, invPurchaseUnit, invCategory, valueInventory, validateInventory, cleanInventory, inventoryStock, inventorySummary, supplierCategories, applySupplierCategory, poUnbilled, poUndelivered, poReceivedNotBilled, poIsDraft, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows, zohoReconRows, zohoReconLastDay,
     SETTINGS_KEY, ESTIMATE_CAT, defaultSettings, validateSettings, cleanSettings, payrollFor, payrollCost, budgetFor, budgetVsActual, daysOutstanding, poMatch, PO_MATCH_TOL, PO_MATCH_DAYS, priceInflation, stockTurns,
     BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, OTHER_FOOD_REASONS, otherFoodReason, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,

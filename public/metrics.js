@@ -28,8 +28,8 @@
     ['Categories Over Budget', 'Expenses & budget', 'Categories whose actual exceeds their budget or baseline', 'count', -1, 'As Expenses vs Budget', 'expenses'],
     ['Estimated Costs', 'Expenses & budget', 'Regular monthly costs Zoho has not booked for a month, at the median of their last 3 bookings (or the contract, for rent)', 'AED', 0, 'Zoho, contracts', 'expenses'],
     // ---- Sales ----
-    ['Gross Sales', 'Sales', 'Σ receipt total (incl. VAT, before discounts) of orders not cancelled', 'AED', 1, 'GrubCENTER, UrbanPiper', 'sales'],
-    ['Net Sales', 'Sales', 'Σ (receipt − discount) ÷ 1.05 of orders not cancelled', 'AED', 1, 'GrubCENTER, UrbanPiper', 'sales ebitda finance acctsales'],
+    ['Gross Sales', 'Sales', 'Σ receipt total (incl. VAT, before discounts) of orders not cancelled', 'AED', 1, 'GrubCENTER, UrbanPiper', 'sales procsales'],
+    ['Net Sales', 'Sales', 'Σ (receipt − discount) ÷ 1.05 of orders not cancelled', 'AED', 1, 'GrubCENTER, UrbanPiper', 'sales ebitda finance acctsales procsales'],
     ['AOV', 'Sales', 'Net Sales ÷ orders not cancelled', 'AED', 1, 'Orders', 'sales'],
     ['Total Orders', 'Sales', 'Orders not cancelled in the filter', 'count', 1, 'Orders', 'sales'],
     ['Orders with Prep Time', 'Operations', 'Orders not cancelled in the filter that have a prep time (the base of Delayed %)', 'count', 1, 'Orders', 'delayed'],
@@ -135,6 +135,7 @@
     ['COGS', 'Procurement', 'Food & beverage + packaging cost of goods', 'AED', -1, 'Zoho bills, counts', 'procsales inventory'],
     ['Packaging %', 'Procurement', 'Packaging cost ÷ Net Sales', '%', -1, 'Zoho bills', 'procsales'],
     ['Purchases % of Sales', 'Procurement', 'Total purchases ÷ Net Sales', '%', -1, 'Zoho bills, typed', 'procsales'],
+    ['Purchases % of Gross Sales', 'Procurement', 'Total purchases ÷ Gross Sales (receipt total incl. VAT, before discounts) of the same kitchen and dates', '%', -1, 'Zoho bills, typed; GrubCENTER, UrbanPiper', 'procsales'],
     ['Total Purchases', 'Procurement', 'Σ purchase lines dated in the range (ex-VAT, incl. cleaning)', 'AED', 0, 'Zoho bills, typed', 'procsales'],
     ['Purchases / Order', 'Procurement', 'Total purchases ÷ orders', 'AED', -1, 'Bills, orders', 'procsales'],
     ['Closing Stock', 'Procurement', 'Latest month-end count value per branch', 'AED', 0, 'Counts', 'procsales inventory'],

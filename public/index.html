@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FOOD HIVE · Operations &amp; Sales Dashboard</title>
 <link rel="icon" href="assets/favicon.png">
-<link rel="stylesheet" href="style.css?v=3.99">
+<link rel="stylesheet" href="style.css?v=4.00">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 <!-- xlsx-js-style: a drop-in SheetJS fork (same XLSX.* API used for CSV/XLSX import)
@@ -555,6 +555,10 @@
 
     <!-- PAGE : TARGETS & GROWTH (company & channel targets, channel promotion plans) -->
     <section class="page" id="page-targets">
+      <div class="pg-head">
+        <h2 class="pg-title">Targets &amp; Growth</h2>
+        <p class="pg-sub">Monthly Net Sales and order targets for the company and each channel, with the channel plans.</p>
+      </div>
       <header class="filters" id="filters-targets"></header>
       <div class="tgt-bar">
         <label class="tgt-month">Target month <input type="month" id="tgtMonth"></label>
@@ -633,6 +637,10 @@
 
     <!-- PAGE : HR (PIN-protected; app.js renderHr, rules in hr.js) -->
     <section class="page" id="page-hr">
+      <div class="pg-head">
+        <h2 class="pg-title">Staff &amp; Payroll</h2>
+        <p class="pg-sub">Headcount, pay and checks from the monthly salary sheet.</p>
+      </div>
       <header class="filters" id="filters-hr"></header>
       <div class="panel hr-lock" id="hr-lock"></div>
       <div id="hr-body" hidden>
@@ -653,6 +661,10 @@
 
     <!-- PAGE : Staff Documents (PIN-protected; app.js renderHrDocs, rules in hr.js) -->
     <section class="page" id="page-hrdocs">
+      <div class="pg-head">
+        <h2 class="pg-title">Staff Documents</h2>
+        <p class="pg-sub">Passports, visas, IDs and other documents on file, with expiry dates.</p>
+      </div>
       <header class="filters" id="filters-hrdocs"></header>
       <div class="panel hr-lock" id="hx-lock" hidden></div>
       <div id="hx-body" hidden>
@@ -664,6 +676,10 @@
 
     <!-- PAGE : Attendance & Salary (PIN-protected; app.js renderHrAttend, rules in hr.js) -->
     <section class="page" id="page-hrattend">
+      <div class="pg-head">
+        <h2 class="pg-title">Attendance &amp; Salary</h2>
+        <p class="pg-sub">Absences by day, and each salary for the month worked out from them.</p>
+      </div>
       <header class="filters" id="filters-hrattend"></header>
       <div class="panel hr-lock" id="ha-lock" hidden></div>
       <div id="ha-body" hidden>
@@ -675,6 +691,10 @@
     </section>
 
     <section class="page" id="page-sources">
+      <div class="pg-head">
+        <h2 class="pg-title">Data Sources</h2>
+        <p class="pg-sub">When each source last updated, and what needs attention.</p>
+      </div>
       <div class="kpis" id="kpi-sources"></div>
       <div class="src-grid" id="sourcesGrid"></div>
       <div class="panel fb-panel" id="finBooks"></div>
@@ -691,10 +711,18 @@
     <!-- PAGE 10 : DATA EXPORT -->
     <!-- PAGE : DEFINITIONS (every KPI's formula; public/metrics.js FHMetrics) -->
     <section class="page" id="page-defs">
+      <div class="pg-head">
+        <h2 class="pg-title">Definitions</h2>
+        <p class="pg-sub">How each figure is calculated, what it is measured from and which way is better.</p>
+      </div>
       <div class="defs-wrap" id="defsBody"></div>
     </section>
 
     <section class="page" id="page-export">
+      <div class="pg-head">
+        <h2 class="pg-title">Data Export</h2>
+        <p class="pg-sub">Download the data behind each page as CSV or Excel.</p>
+      </div>
       <header class="filters" id="filters-export"></header>
       <p class="muted small" style="margin:0 0 10px 0;">Exports the raw underlying records for the date range and brand/location filters above — not the dashboard's aggregated KPIs. Pick a dataset below and a format.</p>
       <div class="grid g-export">
