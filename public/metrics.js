@@ -40,12 +40,6 @@
     ['Top Performing Brand', 'Sales', 'Brand with the highest Net Sales', 'name', 0, 'Orders', 'sales'],
     ['Discount %', 'Sales', 'Discount ÷ Gross Sales', '%', -1, 'Orders', 'sales'],
     ['Total Discount', 'Sales', 'Σ discount (incl. VAT)', 'AED', -1, 'Orders', 'sales'],
-    ['Net Sales Today', 'Sales', 'Net Sales today so far', 'AED', 1, 'Orders', 'comparison'],
-    ['Net Sales Yesterday', 'Sales', 'Net Sales yesterday', 'AED', 1, 'Orders', 'comparison'],
-    ['Day-over-Day', 'Sales', '(today − yesterday to the same hour) ÷ yesterday to the same hour', '%', 1, 'Orders', 'comparison'],
-    ['Week-over-Week', 'Sales', '(this week to date − the same span last week, to the same hour) ÷ that span last week', '%', 1, 'Orders', 'comparison'],
-    ['Top Gaining Brand', 'Sales', 'Brand with the largest Net Sales increase between the two compared dates', 'name', 0, 'Orders', 'comparison'],
-    ['Top Declining Brand', 'Sales', 'Brand with the largest Net Sales decrease between the two compared dates', 'name', 0, 'Orders', 'comparison'],
     // ---- Operations ----
     ['Cancel Rate %', 'Operations', 'Cancellations (duplicates left out unless the Reason filter picks them) ÷ all orders for the same date, brand, branch and channel', '%', -1, 'Orders', 'cancel'],
     ['Total Cancelled Orders', 'Operations', 'Cancelled orders in the filter (duplicates left out)', 'count', -1, 'Orders', 'cancel'],

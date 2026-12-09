@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FOOD HIVE · Operations &amp; Sales Dashboard</title>
 <link rel="icon" href="assets/favicon.png">
-<link rel="stylesheet" href="style.css?v=3.94">
+<link rel="stylesheet" href="style.css?v=3.99">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 <!-- xlsx-js-style: a drop-in SheetJS fork (same XLSX.* API used for CSV/XLSX import)
@@ -35,7 +35,6 @@
     <nav id="nav">
       <div class="nav-sec" data-sec="sales"><button type="button" class="nav-sec-h">Sales</button>
       <a data-page="sales" href="#sales"><img src="assets/sales.png" alt=""><span>Order Details</span></a>
-      <a data-page="comparison" href="#comparison"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Crect x='13' y='24' width='6' height='12' fill='%231d1d1d'/%3E%3Crect x='21' y='18' width='6' height='18' fill='%231d1d1d'/%3E%3Cpolyline points='30,20 35,14 29,14 35,14 35,20' fill='none' stroke='%231d1d1d' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" alt=""><span>Comparison</span></a>
       <a data-page="targets" href="#targets"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Ccircle cx='24' cy='24' r='11' fill='none' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Ccircle cx='24' cy='24' r='4.5' fill='%231d1d1d'/%3E%3C/svg%3E" alt=""><span>Targets &amp; Growth</span></a>
       </div>
       <div class="nav-sec" data-sec="operations"><button type="button" class="nav-sec-h">Operations</button>
@@ -98,6 +97,10 @@
     <!-- PAGE 1 : SALES / ORDER DETAILS -->
     <section class="page" id="page-pinlock"><div id="pin-gate" class="pin-gate"></div></section>
     <section class="page on" id="page-sales">
+      <div class="pg-head">
+        <h2 class="pg-title">Order Details</h2>
+        <p class="pg-sub">Gross and net sales, orders and discounts for the selected dates and filters. Figures exclude VAT unless marked gross.</p>
+      </div>
       <header class="filters" id="filters-sales"></header>
       <div class="kpis" id="kpi-sales">
         <div class="kpi"><div class="kh">Gross Sales</div><div class="kv">43.68K</div></div>
@@ -159,6 +162,10 @@
 
     <!-- PAGE 2 : CANCELLATIONS -->
     <section class="page" id="page-cancel">
+    <div class="pg-head">
+      <h2 class="pg-title">Cancellations</h2>
+      <p class="pg-sub">Cancelled orders, reasons and cancel rate for the selected dates and filters.</p>
+    </div>
       <div class="top-row-flex">
         <div class="kpis" id="kpi-cancel">
           <div class="kpi"><div class="kh">Cancelled Orders Amount</div><div class="kv">6.74K</div></div>
@@ -193,6 +200,10 @@
 
     <!-- PAGE 3 : PREP TIME -->
     <section class="page" id="page-prep">
+    <div class="pg-head">
+      <h2 class="pg-title">Prep Time</h2>
+      <p class="pg-sub">Preparation and delivery times by stage for the selected dates and filters.</p>
+    </div>
       <div class="kpis" id="kpi-prep">
         <div class="kpi"><div class="kh">Acc → Started</div><div class="kv">2.54</div></div>
         <div class="kpi"><div class="kh">Started → Prepared</div><div class="kv">14.37</div></div>
@@ -219,6 +230,10 @@
 
     <!-- PAGE 4 : RATINGS -->
     <section class="page" id="page-ratings">
+    <div class="pg-head">
+      <h2 class="pg-title">Ratings</h2>
+      <p class="pg-sub">Store ratings from the aggregator portals. The charts show a prep-time estimate.</p>
+    </div>
       <div class="top-row-flex">
         <div class="kpis" id="kpi-ratings">
           <div class="kpi"><div class="kh">Total Ratings</div><div class="kv">2458</div></div>
@@ -257,6 +272,10 @@
 
     <!-- PAGE 5 : ITEMS DETAIL (86 ITEMS / ITEM SALES) -->
     <section class="page" id="page-items">
+    <div class="pg-head">
+      <h2 class="pg-title">Items Detail</h2>
+      <p class="pg-sub">Out-of-stock (86) events and item sales for the selected dates and filters.</p>
+    </div>
       <div class="top-row-flex">
         <div class="kpis" id="kpi-items">
           <div class="kpi"><div class="kh">Currently 86'd</div><div class="kv">–</div></div>
@@ -285,6 +304,10 @@
 
     <!-- PAGE 6 : DELAYED ORDERS -->
     <section class="page" id="page-delayed">
+    <div class="pg-head">
+      <h2 class="pg-title">Delayed Orders</h2>
+      <p class="pg-sub">Orders whose preparation ran more than 10 minutes past the estimate.</p>
+    </div>
       <div class="top-row-flex">
         <div class="kpis" id="kpi-delayed">
           <div class="kpi"><div class="kh">Total Orders</div><div class="kv">2458</div></div>
@@ -303,6 +326,10 @@
 
     <!-- PAGE 7 : COMMISSION -->
     <section class="page" id="page-commission">
+      <div class="pg-head">
+        <h2 class="pg-title">Platform Costs</h2>
+        <p class="pg-sub">What the aggregators take from each order: commission, fees, marketing and card charges.</p>
+      </div>
       <header class="filters" id="filters-commission"></header>
       <div class="kpis" id="kpi-commission"><div class="kpi"><div class="kh">Net after Platform Costs</div><div class="kv">–</div></div><div class="kpi"><div class="kh">Total Platform Cost</div><div class="kv">–</div></div><div class="kpi"><div class="kh">Blended Cost % of Net Sales</div><div class="kv">–</div></div><div class="kpi"><div class="kh">Commission</div><div class="kv">–</div></div><div class="kpi"><div class="kh">Delivery Subsidies</div><div class="kv">–</div></div><div class="kpi"><div class="kh">Marketing on Platforms</div><div class="kv">–</div></div><div class="kpi"><div class="kh">Fixed Platform Fees</div><div class="kv">–</div></div><div class="kpi"><div class="kh">Commission % of Gross Sales</div><div class="kv">–</div></div><div class="kpi"><div class="kh">Highest-Cost Channel</div><div class="kv">–</div></div></div>
       <div class="grid g-commission">
@@ -345,6 +372,10 @@
 
     <!-- PAGE 8 : EBITDA -->
     <section class="page" id="page-ebitda">
+      <div class="pg-head">
+        <h2 class="pg-title">Profit & Loss</h2>
+        <p class="pg-sub">Profit and loss by kitchen and by month. Management accounts are used for the whole months they cover.</p>
+      </div>
       <header class="filters" id="filters-ebitda"></header>
       <div class="kpis" id="kpi-ebitda">
         <div class="kpi"><div class="kh">EBITDA</div><div class="kv">–</div></div>
@@ -378,21 +409,25 @@
 
     <!-- PAGE : ACCOUNTS & SALES (typed entries vs order data; app.js renderAcctSales, public/finance-entries.js) -->
     <section class="page" id="page-acctsales">
+      <div class="pg-head">
+        <h2 class="pg-title">Cash & Receivables</h2>
+        <p class="pg-sub">Daily sales against what the banks and aggregators paid, and what is still owed.</p>
+      </div>
       <header class="filters" id="filters-acctsales"></header>
       <div class="fe-status muted small" id="fe-status-acctsales"></div>
       <div class="fe-sel" id="fe-sel-acctsales" hidden></div>
       <div class="kpis" id="kpi-acctsales"></div>
       <div class="grid fe-grid">
-        <div class="panel fe-half fe-chart"><div class="ph">Declared vs System Sales by Day <span class="muted small">(reconciled tenders only)</span></div><div class="pb"><canvas id="c-fe-recon"></canvas></div></div>
-        <div class="panel fe-half fe-chart"><div class="ph">Accounts Receivable Aging <span class="muted small">(Zoho invoices, today)</span></div><div class="pb"><canvas id="c-araging"></canvas></div></div>
         <div class="panel fe-half fe-tblp"><div class="ph">Aggregator Receivables <span class="muted small">(expected payout is an estimate; payouts pay the oldest unpaid sales first)</span></div><div class="tbl-wrap"><table class="fe-table" id="fe-recv"></table></div></div>
         <div class="panel fe-half fe-tblp"><div class="ph">Payout Schedule by Contract Period <span class="muted small">(received is matched to each period's sales; the same payouts as the table above)</span></div><div class="tbl-wrap"><table class="fe-table" id="fe-periods"></table></div></div>
+        <div class="panel fe-half fe-chart"><div class="ph">Declared vs System Sales by Day <span class="muted small">(reconciled tenders only)</span></div><div class="pb"><canvas id="c-fe-recon"></canvas></div></div>
+        <div class="panel fe-half fe-tblp"><div class="ph">Kitchens: Motor City vs Jaddaf</div><div class="tbl-wrap kc-wrap"><table class="kc-table" id="kc-acctsales"></table></div></div>
+        <div class="panel fe-half fe-chart"><div class="ph">Accounts Receivable Aging <span class="muted small">(Zoho invoices, today)</span></div><div class="pb"><canvas id="c-araging"></canvas></div></div>
+        <div class="panel fe-half fe-tblp"><div class="ph">Customer Invoices <span class="muted small">(Zoho; open today, as the tiles count them; click a row for details)</span></div><div class="tbl-wrap"><table id="acctInvoicesTable"></table></div></div>
+        <div class="panel fe-half fe-chart"><div class="ph">Accounts Payable Aging <span class="muted small">(Zoho bills, today)</span></div><div class="pb"><canvas id="c-apaging"></canvas></div></div>
+        <div class="panel fe-half fe-tblp"><div class="ph">Supplier Bills <span class="muted small">(Zoho; open today, as the tiles count them; click a row for details)</span></div><div class="tbl-wrap"><table id="acctBillsTable"></table></div></div>
         <div class="panel fe-full fe-tblp" id="fe-sheet-panel"><div class="ph">Grubtech vs Aggregators <span class="muted small">(the team's Google Sheet; updates here within about 10 minutes of a change)</span></div><div class="pb" id="fe-sheet"></div></div>
         <div class="panel fe-full fe-tblp" id="fe-settle-panel" hidden><div class="ph">Bank Settlements: Expected vs Received <span class="muted small">(Motor City; every EIB credit per platform with the period it paid, from the Finance workbooks)</span></div><div class="tbl-wrap"><table class="fe-table" id="fe-settle"></table></div><div id="fe-claims"></div></div>
-        <div class="panel fe-half fe-tblp"><div class="ph">Kitchens: Motor City vs Jaddaf</div><div class="tbl-wrap kc-wrap"><table class="kc-table" id="kc-acctsales"></table></div></div>
-        <div class="panel fe-half fe-chart"><div class="ph">Accounts Payable Aging <span class="muted small">(Zoho bills, today)</span></div><div class="pb"><canvas id="c-apaging"></canvas></div></div>
-        <div class="panel fe-half fe-tblp"><div class="ph">Customer Invoices <span class="muted small">(Zoho; open today, as the tiles count them; click a row for details)</span></div><div class="tbl-wrap"><table id="acctInvoicesTable"></table></div></div>
-        <div class="panel fe-half fe-tblp"><div class="ph">Supplier Bills <span class="muted small">(Zoho; open today, as the tiles count them; click a row for details)</span></div><div class="tbl-wrap"><table id="acctBillsTable"></table></div></div>
         <div class="panel fe-full fe-entries" id="fe-entries-acct">
           <div class="fe-tabs" id="fe-tabs-acct" role="tablist" aria-label="Entries"></div>
           <div class="fe-sec" id="fe-sec-acct-recon"></div>
@@ -403,6 +438,10 @@
 
     <!-- PAGE : FINANCE OVERVIEW (app.js renderFinance) -->
     <section class="page" id="page-finance">
+      <div class="pg-head">
+        <h2 class="pg-title">Finance Overview</h2>
+        <p class="pg-sub">Profit, sales against target, cash and what is owed, for the selected dates.</p>
+      </div>
       <header class="filters" id="filters-finance"></header>
       <div class="fe-status muted small" id="fe-status-finance"></div>
       <div class="kpis" id="kpi-finance"></div>
@@ -420,6 +459,10 @@
 
     <!-- PAGE : EXPENSES & BUDGET (app.js renderExpenses) -->
     <section class="page" id="page-expenses">
+      <div class="pg-head">
+        <h2 class="pg-title">Expenses & Budget</h2>
+        <p class="pg-sub">Expenses by category and month, with budget against actual.</p>
+      </div>
       <header class="filters" id="filters-expenses"></header>
       <div class="fe-status muted small" id="fe-status-expenses"></div>
       <div class="kpis" id="kpi-expenses"></div>
@@ -436,6 +479,10 @@
 
     <!-- PAGE : PROCUREMENT & SALES (typed entries vs order data; app.js renderProcSales) -->
     <section class="page" id="page-procsales">
+      <div class="pg-head">
+        <h2 class="pg-title">Purchasing</h2>
+        <p class="pg-sub">Purchases by supplier, category and kitchen, against net sales, with cost of goods and price changes.</p>
+      </div>
       <header class="filters" id="filters-procsales"></header>
       <div class="fe-status muted small" id="fe-status-procsales"></div>
       <div class="fe-sel" id="fe-sel-procsales" hidden></div>
@@ -445,9 +492,9 @@
         <div class="panel fe-full fe-chart"><div class="ph">Purchases vs Net Sales by Day</div><div class="pb"><canvas id="c-fe-pvs"></canvas></div></div>
         <div class="panel fe-half fe-chart"><div class="ph">Purchases by Category</div><div class="pb"><canvas id="c-fe-pcat"></canvas></div></div>
         <div class="panel fe-half fe-chart"><div class="ph">Top Suppliers</div><div class="pb"><canvas id="c-fe-supp"></canvas></div></div>
-        <div class="panel fe-full fe-tblp" id="fe-otherfood-panel" hidden><div class="ph">What's in Other Food <span class="muted small">(food bill lines no food group could name; click a row for its bill lines)</span></div><div class="tbl-wrap"><table class="fe-table" id="fe-otherfood"></table></div></div>
         <div class="panel fe-half fe-tblp"><div class="ph">Price Changes <span class="muted small">(latest price vs the start of the range, per supplier)</span></div><div class="tbl-wrap"><table class="fe-table" id="fe-prices"></table></div></div>
         <div class="panel fe-half fe-tblp"><div class="ph">Kitchens: Motor City vs Jaddaf</div><div class="tbl-wrap kc-wrap"><table class="kc-table" id="kc-procsales"></table></div></div>
+        <div class="panel fe-full fe-tblp" id="fe-otherfood-panel" hidden><div class="ph">What's in Other Food <span class="muted small">(food bill lines no food group could name; click a row for its bill lines)</span></div><div class="tbl-wrap"><table class="fe-table" id="fe-otherfood"></table></div></div>
         <div class="panel fe-full fe-tblp" id="fe-items-panel"><div class="ph fe-ph"><span>Items Bought <span class="muted small">(click an item for every supplier, quantity and price change)</span></span><span class="fe-tools"><input type="search" id="fe-item-q" class="fe-search" placeholder="Search item or supplier" aria-label="Search items or suppliers"></span></div><p class="fe-help muted small" id="fe-items-note"></p><div class="tbl-wrap fe-tw fe-items-wrap"><table class="fe-table" id="fe-items"></table></div></div>
         <div class="panel fe-full fe-entries" id="fe-entries-proc">
           <div class="fe-tabs" id="fe-tabs-proc" role="tablist" aria-label="Entries"></div>
@@ -459,6 +506,10 @@
 
     <!-- PAGE : PURCHASE ORDERS & INVOICES (app.js renderProcPos) -->
     <section class="page" id="page-procpos">
+      <div class="pg-head">
+        <h2 class="pg-title">POs & Invoices</h2>
+        <p class="pg-sub">Purchase orders and supplier invoices, and how they match.</p>
+      </div>
       <header class="filters" id="filters-procpos"></header>
       <div class="fe-status muted small" id="fe-status-procpos"></div>
       <div class="fe-subtabs pos-view" id="procposView" role="tablist" aria-label="Purchase orders or supplier invoices"></div>
@@ -473,6 +524,10 @@
 
     <!-- PAGE : PAYABLES & TERMS (app.js renderPayablesPage) -->
     <section class="page" id="page-payables">
+      <div class="pg-head">
+        <h2 class="pg-title">Payables & Terms</h2>
+        <p class="pg-sub">What is owed to suppliers, what is overdue, and each supplier&#39;s terms and credit limit.</p>
+      </div>
       <header class="filters" id="filters-payables"></header>
       <div class="fe-status muted small" id="fe-status-payables"></div>
       <div id="proc-dash-payables"></div>
@@ -483,6 +538,10 @@
 
     <!-- PAGE : INVENTORY & COGS (app.js renderInventoryPage) -->
     <section class="page" id="page-inventory">
+      <div class="pg-head">
+        <h2 class="pg-title">Inventory & COGS</h2>
+        <p class="pg-sub">Stock counts, cost of goods by kitchen and category, and the inventory valuation.</p>
+      </div>
       <header class="filters" id="filters-inventory"></header>
       <div class="fe-status muted small" id="fe-status-inventory"></div>
       <div id="proc-dash-inventory"></div>
@@ -493,38 +552,6 @@
       </div>
     </section>
 
-
-    <!-- PAGE : COMPARISON (Channel & Brand Day/Week-over-Period) -->
-    <section class="page" id="page-comparison">
-      <header class="filters" id="filters-comparison"></header>
-      <div id="cmpActiveFilters" class="cmp-active-filters"></div>
-      <div class="kpis" id="kpi-comparison"></div>
-      <div class="grid g-comparison">
-        <div class="panel a-cmpchannel">
-          <div class="ph">Channel Comparison <span class="muted small">(Day-over-Day &amp; Week-over-Week)</span></div>
-          <div class="tbl-wrap"><table id="cmpChannelTable"></table></div>
-        </div>
-        <div class="panel a-cmphourly">
-          <div class="ph"><span id="t-cmphourly">Hourly Net Sales</span> <span class="muted small">(Today vs Same Day Last Week)</span></div>
-          <div class="pb"><canvas id="c-cmphourly"></canvas></div>
-        </div>
-        <div class="panel a-cmpbrand">
-          <div class="ph">Brand Comparison <span class="muted small">(Previous Day vs Same Day Last Week)</span></div>
-          <input type="text" id="cmpBrandSearch" placeholder="Search brand…" class="cmp-search">
-          <div class="tbl-wrap"><table id="cmpBrandTable"></table></div>
-        </div>
-        <div class="panel a-cmpdatewise">
-          <div class="ph">Date-wise Comparison <span class="muted small" id="t-cmpdatewise-sub">(pick any two dates, by channel)</span></div>
-          <div class="cmp-datewise-pick">
-            <label>Date A <input type="date" id="cmpDateA"></label>
-            <label>Date B <input type="date" id="cmpDateB"></label>
-            <button type="button" class="pp-btn" id="cmpDateSdlwBtn">Same Day Last Week</button>
-            <div class="seg" id="cmpDateDimSeg"></div>
-          </div>
-          <div class="tbl-wrap"><table id="cmpDateTable"></table></div>
-        </div>
-      </div>
-    </section>
 
     <!-- PAGE : TARGETS & GROWTH (company & channel targets, channel promotion plans) -->
     <section class="page" id="page-targets">
