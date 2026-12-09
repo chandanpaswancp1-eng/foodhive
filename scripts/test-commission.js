@@ -67,6 +67,19 @@ t('Deliveroo: the 12 Aug pack governs Sports City; 6 Jul dates only at the brand
   close(C.commissionForOrder(O('Deliveroo', '2026-08-14', 100, { brand: 'Highway Burger', ...J })), 10.5);
   close(C.commissionForOrder(O('Deliveroo', '2026-09-16', 100, { brand: 'Akbar Tabkha', ...J })), 29.4);
 });
+t('Careem commission is on the whole order value, charges included (agreement: Restaurant Charges)', () => {
+  // AED 100 net, AED 15 charges (delivery and packaging): base 105 incl. VAT, rate 23% + 2% = 25%
+  const o = { channel: 'Careem', netSales: 100, receiptTotal: 105, charges: 15, deliveryCharges: 10, receivedAt: Date.parse('2026-11-01T10:00:00Z') };
+  // Same convention as every platform: the fee is taken on the VAT-inclusive base (105 × 25%).
+  close(C.commissionForOrder(o), 0.25 * 105, 0.01);
+});
+
+t('Careem marketing base excludes delivery fees but keeps packaging (Schedule 1)', () => {
+  // AED 100 net goods, AED 10 delivery and AED 5 packaging in the charges: base 100 − 10 = 90 ex-VAT
+  const o = { channel: 'Careem', netSales: 100, receiptTotal: 105, charges: 15, deliveryCharges: 10, receivedAt: Date.parse('2026-11-01T10:00:00Z') };
+  close(C.careemMarketing(o), 0.04 * (100 - 10 / 1.05), 0.001);
+});
+
 t('Careem marketing commitment starts in the second month (Sep 2026)', () => {
   close(C.careemMarketing(O('Careem', '2026-08-31', 100)), 0);
   close(C.careemMarketing(O('Careem', '2026-09-01', 100)), 4);

@@ -10,6 +10,7 @@ const E = require('../public/finance-entries.js');
 const C = require('../public/commission.js');
 const G = require('../public/growth.js');
 const H = require('../public/hr.js');
+const O = require('../public/ops-review.js');
 
 let pass = 0, fail = 0;
 const close = (a, b, eps = 0.01) => assert.ok(a != null && Math.abs(a - b) <= eps, `${a} ≠ ${b}`);
@@ -136,6 +137,10 @@ check('Days Payable', f => {
 });
 
 // ---------- Targets (FHGrowth) ----------
+// Weekly score: lower is better; 5 on a target of 5 scores 2, 5.5 (10% over) scores 1, 6 scores 0.
+assert.strictEqual(O.points(5, 5), 2); assert.strictEqual(O.points(5.5, 5), 1); assert.strictEqual(O.points(6, 5), 0);
+assert.strictEqual(O.points(null, 5), null);
+console.log('ok   Weekly score points');
 check('Achievement %', f => { assert.match(f, /whole target/); const a = G.achievement({ achieved: 40000, target: 100000, elapsedDays: 10, totalDays: 30 }); close(a.pct, 0.4); });
 check('Need / Day vs Current / Day', f => {
   // Target 30,000 over 30 days; 10 complete days achieved 10,000 and today has 1,500 so far.
