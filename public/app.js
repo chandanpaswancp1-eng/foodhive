@@ -4351,59 +4351,52 @@ function renderRecordDetailBody(kind, record) {
     </div>`;
 }
 
-function renderAccountingBillsTable(z, inR, rLabel) {
-  const el = $('#acctBillsTable');
+// Zoho invoices or bills open today, one row each, so the table adds up to the
+// tiles above it (FHEntries.zohoOpenItems). The date range does not filter it.
+function renderZohoOpenTable(el, all, kind, today, zohoTotal) {
   if (!el) return;
-  const rows = (z.bills || []).filter(b => !inR || inR(b.date)).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  if (!rows.length) { el.innerHTML = `<tbody><tr><td class="rc-note">No bills dated ${esc(rLabel || 'in this range')}. Widen the dates (e.g. Month or All) to see more.</td></tr></tbody>`; return; }
-  el.innerHTML = `
-    <thead><tr><th>Bill #</th><th>Vendor</th><th>Date</th><th>Due Date</th><th>Status</th><th class="num">Total</th><th class="num">Balance</th></tr></thead>
+  const bill = kind === 'bill';
+  const open = FHEntries.zohoOpenItems(all, today);
+  const name = bill ? 'Bill' : 'Invoice';
+  const party = bill ? 'Vendor' : 'Customer';
+  const numKey = bill ? 'bill_number' : 'invoice_number';
+  const partyKey = bill ? 'vendor_name' : 'customer_name';
+  el.className = 'fe-table';
+  if (!open.length) {
+    const pendAll = FHEntries.zohoPendingItems(all);
+    el.innerHTML = `<tbody><tr><td class="rc-note">No open ${bill ? 'supplier bills' : 'customer invoices'} in Zoho Books today.${pendAll.length ? ` ${pendAll.length} pending approval (${feAmt(pendAll.reduce((s, x) => s + (+x.balance || 0), 0))}) are not in the tiles.` : ''}</td></tr></tbody>`;
+    return;
+  }
+  const sumTotal = open.reduce((s, x) => s + (+x.total || 0), 0);
+  const sumBal = open.reduce((s, x) => s + (+x.balance || 0), 0);
+  const buckets = FHEntries.zohoAgingBuckets(open).filter(b => Math.abs(b.amount) > 0.005);
+  const agree = zohoTotal == null || !isFinite(zohoTotal) ? '' : (Math.abs(zohoTotal - sumBal) < 0.5
+    ? ' · agrees with the Zoho aging summary'
+    : ` · Zoho aging summary ${feAmt(zohoTotal)}, difference ${feAmt(sumBal - zohoTotal)} (items Zoho ages differently)`);
+  const pend = FHEntries.zohoPendingItems(all);
+  const pendNote = pend.length ? ` · ${pend.length} pending approval, not in the tiles: ${feAmt(pend.reduce((s, x) => s + (+x.balance || 0), 0))}` : '';
+  const caption = `<caption class="fe-cap small muted">${open.length} open as of ${shortDay(today)} · ${buckets.map(b => `${esc(b.label)} ${feAmt(b.amount)}`).join(' · ')}${agree}${pendNote}</caption>`;
+  el.innerHTML = `${caption}
+    <thead><tr><th>${name} #</th><th>${party}</th><th>${name} date</th><th>Due date</th><th class="num">Days overdue</th><th>Aging</th><th>Status</th><th class="num">Total</th><th class="num">Balance</th></tr></thead>
     <tbody>
-      ${rows.map((b, i) => `<tr data-idx="${i}">
-        <td>${esc(b.bill_number)}</td>
-        <td>${esc(b.vendor_name)}</td>
-        <td>${esc(b.date || '')}</td>
-        <td>${esc(b.due_date || '')}</td>
-        <td>${esc(b.status || '')}</td>
-        <td class="num">${money(b.total)}</td>
-        <td class="num">${money(b.balance)}</td>
+      ${open.map((x, i) => `<tr data-idx="${i}">
+        <td>${esc(x[numKey] || '')}</td>
+        <td>${esc(x[partyKey] || '')}</td>
+        <td>${shortDay(x.date || '')}</td>
+        <td>${shortDay(x._due)}</td>
+        <td class="num${x._days > 0 ? ' fe-bad' : ''}">${x._days > 0 ? x._days : '–'}</td>
+        <td>${esc(FHEntries.AGE_BUCKETS[x._bucket])}</td>
+        <td>${esc(FHEntries.zohoStatusLabel(x.status))}</td>
+        <td class="num">${feAmt(x.total)}</td>
+        <td class="num">${feAmt(x.balance)}</td>
       </tr>`).join('')}
-    </tbody>`;
+    </tbody>
+    <tfoot><tr class="fe-total"><td colspan="7"><b>Total open</b></td><td class="num">${feAmt(sumTotal)}</td><td class="num"><b>${feAmt(sumBal)}</b></td></tr></tfoot>`;
   el.querySelectorAll('tbody tr').forEach(tr => {
-    const r = rows[+tr.dataset.idx];
-    tr.onclick = () => openRecordDetailModal('bill', r);
+    const r = open[+tr.dataset.idx];
+    tr.onclick = () => openRecordDetailModal(kind, r);
   });
 }
-
-function renderAccountingInvoicesTable(z, inR, rLabel) {
-  const el = $('#acctInvoicesTable');
-  if (!el) return;
-  const rows = (z.invoices || []).filter(x => !inR || inR(x.date)).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  if (!rows.length) { el.innerHTML = `<tbody><tr><td class="rc-note">No invoices dated ${esc(rLabel || 'in this range')}. Widen the dates (e.g. Month or All) to see more.</td></tr></tbody>`; return; }
-  el.innerHTML = `
-    <thead><tr><th>Invoice #</th><th>Customer</th><th>Date</th><th>Due Date</th><th>Status</th><th class="num">Total</th><th class="num">Balance</th></tr></thead>
-    <tbody>
-      ${rows.map((x, i) => `<tr data-idx="${i}">
-        <td>${esc(x.invoice_number)}</td>
-        <td>${esc(x.customer_name)}</td>
-        <td>${esc(x.date || '')}</td>
-        <td>${esc(x.due_date || '')}</td>
-        <td>${esc(x.status || '')}</td>
-        <td class="num">${money(x.total)}</td>
-        <td class="num">${money(x.balance)}</td>
-      </tr>`).join('')}
-    </tbody>`;
-  el.querySelectorAll('tbody tr').forEach(tr => {
-    const r = rows[+tr.dataset.idx];
-    tr.onclick = () => openRecordDetailModal('invoice', r);
-  });
-}
-
-
-// 'YYYY-MM' for the live, browser-clock current month -- same format as the
-// server's monthRange().key -- so z.currentMonthKey (the month the synced
-// Zoho P&L actually covers) can be compared against it to detect a stale
-// sync straddling a month rollover.
 function liveCurrentMonthKey() {
   const now = dubaiDate(Date.now());
   return `${now.getUTCFullYear()}-${pad(now.getUTCMonth() + 1)}`;
@@ -4756,16 +4749,14 @@ function renderZohoOwedPanels() {
     ['c-araging', 'c-apaging'].forEach(id => mk(id, { __empty: true, __emptyText: z && z.configured === false ? 'Zoho Books is not configured on this server.' : 'Waiting for the first Zoho Books sync…' }));
     return;
   }
-  const [rFrom, rTo] = feRange();
-  const inR = d => (d || '') >= rFrom && (d || '') <= rTo;
-  const rLabel = `${shortDay(rFrom)} – ${shortDay(rTo)}`;
   const aging = (id, list, color, name, none) => ((list || []).some(b => +b.amount)
     ? hbar(id, list.map(b => ({ k: b.label, v: b.amount })), { fmt: money, color, name })
     : mk(id, { __empty: true, __emptyText: none }));
   aging('c-araging', z.arAging, Y, 'A/R', 'Nothing owed to FoodHive on Zoho invoices today.');
   aging('c-apaging', z.apAging, '#e53935', 'A/P', 'Nothing owed to suppliers today.');
-  renderAccountingBillsTable(z, inR, rLabel);
-  renderAccountingInvoicesTable(z, inR, rLabel);
+  const today = feToday();
+  renderZohoOpenTable($('#acctBillsTable'), z.bills, 'bill', today, z.ap);
+  renderZohoOpenTable($('#acctInvoicesTable'), z.invoices, 'invoice', today, z.ar);
 }
 function zohoSyncLine() {
   const z = S.zoho, el = $('#acctLastSync');

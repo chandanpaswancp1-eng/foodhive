@@ -2396,7 +2396,40 @@
     return { avg: round2(avg), turns: round2(turns), annual: round2(turns * 365 / days), daysOnHand: round2(closing / (cogsAmt / days)), basis: opening > 0 ? 'average' : 'closing' };
   }
 
-  return { isPendingBill, billBranch, zohoPendingBills, splitPayouts,
+  // Zoho invoices and bills that are open today: balance above zero, not a
+  // draft or void. This is the set the Cash & Receivables tiles count (the
+  // overdue rule, the aging summary). Days overdue follow the overdue rule:
+  // a pending bill is goods received and never overdue.
+  const ZOHO_STATUS = { partially_paid: 'Partly paid', unpaid: 'Unpaid', sent: 'Sent', overdue: 'Overdue', open: 'Open', paid: 'Paid', pending_approval: 'Pending approval', 'pending approval': 'Pending approval' };
+  const zohoStatusLabel = s => ZOHO_STATUS[String(s || '').toLowerCase()] || (s ? String(s).replace(/_/g, ' ') : '–');
+  // Aging buckets as Zoho's aging summary groups days past due.
+  const AGE_BUCKETS = ['Current', '1–30 days', '31–60 days', '61–90 days', 'Over 90 days'];
+  const ageBucket = d => (d <= 0 ? 0 : d <= 30 ? 1 : d <= 60 ? 2 : d <= 90 ? 3 : 4);
+  const dayDiff = (a, b) => Math.round((Date.parse(a + 'T00:00:00Z') - Date.parse(b + 'T00:00:00Z')) / 86400000);
+  // Pending approval items are left out, as Zoho's aging summary leaves them
+  // out: they are shown on their own (zohoPendingItems), not in the tiles.
+  const isPending = x => /pending/i.test(x.status || '');
+  function zohoOpenItems(list, today) {
+    return (list || [])
+      .filter(x => (+x.balance || 0) > 0.005 && x.status !== 'draft' && x.status !== 'void' && !isPending(x))
+      .map(x => {
+        const due = x.due_date || x.date || '';
+        const days = due && today && due < today ? dayDiff(today, due) : 0;
+        return Object.assign({}, x, { _due: due, _days: days, _bucket: ageBucket(days) });
+      })
+      .sort((a, b) => (b._days - a._days) || String(a._due).localeCompare(String(b._due)));
+  }
+  // Pending approval items with a balance, not in the aging summary or the tiles.
+  function zohoPendingItems(list) {
+    return (list || []).filter(x => (+x.balance || 0) > 0.005 && x.status !== 'draft' && x.status !== 'void' && isPending(x));
+  }
+  // Open items split by aging bucket: [{ label, amount }] in Zoho's order.
+  function zohoAgingBuckets(open) {
+    const b = AGE_BUCKETS.map(label => ({ label, amount: 0 }));
+    open.forEach(x => { b[x._bucket].amount += +x.balance || 0; });
+    return b.map(x => ({ label: x.label, amount: Math.round(x.amount * 100) / 100 }));
+  }
+  return { zohoOpenItems, zohoPendingItems, zohoAgingBuckets, zohoStatusLabel, AGE_BUCKETS, ageBucket, isPendingBill, billBranch, zohoPendingBills, splitPayouts,
     zohoLineCategory, zohoBillToPurchases, zohoBranch, zohoNoKitchen, INV_INDEX_KEY, invDocKey, parseInventory, invLocationOf, invMonthOf, invUnit, invPackSize, invPurchaseUnit, invCategory, valueInventory, validateInventory, cleanInventory, inventoryStock, inventorySummary, supplierCategories, applySupplierCategory, poUnbilled, poUndelivered, poReceivedNotBilled, poIsDraft, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows, zohoReconRows, zohoReconLastDay,
     SETTINGS_KEY, ESTIMATE_CAT, defaultSettings, validateSettings, cleanSettings, payrollFor, payrollCost, budgetFor, budgetVsActual, daysOutstanding, poMatch, PO_MATCH_TOL, PO_MATCH_DAYS, priceInflation, stockTurns,
     BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, OTHER_FOOD_REASONS, otherFoodReason, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,
