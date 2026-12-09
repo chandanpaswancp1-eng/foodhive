@@ -253,11 +253,11 @@
   //    weekly assumed, as the user chose.
   // Weekly periods run Monday-Sunday; due = the period's last day + lag days.
   const PAYOUT_TERMS = {
-    Deliveroo: { cycle: 'weekly', lagBusinessDays: 2, label: 'Weekly (Mon–Sun), paid within 2 business days', basis: 'Deliveroo Service Pack cl. 11.3–11.5' },
-    Careem: { cycle: 'weekly', lagDays: 7, label: 'Weekly', basis: 'Careem Enrollment Agreement, Restaurant Payments & VAT policy' },
-    Noon: { cycle: 'fortnightly', anchor: '2026-08-30', lagDays: 10, label: 'Fortnightly', basis: 'Noon Food Merchant Agreement cl. 6.c' },
-    Talabat: { cycle: 'twiceWeekly', lagDays: 3, label: 'Twice a week (Sat–Mon, Tue–Fri), paid about 3 days later', basis: 'Talabat payment emails and bank credits, Oct–Dec 2026 (not in the LOA)' },
-    'Keeta 2.0': { cycle: 'quarterMonth', lagBusinessDays: 4, label: '1–7, 8–14, 15–21, 22–month end; paid within 4 business days', basis: 'Keeta General Terms (2025-11-14) cl. 6.6–6.7' }
+    Deliveroo: { cycle: 'weekly', lagBusinessDays: 2, contracted: true, label: 'Weekly (Mon–Sun), paid within 2 business days', basis: 'Deliveroo Service Pack cl. 11.3–11.5' },
+    Careem: { cycle: 'weekly', lagDays: 3, contracted: false, label: 'Weekly; paid about 3 days after each week (observed)', basis: 'Careem Restaurant Enrollment Agreement: settled "on a weekly basis", no day count. Observed bank credits Aug–Dec 2026: 2–4 days after the week (median 3)' },
+    Noon: { cycle: 'fortnightly', anchor: '2026-08-30', lagDays: 7, contracted: false, label: 'Fortnightly; paid about 7 days after each period (observed)', basis: 'Noon Food Merchant Agreement cl. 6.c: remitted fortnightly, no day count. Observed bank credits: 5–8 days after period end (median 7)' },
+    Talabat: { cycle: 'twiceWeekly', lagDays: 4, contracted: false, label: 'Twice a week (Sat–Mon, Tue–Fri), paid about 4 days later (observed)', basis: 'Talabat LOA sets no payout frequency (cl. 1.7–1.9). Observed bank credits: 2–5 days after each run (median 4)' },
+    'Keeta 2.0': { cycle: 'quarterMonth', lagBusinessDays: 4, contracted: true, label: '1–7, 8–14, 15–21, 22–month end; paid within 4 business days', basis: 'Keeta General Terms (2025-11-14) cl. 6.6–6.7' }
   };
   const DAY_MS = 86400000;
   const isoAdd = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * DAY_MS).toISOString().slice(0, 10);
@@ -288,7 +288,9 @@
       dueOn = periodEnd;
       for (let k = 0; k < t.lagBusinessDays;) { dueOn = isoAdd(dueOn, 1); const w = new Date(Date.parse(dueOn + 'T00:00:00Z')).getUTCDay(); if (w !== 0 && w !== 6) k++; }
     } else dueOn = isoAdd(periodEnd, t.lagDays);
-    return { periodFrom, periodEnd, dueOn };
+    // contracted: the due date is a contract term (overdue is judged on it);
+    // otherwise it is the observed payment timing, shown as expected.
+    return { periodFrom, periodEnd, dueOn, contracted: !!t.contracted };
   }
 
   function ebitda(netSales, commission, otherCosts) {

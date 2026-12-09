@@ -79,12 +79,13 @@ t('Payout dates follow the contracts', () => {
   // Noon fortnights line up with Zoho's transfers (7 Sep, 22 Sep, 7 Oct).
   assert.strictEqual(C.payoutDue('Noon', '2026-09-01').periodEnd, '2026-09-13');
   assert.strictEqual(C.payoutDue('Noon', '2026-09-20').periodEnd, '2026-09-27');
-  assert.ok(C.payoutDue('Noon', '2026-09-20').dueOn >= '2026-10-07');
-  // Talabat: twice a week (Sat–Mon, Tue–Fri), paid about 3 days later, as its
-  // payment emails show (till Mon 23 Nov paid Thu 26 Nov; till Fri 20 Nov paid Mon 23 Nov).
-  assert.deepStrictEqual(C.payoutDue('Talabat', '2026-11-22'), { periodFrom: '2026-11-21', periodEnd: '2026-11-23', dueOn: '2026-11-26' });
-  assert.deepStrictEqual(C.payoutDue('Talabat', '2026-11-17'), { periodFrom: '2026-11-17', periodEnd: '2026-11-20', dueOn: '2026-11-23' });
-  assert.ok(!C.PAYOUT_TERMS.Talabat.assumed);
+  // Noon: remittance is observed 7 days after the period (bank credits 5–8), not a contract term.
+  assert.strictEqual(C.payoutDue('Noon', '2026-09-20').dueOn, '2026-10-04');
+  assert.strictEqual(C.payoutDue('Noon', '2026-09-20').contracted, false);
+  // Talabat: twice a week (Sat–Mon, Tue–Fri), paid about 4 days later (observed bank credits 2–5).
+  // The LOA sets no frequency, so it is expected, not contracted.
+  assert.deepStrictEqual(C.payoutDue('Talabat', '2026-11-22'), { periodFrom: '2026-11-21', periodEnd: '2026-11-23', dueOn: '2026-11-27', contracted: false });
+  assert.deepStrictEqual(C.payoutDue('Talabat', '2026-11-17'), { periodFrom: '2026-11-17', periodEnd: '2026-11-20', dueOn: '2026-11-24', contracted: false });
   assert.strictEqual(C.payoutDue('Take Away', '2026-12-01'), null);
 });
 t('Keeta General Terms: packaging stays in the base, delivery charges do not', () => {
@@ -96,10 +97,9 @@ t('Keeta General Terms: packaging stays in the base, delivery charges do not', (
   close(C.commissionForOrder(O('Talabat', '2026-11-20', 100, { charges: 10.5, deliveryCharges: 6.3, location: 'Jaddaf' })), 94.5 * 0.26);
 });
 t('Keeta payout cycles 1-7 / 8-14 / 15-21 / 22-end, paid within 4 business days', () => {
-  assert.deepStrictEqual(C.payoutDue('Keeta 2.0', '2026-12-05'), { periodFrom: '2026-12-01', periodEnd: '2026-12-07', dueOn: '2026-12-11' });
-  assert.deepStrictEqual(C.payoutDue('Keeta 2.0', '2026-12-14'), { periodFrom: '2026-12-08', periodEnd: '2026-12-14', dueOn: '2026-12-18' });
-  assert.deepStrictEqual(C.payoutDue('Keeta 2.0', '2027-02-23'), { periodFrom: '2027-02-22', periodEnd: '2027-02-28', dueOn: '2027-03-04' });
-  assert.ok(!C.PAYOUT_TERMS['Keeta 2.0'].assumed);
+  assert.deepStrictEqual(C.payoutDue('Keeta 2.0', '2026-12-05'), { periodFrom: '2026-12-01', periodEnd: '2026-12-07', dueOn: '2026-12-11', contracted: true });
+  assert.deepStrictEqual(C.payoutDue('Keeta 2.0', '2026-12-14'), { periodFrom: '2026-12-08', periodEnd: '2026-12-14', dueOn: '2026-12-18', contracted: true });
+  assert.deepStrictEqual(C.payoutDue('Keeta 2.0', '2027-02-23'), { periodFrom: '2027-02-22', periodEnd: '2027-02-28', dueOn: '2027-03-04', contracted: true });
 });
 t('Noon 2% cancellation fee on orders cancelled after acceptance only', () => {
   close(C.cancelFee(O('Noon', '2026-11-20', 100, { cancelled: true, postCancelled: true })), 2.1);

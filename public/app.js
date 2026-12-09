@@ -7546,6 +7546,7 @@ function feDrillReceivables(f, onlyOverdue) {
     const paid = covered(o, d) || (kn && d <= kn && f.pays.some(p => p.fifo && p.channel === o.channel && p.location === o.location && String(p.periodTo) >= d));
     let status;
     if (paid) status = 'Payout recorded';
+    else if (due.contracted === false) status = 'Expected';
     else if (due.dueOn > today) status = 'Not yet due';
     else if (!kn || d > kn) status = 'Due, not recorded';
     else status = addDays(due.dueOn, FHEntries.PAYOUT_GRACE_DAYS) < (kn < today ? kn : today) ? 'Overdue' : 'Due';
@@ -7561,7 +7562,7 @@ function feDrillReceivables(f, onlyOverdue) {
   const T = FHCommission.PAYOUT_TERMS;
   feModal(onlyOverdue ? 'Overdue payouts' : 'Aggregator payouts by contract period', (onlyOverdue ? `Recorded sales more than ${FHEntries.PAYOUT_GRACE_DAYS} days past their contract payout date with no payout entered. ` : 'Each aggregator\'s payout periods for the range, with the date the contract says they are paid. ') + 'Talabat and Keeta are weekly, assumed (their agreements do not state it). Click a row to record its payout.', feTable([
     { label: 'Aggregator', val: r => r.channel }, { label: 'Branch', val: r => r.location }, { label: 'Period', val: r => (r.from ? `${shortDay(r.from)} – ${shortDay(r.to)}` : '') },
-    { label: 'Due on', val: r => (r.dueOn ? shortDay(r.dueOn) + (T[r.channel] && T[r.channel].assumed ? ' (assumed)' : '') : '') }, { label: 'Orders', num: true, val: r => r.orders },
+    { label: 'Due on', val: r => (r.dueOn ? shortDay(r.dueOn) + (T[r.channel] && T[r.channel].contracted === false ? ' (expected)' : '') : '') }, { label: 'Orders', num: true, val: r => r.orders },
     { label: 'Expected payout', num: true, val: r => feAmt(r.expected) }, { label: 'Status', val: r => r.status }
   ], rows, { total: { channel: 'Total', location: '', from: '', to: '', dueOn: '', orders: sum(rows, r => r.orders), expected: sum(rows, r => r.expected), status: '' } }),
   r => feOpenForm('acct', 'payouts', null, { channel: r.channel, location: r.location, periodFrom: r.from, periodTo: r.to, receivedOn: feToday() }), rows);
@@ -7975,7 +7976,7 @@ function renderAcctSales() {
     const P = fAll.recv.periods || [];
     const tot = k => P.reduce((a, r) => a + (r[k] || 0), 0);
     const cls = { 'Overdue': 'fe-bad', 'Due, not recorded': 'fe-bad', 'Received': 'fe-good' };
-    const rows = P.map(r => `<tr><td><b>${esc(r.channel)}</b></td><td>${esc(r.location)}</td><td>${shortDay(r.from)} – ${shortDay(r.to)}</td><td>${esc(T[r.channel] ? T[r.channel].label : '')}</td><td>${shortDay(r.dueOn)}</td><td class="num">${r.orders}</td><td class="num">${fa(r.expected)}</td><td class="num">${fa(r.received)}</td><td class="num">${fa(r.remaining)}</td><td class="num">${fa(r.untracked)}</td><td class="${cls[r.status] || ''}">${esc(r.status)}</td></tr>`).join('');
+    const rows = P.map(r => `<tr><td><b>${esc(r.channel)}</b></td><td>${esc(r.location)}</td><td>${shortDay(r.from)} – ${shortDay(r.to)}</td><td>${esc(T[r.channel] ? T[r.channel].label : '')}</td><td>${r.dueOn ? shortDay(r.dueOn) + (r.judged === false ? ' <span class="small">(expected)</span>' : '') : ''}</td><td class="num">${r.orders}</td><td class="num">${fa(r.expected)}</td><td class="num">${fa(r.received)}</td><td class="num">${fa(r.remaining)}</td><td class="num">${fa(r.untracked)}</td><td class="${cls[r.status] || ''}">${esc(r.status)}</td></tr>`).join('');
     const total = P.length ? `<tr class="fe-total"><td colspan="5"><b>Total</b></td><td class="num">${tot('orders')}</td><td class="num">${fa(tot('expected'))}</td><td class="num">${fa(tot('received'))}</td><td class="num">${fa(tot('remaining'))}</td><td class="num">${fa(tot('untracked'))}</td><td></td></tr>` : '';
     const pChk = FHEntries.receivableCheck(fAll.recv);
     const pCaption = `<caption class="fe-cap small muted">One row per contract payout period. Expected here plus Not tracked equals the channel table's Expected payout, and Received equals its Received. ${pChk.ok ? 'They agree.' : `<span class="fe-warn">They do not agree (expected differs by ${feAmt(pChk.diffExpected)}, received by ${feAmt(pChk.diffReceived)}).</span>`}</caption>`;
@@ -8018,7 +8019,7 @@ function renderAcctSales() {
       const t = FHCommission.PAYOUT_TERMS && FHCommission.PAYOUT_TERMS[FE.payCh];
       const box = document.createElement('div');
       box.className = 'fe-ch-sum small';
-      box.innerHTML = `<b>${esc(FE.payCh)}</b>${t ? ` · ${esc(t.label)}` : ''} · ${hrDate(fAll.from)} – ${hrDate(fAll.to)}: ` + (c ? [
+      box.innerHTML = `<b>${esc(FE.payCh)}</b>${t ? ` · ${esc(t.label)}` : ''}${t && t.basis ? ` <span class="small">(${t.contracted === false ? 'not in the contract; ' : 'contract: '}${esc(t.basis)})</span>` : ''} · ${hrDate(fAll.from)} – ${hrDate(fAll.to)}: ` + (c ? [
         `expected payout ${money(c.expectedAll)}`, `received ${money(sum(payShown, p => p.received || 0))}`,
         c.outstanding ? `outstanding ${money(c.outstanding)}` : '', c.dueUnrecorded ? `<span class="fe-warn">due, not recorded ${money(c.dueUnrecorded)}</span>` : '',
         c.notYetDue ? `not yet due ${money(c.notYetDue)}` : '', c.nextDue ? `next payout ${shortDay(c.nextDue.date)} · ${money(c.nextDue.amount)}` : '',
