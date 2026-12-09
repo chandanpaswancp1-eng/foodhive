@@ -819,7 +819,7 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     const clean = E.cleanRef({ ref: 'terms', rows: r.map(x => Object.assign({ pdcText: 'CHQ No.000016' }, x)), fileName: 'f.xlsx' }, 5);
     assert.ok(!/000016|pdcText/.test(JSON.stringify(clean)), 'unknown fields never stored');
     assert.strictEqual(E.validateRef({ ref: 'terms', rows: [{ supplier: '' }] }), 'Row 1 has no supplier');
-    assert.strictEqual(E.validateRef({ ref: 'x', rows: [] }), 'ref must be terms, prices, items');
+    assert.strictEqual(E.validateRef({ ref: 'x', rows: [] }), 'ref must be terms, prices, items, recipes');
   });
   await t('parsePriceList: lowest and recommended from the quotes', () => {
     const rows = [['CATEGORY', 'NO.', 'ITEM CODE', 'ITEM DESCRIPTION', 'MAIN SPEC / PACKING', '1st SUPPLIER', 'PRICE 1 (AED)', '2nd SUPPLIER', 'PRICE 2 (AED)', '3rd SUPPLIER', 'PRICE 3 (AED)', 'LOWEST PRICE (AED)', 'RECOMMENDED SUPPLIER', 'STATUS / REMARKS'],

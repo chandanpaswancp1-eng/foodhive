@@ -1,0 +1,147 @@
+/* FoodHive ERP rules (FHErp): recipes, ingredient usage from sales, live stock
+   between counts, variance at each count, and recipe cost. Pure functions,
+   shared by the browser, api/entries.js and scripts/test-erp.js, like
+   finance-entries.js.
+
+   Recipe sheet (uploaded, ref 'recipes'): one row per menu item and ingredient:
+     Menu item | Ingredient | Qty | Unit
+   Quantities are converted to a base unit per dimension: mass in kg, volume in
+   litres, and count in pieces. A unit this module does not know is refused
+   when the sheet is read, never guessed.
+
+   Stock: a count (per kitchen, per ingredient) is the starting point. Each
+   non-cancelled sale after it uses its menu item's recipe, so the estimate of
+   stock on hand is count − usage. At the next count the difference between
+   the counted quantity and that estimate is the variance (shrinkage, waste or
+   a recipe that is wrong). An ingredient whose count is in BOX or PACK has no
+   known size, so it is not depleted. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.FHErp = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  // unit name -> [dimension, factor to the base unit (kg, litre, piece)]
+  const UNITS = {
+    g: ['mass', 0.001], gr: ['mass', 0.001], gram: ['mass', 0.001], grams: ['mass', 0.001],
+    kg: ['mass', 1], kgs: ['mass', 1], kilo: ['mass', 1], kilos: ['mass', 1], kilogram: ['mass', 1], kilograms: ['mass', 1],
+    ml: ['vol', 0.001], millilitre: ['vol', 0.001], milliliter: ['vol', 0.001],
+    l: ['vol', 1], lt: ['vol', 1], ltr: ['vol', 1], ltrs: ['vol', 1], litre: ['vol', 1], litres: ['vol', 1], liter: ['vol', 1], liters: ['vol', 1],
+    pc: ['each', 1], pcs: ['each', 1], piece: ['each', 1], pieces: ['each', 1], each: ['each', 1], ea: ['each', 1], unit: ['each', 1], units: ['each', 1], nos: ['each', 1], no: ['each', 1]
+  };
+  // Count units with no known size: a count in these cannot be depleted.
+  const SIZELESS = new Set(['box', 'boxes', 'pack', 'packs', 'pkt', 'bag', 'bags', 'ctn', 'carton', 'cartons', 'case', 'cases']);
+  const clean = s => String(s == null ? '' : s).toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+  // Names match on words with a plural "s" dropped, so "Tomatoes" = "Tomato".
+  // Plural forms (tomatoes, potatoes, olives, cloves) and a final e are dropped on both sides,
+  // so "Olive", "Olives" and "Olive oil" can still be told apart by their other words.
+  const singular = w => { if (w.length <= 3) return w; let x = w.replace(/(o|ch|sh|x)es$/, '$1').replace(/([^s])s$/, '$1'); return x.length > 3 ? x.replace(/e$/, '') : x; };
+  const ingKey = s => clean(s).split(/\s+/).filter(Boolean).map(singular).join(' ');
+  function unitOf(u) {
+    const k = clean(u).replace(/\s+/g, '');
+    if (!k) return null;
+    const hit = UNITS[k];
+    return hit ? { dim: hit[0], f: hit[1] } : null;
+  }
+  const num = v => { if (typeof v === 'number') return isFinite(v) ? v : null; const n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isFinite(n) ? n : null; };
+  const cellText = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+
+  // Rows (array of arrays) of the recipe sheet -> { rows, problems }.
+  // Finds the header by its words; a row with no qty or an unknown unit is a problem, not a row.
+  function parseRecipes(rows) {
+    const at = (rows || []).findIndex(r => Array.isArray(r) && r.some(c => /menu item|^item$|recipe|dish/i.test(cellText(c))) && r.some(c => /ingredient/i.test(cellText(c))));
+    if (at < 0) return { error: 'No header row with Menu item and Ingredient' };
+    const h = rows[at].map(cellText);
+    const col = re => h.findIndex(c => re.test(c));
+    const c = { item: col(/menu item|^item$|recipe|dish/i), ing: col(/ingredient/i), qty: col(/^qty|quantity|amount/i), unit: col(/^unit|uom/i) };
+    if (c.qty < 0 || c.unit < 0) return { error: 'No Qty and Unit columns under the header' };
+    const out = [], problems = [];
+    rows.slice(at + 1).forEach((r, i) => {
+      const item = cellText(r[c.item]), ingredient = cellText(r[c.ing]);
+      if (!item && !ingredient) return;
+      const qty = num(r[c.qty]), unit = cellText(r[c.unit]);
+      if (!item || !ingredient) return problems.push({ row: at + 2 + i, why: 'no menu item or ingredient' });
+      if (!(qty > 0)) return problems.push({ row: at + 2 + i, why: 'qty is not above zero' });
+      if (!unitOf(unit)) return problems.push({ row: at + 2 + i, why: `unit "${unit}" is not known` });
+      out.push({ item: item.slice(0, 160), ingredient: ingredient.slice(0, 160), qty, unit: unit.slice(0, 20) });
+    });
+    return out.length ? { rows: out, problems } : { error: 'No recipe rows under the header', problems };
+  }
+  // Whitelisted fields only.
+  const cleanRecipe = r => ({ item: cellText(r.item).slice(0, 160), ingredient: cellText(r.ingredient).slice(0, 160), qty: num(r.qty), unit: cellText(r.unit).slice(0, 20) });
+  const validRecipeRow = r => !!(r && cellText(r.item) && cellText(r.ingredient) && num(r.qty) > 0 && unitOf(r.unit));
+
+  // menu item key -> [{ ing, ingredient, dim, qty }] with qty in the base unit.
+  function recipeIndex(recipes) {
+    const m = new Map();
+    (recipes || []).forEach(r => {
+      const u = unitOf(r.unit);
+      if (!u || !(num(r.qty) > 0)) return;
+      const k = ingKey(r.item);
+      if (!m.has(k)) m.set(k, []);
+      m.get(k).push({ ing: ingKey(r.ingredient), ingredient: r.ingredient, dim: u.dim, qty: num(r.qty) * u.f });
+    });
+    return m;
+  }
+
+  // Lines of sales (item, qty, location, day) -> ingredient usage per kitchen,
+  // for days in [from, to] (inclusive; ISO days). Lines whose menu item has no
+  // recipe are counted in `unmatched`, not guessed.
+  function usage(lines, index, opts) {
+    const o = opts || {};
+    const use = new Map();
+    const unmatched = new Map();
+    (lines || []).forEach(l => {
+      if (o.from && l.day < o.from) return;
+      if (o.to && l.day > o.to) return;
+      if (o.location && l.location !== o.location) return;
+      const q = num(l.qty) || 0;
+      if (!(q > 0)) return;
+      const k = ingKey(l.item);
+      const rec = index.get(k);
+      if (!rec) { unmatched.set(k, (unmatched.get(k) || 0) + q); return; }
+      rec.forEach(r => {
+        const key = `${l.location}|${r.ing}|${r.dim}`;
+        const cur = use.get(key) || { location: l.location, ing: r.ing, ingredient: r.ingredient, dim: r.dim, qty: 0 };
+        cur.qty += r.qty * q;
+        use.set(key, cur);
+      });
+    });
+    return { use, unmatched };
+  }
+
+  // Counted rows ({ location, item, qty, uom }) and the usage since each count
+  // -> the estimate and the variance. `usage` must hold only the sales after
+  // the count (the caller filters by day). A count in a unit with no known
+  // size is listed as not depletable.
+  function stockAt(counts, use) {
+    const out = [];
+    (counts || []).forEach(c => {
+      const u = unitOf(c.uom);
+      const key = `${c.location}|${ingKey(c.item)}|${u ? u.dim : ''}`;
+      if (!u) return out.push({ location: c.location, item: c.item, counted: num(c.qty), estimate: null, used: null, variance: null, status: SIZELESS.has(clean(c.uom).replace(/\s+/g, '')) ? 'sizeless' : 'unit' });
+      const counted = num(c.qty) * u.f;
+      const used = use.get(key) ? use.get(key).qty : 0;
+      const estimate = counted - used;
+      out.push({ location: c.location, item: c.item, dim: u.dim, counted: num(c.qty), counted_base: counted, used, estimate, status: 'ok' });
+    });
+    return out;
+  }
+
+  // Recipe cost per menu item at the prices given (priceOf(ing, dim) -> price
+  // per base unit, or null). An ingredient without a price is listed as missing
+  // and the cost is then not complete (complete: false).
+  function recipeCost(index, priceOf) {
+    const out = [];
+    index.forEach((rows, key) => {
+      let cost = 0; const missing = [];
+      rows.forEach(r => {
+        const p = priceOf(r.ing, r.dim);
+        if (p == null || !isFinite(p)) missing.push(r.ingredient);
+        else cost += r.qty * p;
+      });
+      out.push({ item: key, cost: Math.round(cost * 100) / 100, missing, complete: missing.length === 0 });
+    });
+    return out;
+  }
+
+  return { UNITS, SIZELESS, ingKey, unitOf, parseRecipes, cleanRecipe, validRecipeRow, recipeIndex, usage, stockAt, recipeCost };
+});
