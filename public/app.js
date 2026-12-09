@@ -5409,7 +5409,7 @@ const EX_ICONS = {
   'Net after Per-order Costs': exSvg('<path d="M19 5L5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>'),
   'Cancellation Rate': exSvg('<circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6M9 9l6 6"/>'),
   'Average Prep Time': exSvg('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>'),
-  'Delayed Orders': exSvg('<path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 7v5l3 3M17 3l4 4M21 3l-4 4"/>'),
+  'Delayed %': exSvg('<path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 7v5l3 3M17 3l4 4M21 3l-4 4"/>'),
   '86 per 100 Orders': exSvg('<path d="M4 7h16M6 7l1 13h10l1-13M9 7V4h6v3"/><path d="M10 11v6M14 11v6"/>'),
   'Aggregator Rating': exSvg('<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>')
 };
@@ -5440,7 +5440,7 @@ function exGlance(X) {
       <div class="ex-row-h">Operations</div>
       <div class="ex-krow">
         ${card('Cancellation Rate', pcOr(c.cancelRate, 2), was(p.cancelRate, v => pcOr(v, 2)), exChip(c.cancelRate, p.cancelRate, { mode: 'pp', goodUp: false, dp: 2 }), `${cnt(c.cancels)} orders · ${aed(c.cancelAmt)}`)}
-        ${card('Delayed Orders', pcOr(c.delayedPct), was(p.delayedPct, pcOr), exChip(c.delayedPct, p.delayedPct, { mode: 'pp', goodUp: false }), `over ${DELAY_LIMIT} min past estimated prep`)}
+        ${card('Delayed %', pcOr(c.delayedPct), was(p.delayedPct, pcOr), exChip(c.delayedPct, p.delayedPct, { mode: 'pp', goodUp: false }), `over ${DELAY_LIMIT} min past estimated prep`)}
         ${card('Average Prep Time', minSec(c.prep), was(p.prep, minSec), exChip(c.prep, p.prep, { mode: 'abs', goodUp: false, unit: ' min' }))}
         ${card('Aggregator Rating', rating ? rating.v.toFixed(2) + '★' : '–', '', '', rating ? `partner portals, updated ${esc(fmtDay(rating.last))}` : 'not imported yet (Ratings page)')}
         ${card('86 per 100 Orders', e100 == null ? '–' : e100.toFixed(2), X.evP.length >= EX_MIN_86 ? was(e100p, v => (v == null ? '–' : v.toFixed(2))) : '', X.evP.length >= EX_MIN_86 ? exChip(e100, e100p, { mode: 'abs', goodUp: false, dp: 2 }) : '', `${cnt(X.ev.length)} items switched off`)}
@@ -5519,7 +5519,7 @@ function exPrep(X) {
     { html: exBox(id, 'Delayed % by Brand', `${shortMonth(X.M)} · 20+ orders`), draw: () => exChart(id, 'bar', brandLate.map(r => r.k), [{ label: 'Delayed', data: brandLate.map(r => r.r), color: '#e0896b' }], v => pc(v, 1), { horizontal: true }) }
   ];
   const hi = [exB('Prep Time', `${exSent('Average prep time', c.prep, p.prep, minSec, X)}.`)];
-  hi.push(exB('Delayed Orders', `${exSent('The share of delayed orders', c.delayedPct, p.delayedPct, pcOr, X)}; a late order ran ${minTxt(c.avgDelay)} past its allowance on average.`));
+  hi.push(exB('Delayed %', `${exSent('The share of delayed orders', c.delayedPct, p.delayedPct, pcOr, X)}; a late order ran ${minTxt(c.avgDelay)} past its allowance on average.`));
   if (c.delivery != null) hi.push(exB('Delivery', `${exSent('Received → Delivered', c.delivery, p.delivery, minTxt, X)}${c.deliveryCover < 0.95 ? ` (from the ${pc(c.deliveryCover, 0)} of orders that report a delivered time)` : ''}.`));
   if (X.loc === 'All') {
     const kit = KITCHENS.map(k => ({ k, f: exFig(c.all.filter(o => o.location === k)) })).filter(x => x.f.prep != null);
@@ -5579,7 +5579,7 @@ function exSpotlight(X, chKey) {
       c.aov != null && p.aov != null && c.aov < p.aov ? `Add bundles and upsell prompts to ${esc(chName)} menus.` : 'Keep combos and add-ons prominent in the menu.'),
     cell('Cancellation Rate', f => f.cancelRate, v => pcOr(v, 2), 'line', `${exSent('The cancellation rate', c.cancelRate, p.cancelRate, v => pcOr(v, 2), X)}.`,
       reasons[0] ? exReasonAction(reasons[0].k, reasons[0].rows.length) : 'Keep cancellations at zero.'),
-    cell('Delayed Orders', f => f.delayedPct, v => pcOr(v, 1), 'bar', `${exSent('Delayed orders', c.delayedPct, p.delayedPct, pcOr, X)}; average prep ${minTxt(c.prep)}.`,
+    cell('Delayed %', f => f.delayedPct, v => pcOr(v, 1), 'bar', `${exSent('Delayed orders', c.delayedPct, p.delayedPct, pcOr, X)}; average prep ${minTxt(c.prep)}.`,
       c.delayedPct != null && c.delayedPct > 0.15 ? `Tighten kitchen readiness for ${esc(chName)}'s peak hours to push delays below 15%.`
         : c.delayedPct != null && p.delayedPct != null && c.delayedPct > p.delayedPct ? `Delays are up ${((c.delayedPct - p.delayedPct) * 100).toFixed(1)} pp; check station readiness before ${esc(chName)}'s peak hours.`
           : 'Keep prep and dispatch routines as they are; delays are steady or falling.')
@@ -5612,7 +5612,7 @@ function exKitchens(X) {
   if (kc.some(x => !x.c.orders)) return null;
   const metrics = [
     ['Net Sales', f => f.net, aed, {}], ['Net after Per-order Costs', f => f.afterComm, aed, {}], ['Orders', f => f.orders, cnt, {}], ['AOV', f => f.aov, aed, {}],
-    ['Cancellation Rate', f => f.cancelRate, v => pcOr(v, 2), { mode: 'pp', goodUp: false, dp: 2 }], ['Delayed Orders', f => f.delayedPct, pcOr, { mode: 'pp', goodUp: false }],
+    ['Cancellation Rate', f => f.cancelRate, v => pcOr(v, 2), { mode: 'pp', goodUp: false, dp: 2 }], ['Delayed %', f => f.delayedPct, pcOr, { mode: 'pp', goodUp: false }],
     ['Avg Prep Time', f => f.prep, minTxt, { mode: 'abs', goodUp: false, unit: ' min' }], ['Discount %', f => f.discPct, pcOr, { mode: 'pp', goodUp: false }]
   ];
   const id = exCid(), id2 = exCid();

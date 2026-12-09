@@ -57,6 +57,8 @@
     ['Delayed %', 'Operations', 'Orders whose prep ran more than 10 min past the estimate (15 min when none) ÷ orders with a prep time', '%', -1, 'Orders', 'delayed'],
     ['Avg Delay (min)', 'Operations', 'Average minutes past the allowance, delayed orders only', 'min', -1, 'Orders', 'delayed'],
     ['Delayed Orders', 'Operations', 'Orders past the allowance', 'count', -1, 'Orders', 'delayed'],
+    ['Aggregator Rating', 'Operations', 'Average store rating across every captured listing, weighted by the number of ratings (Executive Summary; the Ratings page shows each listing)', '★', 1, 'Partner portals (captured)', 'exec'],
+    ['Avg Net Sales / Day', 'Sales', 'Net Sales ÷ days with at least one order (both kitchens, Executive Summary)', 'AED', 1, 'Orders', 'exec'],
     ['Lowest Aggregator Rating', 'Operations', 'The lowest single store listing rating (one brand at one kitchen on one aggregator), not an average', '★', 1, 'Partner portals (captured)', 'ratings'],
     ['Listings Below 4.0★', 'Operations', 'Store listings (brand × kitchen × aggregator) rated under 4.0', 'count', -1, 'Partner portals (captured)', 'ratings'],
     ['Negative Ratings %', 'Operations', 'Negative ÷ total (ops estimate from prep time)', '%', -1, 'Orders (estimate)', 'ratings'],
