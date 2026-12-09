@@ -510,8 +510,8 @@
       const k = o.channel + '|' + o.location;
       if (!days.has(k)) days.set(k, new Map());
       const m = days.get(k), d = dayOf(o.receivedAt);
-      const x = m.get(d) || { d, e: 0, paid: 0 };
-      x.e += expectedPayout(o, commissionFor);
+      const x = m.get(d) || { d, e: 0, paid: 0, n: 0 };
+      x.e += expectedPayout(o, commissionFor); x.n += 1;
       m.set(d, x);
     }
     const lists = new Map([...days.entries()].map(([k, m]) => [k, [...m.values()].sort((a, b) => a.d.localeCompare(b.d))]));
@@ -538,6 +538,10 @@
     const row = ch => byChannel.get(ch) || byChannel.set(ch, { channel: ch, expected: 0, received: 0, unsettled: 0, overdue: 0, extra: 0, untracked: 0, trackedTo: null, dueUnrecorded: 0, notYetDue: 0, notYetDueUntracked: 0, next: new Map() }).get(ch);
     let expected = 0, overdue = 0, received = 0, untracked = 0, dueUnrecorded = 0, notYetDue = 0, notYetDueUntracked = 0;
     const nextAll = new Map();
+    // Each contract payout period (per channel and kitchen) adds up its own
+    // sales and the payouts matched to them above, so the table can show
+    // what was received for each period and what is still to come.
+    const periodBy = new Map();
     for (const [k, list] of lists) {
       const ch = k.split('|')[0];
       const known = lastPay.get(k) || '';
@@ -549,6 +553,12 @@
         if (known && (!c.trackedTo || known > c.trackedTo)) c.trackedTo = known;
         const due = dueFor ? dueFor(ch, x.d) : null;
         const tracked = !(!known || (x.d > known && x.paid <= 0.005));
+        if (due) {
+          const loc = k.split('|')[1], pk = [ch, loc, due.periodFrom].join('|');
+          const P = periodBy.get(pk) || periodBy.set(pk, { channel: ch, location: loc, from: due.periodFrom, to: due.periodEnd, dueOn: due.dueOn, expected: 0, received: 0, untracked: 0, orders: 0, asOf, today }).get(pk);
+          P.orders += x.n;
+          if (tracked) { P.expected += x.e; P.received += x.paid; } else P.untracked += x.e;
+        }
         if (due && today && due.dueOn > today && x.paid <= 0.005) {
           // Not due yet under the contract, tracked or not.
           // A tracked sale is also in outstanding; only the untracked part
@@ -578,7 +588,18 @@
     const channels = [...byChannel.values()].map(c => ({ channel: c.channel, expected: round2(c.expected), received: round2(c.received), outstanding: round2(Math.max(0, c.expected - c.received)), unsettled: round2(c.unsettled), overdue: round2(c.overdue), extra: round2(c.extra), untracked: round2(c.untracked), trackedTo: c.trackedTo, expectedAll: round2(c.expected + c.untracked), dueUnrecorded: round2(c.dueUnrecorded), notYetDue: round2(c.notYetDue), notYetDueUntracked: round2(c.notYetDueUntracked), nextDue: firstOf(c.next) }))
       .sort((a, b) => b.expectedAll - a.expectedAll);
     const tracked = [...lastPay.values()].sort();
-    return { expected: round2(expected), received: round2(received), outstanding: round2(Math.max(0, expected - received)), overdue: round2(overdue), collection: expected ? received / expected : null, untracked: round2(untracked), trackedTo: tracked.length ? tracked[tracked.length - 1] : null, expectedAll: round2(expected + untracked), dueUnrecorded: round2(dueUnrecorded), notYetDue: round2(notYetDue), notYetDueUntracked: round2(notYetDueUntracked), nextDue: firstOf(nextAll), channels };
+    // Status per period, from what was matched to its sales.
+    const periods = [...periodBy.values()].map(P => {
+      const remaining = Math.max(0, P.expected - P.received);
+      const late = !!(P.asOf && addDaysIso(P.dueOn, PAYOUT_GRACE_DAYS) < P.asOf);
+      let status;
+      if (P.expected <= 0.005 && P.untracked > 0) status = P.today && P.dueOn <= P.today ? 'Due, not recorded' : 'Not yet due';
+      else if (remaining <= 0.005) status = 'Received';
+      else if (P.today && P.dueOn > P.today) status = P.received > 0.005 ? 'Part received' : 'Not yet due';
+      else status = late ? 'Overdue' : (P.received > 0.005 ? 'Part received' : 'Due');
+      return { channel: P.channel, location: P.location, from: P.from, to: P.to, dueOn: P.dueOn, orders: P.orders, expected: round2(P.expected), received: round2(Math.min(P.received, P.expected)), remaining: round2(remaining), untracked: round2(P.untracked), status };
+    }).sort((a, b) => String(b.dueOn).localeCompare(String(a.dueOn)) || a.channel.localeCompare(b.channel) || a.location.localeCompare(b.location));
+    return { periods, expected: round2(expected), received: round2(received), outstanding: round2(Math.max(0, expected - received)), overdue: round2(overdue), collection: expected ? received / expected : null, untracked: round2(untracked), trackedTo: tracked.length ? tracked[tracked.length - 1] : null, expectedAll: round2(expected + untracked), dueUnrecorded: round2(dueUnrecorded), notYetDue: round2(notYetDue), notYetDueUntracked: round2(notYetDueUntracked), nextDue: firstOf(nextAll), channels };
   }
 
   // Cost of goods for [from, to], per branch and category. For a calendar
