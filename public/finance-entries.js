@@ -555,7 +555,7 @@
         const tracked = !(!known || (x.d > known && x.paid <= 0.005));
         if (due) {
           const loc = k.split('|')[1], pk = [ch, loc, due.periodFrom].join('|');
-          const P = periodBy.get(pk) || periodBy.set(pk, { channel: ch, location: loc, from: due.periodFrom, to: due.periodEnd, dueOn: due.dueOn, expected: 0, received: 0, untracked: 0, orders: 0, asOf, today }).get(pk);
+          const P = periodBy.get(pk) || periodBy.set(pk, { channel: ch, location: loc, from: due.periodFrom, to: due.periodEnd, dueOn: due.dueOn, judged: due.contracted !== false, expected: 0, received: 0, untracked: 0, orders: 0, asOf, today }).get(pk);
           P.orders += x.n;
           if (tracked) { P.expected += x.e; P.received += x.paid; } else P.untracked += x.e;
         }
@@ -570,14 +570,14 @@
         }
         if (!tracked) {
           c.untracked += x.e; untracked += x.e;
-          if (due && today && due.dueOn <= today) { c.dueUnrecorded += x.e; dueUnrecorded += x.e; }
+          if (due && due.contracted !== false && today && due.dueOn <= today) { c.dueUnrecorded += x.e; dueUnrecorded += x.e; }
           continue;
         }
         expected += x.e; c.expected += x.e;
         received += x.paid; c.received += x.paid;
         if (x.paid <= 0.005) {
           c.unsettled += x.e;
-          const late = due ? (asOf && addDaysIso(due.dueOn, PAYOUT_GRACE_DAYS) < asOf) : (dueCut && x.d < dueCut);
+          const late = due ? (due.contracted !== false && asOf && addDaysIso(due.dueOn, PAYOUT_GRACE_DAYS) < asOf) : (dueCut && x.d < dueCut);
           if (late) { c.overdue += x.e; overdue += x.e; }
         }
       }
@@ -593,8 +593,9 @@
       const remaining = Math.max(0, P.expected - P.received);
       const late = !!(P.asOf && addDaysIso(P.dueOn, PAYOUT_GRACE_DAYS) < P.asOf);
       let status;
-      if (P.expected <= 0.005 && P.untracked > 0) status = P.today && P.dueOn <= P.today ? 'Due, not recorded' : 'Not yet due';
+      if (P.expected <= 0.005 && P.untracked > 0) status = !P.judged ? 'Not tracked' : (P.today && P.dueOn <= P.today ? 'Due, not recorded' : 'Not yet due');
       else if (remaining <= 0.005) status = 'Received';
+      else if (!P.judged) status = P.received > 0.005 ? 'Part received' : 'Expected';
       else if (P.today && P.dueOn > P.today) status = P.received > 0.005 ? 'Part received' : 'Not yet due';
       else status = late ? 'Overdue' : (P.received > 0.005 ? 'Part received' : 'Due');
       return { channel: P.channel, location: P.location, from: P.from, to: P.to, dueOn: P.dueOn, orders: P.orders, expected: round2(P.expected), received: round2(Math.min(P.received, P.expected)), remaining: round2(remaining), untracked: round2(P.untracked), status };

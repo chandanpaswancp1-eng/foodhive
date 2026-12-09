@@ -49,3 +49,5 @@ data/prod-export/
 # Aggregator payout data read from the company mailbox (local only)
 data/agg_mailbox.json
 data/agg_portal.json
+
+data/aggregator_sheet.json
