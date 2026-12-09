@@ -988,7 +988,7 @@ const KPI_ORDER = {
   ratings: ['Total Ratings', 'Positive Ratings', 'Negative Ratings', 'Negative Ratings %', 'Polarity rate'],
   items: ["Currently 86'd", '86 Items', '86 per 100 Orders', 'Brand with Most 86 Items', 'Location with Most 86 Items'],
   delayed: ['Delayed Orders', 'Orders with Prep Time', 'Prep Coverage %', 'Delayed %', 'Avg Delay (min)'],
-  commission: ['Total Platform Cost', 'Net after Platform Costs', 'Blended Cost % of Net Sales', 'Commission', 'Delivery Subsidies', 'Marketing on Platforms', 'Above Contract (bank)', 'Card Fees', 'Fixed Platform Fees', 'Commission % of Gross Sales'],
+  commission: ['Total Platform Cost', 'Net after Per-order Costs', 'Blended Cost % of Net Sales', 'Commission', 'Delivery Subsidies', 'Marketing on Platforms', 'Above Contract (bank)', 'Card Fees', 'Fixed Platform Fees', 'Commission % of Gross Sales'],
   ebitda: ['Net Sales', 'EBITDA', 'EBITDA Margin %', 'COGS %', 'Prime Cost %', 'Portal Commission %', 'Controllable Profit %', 'Download P&L (PDF)']
 };
 // Every page's tiles sit in small labelled clusters (one band, side by
@@ -1011,7 +1011,7 @@ const KPI_CLUSTERS = {
   ratings: [['Aggregator ratings', ['Lowest Aggregator Rating', 'Listings Below 4.0★']], ['Rates', ['Negative Ratings %', 'Polarity rate']], ['Ratings', ['Total Ratings', 'Negative Ratings', 'Positive Ratings']]],
   items: [['Stock-outs', ["Currently 86'd", '86 per 100 Orders', '86 Items']], ['Hotspots', ['Brand with Most 86 Items', 'Location with Most 86 Items']]],
   delayed: [['Rates', ['Delayed %', 'Avg Delay (min)']], ['Delays', ['Delayed Orders', 'Orders with Prep Time', 'Prep Coverage %']]],
-  commission: [['Platform cost', ['Net after Platform Costs', 'Total Platform Cost', 'Blended Cost % of Net Sales']], ['Parts', ['Commission', 'Delivery Subsidies', 'Marketing on Platforms', 'Above Contract (bank)', 'Card Fees', 'One-off Deductions', 'Fixed Platform Fees']], ['Bank check', ['Invoiced vs Contract', 'Bank vs Contract', 'Settlements Cover To']], ['Contracts', ['Next Contract Expiry']], ['Rates', ['Commission % of Gross Sales']], ['Top channel', ['Highest-Cost Channel']]],
+  commission: [['Platform cost', ['Net after Per-order Costs', 'Total Platform Cost', 'Blended Cost % of Net Sales']], ['Parts', ['Commission', 'Delivery Subsidies', 'Marketing on Platforms', 'Above Contract (bank)', 'Card Fees', 'One-off Deductions', 'Fixed Platform Fees']], ['Bank check', ['Invoiced vs Contract', 'Bank vs Contract', 'Settlements Cover To']], ['Contracts', ['Next Contract Expiry']], ['Rates', ['Commission % of Gross Sales']], ['Top channel', ['Highest-Cost Channel']]],
   ebitda: [['Profit', ['EBITDA', 'EBITDA Margin %', 'Net Result']], ['Month-end outlook', ['Projected Month-End EBITDA', 'Projected Month-End Net Result']], ['Margins', ['Gross Profit %', 'Contribution %', 'Prime Cost %']], ['Cost ratios', ['Food Cost %', 'COGS %', 'Platform Cost %', 'Labour %']], ['Scale', ['Net Sales', 'Contribution / Order', 'Break-even Sales']], ['Report', ['Download P&L (PDF)']]],
   // Planning-mode and live-month tile names both listed; only one set shows at a time.
   targets: [['Target', ['Net Sales Target', 'Status']], ['Progress', ['Projected Net Sales', 'Achieved MTD', 'Projected % of Target', 'Achievement %', 'Gap to Target']], ['Pace', ['Target / Day vs Run-rate / Day', 'Need / Day vs Current / Day', 'Projected Month-End', 'Projected Orders', 'Orders vs Target']]],
@@ -1105,7 +1105,7 @@ const KITCHEN_CALC = {
     const pcK = platformCosts(A, ...pcRange(), { locs: loc && loc !== 'All' ? [loc] : pcList(S.f.location) });
     const com = pcK.commission, tot = pcK.total;
     return {
-      'Total Platform Cost': { v: tot, f: money, add: true }, 'Net after Platform Costs': { v: net - tot, f: money, add: true },
+      'Total Platform Cost': { v: tot, f: money, add: true }, 'Net after Per-order Costs': { v: net - tot, f: money, add: true },
       'Commission': { v: com, f: money, add: true }, 'Delivery Subsidies': { v: pcK.subsidy, f: money, add: true }, 'Marketing on Platforms': { v: pcK.marketing, f: money, add: true }, 'Above Contract (bank)': { v: pcK.above, f: money, add: true }, 'Card Fees': { v: pcK.card, f: money, add: true }, 'One-off Deductions': { v: pcK.adjust, f: money, add: true }, 'Fixed Platform Fees': { v: pcK.fixedTotal, f: money, add: true }, 'Blended Cost % of Net Sales': { v: net ? tot / net : null, f: x => pc(x, 1) },
       'Commission % of Gross Sales': { v: gross ? com / (gross / 1.05) : null, f: x => pc(x, 1) }
     };
@@ -3140,7 +3140,7 @@ function renderCommission() {
   const top = chanAgg.slice().sort((a, b) => b.total - a.total)[0];
   const drill = () => openCommissionDrillModal();
   kpis('kpi-commission', [
-    ['Net after Platform Costs', money(net - total), false, drill, false, 'Net Sales minus everything the aggregators and the card acquirer keep: what the business keeps before food and operating costs.' + (pcs.bank.on ? ' Motor City orders a bank settlement covers use what the platform actually kept.' : ''), 'drill'],
+    ['Net after Per-order Costs', money(net - total), false, drill, false, 'Net Sales minus everything the aggregators and the card acquirer keep: what the business keeps before food and operating costs.' + (pcs.bank.on ? ' Motor City orders a bank settlement covers use what the platform actually kept.' : ''), 'drill'],
     ['Total Platform Cost', money(total), false, drill, false, 'Commission + Keeta delivery subsidy + Careem marketing commitment' + (pcs.cancel ? ` + Noon cancellation fees (2% on orders cancelled after acceptance: ${money(pcs.cancel)})` : '') + (pcs.bank.on ? ' + above contract (bank settlements) + card fees + one-off deductions' : '') + ' + fixed monthly fees, ex-VAT. Click for each channel.', 'drill'],
     ['Blended Cost % of Net Sales', net ? pc(total / net, 1) : '–', false, drill, false, 'Total Platform Cost ÷ Net Sales (ex-VAT).', 'drill'],
     ['Commission', money(commission), false, drill, false, 'Commission and payment / processing fees at the signed contract rates, charged on the VAT-inclusive order value after your discounts (net sales × 1.05): Talabat 24% + 2%, Deliveroo 0/10/28%, Careem 23% + 2%, Noon 19% + 2%, Keeta 25% (AED 6 minimum) + 2% (Keeta’s base keeps packaging fees; others leave out every charge). A month a platform’s tax invoices cover (Talabat Sep–Nov 2026) uses the invoiced commission and payment charges instead.', 'drill'],
@@ -5406,7 +5406,7 @@ const EX_ICONS = {
   'Orders': exSvg('<path d="M6 2l1.5 4h9L18 2"/><rect x="3" y="6" width="18" height="15" rx="2"/><path d="M9 11h6"/>'),
   'Average Order Value': exSvg('<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.7 12.4a2 2 0 0 0 2 1.6h8.6a2 2 0 0 0 2-1.6L22 7H6"/>'),
   'Avg Net Sales / Day': exSvg('<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>'),
-  'Net after Commission': exSvg('<path d="M19 5L5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>'),
+  'Net after Per-order Costs': exSvg('<path d="M19 5L5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>'),
   'Cancellation Rate': exSvg('<circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6M9 9l6 6"/>'),
   'Average Prep Time': exSvg('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>'),
   'Delayed Orders': exSvg('<path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 7v5l3 3M17 3l4 4M21 3l-4 4"/>'),
@@ -5432,7 +5432,7 @@ function exGlance(X) {
       <div class="ex-row-h">Sales</div>
       <div class="ex-krow">
         ${card('Net Sales', aed(c.net), was(p.net, aed), exChip(c.net, p.net))}
-        ${card('Net after Commission', aed(c.afterComm), was(p.afterComm, aed), exChip(c.afterComm, p.afterComm), `commission ${pcOr(c.commPct)} of net`)}
+        ${card('Net after Per-order Costs', aed(c.afterComm), was(p.afterComm, aed), exChip(c.afterComm, p.afterComm), `platform costs ${pcOr(c.commPct)} of net`)}
         ${card('Orders', cnt(c.orders), was(p.orders, cnt), exChip(c.orders, p.orders))}
         ${card('Average Order Value', aed(c.aov), was(p.aov, aed), exChip(c.aov, p.aov))}
         ${card('Avg Net Sales / Day', aed(c.daily), was(p.daily, aed), exChip(c.daily, p.daily), `${c.days} trading days`)}
@@ -5547,7 +5547,7 @@ function exChannels(X) {
   const canc = big.slice().sort((a, b) => (b.f.cancelRate || 0) - (a.f.cancelRate || 0))[0];
   const notes = [];
   if (grow) notes.push(exB('Fastest Growth', `${esc(aggChName(grow.k))} ${grow.f.net >= grow.p.net ? 'up' : 'down'} ${pc(Math.abs(grow.f.net / grow.p.net - 1), 1)} on ${esc(X.pShort)}.`));
-  if (keep) notes.push(exB('Thinnest Margin', `${esc(aggChName(keep.k))} keeps ${pc(keep.f.afterComm / keep.f.net, 0)} of net sales after commission.`));
+  if (keep) notes.push(exB('Thinnest Margin', `${esc(aggChName(keep.k))} keeps ${pc(keep.f.afterComm / keep.f.net, 0)} of net sales after per-order costs.`));
   if (canc && canc.f.cancelRate) notes.push(exB('Most Cancellations', `${esc(aggChName(canc.k))} at ${pc(canc.f.cancelRate, 2)} of orders.`));
   return {
     title: 'Aggregator Scorecard',
@@ -5611,7 +5611,7 @@ function exKitchens(X) {
   const kc = KITCHENS.map(k => ({ k, c: exFig(X.c.all.filter(o => o.location === k)), p: exFig(X.p.all.filter(o => o.location === k)) }));
   if (kc.some(x => !x.c.orders)) return null;
   const metrics = [
-    ['Net Sales', f => f.net, aed, {}], ['Net after Commission', f => f.afterComm, aed, {}], ['Orders', f => f.orders, cnt, {}], ['AOV', f => f.aov, aed, {}],
+    ['Net Sales', f => f.net, aed, {}], ['Net after Per-order Costs', f => f.afterComm, aed, {}], ['Orders', f => f.orders, cnt, {}], ['AOV', f => f.aov, aed, {}],
     ['Cancellation Rate', f => f.cancelRate, v => pcOr(v, 2), { mode: 'pp', goodUp: false, dp: 2 }], ['Delayed Orders', f => f.delayedPct, pcOr, { mode: 'pp', goodUp: false }],
     ['Avg Prep Time', f => f.prep, minTxt, { mode: 'abs', goodUp: false, unit: ' min' }], ['Discount %', f => f.discPct, pcOr, { mode: 'pp', goodUp: false }]
   ];
