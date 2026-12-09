@@ -129,6 +129,24 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     close(r.received, 150); close(r.outstanding, exp - 150); close(r.overdue, 0);
     close(r.collection, 150 / exp);
   });
+  await t('receivables: each payout period shows its received, still to come and status', () => {
+    const com = o => (o.channel === 'Talabat' ? o.netSales * 0.28 : 0);
+    const dueFor = () => ({ periodFrom: '2026-12-01', periodEnd: '2026-12-07', dueOn: '2026-12-10' });
+    const sales = [
+      { channel: 'Talabat', location: 'Motor City', receivedAt: Date.parse('2026-12-02T12:00:00+04:00'), netSales: 100, receiptTotal: 105, discount: 0, cancelled: false },
+      { channel: 'Talabat', location: 'Motor City', receivedAt: Date.parse('2026-12-02T13:00:00+04:00'), netSales: 100, receiptTotal: 105, discount: 0, cancelled: false }
+    ];
+    const e = E.expectedPayout(sales[0], com) + E.expectedPayout(sales[1], com);
+    const r = E.receivables(sales, [{ channel: 'Talabat', location: 'Motor City', periodFrom: '2026-12-01', periodTo: '2026-12-07', received: 70, receivedOn: '2026-12-10' }], dayOf, com, '2026-12-01', '2026-12-31', '2026-12-20', dueFor);
+    assert.strictEqual(r.periods.length, 1);
+    const p = r.periods[0];
+    assert.strictEqual(p.from, '2026-12-01'); assert.strictEqual(p.to, '2026-12-07'); assert.strictEqual(p.dueOn, '2026-12-10');
+    assert.strictEqual(p.orders, 2);
+    close(p.expected, e); close(p.received, 70); close(p.remaining, e - 70);
+    assert.strictEqual(p.status, 'Part received');
+    // The period's received is the same money the channel total reports.
+    close(p.received, r.received);
+  });
   await t('expected payout: costs are ex-VAT, so every platform adds 5% back (Keeta: fees VAT-inclusive)', () => {
     const o = ch => ({ channel: ch, receiptTotal: 110, discount: 10, netSales: 95.24 });
     const com = () => 20;

@@ -7969,6 +7969,20 @@ function renderAcctSales() {
     }<tr><td colspan="10" class="small muted fe-recv-note">Payout dates follow the contracts: Deliveroo weekly (Mon–Sun), paid within 2 business days; Careem weekly; Noon fortnightly; Keeta for 1–7, 8–14, 15–21 and 22–month end, paid within 4 business days (General Terms). Talabat (not in its LOA) pays twice a week, Sat–Mon and Tue–Fri runs about 3 days later, as its payment emails show; its notices and noon's payment advices from the company mailbox continue the bank settlements (badge Email). Received counts payouts recorded in Zoho or typed under Entries → Aggregator payouts${ut ? `; Zoho's bookkeeping of aggregator transfers stopped on 7 Oct and Jaddaf's payouts were never booked, so later sales past their payout date show as "Due, not recorded" (not Overdue) until the payouts are booked or typed` : ''}. Expected payouts are estimates: statements also carry refunds and adjustments.</td></tr></tbody>`;
     $$('tr.fe-click', rt).forEach(tr => { tr.onclick = () => feSelect('acctsales', 'tender', tr.dataset.k); });
   }
+
+  // Each contract payout period: what was received against its sales and what
+  // is still to come, with the payout due date (FHEntries.receivables periods).
+  const pt = $('#fe-periods');
+  if (pt) {
+    const T = FHCommission.PAYOUT_TERMS;
+    const fa = v => (Math.abs(v) > 0.005 ? feAmt(v) : '–');
+    const P = fAll.recv.periods || [];
+    const tot = k => P.reduce((a, r) => a + (r[k] || 0), 0);
+    const cls = { 'Overdue': 'fe-bad', 'Due, not recorded': 'fe-bad', 'Received': 'fe-good' };
+    const rows = P.map(r => `<tr><td><b>${esc(r.channel)}</b></td><td>${esc(r.location)}</td><td>${shortDay(r.from)} – ${shortDay(r.to)}</td><td>${esc(T[r.channel] ? T[r.channel].label : '')}</td><td>${shortDay(r.dueOn)}</td><td class="num">${r.orders}</td><td class="num">${fa(r.expected)}</td><td class="num">${fa(r.received)}</td><td class="num">${fa(r.remaining)}</td><td class="num">${fa(r.untracked)}</td><td class="${cls[r.status] || ''}">${esc(r.status)}</td></tr>`).join('');
+    const total = P.length ? `<tr class="fe-total"><td colspan="5"><b>Total</b></td><td class="num">${tot('orders')}</td><td class="num">${fa(tot('expected'))}</td><td class="num">${fa(tot('received'))}</td><td class="num">${fa(tot('remaining'))}</td><td class="num">${fa(tot('untracked'))}</td><td></td></tr>` : '';
+    pt.innerHTML = `<thead><tr><th>Aggregator</th><th>Branch</th><th>Sales period</th><th>Payout cycle</th><th>Payout due</th><th class="num">Orders</th><th class="num">Expected</th><th class="num">Received</th><th class="num">Still to come</th><th class="num">Not tracked</th><th>Status</th></tr></thead><tbody>${rows || '<tr><td colspan="11" class="muted small">No aggregator sales in the range.</td></tr>'}${total}</tbody>`;
+  }
   feRenderSettlements(fAll);
   kitchenCompareTable('kc-acctsales', 'acctsales');
 
