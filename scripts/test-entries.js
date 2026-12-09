@@ -147,6 +147,45 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     // The period's received is the same money the channel total reports.
     close(p.received, r.received);
   });
+  await t('receivables: channel totals equal the sum of their payout periods', () => {
+    const com = o => (o.channel === 'Talabat' ? o.netSales * 0.28 : 0);
+    const dueFor = () => ({ periodFrom: '2026-12-01', periodEnd: '2026-12-07', dueOn: '2026-12-10' });
+    const sales = [
+      { channel: 'Talabat', location: 'Motor City', receivedAt: Date.parse('2026-12-02T12:00:00+04:00'), netSales: 100, receiptTotal: 105, discount: 0, cancelled: false },
+      { channel: 'Talabat', location: 'Motor City', receivedAt: Date.parse('2026-12-04T12:00:00+04:00'), netSales: 80, receiptTotal: 84, discount: 0, cancelled: false },
+      { channel: 'Deliveroo', location: 'Jaddaf', receivedAt: Date.parse('2026-12-03T12:00:00+04:00'), netSales: 60, receiptTotal: 63, discount: 0, cancelled: false }
+    ];
+    const pays = [{ channel: 'Talabat', location: 'Motor City', periodFrom: '2026-12-01', periodTo: '2026-12-07', received: 90, receivedOn: '2026-12-10' }];
+    const r = E.receivables(sales, pays, dayOf, com, '2026-12-01', '2026-12-31', '2026-12-20', dueFor);
+    const chk = E.receivableCheck(r);
+    assert.strictEqual(chk.ok, true, 'periods and channels agree');
+    close(chk.expected, r.channels.reduce((s, c) => s + c.expectedAll, 0));
+    const broken = Object.assign({}, r, { periods: r.periods.slice(1) });
+    assert.strictEqual(E.receivableCheck(broken).ok, false, 'a missing period is reported');
+  });
+  await t('zoho open items: open today, days overdue, pending never overdue, buckets add up', () => {
+    const today = '2026-12-20';
+    const list = [
+      { invoice_number: 'INV-1', balance: 100, total: 100, date: '2026-11-01', due_date: '2026-11-15', status: 'partially_paid' },
+      { invoice_number: 'INV-2', balance: 50, total: 50, date: '2026-12-10', due_date: '2026-12-25', status: 'sent' },
+      { invoice_number: 'INV-3', balance: 0, total: 80, date: '2026-10-01', due_date: '2026-10-15', status: 'paid' },
+      { invoice_number: 'INV-4', balance: 30, total: 30, date: '2026-09-01', due_date: '2026-09-10', status: 'draft' },
+      { invoice_number: 'INV-5', balance: 20, total: 20, date: '2026-08-01', due_date: '2026-08-10', status: 'void' },
+      { invoice_number: 'INV-6', balance: 70, total: 70, date: '2026-07-01', due_date: '2026-07-10', status: 'pending_approval' }
+    ];
+    const open = E.zohoOpenItems(list, today);
+    // Pending approval is left out of the open list, as Zoho's aging summary leaves it out.
+    assert.deepStrictEqual(open.map(x => x.invoice_number), ['INV-1', 'INV-2'], 'open only, most overdue first');
+    assert.deepStrictEqual(E.zohoPendingItems(list).map(x => x.invoice_number), ['INV-6'], 'pending shown on its own');
+    const byNo = Object.fromEntries(open.map(x => [x.invoice_number, x]));
+    assert.strictEqual(byNo['INV-1']._days, 35, '15 Nov to 20 Dec');
+    assert.strictEqual(byNo['INV-2']._days, 0, 'not yet due');
+    assert.strictEqual(byNo['INV-1']._bucket, 2, '31–60 days');
+    const b = E.zohoAgingBuckets(open);
+    close(b.reduce((s, x) => s + x.amount, 0), open.reduce((s, x) => s + x.balance, 0));
+    close(b[0].amount, 50); close(b[2].amount, 100);
+    assert.strictEqual(E.zohoStatusLabel('partially_paid'), 'Partly paid');
+  });
   await t('expected payout: costs are ex-VAT, so every platform adds 5% back (Keeta: fees VAT-inclusive)', () => {
     const o = ch => ({ channel: ch, receiptTotal: 110, discount: 10, netSales: 95.24 });
     const com = () => 20;

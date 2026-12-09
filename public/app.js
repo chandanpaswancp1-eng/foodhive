@@ -4351,59 +4351,52 @@ function renderRecordDetailBody(kind, record) {
     </div>`;
 }
 
-function renderAccountingBillsTable(z, inR, rLabel) {
-  const el = $('#acctBillsTable');
+// Zoho invoices or bills open today, one row each, so the table adds up to the
+// tiles above it (FHEntries.zohoOpenItems). The date range does not filter it.
+function renderZohoOpenTable(el, all, kind, today, zohoTotal) {
   if (!el) return;
-  const rows = (z.bills || []).filter(b => !inR || inR(b.date)).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  if (!rows.length) { el.innerHTML = `<tbody><tr><td class="rc-note">No bills dated ${esc(rLabel || 'in this range')}. Widen the dates (e.g. Month or All) to see more.</td></tr></tbody>`; return; }
-  el.innerHTML = `
-    <thead><tr><th>Bill #</th><th>Vendor</th><th>Date</th><th>Due Date</th><th>Status</th><th class="num">Total</th><th class="num">Balance</th></tr></thead>
+  const bill = kind === 'bill';
+  const open = FHEntries.zohoOpenItems(all, today);
+  const name = bill ? 'Bill' : 'Invoice';
+  const party = bill ? 'Vendor' : 'Customer';
+  const numKey = bill ? 'bill_number' : 'invoice_number';
+  const partyKey = bill ? 'vendor_name' : 'customer_name';
+  el.className = 'fe-table';
+  if (!open.length) {
+    const pendAll = FHEntries.zohoPendingItems(all);
+    el.innerHTML = `<tbody><tr><td class="rc-note">No open ${bill ? 'supplier bills' : 'customer invoices'} in Zoho Books today.${pendAll.length ? ` ${pendAll.length} pending approval (${feAmt(pendAll.reduce((s, x) => s + (+x.balance || 0), 0))}) are not in the tiles.` : ''}</td></tr></tbody>`;
+    return;
+  }
+  const sumTotal = open.reduce((s, x) => s + (+x.total || 0), 0);
+  const sumBal = open.reduce((s, x) => s + (+x.balance || 0), 0);
+  const buckets = FHEntries.zohoAgingBuckets(open).filter(b => Math.abs(b.amount) > 0.005);
+  const agree = zohoTotal == null || !isFinite(zohoTotal) ? '' : (Math.abs(zohoTotal - sumBal) < 0.5
+    ? ' · agrees with the Zoho aging summary'
+    : ` · Zoho aging summary ${feAmt(zohoTotal)}, difference ${feAmt(sumBal - zohoTotal)} (items Zoho ages differently)`);
+  const pend = FHEntries.zohoPendingItems(all);
+  const pendNote = pend.length ? ` · ${pend.length} pending approval, not in the tiles: ${feAmt(pend.reduce((s, x) => s + (+x.balance || 0), 0))}` : '';
+  const caption = `<caption class="fe-cap small muted">${open.length} open as of ${shortDay(today)} · ${buckets.map(b => `${esc(b.label)} ${feAmt(b.amount)}`).join(' · ')}${agree}${pendNote}</caption>`;
+  el.innerHTML = `${caption}
+    <thead><tr><th>${name} #</th><th>${party}</th><th>${name} date</th><th>Due date</th><th class="num">Days overdue</th><th>Aging</th><th>Status</th><th class="num">Total</th><th class="num">Balance</th></tr></thead>
     <tbody>
-      ${rows.map((b, i) => `<tr data-idx="${i}">
-        <td>${esc(b.bill_number)}</td>
-        <td>${esc(b.vendor_name)}</td>
-        <td>${esc(b.date || '')}</td>
-        <td>${esc(b.due_date || '')}</td>
-        <td>${esc(b.status || '')}</td>
-        <td class="num">${money(b.total)}</td>
-        <td class="num">${money(b.balance)}</td>
+      ${open.map((x, i) => `<tr data-idx="${i}">
+        <td>${esc(x[numKey] || '')}</td>
+        <td>${esc(x[partyKey] || '')}</td>
+        <td>${shortDay(x.date || '')}</td>
+        <td>${shortDay(x._due)}</td>
+        <td class="num${x._days > 0 ? ' fe-bad' : ''}">${x._days > 0 ? x._days : '–'}</td>
+        <td>${esc(FHEntries.AGE_BUCKETS[x._bucket])}</td>
+        <td>${esc(FHEntries.zohoStatusLabel(x.status))}</td>
+        <td class="num">${feAmt(x.total)}</td>
+        <td class="num">${feAmt(x.balance)}</td>
       </tr>`).join('')}
-    </tbody>`;
+    </tbody>
+    <tfoot><tr class="fe-total"><td colspan="7"><b>Total open</b></td><td class="num">${feAmt(sumTotal)}</td><td class="num"><b>${feAmt(sumBal)}</b></td></tr></tfoot>`;
   el.querySelectorAll('tbody tr').forEach(tr => {
-    const r = rows[+tr.dataset.idx];
-    tr.onclick = () => openRecordDetailModal('bill', r);
+    const r = open[+tr.dataset.idx];
+    tr.onclick = () => openRecordDetailModal(kind, r);
   });
 }
-
-function renderAccountingInvoicesTable(z, inR, rLabel) {
-  const el = $('#acctInvoicesTable');
-  if (!el) return;
-  const rows = (z.invoices || []).filter(x => !inR || inR(x.date)).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  if (!rows.length) { el.innerHTML = `<tbody><tr><td class="rc-note">No invoices dated ${esc(rLabel || 'in this range')}. Widen the dates (e.g. Month or All) to see more.</td></tr></tbody>`; return; }
-  el.innerHTML = `
-    <thead><tr><th>Invoice #</th><th>Customer</th><th>Date</th><th>Due Date</th><th>Status</th><th class="num">Total</th><th class="num">Balance</th></tr></thead>
-    <tbody>
-      ${rows.map((x, i) => `<tr data-idx="${i}">
-        <td>${esc(x.invoice_number)}</td>
-        <td>${esc(x.customer_name)}</td>
-        <td>${esc(x.date || '')}</td>
-        <td>${esc(x.due_date || '')}</td>
-        <td>${esc(x.status || '')}</td>
-        <td class="num">${money(x.total)}</td>
-        <td class="num">${money(x.balance)}</td>
-      </tr>`).join('')}
-    </tbody>`;
-  el.querySelectorAll('tbody tr').forEach(tr => {
-    const r = rows[+tr.dataset.idx];
-    tr.onclick = () => openRecordDetailModal('invoice', r);
-  });
-}
-
-
-// 'YYYY-MM' for the live, browser-clock current month -- same format as the
-// server's monthRange().key -- so z.currentMonthKey (the month the synced
-// Zoho P&L actually covers) can be compared against it to detect a stale
-// sync straddling a month rollover.
 function liveCurrentMonthKey() {
   const now = dubaiDate(Date.now());
   return `${now.getUTCFullYear()}-${pad(now.getUTCMonth() + 1)}`;
@@ -4756,16 +4749,14 @@ function renderZohoOwedPanels() {
     ['c-araging', 'c-apaging'].forEach(id => mk(id, { __empty: true, __emptyText: z && z.configured === false ? 'Zoho Books is not configured on this server.' : 'Waiting for the first Zoho Books sync…' }));
     return;
   }
-  const [rFrom, rTo] = feRange();
-  const inR = d => (d || '') >= rFrom && (d || '') <= rTo;
-  const rLabel = `${shortDay(rFrom)} – ${shortDay(rTo)}`;
   const aging = (id, list, color, name, none) => ((list || []).some(b => +b.amount)
     ? hbar(id, list.map(b => ({ k: b.label, v: b.amount })), { fmt: money, color, name })
     : mk(id, { __empty: true, __emptyText: none }));
   aging('c-araging', z.arAging, Y, 'A/R', 'Nothing owed to FoodHive on Zoho invoices today.');
   aging('c-apaging', z.apAging, '#e53935', 'A/P', 'Nothing owed to suppliers today.');
-  renderAccountingBillsTable(z, inR, rLabel);
-  renderAccountingInvoicesTable(z, inR, rLabel);
+  const today = feToday();
+  renderZohoOpenTable($('#acctBillsTable'), z.bills, 'bill', today, z.ap);
+  renderZohoOpenTable($('#acctInvoicesTable'), z.invoices, 'invoice', today, z.ar);
 }
 function zohoSyncLine() {
   const z = S.zoho, el = $('#acctLastSync');
@@ -7959,10 +7950,15 @@ function renderAcctSales() {
   if (rt) {
     const ch = fAll.recv.channels;
     const ut = fAll.recv.untracked > 0;
+    const chk = FHEntries.receivableCheck(fAll.recv);
+    const chkText = chk.ok
+      ? `The channel totals equal the sum of their payout periods below (expected ${feAmt(chk.expected)}, received ${feAmt(chk.received)}).`
+      : `<span class="fe-warn">Does not agree with the payout periods below: expected differs by ${feAmt(chk.diffExpected)}, received by ${feAmt(chk.diffReceived)}. Check before using these figures.</span>`;
+    const recvCaption = `<caption class="fe-cap small muted">One row per aggregator for the sales in the range. ${chkText}</caption>`;
     const T = FHCommission.PAYOUT_TERMS;
     const nd = n => (n ? `${shortDay(n.date)} · ${feAmt(n.amount)}` : '–');
     const amt = (v, cls) => `<td class="num${v > 0.5 && cls ? ' ' + cls : ''}">${v > 0.005 ? feAmt(v) : '–'}</td>`;
-    rt.innerHTML = `<thead><tr><th>Aggregator</th><th>Payout cycle</th><th class="num" title="Customer-paid − platform costs (bank-settled where known) − VAT on fees (Careem, Deliveroo, Noon) for every aggregator sale in the range">Expected payout</th><th class="num" title="Payouts recorded (bank settlements from the Finance workbooks, Zoho transfers or typed) against these sales">Received</th><th class="num" title="Expected − received, for sales up to the last recorded payout">Outstanding</th><th class="num" title="Past the contract payout date, but no payout is recorded: the payout may simply not be booked yet">Due, not recorded</th><th class="num" title="The contract payout date has not come yet">Not yet due</th><th title="The next contract payout date and the expected amount">Next payout</th><th class="num" title="Recorded sales more than ${FHEntries.PAYOUT_GRACE_DAYS} days past their contract payout date that no payout reached">Overdue</th><th>Payouts recorded to</th></tr></thead><tbody>${
+    rt.innerHTML = `${recvCaption}<thead><tr><th>Aggregator</th><th>Payout cycle</th><th class="num" title="Customer-paid − platform costs (bank-settled where known) − VAT on fees (Careem, Deliveroo, Noon) for every aggregator sale in the range">Expected payout</th><th class="num" title="Payouts recorded (bank settlements from the Finance workbooks, Zoho transfers or typed) against these sales">Received</th><th class="num" title="Expected − received, for sales up to the last recorded payout">Outstanding</th><th class="num" title="Past the contract payout date, but no payout is recorded: the payout may simply not be booked yet">Due, not recorded</th><th class="num" title="The contract payout date has not come yet">Not yet due</th><th title="The next contract payout date and the expected amount">Next payout</th><th class="num" title="Recorded sales more than ${FHEntries.PAYOUT_GRACE_DAYS} days past their contract payout date that no payout reached">Overdue</th><th>Payouts recorded to</th></tr></thead><tbody>${
       ch.length ? ch.map(c => { const t = T[c.channel]; return `<tr class="fe-click${sel.tender === c.channel ? ' fe-on' : ''}" data-k="${esc(c.channel)}" title="Show only ${esc(c.channel)} in the tables below"><td>${esc(c.channel)}</td><td class="small" title="${esc(t ? t.basis : '')}">${t ? esc(t.label) : '–'}</td><td class="num">${feAmt(c.expectedAll)}</td><td class="num"${c.extra > 0.5 ? ` title="Payouts so far are ${feAmt(c.extra)} more than every expected payout up to them (the commission estimate is a little high, or a statement adjustment). Not set against these sales."` : ''}>${c.received > 0.005 ? feAmt(c.received) : '–'}${c.extra > 0.5 ? ` <span class="muted small">+${feAmt(c.extra)} extra</span>` : ''}</td>${amt(c.outstanding, 'fe-warn')}${amt(c.dueUnrecorded, 'fe-warn')}${amt(c.notYetDue)}<td>${nd(c.nextDue)}</td>${amt(c.overdue, 'fe-bad')}<td class="small">${c.trackedTo ? shortDay(c.trackedTo) : '<span class="muted">none recorded</span>'}</td></tr>`; }).join('')
         + `<tr class="fe-total"><td>Total</td><td></td><td class="num">${feAmt(fAll.recv.expectedAll)}</td><td class="num">${fAll.recv.received > 0.005 ? feAmt(fAll.recv.received) : '–'}</td>${amt(fAll.recv.outstanding)}${amt(fAll.recv.dueUnrecorded)}${amt(fAll.recv.notYetDue)}<td>${nd(fAll.recv.nextDue)}</td>${amt(fAll.recv.overdue)}<td></td></tr>`
         : '<tr><td colspan="10" class="fe-empty">No aggregator sales in this range.</td></tr>'
@@ -7981,7 +7977,9 @@ function renderAcctSales() {
     const cls = { 'Overdue': 'fe-bad', 'Due, not recorded': 'fe-bad', 'Received': 'fe-good' };
     const rows = P.map(r => `<tr><td><b>${esc(r.channel)}</b></td><td>${esc(r.location)}</td><td>${shortDay(r.from)} – ${shortDay(r.to)}</td><td>${esc(T[r.channel] ? T[r.channel].label : '')}</td><td>${shortDay(r.dueOn)}</td><td class="num">${r.orders}</td><td class="num">${fa(r.expected)}</td><td class="num">${fa(r.received)}</td><td class="num">${fa(r.remaining)}</td><td class="num">${fa(r.untracked)}</td><td class="${cls[r.status] || ''}">${esc(r.status)}</td></tr>`).join('');
     const total = P.length ? `<tr class="fe-total"><td colspan="5"><b>Total</b></td><td class="num">${tot('orders')}</td><td class="num">${fa(tot('expected'))}</td><td class="num">${fa(tot('received'))}</td><td class="num">${fa(tot('remaining'))}</td><td class="num">${fa(tot('untracked'))}</td><td></td></tr>` : '';
-    pt.innerHTML = `<thead><tr><th>Aggregator</th><th>Branch</th><th>Sales period</th><th>Payout cycle</th><th>Payout due</th><th class="num">Orders</th><th class="num">Expected</th><th class="num">Received</th><th class="num">Still to come</th><th class="num">Not tracked</th><th>Status</th></tr></thead><tbody>${rows || '<tr><td colspan="11" class="muted small">No aggregator sales in the range.</td></tr>'}${total}</tbody>`;
+    const pChk = FHEntries.receivableCheck(fAll.recv);
+    const pCaption = `<caption class="fe-cap small muted">One row per contract payout period. Expected here plus Not tracked equals the channel table's Expected payout, and Received equals its Received. ${pChk.ok ? 'They agree.' : `<span class="fe-warn">They do not agree (expected differs by ${feAmt(pChk.diffExpected)}, received by ${feAmt(pChk.diffReceived)}).</span>`}</caption>`;
+    pt.innerHTML = `${pCaption}<thead><tr><th>Aggregator</th><th>Branch</th><th>Sales period</th><th>Payout cycle</th><th>Payout due</th><th class="num">Orders</th><th class="num">Expected</th><th class="num">Received</th><th class="num">Still to come</th><th class="num">Not tracked</th><th>Status</th></tr></thead><tbody>${rows || '<tr><td colspan="11" class="muted small">No aggregator sales in the range.</td></tr>'}${total}</tbody>`;
   }
   feRenderSettlements(fAll);
   kitchenCompareTable('kc-acctsales', 'acctsales');
