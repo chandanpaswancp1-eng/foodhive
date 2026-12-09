@@ -140,7 +140,14 @@
   // charges (o.deliveryCharges; when the order does not split its charges,
   // all of them are left out, as before).
   const deliveryOf = o => (o.deliveryCharges != null && isFinite(+o.deliveryCharges) ? Math.min(chargesOf(o), Math.max(0, +o.deliveryCharges)) : chargesOf(o));
-  const baseOf = o => Math.max(0, (o.netSales || 0) * BASE_VAT - (o.channel === 'Keeta 2.0' ? deliveryOf(o) : chargesOf(o)));
+  // Careem's processing fee is on "the total value of each Order net of Restaurant
+  // promotions and discounts" (Careem agreement, Restaurant Charges), so its base
+  // keeps delivery and packaging charges. Keeta leaves out delivery charges only.
+  const baseOf = o => {
+    const gross = (o.netSales || 0) * BASE_VAT;
+    if (o.channel === 'Careem') return Math.max(0, gross);
+    return Math.max(0, gross - (o.channel === 'Keeta 2.0' ? deliveryOf(o) : chargesOf(o)));
+  };
 
   // Contract rate on the base (commission + fee).
   function contractRate(channel, atMs, brand, location) {
@@ -188,7 +195,14 @@
     return d >= open && d < end ? KEETA_SUBSIDY.amount / BASE_VAT : 0; // VAT-inclusive (GTC 6.5)
   }
   // Schedule 1: 4% of Net Sales, i.e. ex-VAT (the base ÷ 1.05).
-  function careemMarketing(o) { return o.channel === 'Careem' && dubaiDay(o.receivedAt) >= CAREEM_MARKETING_FROM ? (baseOf(o) / BASE_VAT) * CAREEM_MARKETING : 0; }
+  // Schedule 1: "Net Sales" is the value of Goods sold through Careem, excluding
+  // Careem's commission, service fees, delivery fees, pick-up and small-order
+  // fees. Packaging is not excluded, so only the delivery part of the charges comes off.
+  function careemMarketing(o) {
+    if (o.channel !== 'Careem' || dubaiDay(o.receivedAt) < CAREEM_MARKETING_FROM) return 0;
+    const goods = Math.max(0, (o.netSales || 0) * BASE_VAT - deliveryOf(o));
+    return (goods / BASE_VAT) * CAREEM_MARKETING;
+  }
   // Noon Annex: "Cancellation Fees equal to 2% of Item Revenue" on an order
   // the merchant cancels after accepting it (cl. 5.a(c)). Only cancelled
   // orders carry it; everything else on them is nil.
