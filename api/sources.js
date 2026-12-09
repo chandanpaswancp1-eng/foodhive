@@ -1,5 +1,6 @@
 const { configured, readMeta, readItemsMeta, readLiMeta } = require('./_lib/grubcenter');
 const FHBooks = require('../public/fin-workbooks.js');
+const FHGrpo = require('../public/grpo.js');
 const { readUpMeta, readUpOrders, readUpConn, readZoho, readBrandRatings, readEntriesIndex, readDoc, storeStatus } = require('./_lib/store');
 const { upFacts } = require('./_lib/atlas-sync');
 const FHRatings = require('../public/ratings.js');
@@ -75,6 +76,7 @@ module.exports = async (req, res) => {
     procEntries: entriesFacts(entries, 'proc'),
     hrDocs: hrDocsFacts(hrDocs),
     ...FHBooks.sourceFacts(refIndex),
+    ...FHGrpo.sourceFacts(refIndex),
     zohoBills: zohoBillsFacts(billState, zohoConfigured, posDoc),
     zoho: { configured: zohoConfigured, lastSync: zoho && zoho.lastSync, error: zoho && zoho.__error },
     database: databaseFacts(storeStatus())

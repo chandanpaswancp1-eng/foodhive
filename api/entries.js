@@ -1,6 +1,7 @@
 const FHEntries = require('../public/finance-entries.js');
 const FHBooks = require('../public/fin-workbooks.js');
 const FHPnlReport = require('../public/pnl-report.js');
+const FHGrpo = require('../public/grpo.js');
 const crypto = require('crypto');
 
 // P&L Report edits: a device label (browser and OS, plus 6 hex of a hash of
@@ -30,6 +31,7 @@ function pnlLimited(ip) {
 //   GET  ?ref=terms|prices / POST { ref, rows, fileName } -> supplier terms / approved price list
 //   GET  ?fin=statements|settlements|rates / POST { fin, data, fileName } -> finance workbooks (public/fin-workbooks.js)
 //   GET  ?pnl=1 / POST { pnl: op }                    -> P&L Report edits (public/pnl-report.js validateEdit / applyEdit)
+//   GET  ?grpo=index|YYYY-MM / POST { grpo: { month, fileName, lines } | { month, delete } } -> PO & invoice trackers (public/grpo.js)
 //   GET  ?inv=index|YYYY-MM / POST { inv: { month, location, countedOn, fileName, rows } | { month, location, delete } } -> inventory counts
 // Each month is its own document, so a read only carries the months asked
 // for. Writes take one lock so two people saving at once never overwrite each
@@ -54,6 +56,12 @@ async function handle({ method, query, body, meta }, io) {
     if (query.fin) {
       if (!FHBooks.DOC_KEYS[query.fin]) return { status: 400, json: { ok: false, error: 'fin must be ' + Object.keys(FHBooks.DOC_KEYS).join(', ') } };
       return { status: 200, json: (await io.readDoc(FHBooks.DOC_KEYS[query.fin])) || { data: null, savedAt: 0 } };
+    }
+    // PO & invoice trackers (GRPO workbooks): ?grpo=index or ?grpo=YYYY-MM.
+    if (query.grpo) {
+      if (query.grpo === 'index') return { status: 200, json: (await io.readDoc(FHGrpo.INDEX_KEY)) || { months: {}, updatedAt: 0 } };
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(query.grpo)) return { status: 400, json: { ok: false, error: 'grpo must be index or YYYY-MM' } };
+      return { status: 200, json: (await io.readDoc(FHGrpo.docKey(query.grpo))) || { month: query.grpo, lines: [] } };
     }
     // Inventory counts (Procurement & Sales → Inventory): ?inv=index or ?inv=YYYY-MM.
     if (query.inv) {
@@ -115,6 +123,34 @@ async function handle({ method, query, body, meta }, io) {
       const ix = Object.assign({}, (await io.readDoc(FHEntries.REF_INDEX_KEY)) || {}, { pnl_report: now });
       await io.writeDoc(FHEntries.REF_INDEX_KEY, ix);
       return { status: 200, json: { ok: true, doc: FHPnlReport.publicDoc(out.doc) } };
+    });
+  }
+  if (body && body.grpo) {
+    const e = FHGrpo.validate(body);
+    if (e) return { status: 400, json: { ok: false, error: e } };
+    const v = body.grpo;
+    return io.withLock('entries', async () => {
+      const now = Date.now();
+      const ix = (await io.readDoc(FHGrpo.INDEX_KEY)) || { months: {} };
+      if (!ix.months) ix.months = {};
+      let sum = null;
+      if (v.delete) { await io.writeDoc(FHGrpo.docKey(v.month), null); delete ix.months[v.month]; }
+      else {
+        // Uploading a month again replaces it.
+        const doc = FHGrpo.clean(v, now);
+        await io.writeDoc(FHGrpo.docKey(v.month), doc);
+        sum = FHGrpo.summary(doc);
+        ix.months[v.month] = sum;
+      }
+      ix.updatedAt = now;
+      await io.writeDoc(FHGrpo.INDEX_KEY, ix);
+      // Open pages refetch when this stamp moves (settings refsAt).
+      // grpoInfo: what Data Sources shows, without reading the index.
+      const months = Object.keys(ix.months).sort();
+      const grpoInfo = { months: months.length, first: months[0] || null, last: months[months.length - 1] || null, lines: months.reduce((n, m) => n + (ix.months[m].lines || 0), 0), invoices: months.reduce((n, m) => n + (ix.months[m].invoices || 0), 0), pos: months.reduce((n, m) => n + (ix.months[m].pos || 0), 0), savedAt: now };
+      const rx = Object.assign({}, (await io.readDoc(FHEntries.REF_INDEX_KEY)) || {}, { grpo: now, grpoInfo });
+      await io.writeDoc(FHEntries.REF_INDEX_KEY, rx);
+      return { status: 200, json: { ok: true, month: v.month, deleted: !!v.delete, summary: sum, savedAt: now } };
     });
   }
   if (body && body.inv) {
