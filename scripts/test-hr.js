@@ -504,6 +504,18 @@ const book = () => [
     assert.strictEqual(personFor('MUHAMMED ISMAIL', staff), null, 'first names must match exactly');
     assert.strictEqual(personFor('JAM MOHAMMAD', staff), null);
   });
-  console.log(`\n${pass} passed${fail ? `, ${fail} FAILED` : ''}`);
+  // Gratuity and leave are expensed as earned: a month's provision is the value
+// at its end less the value at the previous end; nothing before joining.
+t('provision: full month ~ 21 days gratuity + 2.5 days leave', () => {
+  const v = HR.provisionFor({ joiningDate: '2024-01-01', basic: 6000, housing: 3000, total: 12000 }, '2026-12');
+  if (Math.abs(v - 1136.72) > 0.05) throw new Error('got ' + v);
+});
+t('provision: none before joining', () => {
+  if (HR.provisionFor({ joiningDate: '2026-12-15', basic: 6000, housing: 3000, total: 12000 }, '2026-11') !== 0) throw new Error('not zero');
+});
+t('provision: joining month accrues', () => {
+  if (!(HR.provisionFor({ joiningDate: '2026-12-15', basic: 6000, housing: 3000, total: 12000 }, '2026-12') > 0)) throw new Error('zero');
+});
+console.log(`\n${pass} passed${fail ? `, ${fail} FAILED` : ''}`);
   process.exit(fail ? 1 : 0);
 })();

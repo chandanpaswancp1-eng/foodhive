@@ -3554,9 +3554,13 @@ function plLineParts(st, k) {
   if (!cats.length) return '';
   return '\n\nIn this line (dashboard build-up):\n' + cats.map(([c, v]) => `${c}: ${feAmt(v)}` + ((parts[c] || []).length ? ` (${parts[c].slice(0, 4).map(p => p.name).join(', ')}${parts[c].length > 4 ? ', …' : ''})` : '')).join('\n');
 }
+// Days from one date to another, both included (the tax threshold is pro-rated by it).
+function periodDays(from, to) {
+  return Math.max(1, Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000) + 1);
+}
 function pnlStatement(loc, from, to, depreciation) {
   const f = acctFigures(loc, { sel: false, from, to });
-  const s = FHPnl.fromDashboard({ net: f.net, orders: f.orders.filter(o => !o.cancelled).length, food: f.cg.foodCogs, packaging: f.cg.packaging, platformTotal: f.platform.total, card: f.platform.card || 0, byCat: f.byCat, depreciation }, {});
+  const s = FHPnl.fromDashboard({ net: f.net, orders: f.orders.filter(o => !o.cancelled).length, food: f.cg.foodCogs, packaging: f.cg.packaging, platformTotal: f.platform.total, card: f.platform.card || 0, byCat: f.byCat, depreciation }, { days: periodDays(from, to) });
   s.est = { food: f.cg.estimated || 0, expenses: f.estExp || 0 };
   s.pf = f;
   return s;
@@ -6691,6 +6695,34 @@ function fePayroll(from, to, kitchen) {
   const end = to < feToday() ? to : feToday();
   return FHEntries.payrollCost(FE.settings, from, end, feShareOf, allExp, feLocs(kitchen));
 }
+// Gratuity and leave earned in the months of the range (through today), per
+// kitchen from each person's location. Expensed as earned (hr.js provisionFor).
+// Needs the HR roster: loaded once when the PIN is in memory.
+function feProvisions(from, to, kitchen) {
+  if (!HR.roster || !HR.roster.staff) {
+    if (!FE.hrTried && hrPin() && !HR.loading) { FE.hrTried = true; hrLoad().then(() => { FE.ver++; render(); }); }
+    return [];
+  }
+  const end = to < feToday() ? to : feToday();
+  const locs = feLocs(kitchen), out = [];
+  const next = k => { const [y, mo] = k.split('-').map(Number); return mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, '0')}`; };
+  for (let m = from.slice(0, 7); m <= end.slice(0, 7); m = next(m)) {
+    const dim = FHEntries.daysInMonth(m);
+    const a = from > m + '-01' ? from : m + '-01', b = end < `${m}-${String(dim).padStart(2, '0')}` ? end : `${m}-${String(dim).padStart(2, '0')}`;
+    const days = periodDays(a, b);
+    const byLoc = {};
+    HR.roster.staff.forEach(p => {
+      const loc = p.location === 'Motor City' || p.location === 'Jaddaf' ? p.location : 'Head office';
+      if (loc === 'Head office' ? kitchen !== 'All' : !locs.includes(loc)) return;
+      byLoc[loc] = (byLoc[loc] || 0) + FHHR.provisionFor(p, m);
+    });
+    Object.entries(byLoc).forEach(([loc, v]) => {
+      const amount = Math.round(v * days / dim * 100) / 100;
+      if (amount) out.push({ month: m, location: loc, amount, days, dim, share: 0, provision: true });
+    });
+  }
+  return out;
+}
 // Cost of goods with the food-cost target as the estimate for branch-months
 // that have nothing entered.
 // flt narrows to a category, supplier or item (a selection): then only those
@@ -6750,7 +6782,7 @@ function acctFigures(loc, opts) {
   // Zoho P&L expense accounts, spread by days (Group rows only under All).
   const zohoExp = feZohoExpenses(from, to, kitchen).filter(r => !sel.category || r.category === sel.category);
   const exp = typedExp.concat(zohoExp);
-  const payroll = !sel.category || sel.category === 'Salaries & Staff' ? fePayroll(from, to, kitchen) : [];
+  const payroll = !sel.category || sel.category === 'Salaries & Staff' ? fePayroll(from, to, kitchen).concat(feProvisions(from, to, kitchen)) : [];
   const payrollTotal = sum(payroll, r => r.amount);
   const enteredExp = sum(typedExp, r => r.amount || 0);
   const zohoExpTotal = sum(zohoExp, r => r.amount || 0);
@@ -7355,7 +7387,7 @@ function renderExpenses() {
   if (ch) ch.options.onClick = (e, els) => { if (!els.length) return; const k = cats[els[0].index].k; setTimeout(() => { EXP.cat = EXP.cat === k ? null : k; render(); }, 0); };
 
   const sel = EXP.cat;
-  const payLines = (!sel || sel === 'Salaries & Staff') ? f.payroll.map(p => ({ id: 'payroll-' + p.month + '-' + p.location, readOnly: true, date: p.month, location: p.location, category: 'Salaries & Staff', vendor: `Monthly payroll (${p.days} of ${p.dim} days, ${pc(p.share, 1)} of sales)`, amount: p.amount, note: 'From Targets & payroll' })) : [];
+  const payLines = (!sel || sel === 'Salaries & Staff') ? f.payroll.map(p => ({ id: 'payroll-' + p.month + '-' + p.location, readOnly: true, date: p.month, location: p.location, category: 'Salaries & Staff', vendor: p.provision ? `Gratuity & leave earned (estimate, ${p.days} of ${p.dim} days)` : `Monthly payroll (${p.days} of ${p.dim} days, ${pc(p.share, 1)} of sales)`, amount: p.amount, note: p.provision ? 'HR: end-of-service gratuity and annual leave earned this month' : 'From Targets & payroll' })) : [];
   feSection('acct', 'expenses', f.exp.filter(x => !sel || x.category === sel).concat(payLines), [], { onRow: x => { EXP.cat = EXP.cat === x.category ? null : x.category; render(); }, rowTitle: 'Click to show only this category' });
 }
 // Each expense category's parts for the dates: Zoho accounts (estimates

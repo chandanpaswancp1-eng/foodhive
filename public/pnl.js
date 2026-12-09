@@ -29,9 +29,26 @@
     { k: 'ga', label: 'General & administrative', kind: 'cost', group: 'opex', note: 'Repairs, cleaning, uniforms, IT, professional, licences, bank charges, petty cash, other' },
     { k: 'ebitda', label: 'EBITDA', kind: 'total' },
     { k: 'depreciation', label: 'Depreciation', kind: 'cost', group: 'below', note: 'From the management accounts' },
-    { k: 'netResult', label: 'Net Result', kind: 'total' }
+    { k: 'tax', label: 'Corporate income tax (est.)', kind: 'cost', group: 'below', note: 'UAE corporate tax: 9% of profit before tax above AED 375,000 a year, pro-rated to the period. No loss carry-forward is modelled, so a loss month shows no tax' },
+    { k: 'netResult', label: 'Net Result after tax', kind: 'total' }
   ];
   const COSTS = LINES.filter(l => l.kind === 'cost').map(l => l.k);
+
+  // UAE corporate tax (Federal Decree-Law 47/2022): 0% on the first AED 375,000
+  // of taxable income a year, 9% above it. A period gets its share of the
+  // threshold. Losses are not carried forward (not modelled).
+  const CT_THRESHOLD = 375000, CT_RATE = 0.09;
+  function corporateTax(profitBeforeTax, days) {
+    if (profitBeforeTax == null || !isFinite(profitBeforeTax)) return null;
+    const threshold = CT_THRESHOLD * (days || 365) / 365;
+    return profitBeforeTax > threshold ? r2((profitBeforeTax - threshold) * CT_RATE) : 0;
+  }
+  // Days the figures cover: given, else the months listed, else a year.
+  function daysOf(meta) {
+    if (meta && meta.days) return meta.days;
+    if (meta && meta.months && meta.months.length) return meta.months.length * 365 / 12;
+    return 365;
+  }
 
   // Dashboard expense category → P&L line (one table; replaces EBITDA_LINE).
   const CATEGORY_LINE = {
@@ -60,7 +77,9 @@
     x.gp = r2(x.net - x.food - x.packaging);
     x.contribution = r2(x.gp - x.platform - x.card);
     x.ebitda = r2(x.contribution - x.labour - x.occupancy - x.marketing - x.ga);
-    x.netResult = x.depreciation == null ? null : r2(x.ebitda - x.depreciation);
+    const pbt = x.depreciation == null ? null : r2(x.ebitda - x.depreciation);
+    x.tax = corporateTax(pbt, daysOf(meta));
+    x.netResult = pbt == null ? null : r2(pbt - x.tax);
     const net = x.net, orders = (meta && meta.orders) || 0;
     const pct = a => (net ? a / net : null);
     const fixed = x.labour + x.occupancy + x.marketing + x.ga;
@@ -85,6 +104,7 @@
     const v = { net: d.net, food: d.food, packaging: d.packaging, card: d.card || 0, platform: (d.platformTotal || 0) - (d.card || 0), labour: 0, occupancy: 0, marketing: 0, ga: 0, depreciation: d.depreciation == null ? null : d.depreciation };
     Object.entries(d.byCat || {}).forEach(([c, a]) => { v[lineOfCategory(c)] += a || 0; });
     const s = compute(v, Object.assign({ orders: d.orders || 0, basis: 'dashboard' }, meta || {}));
+    s.source.tax = 'estimate (UAE 9% rule)';
     s.source = Object.assign({ net: 'orders', food: 'bills & counts', packaging: 'bills & counts', platform: 'bank & contracts', card: 'contract rate', labour: 'payroll', occupancy: 'Zoho & contracts', marketing: 'Zoho & entries', ga: 'Zoho & entries', depreciation: d.depreciation == null ? null : 'mgmt accounts' }, (meta && meta.source) || {});
     return s;
   }
@@ -99,6 +119,7 @@
     const s = compute(v, Object.assign({ orders: m.orders || 0, basis: 'statements', months: m.months }, meta || {}));
     s.source = {}; LINES.forEach(l => { s.source[l.k] = 'mgmt accounts'; });
     s.source.card = 'in bank charges (G&A)';
+    s.source.tax = 'estimate (UAE 9% rule)';
     // The statements' own EBITDA, to show any line not mapped.
     s.check = { ebitda: r2(m.ebitda), net: r2(m.net), gap: r2(m.ebitda - s.lines.ebitda) };
     return s;
@@ -125,5 +146,5 @@
   }
   const uniqBasis = ok => { const b = Array.from(new Set(ok.map(s => s.basis))); return b.length === 1 ? b[0] : 'mixed'; };
 
-  return { LINES, COSTS, CATEGORY_LINE, STATEMENT_LINE, lineOfCategory, compute, fromDashboard, fromStatements, rows, add };
+  return { LINES, COSTS, CT_THRESHOLD, CT_RATE, corporateTax, CATEGORY_LINE, STATEMENT_LINE, lineOfCategory, compute, fromDashboard, fromStatements, rows, add };
 });
