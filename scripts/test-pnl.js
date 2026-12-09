@@ -59,5 +59,16 @@ if (fs.existsSync(f)) {
   });
   if (stm.months['2026-11']) near(P.fromStatements(B.monthsSum(stm, ['2026-11'])).lines.ebitda, -141159.09, 'Nov 2026 EBITDA', 0.05);
 }
+// UAE corporate tax: 9% above AED 375,000 a year, pro-rated to the period.
+near(P.corporateTax(475000, 365), 9000, 'tax on a year above the threshold');
+near(P.corporateTax(375000, 365), 0, 'tax exactly at the threshold');
+near(P.corporateTax(-5000, 365), 0, 'a loss pays no tax (no carry-forward modelled)');
+near(P.corporateTax(10000, 31), 0, 'a month under its share of the threshold');
+near(P.corporateTax(100000, 31), (100000 - 375000 * 31 / 365) * 0.09, 'a month over its share', 0.01);
+const taxed = P.fromDashboard({ net: 1000000, food: 300000, packaging: 0, platformTotal: 100000, card: 0, byCat: {}, depreciation: 0 }, { days: 365 });
+near(taxed.lines.ebitda, 600000, 'profitable build-up: EBITDA');
+near(taxed.lines.tax, 20250, 'profitable build-up: tax 9% above 375,000');
+near(taxed.lines.netResult, 579750, 'profitable build-up: net result after tax');
+ok(P.LINES.some(l => l.k === 'tax' && l.kind === 'cost'), 'tax is a cost line');
 console.log(`${pass} passed${fail ? `, ${fail} failed` : ''}`);
 process.exit(fail ? 1 : 0);

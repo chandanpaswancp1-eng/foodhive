@@ -315,6 +315,17 @@
   };
   const leaveDays = (p, asOf) => Math.round(30 * serviceDays(p, asOf) / 365 * 10) / 10;
   const leaveValue = (p, asOf) => round2((p.basic + p.housing) / 30 * leaveDays(p, asOf));
+  // The month's share of end-of-service gratuity and leave: the value at the
+  // month's end less the value at the previous month's end (expensed as earned,
+  // so the P&L carries the cost of benefits in the month they are earned).
+  // Zero before joining. Uses the current basic and housing, so it is an estimate.
+  const provisionFor = (p, m) => {
+    if (!p.joiningDate || !activeIn(p, m)) return 0;
+    const [y, mo] = m.split('-').map(Number);
+    const prevEnd = mo === 1 ? `${y - 1}-12-31` : monthEnd(`${y}-${String(mo - 1).padStart(2, '0')}`);
+    const valueAt = d => (d < p.joiningDate ? 0 : gratuity(p, d) + leaveValue(p, d));
+    return round2(valueAt(monthEnd(m)) - valueAt(prevEnd));
+  };
   const probationEnd = p => (p.joiningDate ? addMonthsToDate(p.joiningDate, 6) : null);
 
   // Every check, each { severity: 'error'|'warn'|'info', area, who, id, issue, action }.
@@ -776,7 +787,7 @@
   return {
     DOC_KEY, PAYROLL_KEY, SPLIT, TEAMS, DOCS, DOC_LABEL, MAX_STAFF,
     parseWorkbook, docFlag, toDate, payMonth, monthlyTotals, expectedPay, checks, summary,
-    serviceDays, gratuity, leaveDays, leaveValue, probationEnd, fullName, activeIn, monthEnd, monthLabel,
+    serviceDays, gratuity, leaveDays, leaveValue, provisionFor, probationEnd, fullName, activeIn, monthEnd, monthLabel,
     cleanRoster, validateRoster, leaks, isMonth,
     ABSENCE_INDEX, absenceKey, mergeAbsence, ABSENCE, PUBLIC_STAFF, publicStaff, deviceLabel, monthDays, sickBands, leaveEarned, monthSalary, validateAbsenceUpdate, applyAbsence, serviceYearStart,
     SCAN_DOCS, cleanScans, validateScanUpdate, addScan, dropScan, applyScans,
