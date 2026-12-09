@@ -152,11 +152,13 @@
       const cancelled = typeof r.cancelled === 'boolean' ? r.cancelled : (cancelledFlag || /cancel|reject|fail|void/.test(status));
       const receipt = num(g('receiptTotal'));
       const discount = Math.abs(num(g('discount')));
-      // Fallback only (live data always has netSales from the API): GrubCENTER's
-      // netSales is VAT-exclusive while receiptTotal/discount are VAT-inclusive
-      // (see VAT_RATE above), so a plain receipt-discount subtraction overstates
-      // net by the VAT amount.
-      const net = map.netSales !== undefined ? num(g('netSales')) : Math.max((receipt - discount) / (1 + VAT_RATE), 0);
+      // Net Sales is (receipt − discount) ÷ 1.05 for every order, as FHMetrics
+      // defines it (the user chose the formula, 9 Dec 2026). GrubCENTER's own
+      // netSales field differs from it by a few fils per order (AED 132 on
+      // Motor City, 1–9 Dec 2026), so it is used only when the receipt is missing.
+      const net = map.receiptTotal !== undefined
+        ? Math.max((receipt - discount) / (1 + VAT_RATE), 0)
+        : (map.netSales !== undefined ? num(g('netSales')) : 0);
       const brandStr = str(g('brand')) || '(Blank)';
       const cuisineStr = inferCuisine(brandStr, str(g('cuisine')));
       return {
