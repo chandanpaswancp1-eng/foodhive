@@ -124,7 +124,7 @@
     ['Expense % of Net Sales', 'Expenses & budget', 'Total expenses ÷ Net Sales', '%', -1, 'Zoho, entries, payroll', 'expenses'],
     ['Payroll', 'Expenses & budget', 'Monthly payroll × days in range ÷ days in month, split by each kitchen\'s share of Net Sales (salary sheet actual where uploaded)', 'AED', -1, 'HR sheet, settings', 'expenses'],
     ['Top Expense Category', 'Expenses & budget', 'Largest expense category in the range', 'name', 0, 'Zoho, entries', 'expenses'],
-    ['Aggregator Outstanding', 'Cash & receivables', 'Expected payouts (customer-paid − platform cost) − payouts received, up to the last recorded payout', 'AED', -1, 'Orders, bank settlements, Zoho', 'acctsales'],
+    ['Aggregator Outstanding', 'Cash & receivables', 'Expected payouts (customer-paid − platform cost, with 5% VAT added to the fees) − payouts received, up to the last recorded payout', 'AED', -1, 'Orders, bank settlements, Zoho', 'acctsales'],
     ['Next Aggregator Payout', 'Cash & receivables', 'Next contract payout date and its expected amount', 'AED', 0, 'Contracts', 'acctsales'],
     ['Collection %', 'Cash & receivables', 'Received ÷ expected payouts for tracked sales', '%', 1, 'Bank settlements, Zoho', 'acctsales'],
     ['Overdue Payouts', 'Cash & receivables', 'Expected payouts more than 7 days past their contract due date with no payout', 'AED', -1, 'Contracts, payouts', 'acctsales'],
