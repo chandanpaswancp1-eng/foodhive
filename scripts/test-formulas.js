@@ -137,6 +137,13 @@ check('Days Payable', f => {
 
 // ---------- Targets (FHGrowth) ----------
 check('Achievement %', f => { assert.match(f, /whole target/); const a = G.achievement({ achieved: 40000, target: 100000, elapsedDays: 10, totalDays: 30 }); close(a.pct, 0.4); });
+check('Need / Day vs Current / Day', f => {
+  // Target 30,000 over 30 days; 10 complete days achieved 10,000 and today has 1,500 so far.
+  // Days left = 20 (today + 19 more). Need = (30,000 − 11,500) ÷ 20 = 925, not (30,000 − 10,000) ÷ 20.
+  const a = G.achievement({ achieved: 11500, target: 30000, elapsedDays: 11, totalDays: 30, partialDay: true, todaySoFar: 1500 });
+  close(a.requiredDaily, 925);
+  assert.match(f, /\(Target − achieved\)|Need \/ Day/);
+});
 check('Gap to Target', f => { assert.match(f, /achieved to date/); close(G.achievement({ achieved: 40000, target: 100000, elapsedDays: 10, totalDays: 30 }).gap, 60000); });
 check('Status', f => {
   assert.match(f, /98%/); assert.match(f, /90/);

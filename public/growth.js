@@ -78,7 +78,9 @@
     const pct = target > 0 ? achieved / target : null;
     const paceRatio = expectedToDate > 0 ? achievedComplete / expectedToDate : null;
     const currentDaily = completeDays > 0 ? achievedComplete / completeDays : 0;
-    const requiredDaily = remainingDays > 0 ? Math.max(0, target - achievedComplete) / remainingDays : 0;
+    // Still needed = target − everything achieved so far (today's part-day sales
+    // included), spread over the days left (today counts as one of them).
+    const requiredDaily = remainingDays > 0 ? Math.max(0, target - achieved) / remainingDays : 0;
     const flatProjected = achievedComplete + (partialDay ? Math.max(todaySoFar, currentDaily) : 0) + currentDaily * Math.max(0, totalDays - elapsedDays);
     const projected = projectedIn != null ? projectedIn : flatProjected;
     // What the month will still miss at the current pace: the part promotions

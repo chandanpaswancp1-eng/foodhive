@@ -1357,7 +1357,7 @@ function renderCommissionDrillBody() {
         <thead><tr><th>Channel</th><th style="text-align:right">Orders</th><th style="text-align:right">Net Sales</th><th style="text-align:right">Commission</th><th style="text-align:right">Eff. Rate</th><th style="text-align:center">Cross-Filter</th></tr></thead>
         <tbody>
           <tr style="background:#1d1d1d;color:#FCD258;font-weight:700">
-            <td>TOTAL</td><td style="text-align:right">${cnt(totOrders)}</td><td style="text-align:right">${money(net)}</td><td style="text-align:right">${money(commission)}</td><td style="text-align:right">${net ? pc(commission / net, 1) : '0%'}</td><td style="text-align:center">–</td>
+            <td>TOTAL</td><td style="text-align:right">${cnt(totOrders)}</td><td style="text-align:right">${money(net)}</td><td style="text-align:right">${money(commission)}</td><td style="text-align:right">${net ? pc(commission / net, 1) : '–'}</td><td style="text-align:center">–</td>
           </tr>
           ${rows.map(r => {
             const isActive = S.f.channel === r.k;
@@ -1400,7 +1400,7 @@ function renderEbitdaDrillBody() {
           ${lastPL.rows.map(r => `<tr class="${r.cls}"><td>${esc(r.label)}</td><td class="cost-amt">${money(r.amount)}</td><td class="cost-amt">${net ? pc(r.amount / net, 1) : '–'}</td></tr>`).join('')}
         </tbody>
       </table>
-      <div class="pl-memo">Prime cost (food, packaging and labour): ${money(lastPL.primeCost)} — ${net ? pc(lastPL.primeCost / net, 1) : '0%'} of Net Sales</div>
+      <div class="pl-memo">Prime cost (food, packaging and labour): ${money(lastPL.primeCost)} — ${net ? pc(lastPL.primeCost / net, 1) : '–'} of Net Sales</div>
     </div>`;
 }
 
@@ -1558,7 +1558,7 @@ function renderSales() {
       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, m === 'disc', 'Click to view Total Discounts across all charts'],
 
-    ['Discount %', rec ? pc(disc / rec, 1) : '0%', false, () => {
+    ['Discount %', rec ? pc(disc / rec, 1) : '–', false, () => {
       S.ui.metric = (m === 'discPctGross' ? 'sales' : 'discPctGross');
       buildToggles();
       renderSales();
@@ -1575,7 +1575,7 @@ function renderSales() {
       render();
     }, top && S.f.brand === top.k, top ? `Click to filter dashboard for "${top.k}" (click again to reset)` : ''],
 
-    [projLabel, stats ? `${money(stats.projection.value)}<div class="kv-sub">${projSubtitle}</div>` : '0.00', false, () => {
+    [projLabel, stats ? `${money(stats.projection.value)}<div class="kv-sub">${projSubtitle}</div>` : '–', false, () => {
       if (!stats) return;
       setDates(stats.curMonthStart, stats.latestDate);
       dateChanged();
@@ -1776,9 +1776,9 @@ function renderSales() {
 
   const dc = salesAgg(O, o => o.channel).filter(r => r.disc > 0).sort((a, b) => b.disc - a.disc).map(r => ({ k: r.k, v: r.disc }));
   donut('c-disc', dc, { legend: 'right', filterKey: 'channel' });
-  const discGrossPct = rec ? pc(disc / rec, 1) : '0%';
+  const discGrossPct = rec ? pc(disc / rec, 1) : '–';
   // Both sides ex-VAT: discount is VAT-inclusive, net sales are not.
-  const discNetPct = net ? pc(disc / 1.05 / net, 1) : '0%';
+  const discNetPct = net ? pc(disc / 1.05 / net, 1) : '–';
   $('#discTotal').innerHTML = `${money(disc)}<div style="font-size:9.5px;font-weight:600;color:#555;margin-top:2px;">${discGrossPct} Gross · ${discNetPct} Net</div>`;
 }
 
@@ -1943,7 +1943,7 @@ function renderCancel() {
   kpis('kpi-cancel', [
     ['Cancelled Orders Amount', money(amt), false, () => { S.ui.cmetric = 'value'; buildToggles(); renderCancel(); }, val, 'Gross value (receipt total, VAT-inclusive) of cancelled orders, duplicated orders excluded. Click to view Cancelled Orders Value in AED across all charts'],
     ['Total Cancelled Orders', cnt(n) + (dupsExcluded ? `<div class="muted small">${cnt(dupsExcluded)} duplicate${dupsExcluded === 1 ? '' : 's'} excluded</div>` : ''), false, () => { S.ui.cmetric = 'orders'; buildToggles(); renderCancel(); }, !val, 'Cancelled orders, excluding "Duplicated order" (the same order entered twice and voided, not a lost sale); pick that reason in the Reason filter to see them. Click to view Cancelled Orders Count volume across all charts'],
-    ['Cancel Rate %', rateBase ? pc(n / rateBase, 2) : '0%', false, null, false, 'Cancelled orders / all orders for the same date, brand, branch and channel (the Reason and Post Cancelled filters narrow the cancellations only, not the order base). Duplicated orders are not counted as orders.'],
+    ['Cancel Rate %', rateBase ? pc(n / rateBase, 2) : '–', false, null, false, 'Cancelled orders / all orders for the same date, brand, branch and channel (the Reason and Post Cancelled filters narrow the cancellations only, not the order base). Duplicated orders are not counted as orders.'],
     ['Cancelled AOV', n ? (amt / n).toFixed(2) : '0', false, null, false, 'Gross (VAT-inclusive) value per cancelled order: Cancelled Orders Amount / Total Cancelled Orders. Not comparable to the Net Sales AOV on Order Details. Use the "Post Cancelled" filter above to isolate direct kitchen food waste.'],
     ['Refund Amount', money(refund.amt), false, openRefundDrillModal, false, 'Gross (VAT-inclusive) value of cancelled orders paid by PREPAID or CARD only (money already captured at order time) — excludes CASH-on-delivery and FOC (free) orders, since no money changed hands for those, and duplicated orders. Click for the channel breakdown.', 'drill'],
     ['Reverted by Aggregator', money(reverted.amt), false, openAggregatorRevertDrillModal, false, 'Net Sales (ex-VAT, after discount) of cancelled orders attributed to the aggregator/delivery partner (platform-cancelled, rider not found, captain delay) — excludes "Duplicated order" and other non-aggregator reasons. Click for the channel breakdown.', 'drill']
@@ -2254,8 +2254,8 @@ function renderRatings() {
     ['Total Ratings', cnt(n), false, () => { S.f.ratingFilter = 'all'; S.f.star = 'All'; renderRatings(); }, rf === 'all' && (!S.f.star || S.f.star === 'All'), 'Click to show all ratings across all outlets'],
     ['Negative Ratings', cnt(neg), false, () => { S.f.ratingFilter = (rf === 'neg' ? 'all' : 'neg'); S.f.star = 'All'; renderRatings(); }, rf === 'neg', 'Click to filter and drill down into Negative Ratings (≤3★) across brands and locations'],
     ['Positive Ratings', cnt(pos), false, () => { S.f.ratingFilter = (rf === 'pos' ? 'all' : 'pos'); S.f.star = 'All'; renderRatings(); }, rf === 'pos', 'Click to filter and inspect Positive Ratings (4-5★) across brands and locations'],
-    ['Negative Ratings %', n ? pc(neg / n, 2) : '0%', false, () => { S.f.ratingFilter = (rf === 'neg' ? 'all' : 'neg'); S.f.star = 'All'; renderRatings(); }, rf === 'neg', 'Click to isolate negative feedback rate drivers'],
-    ['Polarity rate', n ? pc((pos - neg) / n, 2) : '0%', false, () => { S.f.ratingFilter = (rf === 'pos' ? 'all' : 'pos'); S.f.star = 'All'; renderRatings(); }, rf === 'pos', 'Net sentiment: (Positive − Negative) / Total ratings, from −100% (all negative) to +100% (all positive). Click to isolate positive ratings.'],
+    ['Negative Ratings %', n ? pc(neg / n, 2) : '–', false, () => { S.f.ratingFilter = (rf === 'neg' ? 'all' : 'neg'); S.f.star = 'All'; renderRatings(); }, rf === 'neg', 'Click to isolate negative feedback rate drivers'],
+    ['Polarity rate', n ? pc((pos - neg) / n, 2) : '–', false, () => { S.f.ratingFilter = (rf === 'pos' ? 'all' : 'pos'); S.f.star = 'All'; renderRatings(); }, rf === 'pos', 'Net sentiment: (Positive − Negative) / Total ratings, from −100% (all negative) to +100% (all positive). Click to isolate positive ratings.'],
     ...aggRatingKpis()
   ]);
   renderAggRatings();
@@ -2826,7 +2826,7 @@ function renderDelayed() {
       const el = document.getElementById('delayTable');
       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, isOnlyDelayed, 'Click to filter dashboard to only delayed orders (>10 min delay) and highlight bottlenecks'],
-    ['Delayed %', allOrders.length ? pc(delayed.length / allOrders.length, 2) : '0%', false, () => {
+    ['Delayed %', allOrders.length ? pc(delayed.length / allOrders.length, 2) : '–', false, () => {
       S.f.onlyDelayed = !S.f.onlyDelayed;
       renderDelayed();
     }, isOnlyDelayed, 'Share of orders delayed more than 10 minutes past their estimated prep time. Click to toggle the delayed-only view.'],
@@ -3142,7 +3142,7 @@ function renderCommission() {
   kpis('kpi-commission', [
     ['Net after Platform Costs', money(net - total), false, drill, false, 'Net Sales minus everything the aggregators and the card acquirer keep: what the business keeps before food and operating costs.' + (pcs.bank.on ? ' Motor City orders a bank settlement covers use what the platform actually kept.' : ''), 'drill'],
     ['Total Platform Cost', money(total), false, drill, false, 'Commission + Keeta delivery subsidy + Careem marketing commitment' + (pcs.cancel ? ` + Noon cancellation fees (2% on orders cancelled after acceptance: ${money(pcs.cancel)})` : '') + (pcs.bank.on ? ' + above contract (bank settlements) + card fees + one-off deductions' : '') + ' + fixed monthly fees, ex-VAT. Click for each channel.', 'drill'],
-    ['Blended Cost % of Net Sales', net ? pc(total / net, 1) : '0%', false, drill, false, 'Total Platform Cost ÷ Net Sales (ex-VAT).', 'drill'],
+    ['Blended Cost % of Net Sales', net ? pc(total / net, 1) : '–', false, drill, false, 'Total Platform Cost ÷ Net Sales (ex-VAT).', 'drill'],
     ['Commission', money(commission), false, drill, false, 'Commission and payment / processing fees at the signed contract rates, charged on the VAT-inclusive order value after your discounts (net sales × 1.05): Talabat 24% + 2%, Deliveroo 0/10/28%, Careem 23% + 2%, Noon 19% + 2%, Keeta 25% (AED 6 minimum) + 2% (Keeta’s base keeps packaging fees; others leave out every charge). A month a platform’s tax invoices cover (Talabat Sep–Nov 2026) uses the invoiced commission and payment charges instead.', 'drill'],
     ['Delivery Subsidies', money(pcs.subsidy), false, drill, false, 'Keeta contract: AED 4 merchant-funded delivery subsidy on each order of AED 25 or more before vouchers, for the first 12 months of each shop (Motor City from 28 Sep 2026, Jaddaf from 16 Nov 2026). Months with Talabat tax invoices add Talabat\u2019s Pro delivery fee.', 'drill'],
     ['Marketing on Platforms', money(pcs.marketing), false, drill, false, 'Careem contract, Schedule 1: 4% of Net Sales a month must be spent on Careem marketing (shortfall is charged). Months with Talabat tax invoices add what Talabat invoiced for premium placement, Super Saver, sponsored deals and banners.', 'drill'],
@@ -3153,7 +3153,7 @@ function renderCommission() {
       ['One-off Deductions', money(pcs.adjust), false, drill, false, pcs.adjRows.length ? pcs.adjRows.map(r => `${r.platform} ${r.date}: ${r.label} ${money(r.amount)}`).join(' · ') : (pcAll(S.f.brand) ? 'Deductions outside the settlement runs (Talabat registration fees AED 2,625 on 30 Oct 2026); none in these dates.' : 'Not split by brand: clear the Brand filter to include them.'), 'drill']
     ] : []),
     ['Fixed Platform Fees', money(pcs.fixedTotal), false, drill, false, pcs.fixed.rows.length ? pcs.fixed.rows.map(r => `${r.channel} ${r.label}: ${money(r.amount)} for these dates`).join(' · ') + '. Prorated by day, ex-VAT.' : (pcAll(S.f.brand) ? (pcs.bank.on ? 'Monthly fees are netted from the payouts, so days a settlement covers (and fees already in the last runs) are inside the bank cost; only fees starting later count here (Deliveroo AED 50 × 86 sites from 1 Dec 2026).' : 'Deliveroo AED 50 per site a month from 1 Dec 2026 (86 sites) and Talabat AED 250 a month per brand LOA, Motor City; none in these dates or for this branch.') : 'Not split by brand: clear the Brand filter to include them.'), 'drill'],
-    ['Commission % of Gross Sales', gross ? pc(commission / (gross / 1.05), 1) : '0%', false, drill, false, 'Commission ÷ Gross Sales excluding VAT (receipt total ÷ 1.05, before discount).', 'drill'],
+    ['Commission % of Gross Sales', gross ? pc(commission / (gross / 1.05), 1) : '–', false, drill, false, 'Commission ÷ Gross Sales excluding VAT (receipt total ÷ 1.05, before discount).', 'drill'],
     ...(pcs.bank.on ? (() => {
       const ca = sum(chanAgg, r => r.contractActual), ba = sum(chanAgg, r => r.bankActual);
       const cov = Object.entries(pcs.bank.coveredTo).map(([p, d]) => `${p} ${fmtDay(Date.parse(d + 'T12:00:00Z'))}`).join(' · ');
