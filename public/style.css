@@ -2932,3 +2932,130 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 .grpo-up { cursor: pointer; margin-left: auto; }
 .grpo-prev .grpo-facts { margin: 8px 0 12px 18px; line-height: 1.7; }
 .grpo-prev input[type="month"] { font: inherit; padding: 3px 6px; border: 1px solid #d9dfe1; border-radius: 6px; }
+
+/* ================= PAGE HEADERS AND PANELS (Dec 2026) =================
+   Layout restructure, batches so far: Order Details, Cancellations, Prep Time,
+   Delayed Orders, Ratings, Items Detail; the finance pages (Finance Overview,
+   Profit & Loss, Platform Costs, Cash & Receivables, Expenses & Budget); and
+   the procurement pages (Purchasing, POs & Invoices, Payables & Terms,
+   Inventory & COGS). Each rule is written per page and descends from the page
+   section, so the other pages keep their look until their batch. */
+#page-sales .pg-head,
+#page-cancel .pg-head,
+#page-prep .pg-head,
+#page-delayed .pg-head,
+#page-ratings .pg-head,
+#page-items .pg-head,
+#page-finance .pg-head,
+#page-ebitda .pg-head,
+#page-commission .pg-head,
+#page-acctsales .pg-head,
+#page-expenses .pg-head,
+#page-procsales .pg-head,
+#page-procpos .pg-head,
+#page-payables .pg-head,
+#page-inventory .pg-head {
+  margin: 0 0 10px; display: flex; flex-direction: column; gap: 2px;
+}
+#page-sales .pg-title,
+#page-cancel .pg-title,
+#page-prep .pg-title,
+#page-delayed .pg-title,
+#page-ratings .pg-title,
+#page-items .pg-title,
+#page-finance .pg-title,
+#page-ebitda .pg-title,
+#page-commission .pg-title,
+#page-acctsales .pg-title,
+#page-expenses .pg-title,
+#page-procsales .pg-title,
+#page-procpos .pg-title,
+#page-payables .pg-title,
+#page-inventory .pg-title {
+  margin: 0; font-size: 20px; font-weight: 700; color: var(--k); letter-spacing: -0.01em;
+}
+#page-sales .pg-sub,
+#page-cancel .pg-sub,
+#page-prep .pg-sub,
+#page-delayed .pg-sub,
+#page-ratings .pg-sub,
+#page-items .pg-sub,
+#page-finance .pg-sub,
+#page-ebitda .pg-sub,
+#page-commission .pg-sub,
+#page-acctsales .pg-sub,
+#page-expenses .pg-sub,
+#page-procsales .pg-sub,
+#page-procpos .pg-sub,
+#page-payables .pg-sub,
+#page-inventory .pg-sub {
+  margin: 0; font-size: 12.5px; color: #6b7477;
+}
+#page-sales .grid,
+#page-cancel .grid,
+#page-prep .grid,
+#page-delayed .grid,
+#page-ratings .grid,
+#page-items .grid,
+#page-finance .grid,
+#page-ebitda .grid,
+#page-commission .grid,
+#page-acctsales .grid,
+#page-expenses .grid,
+#page-procsales .grid,
+#page-procpos .grid,
+#page-payables .grid,
+#page-inventory .grid {
+  gap: 12px;
+}
+#page-sales .ph,
+#page-cancel .ph,
+#page-prep .ph,
+#page-delayed .ph,
+#page-ratings .ph,
+#page-items .ph,
+#page-finance .ph,
+#page-ebitda .ph,
+#page-commission .ph,
+#page-acctsales .ph,
+#page-expenses .ph,
+#page-procsales .ph,
+#page-procpos .ph,
+#page-payables .ph,
+#page-inventory .ph {
+  text-align: left; padding: 7px 12px; font-size: 13px; font-weight: 700; letter-spacing: 0.01em; border-bottom: 1px solid #e6c64f;
+}
+#page-sales .pb,
+#page-cancel .pb,
+#page-prep .pb,
+#page-delayed .pb,
+#page-ratings .pb,
+#page-items .pb,
+#page-finance .pb,
+#page-ebitda .pb,
+#page-commission .pb,
+#page-acctsales .pb,
+#page-expenses .pb,
+#page-procsales .pb,
+#page-procpos .pb,
+#page-payables .pb,
+#page-inventory .pb {
+  padding: 8px 12px 6px;
+}
+#page-sales .panel,
+#page-cancel .panel,
+#page-prep .panel,
+#page-delayed .panel,
+#page-ratings .panel,
+#page-items .panel,
+#page-finance .panel,
+#page-ebitda .panel,
+#page-commission .panel,
+#page-acctsales .panel,
+#page-expenses .panel,
+#page-procsales .panel,
+#page-procpos .panel,
+#page-payables .panel,
+#page-inventory .panel {
+  border-radius: 8px; overflow: hidden;
+}
