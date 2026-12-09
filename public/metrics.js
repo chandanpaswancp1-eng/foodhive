@@ -88,6 +88,7 @@
     ['Break-even Sales', 'Profit & Loss', 'Fixed costs (labour + occupancy + marketing + G&A) ÷ contribution margin', 'AED', -1, 'As EBITDA', 'ebitda'],
     ['Download P&L (PDF)', 'Profit & Loss', 'The statement above as a PDF', '', 0, '', 'ebitda'],
     // ---- Platform costs ----
+    ['Net after Per-order Costs', 'Platform costs', 'Net Sales − per-order platform costs (commission, Keeta subsidy, Careem marketing); the Executive Summary figure. Card fees, fixed fees and bank adjustments are not in it (see Net after Platform Costs)', 'AED', 1, 'Orders, contracts', 'sales'],
     ['Net after Platform Costs', 'Platform costs', 'Net Sales − total platform cost', 'AED', 1, 'Orders, bank, contracts', 'commission'],
     ['Total Platform Cost', 'Platform costs', 'Commission + delivery subsidies + marketing on platforms + Noon cancellation fees (2% on orders cancelled after acceptance) + above contract + card fees + one-off deductions + fixed fees; months with platform tax invoices use the invoices line by line', 'AED', -1, 'Bank settlements, contracts', 'commission'],
     ['Blended Cost % of Net Sales', 'Platform costs', 'Total platform cost ÷ Net Sales', '%', -1, 'As Total Platform Cost', 'commission'],
