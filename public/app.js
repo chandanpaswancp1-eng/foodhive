@@ -189,8 +189,8 @@ const baseOpts = (extra = {}) => {
 // Labels skip zero values (they piled up as "0.00" on empty hours and
 // covered axis labels) and hide when they would overlap another label.
 const lblShow = ctx => { const v = ctx.dataset.data[ctx.dataIndex]; return v == null || +v === 0 ? false : 'auto'; };
-const lbl = (fmt, o = {}) => Object.assign({ display: lblShow, anchor: 'end', align: 'end', font: { size: 10, weight: '600' }, color: K, formatter: fmt, clamp: true }, o);
-const pctLbl = () => ({ display: lblShow, align: 'bottom', offset: 6, backgroundColor: 'rgba(255,255,255,.9)', borderRadius: 3, padding: 1, color: K, font: { size: 10, weight: '600' }, formatter: v => v.toFixed(1) + '%' });
+const lbl = (fmt, o = {}) => Object.assign({ display: lblShow, anchor: 'end', align: 'end', font: { size: 11, weight: '600' }, color: K, formatter: fmt, clamp: true }, o);
+const pctLbl = () => ({ display: lblShow, align: 'bottom', offset: 6, backgroundColor: 'rgba(255,255,255,.9)', borderRadius: 3, padding: 1, color: K, font: { size: 11, weight: '600' }, formatter: v => v.toFixed(1) + '%' });
 const gridless = { grid: { display: false } };
 
 /** Cross-filter on bar click */
@@ -254,7 +254,7 @@ function combo(id, rows, { vk = 'v', name = 'Value', pctName = '%GT', fmt = mone
     datalabels: many ? { display: false } : lbl(fmt)
   }];
   const scales = {
-    x: { ...gridless, ticks: { maxRotation: 55, minRotation: 0, autoSkip: false, font: { size: 10 }, callback(v) { return trunc(this.getLabelForValue(v), 16); } } },
+    x: { ...gridless, ticks: { maxRotation: 55, minRotation: 0, autoSkip: false, font: { size: 11 }, callback(v) { return trunc(this.getLabelForValue(v), 16); } } },
     y: { beginAtZero: true, ticks: { callback: fmt, maxTicksLimit: 5 }, grid: { color: '#eee' } }
   };
   if (!horizontal) {
@@ -267,8 +267,8 @@ function combo(id, rows, { vk = 'v', name = 'Value', pctName = '%GT', fmt = mone
   }
   const opts = baseOpts({
     indexAxis: horizontal ? 'y' : 'x',
-    scales: horizontal ? { y: { ...gridless, ticks: { font: { size: 10 }, callback(v) { return trunc(this.getLabelForValue(v), 20); } } }, x: { beginAtZero: true, ticks: { callback: fmt, maxTicksLimit: 5 }, grid: { color: '#eee' } } } : scales,
-    plugins: { legend: { display: !horizontal, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 10 } } } }
+    scales: horizontal ? { y: { ...gridless, ticks: { font: { size: 11 }, callback(v) { return trunc(this.getLabelForValue(v), 20); } } }, x: { beginAtZero: true, ticks: { callback: fmt, maxTicksLimit: 5 }, grid: { color: '#eee' } } } : scales,
+    plugins: { legend: { display: !horizontal, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 11 } } } }
   });
   if (filterKey) addBarClick(opts, r => r.k, filterKey);
   mk(id, { type: 'bar', data: { labels: rows.map(r => r.k), datasets: ds }, options: opts });
@@ -280,7 +280,7 @@ function hbar(id, rows, { fmt = money, color = Y, name = 'Value', filterKey } = 
   const colors = rows.map(r => (curF !== 'All' ? (String(r.k) === String(curF) ? '#1d1d1d' : '#FEEBB4') : color));
   const opts = baseOpts({
     indexAxis: 'y', layout: { padding: { right: 38, top: 2 } },
-    scales: { y: { ...gridless, ticks: { font: { size: 10 }, autoSkip: false, callback(v) { return trunc(this.getLabelForValue(v), 20); } } }, x: { beginAtZero: true, ticks: { callback: fmt, maxTicksLimit: 5 }, grid: { color: '#eee' } } }
+    scales: { y: { ...gridless, ticks: { font: { size: 11 }, autoSkip: false, callback(v) { return trunc(this.getLabelForValue(v), 20); } } }, x: { beginAtZero: true, ticks: { callback: fmt, maxTicksLimit: 5 }, grid: { color: '#eee' } } }
   });
   if (filterKey) addBarClick(opts, r => r.k, filterKey);
   mk(id, { type: 'bar', data: { labels: rows.map(r => r.k), datasets: [{ label: name, data: rows.map(r => r.v), backgroundColor: colors, datalabels: lbl(fmt, { align: 'end', anchor: 'end' }) }] }, options: opts });
@@ -298,7 +298,7 @@ function donut(id, rows, { fmt = money, colors, legend = 'right', pctLabels = tr
       legend: {
         display: true, position: legend,
         labels: {
-          boxWidth: 9, boxHeight: 9, font: { size: 10 },
+          boxWidth: 9, boxHeight: 9, font: { size: 11 },
           generateLabels: ch => ch.data.labels.map((l, i) => ({
             text: `${trunc(String(l), 16)} ${fmt(ch.data.datasets[0].data[i])} (${pc(ch.data.datasets[0].data[i] / tot)})`,
             fillStyle: ch.data.datasets[0].backgroundColor[i], strokeStyle: '#fff', index: i
@@ -319,7 +319,7 @@ function donut(id, rows, { fmt = money, colors, legend = 'right', pctLabels = tr
         datalabels: {
           display: pctLabels,
           color: ctx => ['#3a3a3a', '#1e88e5', '#8e24aa', '#795548', '#1d1d1d', '#e53935'].includes(ctx.dataset.backgroundColor[ctx.dataIndex]) ? '#fff' : K,
-          font: { size: 10, weight: '600' },
+          font: { size: 11, weight: '600' },
           formatter: (v) => (v / tot > .04 ? pc(v / tot) : '')
         }
       }]
@@ -341,8 +341,8 @@ function lineChart(id, labels, series, { fmt = money, smooth = true, fill = fals
       }))
     },
     options: baseOpts({
-      plugins: { legend: { display: series.length > 1, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 10 } } } },
-      scales: { x: { ...gridless, offset: labels.length < 3, ticks: { maxTicksLimit: 12, font: { size: 10 } } }, y: { beginAtZero: false, ticks: { callback: fmt, maxTicksLimit: 6 }, grid: { color: '#eee' } } }
+      plugins: { legend: { display: series.length > 1, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 11 } } } },
+      scales: { x: { ...gridless, offset: labels.length < 3, ticks: { maxTicksLimit: 12, font: { size: 11 } } }, y: { beginAtZero: false, ticks: { callback: fmt, maxTicksLimit: 6 }, grid: { color: '#eee' } } }
     })
   });
 }
@@ -1589,7 +1589,7 @@ function renderSales() {
   const curBrand = S.f[S.ui.group === 'brand' ? 'brand' : 'cuisine'];
   const bColors = br.map(r => (curBrand !== 'All' ? (String(r.k) === String(curBrand) ? '#1d1d1d' : '#FEEBB4') : Y));
   const bOpts = baseOpts({
-    scales: { x: { ...gridless, ticks: { autoSkip: false, maxRotation: 0, font: { size: 10 }, callback(v) { return wrapLabel(this.getLabelForValue(v), br.length > 8 ? 10 : 14); } } }, y: { display: false, beginAtZero: true } }
+    scales: { x: { ...gridless, ticks: { autoSkip: false, maxRotation: 0, font: { size: 11 }, callback(v) { return wrapLabel(this.getLabelForValue(v), br.length > 8 ? 10 : 14); } } }, y: { display: false, beginAtZero: true } }
   });
   addBarClick(bOpts, r => r.k, S.ui.group === 'brand' ? 'brand' : 'cuisine');
   mk('c-brand', br.length ? {
@@ -1652,7 +1652,7 @@ function renderSales() {
       dateChanged();
     },
     scales: {
-      x: { ...gridless, ticks: { maxTicksLimit: 12, font: { size: 10 } } },
+      x: { ...gridless, ticks: { maxTicksLimit: 12, font: { size: 11 } } },
       y: { beginAtZero: true, ticks: { callback: mf, maxTicksLimit: 5 }, grid: { color: '#eee' }, title: { display: true, text: mname } }
     }
   });
@@ -1690,9 +1690,9 @@ function renderSales() {
   const chanOpts = baseOpts({
     indexAxis: 'y',
     layout: { padding: { right: 38, top: 2 } },
-    plugins: { legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 10 } } } },
+    plugins: { legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 11 } } } },
     scales: {
-      y: { ...gridless, ticks: { font: { size: 10 }, autoSkip: false, callback(v) { return trunc(this.getLabelForValue(v), 20); } } },
+      y: { ...gridless, ticks: { font: { size: 11 }, autoSkip: false, callback(v) { return trunc(this.getLabelForValue(v), 20); } } },
       x: { beginAtZero: true, position: 'bottom', ticks: { callback: mf, maxTicksLimit: 5 }, grid: { color: '#eee' } },
       x1: { display: !chanOrdersOnly, beginAtZero: true, position: 'top', grid: { display: false }, ticks: { callback: cnt, maxTicksLimit: 5 } }
     }
@@ -1726,7 +1726,7 @@ function renderSales() {
     mk('c-tod', {
       type: 'bar',
       data: { labels: tods.map(t => `${t} · ${shortDay(d0)}`), datasets: [{ label: mname, data: tods.map(t => tmap[t + '|' + d0] || 0), backgroundColor: Y, datalabels: lbl(mf) }] },
-      options: baseOpts({ scales: { x: { ...gridless, ticks: { font: { size: 10 } } }, y: { beginAtZero: true, ticks: { callback: mf, maxTicksLimit: 5 }, grid: { color: '#eee' } } } })
+      options: baseOpts({ scales: { x: { ...gridless, ticks: { font: { size: 11 } } }, y: { beginAtZero: true, ticks: { callback: mf, maxTicksLimit: 5 }, grid: { color: '#eee' } } } })
     });
   } else {
     lineChart('c-tod', dates.map(shortDay), tods.map(t => ({ name: t, color: cols[t], data: dates.map(d => tmap[t + '|' + d] || 0) })), { fmt: mf });
@@ -1998,9 +1998,9 @@ function renderCancel() {
       }
       dateChanged();
     },
-    plugins: { legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 10 } } } },
+    plugins: { legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 11 } } } },
     scales: {
-      x: { ...gridless, ticks: { maxTicksLimit: 31, font: { size: 10 } } },
+      x: { ...gridless, ticks: { maxTicksLimit: 31, font: { size: 11 } } },
       y: { beginAtZero: true, ticks: { callback: lbf, maxTicksLimit: 5 }, grid: { color: '#eee' } },
       y1: { position: 'right', beginAtZero: true, grid: { display: false }, ticks: { callback: v => v + '%', maxTicksLimit: 5 } }
     }
@@ -2268,7 +2268,7 @@ function renderRatings() {
   const rc = (id, rows, color, filterKey) => {
     if (!rows.length) return mk(id, { __empty: true });
     const opts = baseOpts({
-      plugins: { legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 10 } } } },
+      plugins: { legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 11 } } } },
       scales: { x: { ...gridless, ticks: { autoSkip: false, maxRotation: 55, font: { size: 9 }, callback(v) { return trunc(this.getLabelForValue(v), 12); } } }, y: { display: false, beginAtZero: true }, y1: { display: false, min: 0, max: 5.5 } }
     });
     if (filterKey) addBarClick(opts, r => r.k, filterKey);
@@ -2278,7 +2278,7 @@ function renderRatings() {
         labels: rows.map(r => r.k),
         datasets: [
           { type: 'bar', label: rf === 'neg' ? 'Negative Ratings (≤3★)' : rf === 'pos' ? 'Positive Ratings (4-5★)' : 'Total Ratings', data: rows.map(r => r.n), backgroundColor: rf === 'neg' ? '#ee2a5c' : color, yAxisID: 'y', order: 2, datalabels: lbl(v => v) },
-          { type: 'line', label: S.ui.rmode === 'strict' ? 'Average Rating' : 'Avg Rating (ops estimate)', data: rows.map(r => +r.a.toFixed(1)), borderColor: K, backgroundColor: K, borderWidth: 1.6, pointRadius: 2, cubicInterpolationMode: 'monotone', yAxisID: 'y1', order: 1, datalabels: { display: rows.length < 26, align: 'top', backgroundColor: 'rgba(255,255,255,.85)', borderRadius: 3, padding: 1, font: { size: 10, weight: '600' }, color: K } }
+          { type: 'line', label: S.ui.rmode === 'strict' ? 'Average Rating' : 'Avg Rating (ops estimate)', data: rows.map(r => +r.a.toFixed(1)), borderColor: K, backgroundColor: K, borderWidth: 1.6, pointRadius: 2, cubicInterpolationMode: 'monotone', yAxisID: 'y1', order: 1, datalabels: { display: rows.length < 26, align: 'top', backgroundColor: 'rgba(255,255,255,.85)', borderRadius: 3, padding: 1, font: { size: 11, weight: '600' }, color: K } }
         ]
       },
       options: opts
@@ -2651,7 +2651,7 @@ function renderItems86() {
       dateChanged();
     },
     scales: {
-      x: { ...gridless, ticks: { maxTicksLimit: 25, font: { size: 10 } } },
+      x: { ...gridless, ticks: { maxTicksLimit: 25, font: { size: 11 } } },
       y: { beginAtZero: true, ticks: { callback: cnt, maxTicksLimit: 5 }, grid: { color: '#eee' } }
     }
   });
@@ -2790,7 +2790,7 @@ function renderItemSales() {
       dateChanged();
     },
     scales: {
-      x: { ...gridless, ticks: { maxTicksLimit: 25, font: { size: 10 } } },
+      x: { ...gridless, ticks: { maxTicksLimit: 25, font: { size: 11 } } },
       y: { beginAtZero: true, ticks: { callback: cnt, maxTicksLimit: 5 }, grid: { color: '#eee' } }
     }
   });
@@ -2839,12 +2839,12 @@ function renderDelayed() {
     const rows = groupBy(O, x => kf(x.o)).map(g => ({ k: g.k, c: g.rows.length, d: g.rows.filter(x => x.delay > DELAY_LIMIT).length })).sort((a, b) => (isOnlyDelayed ? b.d - a.d : b.c - a.c)).slice(0, lim);
     if (!rows.length) return mk(id, { __empty: true });
     const opts = baseOpts({
-      plugins: { legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 10 } } } },
+      plugins: { legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 11 } } } },
       // grace: the tallest bar otherwise reaches the very top of the plot
       // area, so its value label is painted above it into the legend row
       // (the "768" / ">10 Min %" overlap). 10% headroom keeps the label
       // inside the plot.
-      scales: { x: { ...gridless, ticks: { autoSkip: false, maxRotation: 0, font: { size: 10 }, callback(v) { return trunc(this.getLabelForValue(v), 11); } } }, y: { display: false, beginAtZero: true, grace: '10%' }, y1: { display: false, beginAtZero: true, grace: '10%' } }
+      scales: { x: { ...gridless, ticks: { autoSkip: false, maxRotation: 0, font: { size: 11 }, callback(v) { return trunc(this.getLabelForValue(v), 11); } } }, y: { display: false, beginAtZero: true, grace: '10%' }, y1: { display: false, beginAtZero: true, grace: '10%' } }
     });
     if (filterKey) addBarClick(opts, r => r.k, filterKey);
     mk(id, {
@@ -2856,7 +2856,7 @@ function renderDelayed() {
           { type: 'bar', label: 'Delayed >10 Minutes', data: rows.map(r => r.d), backgroundColor: GREY, yAxisID: 'y', order: 2, datalabels: lbl(v => v) },
           // Straight segments: a curve between separate brands bulged into a
           // false hump next to a single delayed brand.
-          { type: 'line', label: '>10 Minutes %', data: rows.map(r => r.c ? r.d / r.c * 100 : 0), borderColor: K, backgroundColor: K, borderWidth: 1.6, pointRadius: 2, tension: 0, yAxisID: 'y1', order: 1, datalabels: { display: rows.length < 20, align: 'top', backgroundColor: 'rgba(255,255,255,.85)', borderRadius: 3, padding: 1, font: { size: 10, weight: '600' }, color: K, formatter: v => v.toFixed(0) + '%' } }
+          { type: 'line', label: '>10 Minutes %', data: rows.map(r => r.c ? r.d / r.c * 100 : 0), borderColor: K, backgroundColor: K, borderWidth: 1.6, pointRadius: 2, tension: 0, yAxisID: 'y1', order: 1, datalabels: { display: rows.length < 20, align: 'top', backgroundColor: 'rgba(255,255,255,.85)', borderRadius: 3, padding: 1, font: { size: 11, weight: '600' }, color: K, formatter: v => v.toFixed(0) + '%' } }
         ]
       },
       options: opts
@@ -2868,8 +2868,8 @@ function renderDelayed() {
   const pv = groupBy(O, x => gk(x.o, S.ui.dgroup)).map(g => ({ k: g.k, a: avg(g.rows.map(x => x.p)), e: avg(g.rows.map(x => x.est)), n: g.rows.length })).sort((a, b) => b.a - a.a).slice(0, 8);
   const curDPrep = S.f[S.ui.dgroup === 'brand' ? 'brand' : 'cuisine'];
   const dprepOpts = baseOpts({
-    plugins: { legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 10 } } } },
-    scales: { x: { ...gridless, ticks: { autoSkip: false, font: { size: 10 }, callback(v) { return trunc(this.getLabelForValue(v), 11); } } }, y: { display: false, beginAtZero: true } }
+    plugins: { legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 11 } } } },
+    scales: { x: { ...gridless, ticks: { autoSkip: false, font: { size: 11 }, callback(v) { return trunc(this.getLabelForValue(v), 11); } } }, y: { display: false, beginAtZero: true } }
   });
   addBarClick(dprepOpts, r => r.k, S.ui.dgroup === 'brand' ? 'brand' : 'cuisine');
   if (!pv.length) mk('c-dprep', { __empty: true });
@@ -5275,9 +5275,9 @@ function exChart(id, type, labels, datasets, fmt, { horizontal = false } = {}) {
       indexAxis: horizontal ? 'y' : 'x',
       layout: { padding: { top: type === 'line' ? 26 : 16, right: horizontal ? 40 : 14, left: 4 } },
       plugins: {
-        legend: { display: datasets.length > 1, position: 'top', align: 'end', labels: { boxWidth: 9, boxHeight: 9, font: { size: 10 } } },
+        legend: { display: datasets.length > 1, position: 'top', align: 'end', labels: { boxWidth: 9, boxHeight: 9, font: { size: 11 } } },
         tooltip: { ...pbiTooltip, callbacks: { label: c => ` ${c.dataset.label}: ${fmt(c.raw)}` } },
-        datalabels: { display: ctx => (ctx.dataset.data[ctx.dataIndex] == null ? false : 'auto'), anchor: 'end', align: horizontal ? 'end' : 'top', offset: 2, font: { size: 10.5, weight: '700' }, color: K, formatter: v => fmt(v), clamp: true }
+        datalabels: { display: ctx => (ctx.dataset.data[ctx.dataIndex] == null ? false : 'auto'), anchor: 'end', align: horizontal ? 'end' : 'top', offset: 2, font: { size: 11.5, weight: '700' }, color: K, formatter: v => fmt(v), clamp: true }
       },
       scales: horizontal ? { x: val, y: cat } : { x: cat, y: val }
     })
@@ -7307,8 +7307,8 @@ function renderExpenses() {
       { label: 'Actual', data: lines.map(k => act[k]), backgroundColor: Y, datalabels: { display: false } },
       { label: 'Budget', data: lines.map(k => bud[k]), backgroundColor: '#9aa3a7', datalabels: { display: false } }
     ] },
-    options: baseOpts({ plugins: { legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 10 } } }, tooltip: Object.assign({}, pbiTooltip, { callbacks: { label: c => `${c.dataset.label}: ${feAmt(c.raw)}` } }) },
-      scales: { x: { ...gridless, ticks: { font: { size: 10 } } }, y: { beginAtZero: true, ticks: { callback: money, maxTicksLimit: 5 }, grid: { color: '#eee' } } } })
+    options: baseOpts({ plugins: { legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 11 } } }, tooltip: Object.assign({}, pbiTooltip, { callbacks: { label: c => `${c.dataset.label}: ${feAmt(c.raw)}` } }) },
+      scales: { x: { ...gridless, ticks: { font: { size: 11 } } }, y: { beginAtZero: true, ticks: { callback: money, maxTicksLimit: 5 }, grid: { color: '#eee' } } } })
   });
   const cats = bva.rows.filter(r => r.actual > 0).map(r => ({ k: r.category, v: r.actual }));
   if (cats.length) donut('c-fe-exp', cats, { legend: 'right' }); else mk('c-fe-exp', { __empty: true, __emptyText: 'No expenses for these dates. Add them below, or set the monthly payroll under ⚙ Targets & payroll.' });
@@ -7437,11 +7437,11 @@ function renderAcctSales() {
       { label: 'System', data: days.map(d => byDay[d].s), backgroundColor: K, datalabels: { display: false } }
     ] },
     options: baseOpts({
-      plugins: { legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 10 } } },
+      plugins: { legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 11 } } },
         tooltip: Object.assign({}, pbiTooltip, { callbacks: { label: c => `${c.dataset.label}: ${feAmt(c.raw)}`, footer: items => { const d = days[items[0].dataIndex]; return 'Variance: ' + feAmt(byDay[d].d - byDay[d].s) + '\nClick to show this day only'; } } }) },
       // Anywhere in a day's column hovers and clicks that day.
       interaction: { mode: 'index', intersect: false },
-      scales: { x: { ...gridless, ticks: { font: { size: 10 }, maxRotation: 0, autoSkip: true } }, y: { beginAtZero: true, ticks: { callback: money, maxTicksLimit: 5 }, grid: { color: '#eee' } } }
+      scales: { x: { ...gridless, ticks: { font: { size: 11 }, maxRotation: 0, autoSkip: true } }, y: { beginAtZero: true, ticks: { callback: money, maxTicksLimit: 5 }, grid: { color: '#eee' } } }
     })
   });
   feClickChart('c-fe-recon', days, 'acctsales', 'day');
@@ -7981,9 +7981,9 @@ function renderProcSales() {
       { type: 'line', label: 'Net Sales', data: days.map(d => sDay[d] || 0), borderColor: BLUE, backgroundColor: BLUE, borderWidth: 2, pointRadius: days.length > 40 ? 0 : 2, order: 1, datalabels: { display: false } }
     ] },
     options: baseOpts({
-      plugins: { legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 10 } } }, tooltip: Object.assign({}, pbiTooltip, { callbacks: { label: c => `${c.dataset.label}: ${feAmt(c.raw)}`, footer: () => 'Click to show this day only' } }) },
+      plugins: { legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 11 } } }, tooltip: Object.assign({}, pbiTooltip, { callbacks: { label: c => `${c.dataset.label}: ${feAmt(c.raw)}`, footer: () => 'Click to show this day only' } }) },
       interaction: { mode: 'index', intersect: false },
-      scales: { x: { ...gridless, ticks: { font: { size: 10 }, maxRotation: 0, autoSkip: true } }, y: { beginAtZero: true, ticks: { callback: money, maxTicksLimit: 5 }, grid: { color: '#eee' } } }
+      scales: { x: { ...gridless, ticks: { font: { size: 11 }, maxRotation: 0, autoSkip: true } }, y: { beginAtZero: true, ticks: { callback: money, maxTicksLimit: 5 }, grid: { color: '#eee' } } }
     })
   });
   feClickChart('c-fe-pvs', days, 'procsales', 'day');
@@ -10152,7 +10152,7 @@ function hxDrawView(sm) {
       type: 'bar',
       data: { labels: keys.map(k => (k === 'expired' ? 'Expired' : FHHR.monthLabel(k))), datasets: stacks },
       options: baseOpts({
-        plugins: { legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 10 } } }, tooltip: Object.assign({}, pbiTooltip) },
+        plugins: { legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 11 } } }, tooltip: Object.assign({}, pbiTooltip) },
         scales: { x: { stacked: true, ...gridless }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0, maxTicksLimit: 5 }, grid: { color: '#eee' } } },
         onClick: (e, els) => { const el = els && els[0]; if (el) setTimeout(() => { const k = keys[el.index]; HX.month = HX.month === k ? null : k; HX.status = null; render(); }, 0); },
         onHover: (e, els) => { if (e.native && e.native.target) e.native.target.style.cursor = els && els.length ? 'pointer' : 'default'; }
@@ -10679,10 +10679,10 @@ function renderHr() {
     data: { labels: months.map(FHHR.monthLabel), datasets: [
       { type: 'bar', label: 'Paid', data: months.map(mm => totals[mm]), backgroundColor: months.map(mm => (mm === m ? K : Y)), order: 2, datalabels: lbl(money, { align: 'end', anchor: 'end' }) },
       { type: 'line', label: 'Full package', data: pkgBy, borderColor: GREY, backgroundColor: GREY, borderDash: [5, 4], pointRadius: 3, order: 1, datalabels: { display: false } },
-      { type: 'line', label: 'Payroll % of Net Sales', hidden: !!HR.sel, data: months.map(mm => (net[mm] && !HR.sel ? totals[mm] / net[mm] * 100 : null)), borderColor: BLUE, backgroundColor: BLUE, pointRadius: 3, yAxisID: 'y1', order: 0, datalabels: { display: true, color: BLUE, align: 'top', font: { size: 10, weight: 700 }, formatter: v => (v == null ? '' : v.toFixed(1) + '%') } }
+      { type: 'line', label: 'Payroll % of Net Sales', hidden: !!HR.sel, data: months.map(mm => (net[mm] && !HR.sel ? totals[mm] / net[mm] * 100 : null)), borderColor: BLUE, backgroundColor: BLUE, pointRadius: 3, yAxisID: 'y1', order: 0, datalabels: { display: true, color: BLUE, align: 'top', font: { size: 11, weight: 700 }, formatter: v => (v == null ? '' : v.toFixed(1) + '%') } }
     ] },
     options: baseOpts({
-      plugins: { legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 10 } } }, tooltip: Object.assign({}, pbiTooltip, { callbacks: { label: c => (c.dataset.yAxisID === 'y1' ? `${c.dataset.label}: ${c.raw == null ? '–' : c.raw.toFixed(1) + '%'}` : `${c.dataset.label}: ${feAmt(c.raw)}`) } }) },
+      plugins: { legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 8, boxHeight: 8, font: { size: 11 } } }, tooltip: Object.assign({}, pbiTooltip, { callbacks: { label: c => (c.dataset.yAxisID === 'y1' ? `${c.dataset.label}: ${c.raw == null ? '–' : c.raw.toFixed(1) + '%'}` : `${c.dataset.label}: ${feAmt(c.raw)}`) } }) },
       scales: { x: { ...gridless }, y: { beginAtZero: true, ticks: { callback: money, maxTicksLimit: 5 }, grid: { color: '#eee' } }, y1: { position: 'right', beginAtZero: true, grid: { display: false }, ticks: { callback: v => v + '%', maxTicksLimit: 5 } } },
       onClick: (e, els) => { const el = els && els[0]; if (el) setTimeout(() => { HR.month = months[el.index]; render(); }, 0); }
     })
