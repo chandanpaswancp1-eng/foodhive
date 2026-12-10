@@ -39,11 +39,17 @@ const rowOf = (rep, label) => rep.rows.find(r => r.label === label || (label.end
 
 // Two months.
 {
-  const rep = R.build([{ month: '2026-10', data: oct }, { month: '2026-11', data: nov }], { '2026-10': 1.5, '2026-11': 2 });
+  const rep = R.build([{ month: '2026-10', data: oct }, { month: '2026-11', data: nov }],
+    { '2026-10': { gross: oct.revenue.total + 300, disc: 300, net: oct.revenue.total }, '2026-11': { gross: nov.revenue.total + 1200, disc: 1200, net: nov.revenue.total } });
   ok(rep.problems.length === 0, 'ties: ' + rep.problems.join('; '));
   near(rowOf(rep, 'TOTAL NET SALES').values[1], 1200, 'net sales');
-  near(rowOf(rep, 'Gross Sales').values[1], 2400, 'gross = net × ratio');
-  near(rowOf(rep, 'Offers & Discounts*').values[1], -1200, 'discounts negative');
+  near(rowOf(rep, 'Gross Sales').values[1], 2400, 'gross = the orders gross');
+  near(rowOf(rep, 'Offers & Discounts*').values[1], -1200, 'discounts from the orders, negative');
+  near(rowOf(rep, 'Difference to accounts (to confirm)').values[1], 0, 'no difference when the orders agree');
+  const short = R.build([{ month: '2026-11', data: nov }], { '2026-11': { gross: 1000, disc: 0, net: 1000 } });
+  near(rowOf(short, 'Difference to accounts (to confirm)').values[0], 200, 'difference line = accounts less orders');
+  near(rowOf(short, 'TOTAL NET SALES').values[0], 1200, 'net sales stays the accounts figure');
+  ok(short.problems.some(p => /accounts book net sales/.test(p)), 'a gap over 2% is a Check');
   near(rowOf(rep, 'INCOME BEFORE INT.& DEP').values[1], nov.ebitda, 'EBITDA');
   near(rowOf(rep, 'NET INCOME').total, oct.net + nov.net, 'net income total');
   near(rowOf(rep, 'TOTAL PAYROLL').values[1], 225, 'payroll incl. visa');

@@ -11319,7 +11319,7 @@ function prOrderMonths() {
   S.orders.forEach(o => {
     if (o.cancelled) return;
     const k = dkey(o.receivedAt).slice(0, 7);
-    [k, `${k}@${o.location}`].forEach(id => { const x = m[id] || (m[id] = { gross: 0, net: 0 }); x.gross += (o.receiptTotal || 0) / 1.05; x.net += o.netSales || 0; });
+    [k, `${k}@${o.location}`].forEach(id => { const x = m[id] || (m[id] = { gross: 0, disc: 0, net: 0, n: 0 }); x.gross += (o.receiptTotal || 0) / 1.05; x.disc += (o.discount || 0) / 1.05; x.net += o.netSales || 0; x.n++; });
   });
   return (FIN.cache[key] = m);
 }
@@ -11444,10 +11444,17 @@ function renderPnlReport() {
   const cols = picked.map(m => ({ month: m, data: dataBy[m], est: isFlash(m), note: isFlash(m) ? (flash.data.partial ? `est. to ${+flash.through.slice(8)} ${lbl(m).slice(0, 3)}` : 'flash est.') : '' }));
   const om = prOrderMonths();
   const okey = m => (branch === 'All' ? m : `${m}@${branch === 'Head office' ? 'All' : branch}`);
-  const ratio = {};
-  need.forEach(m => { const x = om[okey(m)] || om[m]; if (x && x.net > 0) ratio[m] = x.gross / x.net; });
+  // The dashboard's orders per month (ex-VAT). A flash month scales its to-date
+  // orders to the flash revenue, so its difference line is nil.
+  const ordersBy = {};
+  need.forEach(m => {
+    const x = om[okey(m)] || om[m];
+    if (!x) return;
+    const k = isFlash(m) && x.net > 0 && flash.data.revenue ? flash.data.revenue.total / x.net : 1;
+    ordersBy[m] = { gross: Math.round(x.gross * k * 100) / 100, disc: Math.round(x.disc * k * 100) / 100, net: Math.round(x.net * k * 100) / 100 };
+  });
   const prev = picked.length === 1 && before ? { month: before, data: dataBy[before] } : null;
-  const rep = FHPnlReport.build(cols, ratio, prev, doc, { branch });
+  const rep = FHPnlReport.build(cols, ordersBy, prev, doc, { branch });
   const showRem = PR.edit || rep.hasRemarks;
   const hopts = { budget: PR.budget, remarks: showRem, prior: true };
   // Notes: source, branch basis, the sales split, revenue gaps, the flash basis, typed changes.
@@ -11456,11 +11463,14 @@ function renderPnlReport() {
     const salesPay = need.filter(m => { const sh = FIN.cache[`prs|${m}|${isFlash(m) ? flash.through : ''}|${FE.ver}|${S.orders.length}|${HR.roster ? 'hr' : ''}`]; return sh && sh.payBy !== 'hr'; });
     notes.push(`${branch}: the management accounts are group-level, so each line is allocated by the dashboard's own figures for the month: sales from orders, food and packaging from bills and counts per branch, platform costs per kitchen, rent from the leases, other costs as booked${branch === 'Head office' ? ' (Head office = group costs no kitchen carries: total − Motor City − Jaddaf)' : ''}. Payroll follows where staff work (HR salary sheet; staff with no kitchen count as Head office)${salesPay.length ? `, except ${salesPay.map(lbl).join(', ')}, which ${HR.roster ? 'the sheet does not cover' : 'need the HR sheet (not loaded)'} and use the Net Sales split` : ''}. Depreciation follows the Net Sales split. Lines with no dashboard figure follow the Net Sales split. Motor City + Jaddaf + Head office = the group.`);
   }
-  notes.push("Gross Sales and Offers & Discounts: each month's gross ÷ net ratio of the dashboard's orders (ex-VAT, cancelled orders left out" + (branch !== 'All' && branch !== 'Head office' ? `, ${branch} only` : '') + "), applied to net revenue.");
+  notes.push("Gross Sales and Offers & Discounts are the dashboard's orders (ex-VAT, cancelled orders left out" + (branch !== 'All' && branch !== 'Head office' ? `, ${branch} only` : '') + "). The difference to the accounts' net revenue is its own line, so the lines add up to the accounts' Net Sales.");
+  // Sales reconciliation: the dashboard's orders by kitchen against the accounts.
   if (branch === 'All') picked.forEach(m => {
     if (isFlash(m)) return;
-    const x = om[m], acc = stm.months[m].revenue.total;
-    if (x && acc && Math.abs(x.net - acc) / acc > 0.02) notes.push(`${lbl(m)}: the accounts book net revenue of ${FHPnlReport.fmt(acc)}; the dashboard's orders total ${FHPnlReport.fmt(x.net)}. The accounts' figure is used.`);
+    const x = om[m], acc = stm.months[m].revenue.total, mc = om[m + '@Motor City'], jd = om[m + '@Jaddaf'];
+    if (!x) return;
+    const f = v => FHPnlReport.fmt(v);
+    notes.push(`${lbl(m)} sales check: the accounts book net sales ${f(acc)} (${stm.months[m].orders || 0} orders); the dashboard's orders give ${f(x.net)} (${x.n} orders: Motor City ${f(mc ? mc.net : 0)}, Jaddaf ${f(jd ? jd.net : 0)}). The accounts' figure is the Net Sales; the difference is on its own line.`);
   });
   if (flash && picked.includes(flash.month)) { const b = flash.data.basis || {}; notes.push(`${lbl(flash.month)} (est.) is a flash estimate to ${flash.through}, until the management accounts cover it: revenue from orders; food ${b.food || ''}; packaging ${b.packaging || ''}; platform ${b.aggregator || ''}; salaries ${b.payroll || ''}; other costs ${(b.rent || '').replace(/,.*/, '')}; depreciation ${b.depreciation || ''}.`); }
   const withPv = picked.filter(m => dataBy[m] && prProvision(m));

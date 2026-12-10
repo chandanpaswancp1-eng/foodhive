@@ -5,9 +5,10 @@
  * Repairs subtotals), Occupancy, Income before Int. & Dep., Interest,
  * Depreciation, Net Income. Lines FoodHive does not use stay at "-".
  * Figures: the management accounts month objects (FHBooks statements shape,
- * or a flash estimate in the same shape). Gross Sales / Offers & Discounts
- * split the accounts' net revenue by each month's gross ÷ net ratio of the
- * dashboard's orders (the accounts book net revenue only).
+ * or a flash estimate in the same shape). Gross Sales and Offers & Discounts
+ * are the dashboard's orders (receipts and discounts ÷ 1.05); the difference
+ * to the accounts' net revenue is its own line, so the lines add up to the
+ * accounts' Net Sales.
  * Pure: no DOM, no fetch. Shared by the browser and the tests. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -25,8 +26,9 @@
   // the payroll rows down (=SUM(B23:B48)); here it is the three lines above it.
   const LAYOUT = [
     { label: 'SALES', kind: 'h' },
-    { label: 'Gross Sales', kind: 'l', id: 'gross', get: (x, g) => x.revenue.total * g, note: "Net revenue × the month's gross ÷ net ratio of the dashboard's orders (ex-VAT)" },
-    { label: 'Offers & Discounts(Branch Level Offer and Discount)', kind: 'l', id: 'disc', get: (x, g) => x.revenue.total - x.revenue.total * g, note: 'Gross Sales − net revenue (negative)' },
+    { label: 'Gross Sales', kind: 'l', id: 'gross', get: (x, o) => (o ? o.gross : x.revenue.total), note: "The dashboard's orders: receipts before discounts ÷ 1.05 (ex-VAT, cancelled orders left out)" },
+    { label: 'Offers & Discounts(Branch Level Offer and Discount)', kind: 'l', id: 'disc', get: (x, o) => (o ? -o.disc : 0), note: "The dashboard's orders: discounts ÷ 1.05 (negative)" },
+    { label: 'Difference to accounts (to confirm)', kind: 'l', id: 'salesadj', get: (x, o) => r2(x.revenue.total - (o ? o.gross - o.disc : x.revenue.total)), note: "Accounts' net revenue less the dashboard's orders net. Shown so the lines add up to the accounts' Net Sales; the accountant should explain it." },
     Z('Delivery charges/Porter'),
     { label: 'TOTAL NET SALES', kind: 'T', id: 'net' },
     { kind: 'gap' }, { label: 'COST OF SALES', kind: 'h' },
@@ -161,11 +163,11 @@
 
   // ---------- The report ----------
   // cols: [{ month: 'YYYY-MM', data: <statements month>, est?: bool, note?: string }]
-  // ratio: { 'YYYY-MM': gross ÷ net of the orders } (1 when unknown)
+  // orders: { 'YYYY-MM': { gross, disc, net } } the dashboard's orders, ex-VAT (absent: gross = net, no discounts)
   // prev: optional { month, data } for the comparison column when only one
   // month is shown (the month before it in the accounts).
   // edits: the saved document (typed amounts, budget, remarks, layout).
-  function build(cols, ratio, prev, edits, opts) {
+  function build(cols, orders, prev, edits, opts) {
     const E = normDoc(edits);
     const scope = (opts && opts.branch) || 'All';
     const bk = m => bookKey(m, scope);
@@ -186,7 +188,7 @@
     const budSum = js => all.map((_, k) => { const xs = js.map(j => bud[j][k]).filter(v => v != null); return xs.length ? xs.reduce((a, v) => a + v, 0) : null; });
     L.forEach((r, i) => {
       if (r.kind === 'l') {
-        acc[i] = all.map(c => (r.get ? r2(r.get(c.data, ratio && ratio[c.month] > 0 ? ratio[c.month] : 1)) : 0));
+        acc[i] = all.map(c => (r.get ? r2(r.get(c.data, (orders && orders[c.month]) || null)) : 0));
         typed[i] = all.map(c => { const v = E.values[bk(c.month)] && E.values[bk(c.month)][r.key]; return v == null ? null : +v; });
         val[i] = all.map((_, k) => (typed[i][k] == null ? acc[i][k] : typed[i][k]));
         bud[i] = all.map(c => { const v = E.budget[bk(c.month)] && E.budget[bk(c.month)][r.key]; return v == null ? null : +v; });
@@ -210,6 +212,13 @@
       const gap = (a, b, what) => { if (b != null && Math.abs(a - b) > 0.1) problems.push(`${c.month}: ${what} ${a.toFixed(2)} vs accounts ${(+b).toFixed(2)}`); };
       gap(acc[byId.net][k], d.revenue && d.revenue.total, 'net sales');
       gap(acc[byId.ebitda][k], d.ebitda, 'EBITDA');
+      // Sales: the accounts are kept, and a gap over 2% of them is a Check.
+      const o = orders && orders[c.month];
+      const sales = acc[byId.net][k];
+      if (o && scope === 'All' && sales && Math.abs(sales - o.net) > 0.02 * Math.abs(sales)) {
+        const f = v => Math.round(v).toLocaleString('en-US');
+        problems.push(`${c.month}: the accounts book net sales of ${f(sales)} against ${f(o.net)} in the dashboard's orders (${Math.round((o.net - sales) / sales * 100)}%); the accounts' figure is used and the difference is its own line`);
+      }
       gap(acc[byId.netinc][k], d.net, 'net income');
     });
     // What typed amounts change against the management accounts.
