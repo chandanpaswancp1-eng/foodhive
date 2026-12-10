@@ -34,7 +34,8 @@ function checkPin(headers, ip, env = process.env) {
   return null;
 }
 
-const ipOf = req => String((req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim() || (req.socket && req.socket.remoteAddress) || '';
+// The first x-forwarded-for entry is supplied by the client; the last is added by the platform.
+const ipOf = req => String((req.headers && req.headers['x-forwarded-for']) || '').split(',').pop().trim() || (req.socket && req.socket.remoteAddress) || '';
 
 // For Vercel handlers: true when the request may go on; otherwise the
 // refusal has been sent.

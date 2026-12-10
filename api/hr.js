@@ -80,6 +80,7 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
   }
   // Remove team-sheet names that are not on payroll (or put them back).
   if (body && (Array.isArray(body.removeUnmatched) || Array.isArray(body.restoreUnmatched))) {
+    return (io.withLock || ((n, fn) => fn()))('hr_roster', async () => {
     const cur = await io.readDoc(FHHR.DOC_KEY);
     if (!cur || !cur.staff) return { status: 404, json: { ok: false, error: 'No roster uploaded yet' } };
     const names = new Set((body.removeUnmatched || body.restoreUnmatched).slice(0, 100).map(n => String(n).toLowerCase()));
@@ -90,15 +91,18 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
     const roster = Object.assign(FHHR.cleanRoster(next), { uploadedAt: cur.uploadedAt, changedAt: Date.now() });
     await io.writeDoc(FHHR.DOC_KEY, roster);
     return { status: 200, json: { ok: true, moved: moving.map(u => u.name), unmatched: roster.unmatched.length, removed: roster.removedUnmatched.length } };
+    });
   }
   const err = FHHR.validateRoster(body && body.roster);
   if (err) return { status: 400, json: { ok: false, error: err } };
+  return (io.withLock || ((n, fn) => fn()))('hr_roster', async () => {
   // Names HR removed earlier stay removed in the new upload.
   const prev = await io.readDoc(FHHR.DOC_KEY);
   const roster = Object.assign(FHHR.cleanRoster(Object.assign({}, body.roster, { removedUnmatched: (prev && prev.removedUnmatched) || [], fromScans: (prev && prev.fromScans) || {}, locations: (prev && prev.locations) || {}, edits: (prev && prev.edits) || {} })), { uploadedAt: Date.now() });
   await io.writeDoc(FHHR.DOC_KEY, roster);
   await io.writeDoc(FHHR.PAYROLL_KEY, { months: FHHR.monthlyTotals(FHHR.applyEdits(roster)), updatedAt: roster.uploadedAt, fileName: roster.fileName });
   return { status: 200, json: { ok: true, staff: roster.staff.length, months: roster.months, uploadedAt: roster.uploadedAt } };
+  });
 }
 
 async function readJsonBody(req) {
@@ -118,7 +122,7 @@ module.exports = async (req, res) => {
     if (req.method === 'POST') {
       try { body = await readJsonBody(req); } catch (_) { res.status(400).json({ ok: false, error: 'Body is not valid JSON' }); return; }
     }
-    const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || (req.socket && req.socket.remoteAddress) || '';
+    const ip = String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() || (req.socket && req.socket.remoteAddress) || '';
     const out = await handle({ method: req.method, headers: req.headers, body, query: req.query || {}, ip }, io);
     if (out.allow) res.setHeader('Allow', out.allow);
     if (out.file) {

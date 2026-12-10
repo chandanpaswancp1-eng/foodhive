@@ -275,7 +275,7 @@ module.exports = async (req, res) => {
     if (req.method === 'POST') {
       try { body = await readJsonBody(req); } catch (_) { res.status(400).json({ ok: false, error: 'Body is not valid JSON' }); return; }
     }
-    const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || (req.socket && req.socket.remoteAddress) || '';
+    const ip = String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() || (req.socket && req.socket.remoteAddress) || '';
     const out = await handle({ method: req.method, query: req.query || {}, body, meta: { ip, ua: req.headers['user-agent'] || '' } }, io);
     if (out.allow) res.setHeader('Allow', out.allow);
     res.status(out.status).json(out.json);

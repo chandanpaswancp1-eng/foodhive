@@ -2091,7 +2091,7 @@
     // accounts put them under payroll & visa), not a booked salary: they do
     // not replace the payroll setting.
     if (/\bvisa\b|labou?r card|work permit|\bmohre\b|emirates id/i.test(n)) return 'Visa & Staff Costs';
-    if (/utilit|dewa|electric|water|internet|telephone|etisalat|\bdu\b|gas/i.test(n)) return 'Utilities';
+    if (/utilit|dewa|electric|water|internet|telephone|etisalat|\bdu\b|\bgas\b/i.test(n)) return 'Utilities';
     if (/market|advert|promotion|social media|influencer/i.test(n)) return 'Marketing';
     if (/repair|maintenance/i.test(n)) return 'Repairs & Maintenance';
     if (/licen|government|permit|municipal|registration|bank (fee|charge)/i.test(n)) return 'Licences & Fees';
@@ -2100,7 +2100,7 @@
     if (/professional|legal|audit|accounting fee|consult|freelance|administrative/i.test(n)) return 'Professional & Legal';
     if (/insurance/i.test(n)) return 'Insurance';
     if (/office|printing|stationer|cleaning|sanitiz|sanitis|uniform|supplies/i.test(n)) return 'Office & Supplies';
-    if (/automobile|vehicle|fuel|petrol|parking|salik|car /i.test(n)) return 'Vehicle';
+    if (/automobile|vehicle|fuel|petrol|gasoline|parking|salik|car /i.test(n)) return 'Vehicle';
     return 'Other';
   }
   // Zoho expense accounts for [from, to], from each month's P&L accounts
