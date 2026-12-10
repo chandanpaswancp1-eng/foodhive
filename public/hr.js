@@ -319,13 +319,18 @@
   // month's end less the value at the previous month's end (expensed as earned,
   // so the P&L carries the cost of benefits in the month they are earned).
   // Zero before joining. Uses the current basic and housing, so it is an estimate.
-  const provisionFor = (p, m) => {
-    if (!p.joiningDate || !activeIn(p, m)) return 0;
+  const provisionSplit = (p, m) => {
+    const none = { gratuity: 0, leave: 0 };
+    if (!p.joiningDate || !activeIn(p, m)) return none;
     const [y, mo] = m.split('-').map(Number);
     const prevEnd = mo === 1 ? `${y - 1}-12-31` : monthEnd(`${y}-${String(mo - 1).padStart(2, '0')}`);
-    const valueAt = d => (d < p.joiningDate ? 0 : gratuity(p, d) + leaveValue(p, d));
-    return round2(valueAt(monthEnd(m)) - valueAt(prevEnd));
+    const at = (fn, d) => (d < p.joiningDate ? 0 : fn(p, d));
+    return {
+      gratuity: round2(at(gratuity, monthEnd(m)) - at(gratuity, prevEnd)),
+      leave: round2(at(leaveValue, monthEnd(m)) - at(leaveValue, prevEnd))
+    };
   };
+  const provisionFor = (p, m) => { const v = provisionSplit(p, m); return round2(v.gratuity + v.leave); };
   const probationEnd = p => (p.joiningDate ? addMonthsToDate(p.joiningDate, 6) : null);
 
   // Every check, each { severity: 'error'|'warn'|'info', area, who, id, issue, action }.
@@ -787,7 +792,7 @@
   return {
     DOC_KEY, PAYROLL_KEY, SPLIT, TEAMS, DOCS, DOC_LABEL, MAX_STAFF,
     parseWorkbook, docFlag, toDate, payMonth, monthlyTotals, expectedPay, checks, summary,
-    serviceDays, gratuity, leaveDays, leaveValue, provisionFor, probationEnd, fullName, activeIn, monthEnd, monthLabel,
+    serviceDays, gratuity, leaveDays, leaveValue, provisionFor, provisionSplit, probationEnd, fullName, activeIn, monthEnd, monthLabel,
     cleanRoster, validateRoster, leaks, isMonth,
     ABSENCE_INDEX, absenceKey, mergeAbsence, ABSENCE, PUBLIC_STAFF, publicStaff, deviceLabel, monthDays, sickBands, leaveEarned, monthSalary, validateAbsenceUpdate, applyAbsence, serviceYearStart,
     SCAN_DOCS, cleanScans, validateScanUpdate, addScan, dropScan, applyScans,

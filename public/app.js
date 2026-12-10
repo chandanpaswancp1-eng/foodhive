@@ -11365,6 +11365,15 @@ function prShares(m, through) {
   return (FIN.cache[key] = { shares: FHPnlReport.sharesFrom(amounts), amounts, payBy: hr ? 'hr' : 'sales' });
 }
 function prWhen(t) { const d = new Date(t); return `${d.getDate()} ${d.toLocaleString('en-GB', { month: 'short' })} ${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+// The month's HR estimate of gratuity and annual leave earned, from the saved
+// roster (FHHR.provisionSplit summed over everyone). null without the roster.
+function prProvision(m) {
+  const R = HR.roster;
+  if (!R || !R.staff) return null;
+  let gratuity = 0, leave = 0;
+  R.staff.forEach(p => { const v = FHHR.provisionSplit(p, m); gratuity += v.gratuity; leave += v.leave; });
+  return { gratuity: Math.round(gratuity * 100) / 100, leave: Math.round(leave * 100) / 100 };
+}
 function renderPnlReport() {
   const bar = $('#prBar'), el = $('#prSheet');
   if (!bar || !el) return;
@@ -11383,13 +11392,13 @@ function renderPnlReport() {
   const lbl = FHPnlReport.monLabel;
   const isFlash = m => !!(flash && m === flash.month);
   const branch = PR.branch;
-  if (branch !== 'All' && !HR.roster && !HR.loading && hrPin() && !PR.hrTried) (PR.hrTried = true, hrLoad()).then(() => { if (S.page === 'pnlreport') render(); });
+  if (!HR.roster && !HR.loading && hrPin() && !PR.hrTried) (PR.hrTried = true, hrLoad()).then(() => { if (S.page === 'pnlreport') render(); });
   const before = opts[opts.indexOf(picked[0]) - 1];
   const need = picked.concat(picked.length === 1 && before ? [before] : []);
   // Branch view: each month of the accounts split by the dashboard's own per-branch figures.
   let waiting = false;
   const dataOf = m => {
-    const g = isFlash(m) ? flash.data : stm.months[m];
+    const g = FHPnlReport.withProvision(isFlash(m) ? flash.data : stm.months[m], prProvision(m));
     if (branch === 'All') return g;
     const sh = prShares(m, isFlash(m) ? flash.through : null);
     if (!sh) { waiting = true; return null; }
@@ -11438,6 +11447,10 @@ function renderPnlReport() {
     if (x && acc && Math.abs(x.net - acc) / acc > 0.02) notes.push(`${lbl(m)}: the accounts book net revenue of ${FHPnlReport.fmt(acc)}; the dashboard's orders total ${FHPnlReport.fmt(x.net)}. The accounts' figure is used.`);
   });
   if (flash && picked.includes(flash.month)) { const b = flash.data.basis || {}; notes.push(`${lbl(flash.month)} (est.) is a flash estimate to ${flash.through}, until the management accounts cover it: revenue from orders; food ${b.food || ''}; packaging ${b.packaging || ''}; platform ${b.aggregator || ''}; salaries ${b.payroll || ''}; other costs ${(b.rent || '').replace(/,.*/, '')}; depreciation ${b.depreciation || ''}.`); }
+  const withPv = picked.filter(m => dataBy[m] && dataBy[m].provision);
+  const noPv = picked.filter(m => dataBy[m] && !dataBy[m].provision);
+  if (withPv.length) notes.push(`Gratuity and annual leave earned are an HR estimate from the saved roster, not in the management accounts (${withPv.map(lbl).join(', ')}): Net Income and EBITDA include them and differ from the accounts by the amounts on the provision and leave lines.`);
+  if (noPv.length) notes.push(`HR roster not loaded for ${noPv.map(lbl).join(', ')}: gratuity and annual leave earned are not included. Unlock HR to add them.`);
   rep.adjustments.forEach(a => notes.push('Typed: ' + a.text));
   if (PR.budget) notes.push('Budget: typed on this page' + (branch !== 'All' ? ` for ${branch}` : '') + '. Var A vs B = actual − budget; Var % = that ÷ the budget. Lines with no budget show none; subtotals add the budgeted lines; Gross Margin and the results below it need a sales budget.' + (rep.budgetPartial && picked.length > 1 ? ' The Total budget and variance show only for lines budgeted in every month shown.' : ''));
   notes.push('Electricity holds all utilities (one account in the books). Other MISC Cost includes government fees. Maintenance - Contracts holds all repairs and maintenance. Employee Benefits is visa and labour-card costs.');
