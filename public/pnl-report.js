@@ -75,6 +75,8 @@
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const monLabel = m => `${MON[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
   const monDash = m => `${MON[+m.slice(5, 7) - 1]}-${m.slice(0, 4)}`;
+  const priorMonth = m => `${+m.slice(0, 4) - 1}${m.slice(4)}`;
+  const PRIOR_TYPES = ['pamt', 'ppct', 'pvar', 'pvarp'];
 
   // ---------- Stable keys and groups ----------
   // Every row except gaps has a key from its original label, so edits saved
@@ -277,6 +279,12 @@
       if (o.budget) p.push({ t: 'bud', k, h: `Budget ${label.replace(/^(Actual|Estimate) /, '')}` }, { t: 'bpct', k, h: '% Sales' }, { t: 'var', k, h: 'Var A vs B' }, { t: 'varp', k, h: 'Var %' });
     };
     rep.cols.forEach((c, k) => block(k, `${c.est ? 'Estimate' : 'Actual'} ${monDash(c.month)}${c.est ? ` (${(c.note || 'est.').replace(/^est\. /, '')})` : ''}`));
+    // Same month a year earlier (the file's "2024 vs 2023" block). Its figures
+    // come from rep row priorValues when a prior year is loaded; until then "-".
+    if (o.prior) rep.cols.forEach((c, k) => {
+      const pm = priorMonth(c.month);
+      p.push({ t: 'pamt', k, h: `Actual ${monDash(pm)}` }, { t: 'ppct', k, h: '% Sales' }, { t: 'pvar', k, h: `${monDash(c.month)} vs ${monDash(pm)}` }, { t: 'pvarp', k, h: 'Var %' });
+    });
     if (multi(rep)) block('T', `Total ${rep.cols[0].label.slice(0, 3)}–${rep.cols[rep.cols.length - 1].label.slice(0, 3)}`);
     const lastCol = rep.cols[rep.cols.length - 1];
     if (rep.compare) p.push({ t: 'chg', h: `${rep.compare.to.slice(0, 3)}${lastCol.note && /to /.test(lastCol.note) ? ' to date' : ''} vs ${rep.compare.from.slice(0, 3)}` }, { t: 'chgp', h: 'Var %' });
@@ -298,6 +306,10 @@
       case 'bpct': return B == null || !NB ? null : B / NB;
       case 'var': return B == null ? null : A - B;
       case 'varp': return B == null || !B ? null : (A - B) / Math.abs(B);
+      case 'pamt': return r.prior ? r.prior[c.k] : null;
+      case 'ppct': { const P = r.prior ? r.prior[c.k] : null; const NP = rep.priorNet ? rep.priorNet[c.k] : null; return P == null || !NP ? null : P / NP; }
+      case 'pvar': { const P = r.prior ? r.prior[c.k] : null; return P == null ? null : A - P; }
+      case 'pvarp': { const P = r.prior ? r.prior[c.k] : null; return P == null || !P ? null : (A - P) / Math.abs(P); }
       case 'chg': return r.change;
       case 'chgp': return r.changePct;
       default: return null;
@@ -331,8 +343,8 @@
           return;
         }
         const v = cellValue(rep, r, c);
-        const isPct = c.t === 'pct' || c.t === 'bpct' || c.t === 'varp' || c.t === 'chgp';
-        const txt = v == null ? (c.t === 'pct' ? '-' : '') : isPct ? (c.t === 'chgp' || c.t === 'varp' ? pct(v, 1) : pct(v, 1)) : fmt(v);
+        const isPct = c.t === 'pct' || c.t === 'bpct' || c.t === 'varp' || c.t === 'chgp' || c.t === 'ppct' || c.t === 'pvarp';
+        const txt = v == null ? (c.t === 'pct' || PRIOR_TYPES.includes(c.t) ? '-' : '') : isPct ? pct(v, 1) : fmt(v);
         const editable = o.edit && r.kind === 'l' && c.k !== 'T' && (c.t === 'amt' || c.t === 'bud');
         const ed = c.t === 'amt' && c.k !== 'T' && r.edited[c.k];
         const title = ed && o.cellTitle ? o.cellTitle(r, c.k) : ed ? `Accounts: ${fmt(r.accounts[c.k])}` : '';
@@ -405,6 +417,7 @@
           ws[addr] = numCell(`IF(${net(a)}=0,0,${a}${rr}/${net(a)})`, v, grey, PCT);
           return;
         }
+        if (PRIOR_TYPES.includes(c.t)) { if (v == null) { ws[addr] = { t: 's', v: '-', s: { ...grey, alignment: { horizontal: 'right' } } }; return; } ws[addr] = numCell(null, v, st, c.t === 'ppct' || c.t === 'pvarp' ? PCT : NUM); return; }
         if (c.t === 'var') { if (v == null) return blank(); const a = colOf('amt', c.k), b = colOf('bud', c.k); ws[addr] = numCell(`${a}${rr}-${b}${rr}`, v, st, NUM); return; }
         if (c.t === 'varp') { if (v == null) return blank(); const a = colOf('amt', c.k), b = colOf('bud', c.k); ws[addr] = numCell(`IF(${b}${rr}=0,"",(${a}${rr}-${b}${rr})/ABS(${b}${rr}))`, v, st, PCT); return; }
         if (c.t === 'chg' || c.t === 'chgp') {

@@ -11424,7 +11424,7 @@ function renderPnlReport() {
   const prev = picked.length === 1 && before ? { month: before, data: dataBy[before] } : null;
   const rep = FHPnlReport.build(cols, ratio, prev, doc, { branch });
   const showRem = PR.edit || rep.hasRemarks;
-  const hopts = { budget: PR.budget, remarks: showRem };
+  const hopts = { budget: PR.budget, remarks: showRem, prior: true };
   // Notes: source, branch basis, the sales split, revenue gaps, the flash basis, typed changes.
   const notes = [`Source: FoodHive management accounts (financial statements workbook${FB.docs.statements && FB.docs.statements.savedAt ? `, saved ${new Date(FB.docs.statements.savedAt).toISOString().slice(0, 10)}` : ''}). The accounts' figures tie to their net revenue, EBITDA and net result.`];
   if (branch !== 'All') {
