@@ -392,7 +392,8 @@
     const joiners = active.filter(p => p.joiningDate >= month + '-01');
     const pk = round2(active.reduce((s, p) => s + p.total, 0));
     const paid = round2(staff.reduce((s, p) => s + (+(p.paid[month]) || 0), 0));
-    const tenure = active.length ? active.reduce((s, p) => s + serviceDays(p, at), 0) / active.length / 30.4375 : 0;
+    const started = active.filter(p => p.joiningDate && p.joiningDate <= at);
+    const tenure = started.length ? started.reduce((s, p) => s + serviceDays(p, at), 0) / started.length / 30.4375 : 0;
     const count = f => active.filter(f).length;
     return {
       month, asOf: at, headcount: active.length, joiners: joiners.length, joinerNames: joiners.map(fullName),
@@ -402,7 +403,7 @@
       noIban: count(p => !p.docs.iban.onFile), noEid: count(p => !p.docs.eid.onFile), noMol: count(p => !p.docs.mol.onFile),
       visaPending: count(p => p.visaStatus && !/^done$/i.test(p.visaStatus)),
       probationSoon: count(p => { const pe = probationEnd(p); return pe && pe >= at && dayDiff(at, pe) <= 30; }),
-      inProbation: count(p => { const pe = probationEnd(p); return pe && pe > at; })
+      inProbation: count(p => { const pe = probationEnd(p); return !!p.joiningDate && p.joiningDate <= at && pe && pe > at; })
     };
   }
 
@@ -511,14 +512,12 @@
     });
     return out;
   }
-  // Annual leave earned by a date: none before 6 months; 2 days a month up to
-  // a year; 30 days a year after that.
+  // Annual leave earned by a date: 30 days a year from the first day (the same
+  // rule as the leave provision, leaveDays), so the balance check and the
+  // accrual agree.
   function leaveEarned(p, asOf) {
     if (!p.joiningDate || p.joiningDate > asOf) return 0;
-    const months = (+asOf.slice(0, 4) - +p.joiningDate.slice(0, 4)) * 12 + (+asOf.slice(5, 7) - +p.joiningDate.slice(5, 7)) - (asOf.slice(8) < p.joiningDate.slice(8) ? 1 : 0);
-    if (months < 6) return 0;
-    if (months < 12) return 2 * months;
-    return Math.round(30 * serviceDays(p, asOf) / 365 * 10) / 10;
+    return leaveDays(p, asOf);
   }
   const leaveTaken = (days, upTo) => Object.keys(days || {}).filter(d => d <= upTo && days[d] === 'L').length;
   // One person's salary for a month from their absences.

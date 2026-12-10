@@ -347,8 +347,9 @@ const book = () => [
     r = HR.monthSalary(p, '2026-02', Object.fromEntries(Object.entries(sick).filter(([k]) => k < '2026-03-01')));
     assert.strictEqual(r.unpaid, 6.5, 'February: 28 sick days = 15 full + 13 half pay');
     // leave earned at 5, 8 and 14 months
+    // leave earned: 30 days a year from the first day (the provision's rule)
     const L = { joiningDate: '2026-01-01' };
-    assert.deepStrictEqual([HR.leaveEarned(L, '2026-06-15'), HR.leaveEarned(L, '2026-09-01'), HR.leaveEarned(L, '2027-03-01') > 30], [0, 16, true]);
+    assert.deepStrictEqual([HR.leaveEarned(L, '2026-06-15') === HR.leaveDays(L, '2026-06-15'), HR.leaveEarned(L, '2026-09-01') === HR.leaveDays(L, '2026-09-01'), HR.leaveEarned(L, '2027-03-01') > 30], [true, true, true]);
     // checks
     const roster = { staff: [Object.assign({}, p, { basic: 1240, housing: 930, travel: 620, other: 310, visaStatus: 'Done', team: 'Motor City', docs: Object.fromEntries(HR.DOCS.map(k => [k, { onFile: true, last4: '1234' }])) })], months: ['2026-10'] };
     const ch = HR.checks(roster, { absence: { days: { X: Object.assign({ '2026-10-06': 'A', '2026-10-07': 'A' }, d) } }, absenceMonths: ['2026-10'] });

@@ -1106,7 +1106,7 @@ const KITCHEN_CALC = {
     const com = pcK.commission, tot = pcK.total;
     return {
       'Total Platform Cost': { v: tot, f: money, add: true }, 'Net after Per-order Costs': { v: net - tot, f: money, add: true },
-      'Commission': { v: com, f: money, add: true }, 'Delivery Subsidies': { v: pcK.subsidy, f: money, add: true }, 'Marketing on Platforms': { v: pcK.marketing, f: money, add: true }, 'Above Contract (bank)': { v: pcK.above, f: money, add: true }, 'Card Fees': { v: pcK.card, f: money, add: true }, 'One-off Deductions': { v: pcK.adjust, f: money, add: true }, 'Fixed Platform Fees': { v: pcK.fixedTotal, f: money, add: true }, 'Blended Cost % of Net Sales': { v: net ? tot / net : null, f: x => pc(x, 1) },
+      'Commission': { v: com, f: money, add: true }, 'Delivery Subsidies': { v: pcK.subsidy, f: money, add: true }, 'Marketing on Platforms': { v: pcK.marketing, f: money, add: true }, 'Above Contract (bank)': { v: pcK.above, f: money, add: true }, 'Estimated Bank Costs (not yet settled)': { v: pcK.aboveEst, f: money, add: true }, 'Card Fees': { v: pcK.card, f: money, add: true }, 'One-off Deductions': { v: pcK.adjust, f: money, add: true }, 'Fixed Platform Fees': { v: pcK.fixedTotal, f: money, add: true }, 'Blended Cost % of Net Sales': { v: net ? tot / net : null, f: x => pc(x, 1) },
       'Commission % of Gross Sales': { v: gross ? com / (gross / 1.05) : null, f: x => pc(x, 1) }
     };
   },
@@ -2981,7 +2981,7 @@ function growthCostRates(latest, channels) {
     const out = {};
     Object.keys(pcs.byCh || {}).forEach(ch => {
       const c = pcs.byCh[ch];
-      const total = c.commission + c.subsidy + c.marketing + (c.cancel || 0) + (c.above || 0) + (c.card || 0) + (c.adjust || 0) + (c.fixed || 0);
+      const total = c.commission + c.subsidy + c.marketing + (c.cancel || 0) + (c.above || 0) + (c.aboveEst || 0) + (c.card || 0) + (c.adjust || 0) + (c.fixed || 0);
       if ((n[ch] || 0) >= 20 && net[ch] > 0) out[ch] = total / net[ch];
     });
     GROWTH_RATES.key = key; GROWTH_RATES.val = out;
@@ -2998,7 +2998,7 @@ function commissionChannelAgg() {
   Object.keys(pcs.byCh).forEach(k => { if (!groups.has(k)) groups.set(k, []); });
   const chanAgg = [...groups.entries()].map(([k, rows]) => {
     const cNet = sum(rows, o => o.netSales), c = pcs.byCh[k] || { commission: 0, subsidy: 0, marketing: 0, cancel: 0, above: 0, card: 0, adjust: 0, fixed: 0, bankActual: 0, bankEst: 0, contractOfBank: 0 };
-    const total = c.commission + c.subsidy + c.marketing + (c.cancel || 0) + (c.above || 0) + (c.card || 0) + (c.adjust || 0) + c.fixed;
+    const total = c.commission + c.subsidy + c.marketing + (c.cancel || 0) + (c.above || 0) + (c.aboveEst || 0) + (c.card || 0) + (c.adjust || 0) + c.fixed;
     return { k, netSales: cNet, base: cNet * FHCommission.BASE_VAT, commission: c.commission, subsidy: c.subsidy, marketing: c.marketing, cancel: c.cancel || 0, above: c.above || 0, card: c.card || 0, adjust: c.adjust || 0, fixed: c.fixed, bankActual: c.bankActual || 0, bankEst: c.bankEst || 0, contractOfBank: c.contractOfBank || 0, contractActual: c.contractActual || 0, salesActual: c.salesActual || 0, salesEst: c.salesEst || 0, nActual: c.nActual || 0, nEst: c.nEst || 0, invoiced: c.invoiced || 0, contractInvoiced: c.contractInvoiced || 0, total, orders: rows.length, effRate: cNet ? total / cNet : 0, commRate: cNet ? c.commission / cNet : 0 };
   });
   return { net, gross, commission: pcs.commission, pcs, total: pcs.total, chanAgg };
@@ -7655,7 +7655,6 @@ function feProcBoardData(f, prev) {
   const late = live.filter(p => p.deliveryDate && p.deliveryDate < today && p.undelivered > 0);
   const oldest = live.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)))[0] || null;
   const pay = fePayables();
-  const perDayInclVat = cg.total * 1.05 / f.days;
   // Stock counts: latest per branch.
   feLoadInv();
   const invIx = (FE.inv.index && FE.inv.index.months) || {};
@@ -11319,7 +11318,7 @@ function prOrderMonths() {
   S.orders.forEach(o => {
     if (o.cancelled) return;
     const k = dkey(o.receivedAt).slice(0, 7);
-    [k, `${k}@${o.location}`].forEach(id => { const x = m[id] || (m[id] = { gross: 0, net: 0 }); x.gross += (o.receiptTotal || 0) / 1.05; x.net += o.netSales || 0; });
+    [k, `${k}@${o.location}`].forEach(id => { const x = m[id] || (m[id] = { gross: 0, disc: 0, net: 0, n: 0 }); x.gross += (o.receiptTotal || 0) / 1.05; x.disc += (o.discount || 0) / 1.05; x.net += o.netSales || 0; x.n++; });
   });
   return (FIN.cache[key] = m);
 }
@@ -11444,10 +11443,17 @@ function renderPnlReport() {
   const cols = picked.map(m => ({ month: m, data: dataBy[m], est: isFlash(m), note: isFlash(m) ? (flash.data.partial ? `est. to ${+flash.through.slice(8)} ${lbl(m).slice(0, 3)}` : 'flash est.') : '' }));
   const om = prOrderMonths();
   const okey = m => (branch === 'All' ? m : `${m}@${branch === 'Head office' ? 'All' : branch}`);
-  const ratio = {};
-  need.forEach(m => { const x = om[okey(m)] || om[m]; if (x && x.net > 0) ratio[m] = x.gross / x.net; });
+  // The dashboard's orders per month (ex-VAT). A flash month scales its to-date
+  // orders to the flash revenue, so its difference line is nil.
+  const ordersBy = {};
+  need.forEach(m => {
+    const x = om[okey(m)] || om[m];
+    if (!x) return;
+    const k = isFlash(m) && x.net > 0 && flash.data.revenue ? flash.data.revenue.total / x.net : 1;
+    ordersBy[m] = { gross: Math.round(x.gross * k * 100) / 100, disc: Math.round(x.disc * k * 100) / 100, net: Math.round(x.net * k * 100) / 100 };
+  });
   const prev = picked.length === 1 && before ? { month: before, data: dataBy[before] } : null;
-  const rep = FHPnlReport.build(cols, ratio, prev, doc, { branch });
+  const rep = FHPnlReport.build(cols, ordersBy, prev, doc, { branch });
   const showRem = PR.edit || rep.hasRemarks;
   const hopts = { budget: PR.budget, remarks: showRem, prior: true };
   // Notes: source, branch basis, the sales split, revenue gaps, the flash basis, typed changes.
@@ -11456,11 +11462,14 @@ function renderPnlReport() {
     const salesPay = need.filter(m => { const sh = FIN.cache[`prs|${m}|${isFlash(m) ? flash.through : ''}|${FE.ver}|${S.orders.length}|${HR.roster ? 'hr' : ''}`]; return sh && sh.payBy !== 'hr'; });
     notes.push(`${branch}: the management accounts are group-level, so each line is allocated by the dashboard's own figures for the month: sales from orders, food and packaging from bills and counts per branch, platform costs per kitchen, rent from the leases, other costs as booked${branch === 'Head office' ? ' (Head office = group costs no kitchen carries: total − Motor City − Jaddaf)' : ''}. Payroll follows where staff work (HR salary sheet; staff with no kitchen count as Head office)${salesPay.length ? `, except ${salesPay.map(lbl).join(', ')}, which ${HR.roster ? 'the sheet does not cover' : 'need the HR sheet (not loaded)'} and use the Net Sales split` : ''}. Depreciation follows the Net Sales split. Lines with no dashboard figure follow the Net Sales split. Motor City + Jaddaf + Head office = the group.`);
   }
-  notes.push("Gross Sales and Offers & Discounts: each month's gross ÷ net ratio of the dashboard's orders (ex-VAT, cancelled orders left out" + (branch !== 'All' && branch !== 'Head office' ? `, ${branch} only` : '') + "), applied to net revenue.");
+  notes.push("Gross Sales and Offers & Discounts are the dashboard's orders (ex-VAT, cancelled orders left out" + (branch !== 'All' && branch !== 'Head office' ? `, ${branch} only` : '') + "). The difference to the accounts' net revenue is its own line, so the lines add up to the accounts' Net Sales.");
+  // Sales reconciliation: the dashboard's orders by kitchen against the accounts.
   if (branch === 'All') picked.forEach(m => {
     if (isFlash(m)) return;
-    const x = om[m], acc = stm.months[m].revenue.total;
-    if (x && acc && Math.abs(x.net - acc) / acc > 0.02) notes.push(`${lbl(m)}: the accounts book net revenue of ${FHPnlReport.fmt(acc)}; the dashboard's orders total ${FHPnlReport.fmt(x.net)}. The accounts' figure is used.`);
+    const x = om[m], acc = stm.months[m].revenue.total, mc = om[m + '@Motor City'], jd = om[m + '@Jaddaf'];
+    if (!x) return;
+    const f = v => FHPnlReport.fmt(v);
+    notes.push(`${lbl(m)} sales check: the accounts book net sales ${f(acc)} (${stm.months[m].orders || 0} orders); the dashboard's orders give ${f(x.net)} (${x.n} orders: Motor City ${f(mc ? mc.net : 0)}, Jaddaf ${f(jd ? jd.net : 0)}). The accounts' figure is the Net Sales; the difference is on its own line.`);
   });
   if (flash && picked.includes(flash.month)) { const b = flash.data.basis || {}; notes.push(`${lbl(flash.month)} (est.) is a flash estimate to ${flash.through}, until the management accounts cover it: revenue from orders; food ${b.food || ''}; packaging ${b.packaging || ''}; platform ${b.aggregator || ''}; salaries ${b.payroll || ''}; other costs ${(b.rent || '').replace(/,.*/, '')}; depreciation ${b.depreciation || ''}.`); }
   const withPv = picked.filter(m => dataBy[m] && prProvision(m));

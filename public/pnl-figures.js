@@ -72,9 +72,9 @@
   function platformCosts(orders, from, to, opts, ctx) {
     opts = opts || {};
     const st = ctx.settlements, rt = ctx.rates, mail = ctx.mail, F = ctx.filters || {};
-    let commission = 0, subsidy = 0, marketing = 0, cancel = 0, above = 0, card = 0, invoiced = 0, bankActual = 0, bankEst = 0, contractOfBank = 0, nActual = 0, nEst = 0;
+    let commission = 0, subsidy = 0, marketing = 0, cancel = 0, above = 0, aboveEst = 0, card = 0, invoiced = 0, bankActual = 0, bankEst = 0, contractOfBank = 0, nActual = 0, nEst = 0;
     const byCh = {};
-    const chOf = k => byCh[k] || (byCh[k] = { commission: 0, subsidy: 0, marketing: 0, cancel: 0, above: 0, card: 0, adjust: 0, fixed: 0, invoiced: 0, contractInvoiced: 0, bankActual: 0, bankEst: 0, contractOfBank: 0, contractActual: 0, salesActual: 0, salesEst: 0, nActual: 0, nEst: 0 });
+    const chOf = k => byCh[k] || (byCh[k] = { commission: 0, subsidy: 0, marketing: 0, cancel: 0, above: 0, aboveEst: 0, card: 0, adjust: 0, fixed: 0, invoiced: 0, contractInvoiced: 0, bankActual: 0, bankEst: 0, contractOfBank: 0, contractActual: 0, salesActual: 0, salesEst: 0, nActual: 0, nEst: 0 });
     const invMonths = {};
     let invAdjust = 0, invFixed = 0; const invFixedBy = {};
     orders.forEach(o => {
@@ -111,7 +111,8 @@
       c.commission += p.commission; c.subsidy += p.subsidy; c.marketing += p.marketing;
       const b = st ? FHBooks.bankCost(o, st, rt) : null;
       if (b) {
-        above += b.cost - p.total; c.above += b.cost - p.total;
+        // Actual settlements only in 'above'; estimated days (after the last settlement) in aboveEst, still part of the total.
+        if (b.actual) { above += b.cost - p.total; c.above += b.cost - p.total; } else { aboveEst += b.cost - p.total; c.aboveEst += b.cost - p.total; }
         contractOfBank += p.total; c.contractOfBank += p.total;
         const paid = (o.receiptTotal || 0) - (o.discount || 0);
         if (b.actual) { bankActual += b.cost; c.bankActual += b.cost; c.contractActual += p.total; c.salesActual += paid; c.nActual++; nActual++; } else { bankEst += b.cost; c.bankEst += b.cost; c.salesEst += paid; c.nEst++; nEst++; }
@@ -141,10 +142,10 @@
     adjRows.forEach(r => { chOf(r.channel).adjust += r.amount; });
     fixed.total += invFixed;
     Object.entries(invFixedBy).forEach(([ch, v]) => { if (noFixed || !v) return; fixed.byChannel[ch] = (fixed.byChannel[ch] || 0) + v; fixed.rows.push({ channel: ch, label: 'Subscription (tax invoices)', location: 'Both kitchens', amount: Math.round(v * 100) / 100, perMonth: null, from: null, invoiced: true }); });
-    const perOrder = commission + subsidy + marketing + cancel + above + card;
+    const perOrder = commission + subsidy + marketing + cancel + above + aboveEst + card;
     const covered = st ? FHBooks.coveredTo(st) : {};
     return {
-      commission, subsidy, marketing, cancel, above, card, adjust, adjRows, perOrder, fixed, fixedTotal: fixed.total,
+      commission, subsidy, marketing, cancel, above, aboveEst, card, adjust, adjRows, perOrder, fixed, fixedTotal: fixed.total,
       total: perOrder + adjust + fixed.total, byCh, invoiced, invMonths,
       bank: { on: !!st, actual: bankActual, est: bankEst, contract: contractOfBank, nActual, nEst, coveredTo: covered }
     };

@@ -451,8 +451,11 @@
   // brand with a contract on file, from the second month of each contract.
   function talabatBrands(st) {
     return ((st && st.contracts) || []).filter(c => c.platform === 'Talabat' && c.onFile && c.start).map(c => {
-      const d = new Date(c.start + 'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + 1);
-      return { brand: c.name, ref: c.ref, start: c.start, subscriptionFrom: d.toISOString().slice(0, 10) };
+      // The same day next month, or the month's last day when it is shorter (no overflow into the month after).
+      const [y, mo, dd] = c.start.split('-').map(Number);
+      const lastDay = new Date(Date.UTC(y, mo + 1, 0)).getUTCDate();
+      const subscriptionFrom = new Date(Date.UTC(y, mo, Math.min(dd, lastDay))).toISOString().slice(0, 10);
+      return { brand: c.name, ref: c.ref, start: c.start, subscriptionFrom };
     });
   }
 
