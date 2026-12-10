@@ -1106,7 +1106,7 @@ const KITCHEN_CALC = {
     const com = pcK.commission, tot = pcK.total;
     return {
       'Total Platform Cost': { v: tot, f: money, add: true }, 'Net after Per-order Costs': { v: net - tot, f: money, add: true },
-      'Commission': { v: com, f: money, add: true }, 'Delivery Subsidies': { v: pcK.subsidy, f: money, add: true }, 'Marketing on Platforms': { v: pcK.marketing, f: money, add: true }, 'Above Contract (bank)': { v: pcK.above, f: money, add: true }, 'Card Fees': { v: pcK.card, f: money, add: true }, 'One-off Deductions': { v: pcK.adjust, f: money, add: true }, 'Fixed Platform Fees': { v: pcK.fixedTotal, f: money, add: true }, 'Blended Cost % of Net Sales': { v: net ? tot / net : null, f: x => pc(x, 1) },
+      'Commission': { v: com, f: money, add: true }, 'Delivery Subsidies': { v: pcK.subsidy, f: money, add: true }, 'Marketing on Platforms': { v: pcK.marketing, f: money, add: true }, 'Above Contract (bank)': { v: pcK.above, f: money, add: true }, 'Estimated Bank Costs (not yet settled)': { v: pcK.aboveEst, f: money, add: true }, 'Card Fees': { v: pcK.card, f: money, add: true }, 'One-off Deductions': { v: pcK.adjust, f: money, add: true }, 'Fixed Platform Fees': { v: pcK.fixedTotal, f: money, add: true }, 'Blended Cost % of Net Sales': { v: net ? tot / net : null, f: x => pc(x, 1) },
       'Commission % of Gross Sales': { v: gross ? com / (gross / 1.05) : null, f: x => pc(x, 1) }
     };
   },
@@ -2981,7 +2981,7 @@ function growthCostRates(latest, channels) {
     const out = {};
     Object.keys(pcs.byCh || {}).forEach(ch => {
       const c = pcs.byCh[ch];
-      const total = c.commission + c.subsidy + c.marketing + (c.cancel || 0) + (c.above || 0) + (c.card || 0) + (c.adjust || 0) + (c.fixed || 0);
+      const total = c.commission + c.subsidy + c.marketing + (c.cancel || 0) + (c.above || 0) + (c.aboveEst || 0) + (c.card || 0) + (c.adjust || 0) + (c.fixed || 0);
       if ((n[ch] || 0) >= 20 && net[ch] > 0) out[ch] = total / net[ch];
     });
     GROWTH_RATES.key = key; GROWTH_RATES.val = out;
@@ -2998,7 +2998,7 @@ function commissionChannelAgg() {
   Object.keys(pcs.byCh).forEach(k => { if (!groups.has(k)) groups.set(k, []); });
   const chanAgg = [...groups.entries()].map(([k, rows]) => {
     const cNet = sum(rows, o => o.netSales), c = pcs.byCh[k] || { commission: 0, subsidy: 0, marketing: 0, cancel: 0, above: 0, card: 0, adjust: 0, fixed: 0, bankActual: 0, bankEst: 0, contractOfBank: 0 };
-    const total = c.commission + c.subsidy + c.marketing + (c.cancel || 0) + (c.above || 0) + (c.card || 0) + (c.adjust || 0) + c.fixed;
+    const total = c.commission + c.subsidy + c.marketing + (c.cancel || 0) + (c.above || 0) + (c.aboveEst || 0) + (c.card || 0) + (c.adjust || 0) + c.fixed;
     return { k, netSales: cNet, base: cNet * FHCommission.BASE_VAT, commission: c.commission, subsidy: c.subsidy, marketing: c.marketing, cancel: c.cancel || 0, above: c.above || 0, card: c.card || 0, adjust: c.adjust || 0, fixed: c.fixed, bankActual: c.bankActual || 0, bankEst: c.bankEst || 0, contractOfBank: c.contractOfBank || 0, contractActual: c.contractActual || 0, salesActual: c.salesActual || 0, salesEst: c.salesEst || 0, nActual: c.nActual || 0, nEst: c.nEst || 0, invoiced: c.invoiced || 0, contractInvoiced: c.contractInvoiced || 0, total, orders: rows.length, effRate: cNet ? total / cNet : 0, commRate: cNet ? c.commission / cNet : 0 };
   });
   return { net, gross, commission: pcs.commission, pcs, total: pcs.total, chanAgg };
@@ -7655,7 +7655,6 @@ function feProcBoardData(f, prev) {
   const late = live.filter(p => p.deliveryDate && p.deliveryDate < today && p.undelivered > 0);
   const oldest = live.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)))[0] || null;
   const pay = fePayables();
-  const perDayInclVat = cg.total * 1.05 / f.days;
   // Stock counts: latest per branch.
   feLoadInv();
   const invIx = (FE.inv.index && FE.inv.index.months) || {};

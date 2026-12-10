@@ -215,6 +215,17 @@ const twoCols = [{ month: '2026-10', data: oct }, { month: '2026-11', data: nov 
   near(fl.opex.provision, 10, 'flash: gratuity pro-rated to 10 of 31 days');
   near(fl.opex.leave, 20, 'flash: leave pro-rated to 10 of 31 days');
 }
+// Corporate income tax estimate: Net Income is after it (the same figure as the
+// Net Result tile), and zero in a loss-making month.
+{
+  const pf = { revenue: { total: 1000000 }, cogs: { food: 0, packaging: 0, inventory: 0, total: 0 }, opex: { total: 0 }, ebitda: 1000000, depreciation: 0, net: 1000000 };
+  const rep = R.build([{ month: '2026-11', data: pf }], {});
+  const tax = rowOf(rep, 'Corporate income tax (est.)').values[0];
+  ok(tax > 0, 'a profitable month carries a tax estimate: ' + tax);
+  near(rowOf(rep, 'NET INCOME').values[0], 1000000 - tax, 'net income is after the tax estimate');
+  const loss = R.build([{ month: '2026-11', data: Object.assign({}, pf, { ebitda: -5000, net: -5000 }) }], {});
+  near(rowOf(loss, 'Corporate income tax (est.)').values[0], 0, 'no tax in a loss');
+}
 // Prior-year block (the file's "2024 vs 2023" columns): same month last year,
 // shown as "-" until a prior year is loaded.
 {

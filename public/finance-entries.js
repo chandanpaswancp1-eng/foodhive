@@ -813,13 +813,14 @@
   const SIZE_UNIT = { kg: 'kg', kgs: 'kg', g: 'g', gm: 'g', gms: 'g', gr: 'g', grm: 'g', grms: 'g', l: 'l', lt: 'l', ltr: 'l', ltrs: 'l', liter: 'l', liters: 'l', litre: 'l', litres: 'l', ml: 'ml', oz: 'oz', cm: 'cm', mm: 'mm', inch: 'in' };
   function packOf(name) {
     const s = String(name || '').toLowerCase();
-    const re = /(\d+(?:\.\d+)?\s*(?:[*x\u00d7]\s*\d+(?:\.\d+)?)+)|(\d+(?:\.\d+)?)\s*(kgs?|grms?|gms?|gr|g|ltrs?|lt|liters?|litres?|l|ml|oz|cm|mm|inch)\b|\bx\s*(\d+)\b/g;
+    const re = /(\d+(?:\.\d+)?\s*(?:[*x\u00d7]\s*\d+(?:\.\d+)?)+(?:\s*(?:kgs?|grms?|gms?|gr|g|ltrs?|lt|liters?|litres?|l|ml)\b)?)|(\d+(?:\.\d+)?)\s*(kgs?|grms?|gms?|gr|g|ltrs?|lt|liters?|litres?|l|ml|oz|cm|mm|inch)\b|\bx\s*(\d+)\b/g;
     const out = [];
     let m;
     while ((m = re.exec(s))) {
       if (m[1]) out.push(m[1].replace(/\s+/g, '').replace(/[*\u00d7]/g, 'x'));
       // "6/1 KGS" is six packs of 1 kg: never read as a 1 kg pack.
-      else if (m[3]) { const per = /(\d+(?:\.\d+)?)\s*\/\s*$/.exec(s.slice(0, m.index)); out.push((per ? per[1] + 'x' : '') + (+m[2]) + SIZE_UNIT[m[3]]); }
+      // Kept as "6/1kg" (not "6x1kg") so the size reader still refuses it as too loose to read.
+      else if (m[3]) { const per = /(\d+(?:\.\d+)?)\s*\/\s*$/.exec(s.slice(0, m.index)); out.push((per ? per[1] + '/' : '') + (+m[2]) + SIZE_UNIT[m[3]]); }
       else if (m[4]) out.push('x' + m[4]);
     }
     return out.join(' ');
@@ -1087,7 +1088,7 @@
       const due = b.due_date || b.date || '';
       const late = due && due < today && !isPendingBill(b);
       s.open += bal;
-      if (late) s.overdue += bal; else if (due && due <= soon) s.dueSoon += bal;
+      if (late) s.overdue += bal; else if (due && due >= today && due <= soon) s.dueSoon += bal;
       if (due && (!s.oldestDue || due < s.oldestDue)) s.oldestDue = due;
       s.bills.push({ number: b.bill_number || '', date: b.date || '', due, total: +b.total || 0, balance: bal, branch, late: !!late, daysLate: late ? Math.round((Date.parse(today) - Date.parse(due)) / DAY) : 0 });
     });
@@ -1776,6 +1777,9 @@
     for (const t of packOf(t0).split(' ').filter(Boolean)) {
       const m = /^(\d+(?:\.\d+)?)(kg|g|l|ml)$/.exec(t);
       if (m && !mass) { const pu = invUnit(m[2]); mass = { dim: pu.dim, f: +m[1] * pu.f }; continue; }
+      // "12x500g" = twelve 500 g packs; "6x1l" = six litres
+      const mm = /^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)(kg|g|l|ml)$/.exec(t);
+      if (mm && !mass) { const pu = invUnit(mm[3]); mass = { dim: pu.dim, f: +mm[1] * +mm[2] * pu.f }; continue; }
       const c = /^(?:1x|x)(\d+)$/.exec(t);
       if (c && +c[1] > 1) n *= +c[1];
     }
@@ -2347,7 +2351,7 @@
       r.m = x || { p: { number: nums.join(', '), date: '', total: null } };
       r.how = 'grpo';
     });
-    rows.forEach(r => { if (r.m) return; const x = byNum.get(normRef(r.b.reference_number)); if (x && normRef(r.b.reference_number)) { r.m = x; r.how = 'reference'; x.used = true; } });
+    rows.forEach(r => { if (r.m) return; const x = byNum.get(normRef(r.b.reference_number)); if (x && !x.used && normRef(r.b.reference_number)) { r.m = x; r.how = 'reference'; x.used = true; } });
     rows.forEach(r => {
       if (r.m || !(r.total > 0)) return;
       const lo = addDaysIso(r.b.date, -PO_MATCH_DAYS);

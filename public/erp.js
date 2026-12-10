@@ -21,7 +21,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   // unit name -> [dimension, factor to the base unit (kg, litre, piece)]
   const UNITS = {
-    g: ['mass', 0.001], gr: ['mass', 0.001], gram: ['mass', 0.001], grams: ['mass', 0.001],
+    g: ['mass', 0.001], gm: ['mass', 0.001], gms: ['mass', 0.001], grm: ['mass', 0.001], gr: ['mass', 0.001], gram: ['mass', 0.001], grams: ['mass', 0.001],
     kg: ['mass', 1], kgs: ['mass', 1], kilo: ['mass', 1], kilos: ['mass', 1], kilogram: ['mass', 1], kilograms: ['mass', 1],
     ml: ['vol', 0.001], millilitre: ['vol', 0.001], milliliter: ['vol', 0.001],
     l: ['vol', 1], lt: ['vol', 1], ltr: ['vol', 1], ltrs: ['vol', 1], litre: ['vol', 1], litres: ['vol', 1], liter: ['vol', 1], liters: ['vol', 1],

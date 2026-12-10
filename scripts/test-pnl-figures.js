@@ -70,8 +70,13 @@ for (const sc of scenarios) {
   S.f = Object.assign({ location: 'All', channel: 'All', brand: 'All' }, sc.f);
   const inScope = orders.filter(o => !sc.f.location || sc.f.location === 'All' || o.location === sc.f.location);
   const before = JSON.parse(JSON.stringify(oldPC(orders, sc.from, sc.to, sc.opts)));
-  const after = JSON.parse(JSON.stringify(F.platformCosts(orders, sc.from, sc.to, sc.opts, Object.assign(newCtx(), { filters: S.f }))));
-  ok(JSON.stringify(before) === JSON.stringify(after), `${sc.name}: platformCosts equal (total ${before.total} vs ${after.total})`);
+  // Estimated bank costs are now a separate field (aboveEst); fold them back into
+  // 'above' so the comparison is still against the original code's single figure.
+  const fold = x => { if (Array.isArray(x)) return x.map(fold); if (x && typeof x === 'object') { const o = {}; Object.keys(x).forEach(k => { if (k !== 'aboveEst') o[k] = fold(x[k]); }); if ('aboveEst' in x) o.above = (x.above || 0) + (x.aboveEst || 0); return o; } return x; };
+  const after = fold(JSON.parse(JSON.stringify(F.platformCosts(orders, sc.from, sc.to, sc.opts, Object.assign(newCtx(), { filters: S.f })))));
+  // Same figures to a thousandth of a fils (the estimate is summed in a separate step, so the last digits may differ).
+  const near = (x, y) => { if (typeof x === 'number' && typeof y === 'number') return Math.abs(x - y) < 1e-6; if (Array.isArray(x) && Array.isArray(y)) return x.length === y.length && x.every((v, i) => near(v, y[i])); if (x && y && typeof x === 'object' && typeof y === 'object') { const kx = Object.keys(x).sort(), ky = Object.keys(y).sort(); return kx.join() === ky.join() && kx.every(k => near(x[k], y[k])); } return x === y; };
+  ok(near(before, after), `${sc.name}: platformCosts equal (total ${before.total} vs ${after.total})`);
   ok(Math.abs(after.total - (after.perOrder + after.adjust + after.fixed.total)) < 0.01, `${sc.name}: parts add up to total`);
   void inScope;
 }

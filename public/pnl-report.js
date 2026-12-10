@@ -67,7 +67,8 @@
     { kind: 'gap' }, { label: 'INCOME BEFORE INT.& DEP', kind: 'F', id: 'ebitda', calc: ['gm', '-pay', '-ctl', '-occ'] },
     { label: 'Interest', kind: 'l', id: 'int', get: null },
     { label: 'Depreciation', kind: 'l', id: 'dep', get: x => x.depreciation },
-    { kind: 'gap' }, { label: 'NET INCOME', kind: 'F', id: 'netinc', calc: ['ebitda', '-int', '-dep'] }
+    { label: 'Corporate income tax (est.)', kind: 'l', id: 'tax', get: (x, o, m) => taxOf(x, m), note: 'Estimate: 9% of profit above AED 375,000 a year, pro-rated to the month (the rule on the P&L statement)' },
+    { kind: 'gap' }, { label: 'NET INCOME', kind: 'F', id: 'netinc', calc: ['ebitda', '-int', '-dep', '-tax'] }
   ];
   // Every opex key the accounts carry must land on a line, or the totals
   // would not tie; build() checks it.
@@ -188,7 +189,7 @@
     const budSum = js => all.map((_, k) => { const xs = js.map(j => bud[j][k]).filter(v => v != null); return xs.length ? xs.reduce((a, v) => a + v, 0) : null; });
     L.forEach((r, i) => {
       if (r.kind === 'l') {
-        acc[i] = all.map(c => (r.get ? r2(r.get(c.data, (orders && orders[c.month]) || null)) : 0));
+        acc[i] = all.map(c => (r.get ? r2(r.get(c.data, (orders && orders[c.month]) || null, c.month)) : 0));
         typed[i] = all.map(c => { const v = E.values[bk(c.month)] && E.values[bk(c.month)][r.key]; return v == null ? null : +v; });
         val[i] = all.map((_, k) => (typed[i][k] == null ? acc[i][k] : typed[i][k]));
         bud[i] = all.map(c => { const v = E.budget[bk(c.month)] && E.budget[bk(c.month)][r.key]; return v == null ? null : +v; });
@@ -463,6 +464,14 @@
   // The HR estimate of gratuity and leave earned added to a month: the shared
   // helper in fin-workbooks.js (FHBooks.withProvision), so the statements, the
   // flash and this report agree.
+  // Corporate income tax estimate for a month: the P&L statement's rule
+  // (FHPnl.corporateTax) on profit before tax, pro-rated to the month's days.
+  function taxOf(x, month) {
+    const P = typeof FHPnl !== 'undefined' ? FHPnl : require('./pnl.js');
+    const [y, mo] = String(month || '').slice(0, 7).split('-').map(Number);
+    const days = y && mo ? new Date(Date.UTC(y, mo, 0)).getUTCDate() : 30;
+    return P.corporateTax((x.ebitda || 0) - (x.depreciation || 0), days) || 0;
+  }
   function withProvision(d, pv) {
     const B = typeof FHBooks !== 'undefined' ? FHBooks : require('./fin-workbooks.js');
     return B.withProvision(d, pv);
