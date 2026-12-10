@@ -7668,7 +7668,7 @@ function feProcBoardData(f, prev) {
   const sums = lastCount.map(x => { const d = x.m && FE.inv.months[x.m]; return d && d.counts && d.counts[x.k] ? FHEntries.inventorySummary(d.counts[x.k]) : null; }).filter(Boolean);
   const cItems = sums.reduce((a, x) => a + x.items, 0), cValued = sums.reduce((a, x) => a + x.valued, 0);
   const coverage = cItems ? { items: cItems, valued: cValued, pct: cValued / cItems } : null;
-  return { cg, pf, split, bills, sup, top, top5, supTotal, pcBase, allReady, newSup, single, inflation, biggest, pcx, pos, live, late, oldest, pay, perDayInclVat, lastCount, today, prev, infl, poMatch, turns, coverage };
+  return { cg, pf, split, bills, sup, top, top5, supTotal, pcBase, allReady, newSup, single, inflation, biggest, pcx, pos, live, late, oldest, pay, lastCount, today, prev, infl, poMatch, turns, coverage };
 }
 function feProcBoard(f, prev, only) {
   const D = feProcBoardData(f, prev), cg = D.cg, pf = D.pf;
