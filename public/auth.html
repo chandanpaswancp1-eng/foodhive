@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FOOD HIVE · Sign in</title>
+<link rel="icon" href="assets/favicon.png">
+<style>
+  :root { --y: #FDCB3C; --ink: #1d1d1d; --line: #d9dfe1; --bg: #eef3f3; --red: #b42318; --green: #067647; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; grid-template-columns: 300px 1fr; font-family: 'Segoe UI', Inter, system-ui, -apple-system, Arial, sans-serif; color: var(--ink); background: var(--bg); }
+  aside { background: var(--y); padding: 22px 18px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  aside .logo { background: #fff; border-radius: 12px; padding: 12px 16px; box-shadow: 0 2px 10px rgba(0,0,0,.08); }
+  aside .logo img { width: 170px; display: block; }
+  aside .tag { font-size: 11px; letter-spacing: .14em; font-weight: 700; color: #5a4300; }
+  aside p { font-size: 13px; line-height: 1.5; color: #3d3000; margin: 18px 4px 0; }
+  main { display: flex; align-items: center; justify-content: center; padding: 32px 18px; }
+  .card { width: 100%; max-width: 420px; background: #fff; border: 1px solid var(--line); box-shadow: 0 4px 18px rgba(17,17,17,.06); }
+  .ph { background: var(--y); font-weight: 700; text-align: center; padding: 8px 12px; font-size: 14px; }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--line); }
+  .tabs button { border: 0; background: #fff; padding: 11px; font: inherit; font-weight: 600; cursor: pointer; color: #555; }
+  .tabs button[aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -3px 0 var(--y); }
+  form, .signed { padding: 20px 22px 22px; display: grid; gap: 14px; }
+  label { display: grid; gap: 5px; font-size: 13px; font-weight: 600; }
+  input { font: inherit; padding: 9px 10px; border: 1px solid #c9d1d3; border-radius: 4px; }
+  input:focus { outline: none; border-color: #b58a00; box-shadow: 0 0 0 3px rgba(253,203,60,.4); }
+  .hint { font-size: 12px; color: #666; font-weight: 400; }
+  .btn { border: 0; background: var(--ink); color: var(--y); font: inherit; font-weight: 700; padding: 10px 14px; border-radius: 4px; cursor: pointer; }
+  .btn[disabled] { opacity: .6; cursor: progress; }
+  .btn.alt { background: #fff; color: var(--ink); border: 1px solid #c9d1d3; }
+  .msg { font-size: 13px; padding: 9px 11px; border-radius: 4px; display: none; }
+  .msg.err { display: block; background: #fee4e2; color: var(--red); }
+  .msg.ok { display: block; background: #dcfae6; color: var(--green); }
+  .who { display: grid; grid-template-columns: 110px 1fr; gap: 6px 10px; font-size: 13px; }
+  .who div:nth-child(odd) { color: #666; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .off { padding: 22px; font-size: 14px; line-height: 1.5; }
+  [hidden] { display: none !important; }
+  @media (max-width: 760px) { body { grid-template-columns: 1fr; } aside { flex-direction: row; justify-content: center; } aside p { display: none; } }
+</style>
+</head>
+<body>
+<aside>
+  <div class="logo"><img src="assets/logo.png" alt="FoodHive"></div>
+  <div class="tag">OPERATIONS &amp; SALES</div>
+  <p>Sign up with your work email to get an account for the FoodHive Operations &amp; Sales dashboard.</p>
+</aside>
+<main>
+  <div class="card">
+    <div class="ph" id="cardTitle">Account</div>
+    <div id="loading" class="off">Loading…</div>
+    <div id="disabled" class="off" hidden>Sign-up is not switched on for this dashboard yet (Neon Auth is not configured).</div>
+
+    <div id="forms" hidden>
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" id="tabUp" aria-selected="true">Create account</button>
+        <button type="button" role="tab" id="tabIn" aria-selected="false">Sign in</button>
+      </div>
+      <form id="fUp" novalidate>
+        <label>Full name<input name="name" autocomplete="name" required maxlength="80"></label>
+        <label>Work email<input name="email" type="email" autocomplete="email" required></label>
+        <label>Password <span class="hint">At least 8 characters</span><input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+        <div class="msg" role="alert"></div>
+        <button class="btn" type="submit">Create account</button>
+      </form>
+      <form id="fIn" novalidate hidden>
+        <label>Email<input name="email" type="email" autocomplete="email" required></label>
+        <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+        <div class="msg" role="alert"></div>
+        <button class="btn" type="submit">Sign in</button>
+      </form>
+    </div>
+
+    <div class="signed" id="signed" hidden>
+      <div class="msg ok" id="signedMsg">You are signed in.</div>
+      <div class="who">
+        <div>Name</div><div id="uName">–</div>
+        <div>Email</div><div id="uEmail">–</div>
+        <div>Verified</div><div id="uVerified">–</div>
+      </div>
+      <div class="row">
+        <a class="btn" href="/" style="text-decoration:none">Open dashboard</a>
+        <button class="btn alt" type="button" id="signOut">Sign out</button>
+      </div>
+    </div>
+  </div>
+</main>
+<script type="module">
+  const $ = id => document.getElementById(id);
+  const show = (id, on) => { $(id).hidden = !on; };
+
+  let auth = null;
+  try {
+    const cfg = await fetch('/api/auth-config', { cache: 'no-store' }).then(r => r.json());
+    if (cfg.enabled) {
+      const { createAuthClient } = await import('https://cdn.jsdelivr.net/npm/@neon/auth@0.8.2/+esm');
+      auth = createAuthClient(cfg.authUrl);
+    }
+  } catch (e) { console.error('Neon Auth failed to load', e); }
+  show('loading', false);
+  if (!auth) { show('disabled', true); throw new Error('auth off'); }
+
+  const errText = (error, fallback) => (error && (error.message || error.statusText)) || fallback;
+
+  function tab(which) {
+    const up = which === 'up';
+    $('tabUp').setAttribute('aria-selected', up); $('tabIn').setAttribute('aria-selected', !up);
+    show('fUp', up); show('fIn', !up);
+    $('cardTitle').textContent = up ? 'Create your account' : 'Sign in';
+  }
+  $('tabUp').onclick = () => tab('up');
+  $('tabIn').onclick = () => tab('in');
+
+  function signedIn(user, note) {
+    show('forms', false); show('signed', true);
+    $('cardTitle').textContent = 'Your account';
+    $('signedMsg').textContent = note || 'You are signed in.';
+    $('uName').textContent = user.name || '–';
+    $('uEmail').textContent = user.email || '–';
+    $('uVerified').textContent = user.emailVerified ? 'Yes' : 'Not yet';
+  }
+  function signedOut() { show('signed', false); show('forms', true); tab('up'); }
+
+  async function refresh(note) {
+    const { data, error } = await auth.getSession();
+    if (error || !data?.user) return signedOut();
+    signedIn(data.user, note);
+  }
+
+  async function submit(form, run) {
+    const msg = form.querySelector('.msg'), btn = form.querySelector('button[type=submit]');
+    msg.className = 'msg'; msg.textContent = '';
+    if (!form.checkValidity()) { msg.className = 'msg err'; msg.textContent = 'Please fill in every field (password at least 8 characters).'; return; }
+    btn.disabled = true;
+    try { await run(Object.fromEntries(new FormData(form)), msg); }
+    catch (e) { msg.className = 'msg err'; msg.textContent = errText(e, 'Something went wrong. Please try again.'); }
+    finally { btn.disabled = false; }
+  }
+
+  $('fUp').addEventListener('submit', e => { e.preventDefault(); submit(e.target, async (v, msg) => {
+    const { data, error } = await auth.signUp.email({ name: v.name.trim(), email: v.email.trim(), password: v.password });
+    if (error) { msg.className = 'msg err'; msg.textContent = errText(error, 'Could not create the account.'); return; }
+    if (!data?.user) { msg.className = 'msg ok'; msg.textContent = 'Account created. Check your email for a verification code, then sign in.'; return; }
+    await refresh('Account created. You are signed in.');
+  }); });
+
+  $('fIn').addEventListener('submit', e => { e.preventDefault(); submit(e.target, async (v, msg) => {
+    const { data, error } = await auth.signIn.email({ email: v.email.trim(), password: v.password });
+    if (error) { msg.className = 'msg err'; msg.textContent = error.status === 401 ? 'Wrong email or password.' : errText(error, 'Could not sign in.'); return; }
+    if (data?.redirect) return;
+    await refresh();
+  }); });
+
+  $('signOut').onclick = async () => { await auth.signOut(); signedOut(); };
+
+  await refresh();
+</script>
+</body>
+</html>
