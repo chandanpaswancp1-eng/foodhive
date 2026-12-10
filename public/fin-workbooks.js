@@ -63,7 +63,7 @@
     ['repairs', /^repairs/i], ['uniforms', /^uniforms/i], ['software', /^subscriptions|^software/i], ['professional', /^professional/i],
     ['marketing', /^marketing/i], ['govFees', /^government|^licen/i], ['bank', /^bank charges/i], ['other', /^other expenses/i]
   ];
-  const OPEX_LABEL = { payroll: 'Salaries & benefits', visa: 'Visa & labour', aggregator: 'Aggregator commissions & charges', rent: 'Rent & lease', utilities: 'Utilities', repairs: 'Repairs, maintenance & cleaning', uniforms: 'Uniforms', software: 'Subscriptions, IT & telecom', professional: 'Professional & legal', marketing: 'Marketing & design', govFees: 'Government fees & licences', bank: 'Bank charges', other: 'Other expenses' };
+  const OPEX_LABEL = { payroll: 'Salaries & benefits', visa: 'Visa & labour', provision: 'Gratuity earned (HR est.)', leave: 'Annual leave earned (HR est.)', aggregator: 'Aggregator commissions & charges', rent: 'Rent & lease', utilities: 'Utilities', repairs: 'Repairs, maintenance & cleaning', uniforms: 'Uniforms', software: 'Subscriptions, IT & telecom', professional: 'Professional & legal', marketing: 'Marketing & design', govFees: 'Government fees & licences', bank: 'Bank charges', other: 'Other expenses' };
   const REVENUE = [['careem', /careem/i], ['deliveroo', /deliveroo/i], ['noon', /noon/i], ['talabat', /talabat/i], ['keeta', /keeta/i], ['direct', /direct/i]];
 
   function parseStatements(sheets) {
@@ -697,7 +697,14 @@
       opex[k] = r2(median(H.map(x => x.opex[k] || 0)) * share);
       basis[k] = `median of ${span}` + (share < 1 ? `, ${elapsed} of ${dim} days` : '');
     });
-    opex.total = r2(OPEX.reduce((a, [k]) => a + opex[k], 0));
+    // HR estimate of gratuity and annual leave earned (roster, FHHR.provisionSplit):
+    // the month's amount × the share of the month covered.
+    const pv = dash.provision;
+    opex.provision = r2(((pv && pv.gratuity) || 0) * share);
+    opex.leave = r2(((pv && pv.leave) || 0) * share);
+    basis.provision = pv ? 'HR roster: gratuity earned' + (share < 1 ? `, ${elapsed} of ${dim} days` : '') : 'HR roster not loaded (unlock HR to include it)';
+    basis.leave = pv ? 'HR roster: annual leave earned' + (share < 1 ? `, ${elapsed} of ${dim} days` : '') : 'HR roster not loaded (unlock HR to include it)';
+    opex.total = r2(OPEX.reduce((a, [k]) => a + opex[k], 0) + opex.provision + opex.leave);
     const depreciation = r2((last.depreciation || 0) * share);
     basis.depreciation = `${monthLabel(hist[hist.length - 1])} statements` + (share < 1 ? `, ${elapsed} of ${dim} days` : '');
     const grossProfit = r2(revenue.total - cogs.total);
@@ -706,6 +713,19 @@
   }
   // The statements with a flash month added, so monthsSum can sum official
   // months and the estimate together.
+  // The HR estimate of gratuity and annual leave earned for one month, added to
+  // its costs (pv = { gratuity, leave }, or null for no change). Net and EBITDA
+  // move by it; the accounts' own figures are kept in `accounts`. A month that
+  // already has them is returned as it is.
+  function withProvision(d, pv) {
+    if (!d || !pv || d.accounts) return d;
+    const gr = r2(pv.gratuity || 0), lv = r2(pv.leave || 0), add = r2(gr + lv);
+    return Object.assign({}, d, {
+      opex: Object.assign({}, d.opex, { provision: gr, leave: lv, total: r2((d.opex.total || 0) + add) }),
+      ebitda: r2((d.ebitda || 0) - add), net: r2((d.net || 0) - add),
+      accounts: { ebitda: d.ebitda, net: d.net }
+    });
+  }
   function withFlash(stm, flash) {
     if (!stm || !flash) return stm;
     const months = Object.assign({}, stm.months);
@@ -738,7 +758,7 @@
     { k: 'Food & beverage', d: x => x.food, s: m => m.cogs.food + (m.cogs.inventory || 0), sign: -1, why: 'Bills booked to the month (accrual) vs Zoho bill lines and stock counts' },
     { k: 'Packaging & consumables', d: x => x.packaging, s: m => m.cogs.packaging, sign: -1, why: 'Kitchen consumables and smallwares sit here in the statements' },
     { k: 'Platform charges', d: x => x.platform, s: m => m.opex.aggregator, sign: -1, why: 'Statements accrue each payout statement; dashboard: bank settlements (Motor City), contract rates (Jaddaf)' },
-    { k: 'Salaries, visa & labour', d: x => (x.byCat['Salaries & Staff'] || 0) + (x.byCat['Visa & Staff Costs'] || 0), s: m => m.opex.payroll + m.opex.visa, sign: -1, why: 'Statements add visa and labour costs, leave and gratuity accruals' },
+    { k: 'Salaries, visa & labour', d: x => (x.byCat['Salaries & Staff'] || 0) + (x.byCat['Visa & Staff Costs'] || 0), s: m => m.opex.payroll + m.opex.visa + (m.opex.provision || 0) + (m.opex.leave || 0), sign: -1, why: 'Statements add visa and labour costs, leave and gratuity accruals' },
     { k: 'Rent & lease', d: x => x.byCat.Rent || 0, s: m => m.opex.rent, sign: -1, why: 'Both straight-line; differences are lease commission and timing' },
     { k: 'Utilities', d: x => x.byCat.Utilities || 0, s: m => m.opex.utilities, sign: -1, why: 'Statements accrue unbilled DEWA and gas' },
     { k: 'Repairs, cleaning & uniforms', d: x => (x.byCat['Repairs & Maintenance'] || 0) + (x.byCat['Office & Supplies'] || 0), s: m => m.opex.repairs + m.opex.uniforms, sign: -1, why: '' },
@@ -826,5 +846,5 @@
     return out;
   }
 
-  return { DOC_KEYS, LABELS, asOfOf, summaryOf, sourceFacts, PLATFORM_OF, SETTLED_LOCATION, bankCost, cardFeeFor, adjustmentsIn, feeCountsFrom, feeCoverage, feeList, payoutRows, mailPayoutRows, portalPayoutRows, mergePayouts, cleanPortal, mailCharges, chargePart, CHARGE_PARTS, cleanMail, monthsSum, flashMonth, flashHistory, withFlash, FLASH_HISTORY, reconcileLines, costStructure, contractsRegister, PLATFORMS, CHANNEL, OPEX_LABEL, sheetsFrom, detect, parse, parseStatements, parseSettlements, parseRates, clean, validate, serialDay, monthOf, runsOf, vatOnFees, cardFee, costRate, coveredTo, talabatBrands };
+  return { DOC_KEYS, LABELS, asOfOf, summaryOf, sourceFacts, PLATFORM_OF, SETTLED_LOCATION, bankCost, cardFeeFor, adjustmentsIn, feeCountsFrom, feeCoverage, feeList, payoutRows, mailPayoutRows, portalPayoutRows, mergePayouts, cleanPortal, mailCharges, chargePart, CHARGE_PARTS, cleanMail, monthsSum, flashMonth, flashHistory, withFlash, withProvision, FLASH_HISTORY, reconcileLines, costStructure, contractsRegister, PLATFORMS, CHANNEL, OPEX_LABEL, sheetsFrom, detect, parse, parseStatements, parseSettlements, parseRates, clean, validate, serialDay, monthOf, runsOf, vatOnFees, cardFee, costRate, coveredTo, talabatBrands };
 });

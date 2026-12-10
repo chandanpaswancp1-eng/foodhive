@@ -451,17 +451,12 @@
   // ('unallocated' would go wholly to Head office; depreciation follows Net Sales). Returns the statements month
   // for one branch, totals recomputed so the identities hold and the three
   // branches add up to the group to the fils (Head office takes the rounding).
-  // The month's statements with the HR estimate of gratuity and leave earned
-  // (provisionSplit, summed over the roster) added to the costs. Net Income and
-  // EBITDA move by that amount; the accounts' own figures stay in `accounts`.
+  // The HR estimate of gratuity and leave earned added to a month: the shared
+  // helper in fin-workbooks.js (FHBooks.withProvision), so the statements, the
+  // flash and this report agree.
   function withProvision(d, pv) {
-    if (!d || !pv) return d;
-    const gr = r2(pv.gratuity || 0), lv = r2(pv.leave || 0), add = r2(gr + lv);
-    return Object.assign({}, d, {
-      opex: Object.assign({}, d.opex, { provision: gr, leave: lv, total: r2((d.opex.total || 0) + add) }),
-      ebitda: r2((d.ebitda || 0) - add), net: r2((d.net || 0) - add),
-      provision: { gratuity: gr, leave: lv, total: add }, accounts: { ebitda: d.ebitda, net: d.net }
-    });
+    const B = typeof FHBooks !== 'undefined' ? FHBooks : require('./fin-workbooks.js');
+    return B.withProvision(d, pv);
   }
   function splitMonth(x, shares, branch) {
     const share = line => (line === 'unallocated' ? (branch === 'Head office' ? 1 : 0) : ((shares[line] || {})[branch] || 0));

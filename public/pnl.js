@@ -61,7 +61,7 @@
   const lineOfCategory = c => CATEGORY_LINE[c] || 'ga';
   // Management accounts operating-expense line → P&L line.
   const STATEMENT_LINE = {
-    payroll: 'labour', visa: 'labour',
+    payroll: 'labour', visa: 'labour', provision: 'labour', leave: 'labour',
     aggregator: 'platform',
     rent: 'occupancy', utilities: 'occupancy',
     marketing: 'marketing',

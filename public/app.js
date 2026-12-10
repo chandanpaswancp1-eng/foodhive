@@ -3979,9 +3979,20 @@ function fbGroupOk(opts = {}) {
   if (!pcAll(S.f.location) && !(Array.isArray(S.f.location) && FHEntries.BRANCHES.every(b => S.f.location.includes(b)))) return false;
   return pcAll(S.f.brand) && pcAll(S.f.channel);
 }
+// The statements as the official figures see them: each month with the HR
+// estimate of gratuity and leave earned added (FHBooks.withProvision). Asks for
+// the HR roster once when the PIN is in memory; the page redraws when it lands.
+function fbStatements() {
+  const d = fbDoc('statements');
+  if (!d || !d.months) return d;
+  if (!HR.roster && !HR.loading && hrPin() && !FIN.hrTried) (FIN.hrTried = true, hrLoad()).then(() => render());
+  const months = {};
+  Object.keys(d.months).forEach(m => { months[m] = FHBooks.withProvision(d.months[m], prProvision(m)); });
+  return Object.assign({}, d, { months });
+}
 function fbOfficial(months, opts = {}) {
   if (!fbGroupOk(opts)) return null;
-  return FHBooks.monthsSum(fbDoc('statements'), months);
+  return FHBooks.monthsSum(fbStatements(), months);
 }
 // Whole calendar months exactly covered by from..to, or null.
 function fbWholeMonths(from, to) {
@@ -4005,7 +4016,7 @@ function fbHeadline(from, to, opts = {}) {
   const off = wm ? fbOfficial(wm, opts) : null;
   if (off) return { m: off, months: wm, flash: null, monthEnd: null };
   if (from.slice(8) !== '01' || !fbGroupOk(opts)) return null;
-  const stm = fbDoc('statements');
+  const stm = fbStatements();
   if (!stm || !stm.months) return null;
   const today = feToday();
   const months = FHEntries.monthsBetween(from.slice(0, 7), to.slice(0, 7));
@@ -4026,7 +4037,7 @@ function fbHeadline(from, to, opts = {}) {
 // sheet's pay, and the weekday projection to month end. Both kitchens.
 const FLASH_REV = { Talabat: 'talabat', 'Keeta 2.0': 'keeta', Deliveroo: 'deliveroo', Careem: 'careem', Noon: 'noon' };
 function fbFlashInput(m, through) {
-  const key = ['flash', m, through, FE.ver, S.orders.length, (FB.docs.statements && FB.docs.statements.savedAt) || 0].join('|');
+  const key = ['flash', m, through, FE.ver, S.orders.length, (FB.docs.statements && FB.docs.statements.savedAt) || 0, JSON.stringify(prProvision(m))].join('|');
   if (FIN.cache[key]) return FIN.cache[key];
   const from = m + '-01';
   const O = S.orders.filter(o => { if (o.cancelled) return false; const d = dkey(o.receivedAt); return d >= from && d <= through; });
@@ -4045,6 +4056,7 @@ function fbFlashInput(m, through) {
     // the flash takes from the history (median), so they would count twice.
     platform: pf.platform ? pf.platform.total - (pf.platform.card || 0) : null,
     payroll: act && act[m] != null && isFinite(act[m]) ? +act[m] : null,
+    provision: prProvision(m),
     projectedNet: proj ? proj.value : null, projectedOrders: projO ? projO.value : null
   };
   FIN.cache[key] = inp;
@@ -4059,10 +4071,11 @@ function fbFlashWhy(hl) {
 }
 // Management accounts panel (P&L by month, reconciliation, break-even, balance sheet, cash flow) on Profit & Loss.
 function renderAcctMgmt(months, pf, off, hostSel = '#plMgmt', hl = null) {
+  // Whole AED with thousands separators (no K), so the month columns line up.
+  const mny = v => (isNum(v) ? (v < 0 ? '-' : '') + Math.round(Math.abs(+v)).toLocaleString('en-US') : '–');
   const el = $(hostSel);
   if (!el) return;
-  const doc = FB.docs.statements;
-  const stm0 = doc && doc.data;
+  const stm0 = fbStatements();
   el.hidden = !stm0;
   if (!stm0) return;
   // A flash estimate (fbHeadline) adds its month as a column ("to date") and,
@@ -4077,9 +4090,11 @@ function renderAcctMgmt(months, pf, off, hostSel = '#plMgmt', hl = null) {
   const sel = months.filter(m => stm.months[m]);
   const tot = sel.length ? FHBooks.monthsSum(stm, sel) : null;
   const pcv = (v, base) => (base ? pc(v / base, 1) : '–');
-  const neg = v => (Math.abs(v) < 0.005 ? '<span class="muted">–</span>' : `<span class="${v < 0 ? 'kv-neg' : ''}">${money(v)}</span>`);
+  const neg = v => (Math.abs(v) < 0.005 ? '<span class="muted">–</span>' : `<span class="${v < 0 ? 'kv-neg' : ''}">${mny(v)}</span>`);
   const one = sel.length === 1;
   const col = m => `<th class="num${sel.includes(m) ? ' mg-sel' : ''}${mon[m].estimate ? ' mg-est' : ''}"${mon[m].estimate ? ` title="${esc(fbFlashWhy(hl).trim())}"` : ''}>${esc(lab(m))}</th>`;
+  // Corporate income tax estimate: the P&L statement's rule (FHPnl.corporateTax) per month; the Total column sums the selected months.
+  const taxOf = m => (m ? FHPnl.corporateTax(mon[m].ebitda - mon[m].depreciation, FHEntries.daysInMonth(m.slice(0, 7))) || 0 : sel.reduce((a, s) => a + taxOf(s), 0));
   const L = [
     ['Revenue', null, 'h'],
     ...[['talabat', 'Talabat'], ['keeta', 'Keeta'], ['deliveroo', 'Deliveroo'], ['careem', 'Careem'], ['noon', 'Noon'], ['direct', 'Direct (take-away, pick-up, dine-in)']].map(([k, l]) => [l, x => x.revenue[k], 'i']),
@@ -4087,15 +4102,16 @@ function renderAcctMgmt(months, pf, off, hostSel = '#plMgmt', hl = null) {
     ['Food & beverage', x => -(x.cogs.food + (x.cogs.inventory || 0)), 'i'],
     ['Packaging & consumables', x => -x.cogs.packaging, 'i'],
     ['Gross profit', x => x.grossProfit, 't'],
-    ...Object.keys(FHBooks.OPEX_LABEL).map(k => [FHBooks.OPEX_LABEL[k], x => -x.opex[k], 'i']),
+    ...Object.keys(FHBooks.OPEX_LABEL).map(k => [FHBooks.OPEX_LABEL[k], x => -(x.opex[k] || 0), 'i']),
     ['EBITDA', x => x.ebitda, 't'],
     ['Depreciation', x => -x.depreciation, 'i'],
-    ['Net result', x => x.net, 't'],
+    ['Corporate income tax (est.)', (x, m) => -taxOf(m), 'i'],
+    ['Net result after tax (est.)', (x, m) => x.net - taxOf(m), 't'],
     ['Orders', x => x.orders, 'n']
   ];
   const plRows = L.map(([label, f, kind]) => {
     if (kind === 'h') return `<tr class="mg-h"><td colspan="${all.length + (one ? 2 : 3)}">${label}</td></tr>`;
-    const cells = all.map(m => `<td class="num${sel.includes(m) ? ' mg-sel' : ''}${mon[m].estimate ? ' mg-est' : ''}">${kind === 'n' ? cnt(f(mon[m])) : neg(f(mon[m]))}</td>`).join('');
+    const cells = all.map(m => `<td class="num${sel.includes(m) ? ' mg-sel' : ''}${mon[m].estimate ? ' mg-est' : ''}">${kind === 'n' ? cnt(f(mon[m], m)) : neg(f(mon[m], m))}</td>`).join('');
     const t = tot ? f(tot) : null;
     return `<tr class="${kind === 't' ? 'fe-total' : ''}"><td>${kind === 'i' ? '&nbsp;&nbsp;' : ''}${esc(label)}</td>${cells}${one ? '' : `<td class="num mg-sel">${t == null ? '–' : kind === 'n' ? cnt(t) : neg(t)}</td>`}<td class="num muted">${t == null || kind === 'n' ? '' : pcv(t, tot.revenue.total)}</td></tr>`;
   }).join('');
@@ -4107,8 +4123,8 @@ function renderAcctMgmt(months, pf, off, hostSel = '#plMgmt', hl = null) {
       ${fm ? `<p class="small muted">${esc(feMonthName(fm))} is not in the statements yet, so its column is the flash estimate built on their basis; the differences below are what the estimate adds to the dashboard's build-up (accruals for utilities, IT and professional fees, visa and labour, depreciation).</p>` : ''}
       <p class="small muted">The dashboard's own figure is built from orders, bank settlements, Zoho bills and entries; the management accounts are the accountant's accrual figures and are the official ones for these months. Difference = effect on profit (negative: the statements carry the higher cost or the lower revenue).</p>
       <table class="fe-table mg-tbl"><thead><tr><th>Line</th><th class="num">Dashboard</th><th class="num">Management accounts</th><th class="num">Effect on profit</th><th>Why they differ</th></tr></thead><tbody>${
-        r.lines.map(l => `<tr><td>${esc(l.k)}</td><td class="num">${money(l.dash)}</td><td class="num">${money(l.stmt)}</td><td class="num">${neg(l.diff)}</td><td class="small muted">${esc(l.why)}</td></tr>`).join('')
-      }<tr class="fe-total"><td>Profit before depreciation (EBITDA)</td><td class="num">${neg(r.dashProfit)}</td><td class="num">${neg(r.ebitda)}</td><td class="num">${neg(r.ebitda - r.dashProfit)}</td><td class="small muted">${Math.abs(r.unexplained) >= 1 ? `${money(r.unexplained)} in statement lines not listed above` : 'Every statement line is listed above'}</td></tr>
+        r.lines.map(l => `<tr><td>${esc(l.k)}</td><td class="num">${mny(l.dash)}</td><td class="num">${mny(l.stmt)}</td><td class="num">${neg(l.diff)}</td><td class="small muted">${esc(l.why)}</td></tr>`).join('')
+      }<tr class="fe-total"><td>Profit before depreciation (EBITDA)</td><td class="num">${neg(r.dashProfit)}</td><td class="num">${neg(r.ebitda)}</td><td class="num">${neg(r.ebitda - r.dashProfit)}</td><td class="small muted">${Math.abs(r.unexplained) >= 1 ? `${mny(r.unexplained)} in statement lines not listed above` : 'Every statement line is listed above'}</td></tr>
       <tr><td>Depreciation</td><td class="num muted">not in the dashboard</td><td class="num">${neg(-r.depreciation)}</td><td></td><td class="small muted">Fit-out and equipment, written off over their life</td></tr>
       <tr class="fe-total"><td>Net result</td><td class="num">${neg(r.dashProfit)}</td><td class="num">${neg(r.net)}</td><td class="num">${neg(r.net - r.dashProfit)}</td><td></td></tr></tbody></table>`;
   }
@@ -4118,12 +4134,12 @@ function renderAcctMgmt(months, pf, off, hostSel = '#plMgmt', hl = null) {
     const n = sel.length;
     cs = `<h4 class="mg-t">Cost structure and break-even · ${esc(selLabel)}${n > 1 ? ' (per month)' : ''}</h4>
       <div class="mg-cs">
-        <div><span>Revenue</span><b>${money(c.revenue / n)}</b></div>
-        <div><span>Variable costs <small>(food, packaging, platform)</small></span><b>${money(c.variable / n)}</b><small>${pc(c.variable / c.revenue, 1)} of revenue</small></div>
-        <div><span>Contribution</span><b class="${c.contribution < 0 ? 'kv-neg' : ''}">${money(c.contribution / n)}</b><small>${pc(c.cmRate, 1)} of revenue</small></div>
-        <div><span>Fixed costs <small>(before depreciation)</small></span><b>${money(c.fixed / n)}</b></div>
-        <div><span>Break-even revenue</span><b>${c.breakEven ? money(c.breakEven / n) : 'not reachable'}</b><small>${c.breakEven ? `${money(c.breakEven / n - c.revenue / n)} more a month at this margin` : 'variable costs exceed revenue'}</small></div>
-        <div><span>Per order</span><b>${c.aov != null ? money(c.aov) : '–'}</b><small>${c.perOrderVariable != null ? `revenue, of which ${money(c.perOrderVariable)} variable cost` : ''}</small></div>
+        <div><span>Revenue</span><b>${mny(c.revenue / n)}</b></div>
+        <div><span>Variable costs <small>(food, packaging, platform)</small></span><b>${mny(c.variable / n)}</b><small>${pc(c.variable / c.revenue, 1)} of revenue</small></div>
+        <div><span>Contribution</span><b class="${c.contribution < 0 ? 'kv-neg' : ''}">${mny(c.contribution / n)}</b><small>${pc(c.cmRate, 1)} of revenue</small></div>
+        <div><span>Fixed costs <small>(before depreciation)</small></span><b>${mny(c.fixed / n)}</b></div>
+        <div><span>Break-even revenue</span><b>${c.breakEven ? mny(c.breakEven / n) : 'not reachable'}</b><small>${c.breakEven ? `${mny(c.breakEven / n - c.revenue / n)} more a month at this margin` : 'variable costs exceed revenue'}</small></div>
+        <div><span>Per order</span><b>${c.aov != null ? mny(c.aov) : '–'}</b><small>${c.perOrderVariable != null ? `revenue, of which ${mny(c.perOrderVariable)} variable cost` : ''}</small></div>
       </div>
       <p class="small muted">Break-even = fixed costs ÷ contribution margin. A higher margin (lower platform cost or food cost) lowers it faster than more volume does.</p>`;
   }
@@ -4135,7 +4151,7 @@ function renderAcctMgmt(months, pf, off, hostSel = '#plMgmt', hl = null) {
   const cfT = cf.periods.length ? `<h4 class="mg-t">Cash flow</h4><div class="tbl-wrap"><table class="fe-table mg-tbl"><thead><tr><th>Line</th>${cf.periods.map(p => `<th class="num">${esc(p)}</th>`).join('')}</tr></thead><tbody>${
     cf.lines.map(l => { const t = /^net |^cash and cash/i.test(l.label); return `<tr class="${t ? 'fe-total' : ''}"><td>${t ? '' : '&nbsp;&nbsp;'}${esc(l.label)}</td>${cf.periods.map(p => `<td class="num">${l.values[p] == null ? '' : neg(l.values[p])}</td>`).join('')}</tr>`; }).join('')
   }</tbody></table></div>` : '';
-  el.innerHTML = `<div class="ph">Management Accounts <span class="muted small">(accrual basis, ${esc(fbMonthsLabel(Object.keys(stm0.months).sort()))}${fm ? ` + ${esc(feMonthName(fm))} flash estimate` : ''}; as of ${esc(FHBooks.asOfOf('statements', stm0))}; ${esc(doc.fileName || '')})</span></div>
+  el.innerHTML = `<div class="ph">Management Accounts <span class="muted small">(accrual basis, ${esc(fbMonthsLabel(Object.keys(stm0.months).sort()))}${fm ? ` + ${esc(feMonthName(fm))} flash estimate` : ''}; as of ${esc(FHBooks.asOfOf('statements', stm0))}; ${esc((FB.docs.statements && FB.docs.statements.fileName) || '')})</span></div>
     <div class="pb mg-body">
       ${fm ? `<p class="small muted"><b>${esc(feMonthName(fm))} (est.)</b> is a flash estimate on the statements' basis until they cover it:${esc(fbFlashWhy(hl).replace(/^ Flash estimate for [^:]*:/, ''))}</p>` : ''}
       ${off ? '' : `<p class="small muted">${sel.length ? 'Part of the selected months is not in the statements, so the tiles above use the dashboard\'s own build-up.' : 'The selected months are not in the statements yet, so the tiles above use the dashboard\'s own build-up.'}</p>`}
@@ -7120,7 +7136,7 @@ const FIN = { cache: {} };
 function finMonthStatement(m) {
   // A whole month (to today for the current one): management accounts where
   // they cover it, else the dashboard build-up. Cached per data version.
-  const key = [m, FE.ver, S.orders.length, (FB.docs.statements && FB.docs.statements.savedAt) || 0].join('|');
+  const key = [m, FE.ver, S.orders.length, (FB.docs.statements && FB.docs.statements.savedAt) || 0, JSON.stringify(prProvision(m))].join('|');
   if (FIN.cache[key]) return FIN.cache[key];
   const today = feToday(), end = `${m}-${pad(FHEntries.daysInMonth(m))}`;
   const to = end < today ? end : today;
@@ -11398,7 +11414,7 @@ function renderPnlReport() {
   // Branch view: each month of the accounts split by the dashboard's own per-branch figures.
   let waiting = false;
   const dataOf = m => {
-    const g = FHPnlReport.withProvision(isFlash(m) ? flash.data : stm.months[m], prProvision(m));
+    const g = isFlash(m) ? flash.data : FHPnlReport.withProvision(stm.months[m], prProvision(m));
     if (branch === 'All') return g;
     const sh = prShares(m, isFlash(m) ? flash.through : null);
     if (!sh) { waiting = true; return null; }
@@ -11447,8 +11463,8 @@ function renderPnlReport() {
     if (x && acc && Math.abs(x.net - acc) / acc > 0.02) notes.push(`${lbl(m)}: the accounts book net revenue of ${FHPnlReport.fmt(acc)}; the dashboard's orders total ${FHPnlReport.fmt(x.net)}. The accounts' figure is used.`);
   });
   if (flash && picked.includes(flash.month)) { const b = flash.data.basis || {}; notes.push(`${lbl(flash.month)} (est.) is a flash estimate to ${flash.through}, until the management accounts cover it: revenue from orders; food ${b.food || ''}; packaging ${b.packaging || ''}; platform ${b.aggregator || ''}; salaries ${b.payroll || ''}; other costs ${(b.rent || '').replace(/,.*/, '')}; depreciation ${b.depreciation || ''}.`); }
-  const withPv = picked.filter(m => dataBy[m] && dataBy[m].provision);
-  const noPv = picked.filter(m => dataBy[m] && !dataBy[m].provision);
+  const withPv = picked.filter(m => dataBy[m] && prProvision(m));
+  const noPv = picked.filter(m => dataBy[m] && !prProvision(m));
   if (withPv.length) notes.push(`Gratuity and annual leave earned are an HR estimate from the saved roster, not in the management accounts (${withPv.map(lbl).join(', ')}): Net Income and EBITDA include them and differ from the accounts by the amounts on the provision and leave lines.`);
   if (noPv.length) notes.push(`HR roster not loaded for ${noPv.map(lbl).join(', ')}: gratuity and annual leave earned are not included. Unlock HR to add them.`);
   rep.adjustments.forEach(a => notes.push('Typed: ' + a.text));
