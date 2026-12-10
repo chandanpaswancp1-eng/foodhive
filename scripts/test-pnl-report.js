@@ -178,6 +178,24 @@ const twoCols = [{ month: '2026-10', data: oct }, { month: '2026-11', data: nov 
   rep = R.build(twoCols, {}, null, rm);
   ok(rowOf(rep, 'Condiments').remarks[0].text === 'sauces for launch' && rep.hasRemarks && rep.reportRemarks[0].text === 'Draft for review', 'remarks cleaned and shown');
   ok(R.headers(rep, { remarks: true }).slice(-1)[0] === 'Remarks', 'remarks column');
+// HR estimate of gratuity and annual leave earned: added to the month's costs,
+// Net Income and EBITDA move by it, and the report still ties to the accounts
+// it was built from (the accounts' own figures are kept beside it).
+{
+  const base = { revenue: { total: 1000 }, cogs: { food: 300, packaging: 0, inventory: 0, total: 300 },
+    opex: { payroll: 100, visa: 10, aggregator: 0, rent: 0, utilities: 0, repairs: 0, uniforms: 0, software: 0, professional: 0, marketing: 0, govFees: 0, bank: 0, other: 0, total: 110 },
+    ebitda: 590, depreciation: 0, net: 590 };
+  const g = R.withProvision(base, { gratuity: 20, leave: 30 });
+  near(g.ebitda, 540, 'EBITDA after the estimate');
+  near(g.net, 540, 'net income after the estimate');
+  near(g.opex.total, 160, 'operating costs include the estimate');
+  near(g.accounts.net, 590, 'the accounts figure is kept');
+  ok(R.withProvision(base, null) === base, 'no roster: the month is unchanged');
+  const rep = R.build([{ month: '2026-11', data: g }], {}, null, {}, {});
+  near(R.cellValue(rep, rowOf(rep, 'Provision end of service indemnity (D)'), { t: 'amt', k: 0 }), 20, 'gratuity on its line');
+  near(R.cellValue(rep, rowOf(rep, 'Employee Benefits'), { t: 'amt', k: 0 }), 40, 'visa and leave on Employee Benefits');
+  ok(!rep.problems.some(p => /net income|EBITDA/.test(p)), 'ties: no problem with the estimate ' + rep.problems.join(' / '));
+}
 // Prior-year block (the file's "2024 vs 2023" columns): same month last year,
 // shown as "-" until a prior year is loaded.
 {

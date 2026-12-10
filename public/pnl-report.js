@@ -35,9 +35,9 @@
     { label: 'TOTAL COST OF SALES', kind: 'T', id: 'cos' },
     { kind: 'gap' }, { label: 'GROSS MARGIN', kind: 'F', id: 'gm', calc: ['net', '-cos'] },
     { kind: 'gap' }, { label: 'PAYROLL', kind: 'h' },
-    L('Fixed Salaries', x => x.opex.payroll), Z('Variable salaries(Overtime)'), Z('Recruitment cost (D)'), Z('Provision end of service indemnity (D)'),
+    L('Fixed Salaries', x => x.opex.payroll), Z('Variable salaries(Overtime)'), Z('Recruitment cost (D)'), L('Provision end of service indemnity (D)', x => x.opex.provision || 0, 'Gratuity earned in the month (HR estimate, not in the management accounts)'),
     Z('Bonus'), Z('Friday/Holiday Wages(PH)'), Z('Staff Meal'),
-    L('Employee Benefits', x => x.opex.visa, 'Visa, labour card and work permit costs'),
+    L('Employee Benefits', x => (x.opex.visa || 0) + (x.opex.leave || 0), 'Visa, labour card and work permit costs, and annual leave earned (HR estimate, not in the management accounts)'),
     { label: 'TOTAL PAYROLL', kind: 'T', id: 'pay' },
     { kind: 'gap' }, { label: 'CONTROLLABLE EXPENSES', kind: 'h' },
     Z('Waste'), Z('Consumables(Cleaning utensils, brushes, mops, and maxi rolls.)'), Z('Kitchen Ustensils'), L('Uniforms', x => x.opex.uniforms), Z('Cleaning Supplies'),
@@ -69,7 +69,7 @@
   ];
   // Every opex key the accounts carry must land on a line, or the totals
   // would not tie; build() checks it.
-  const OPEX_KEYS = ['payroll', 'visa', 'aggregator', 'rent', 'utilities', 'repairs', 'uniforms', 'software', 'professional', 'marketing', 'govFees', 'bank', 'other'];
+  const OPEX_KEYS = ['payroll', 'visa', 'provision', 'leave', 'aggregator', 'rent', 'utilities', 'repairs', 'uniforms', 'software', 'professional', 'marketing', 'govFees', 'bank', 'other'];
 
 
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -443,7 +443,7 @@
   // Which dashboard P&L line (FHPnl) decides the split of each statements field.
   const SPLIT_LINE = {
     revenue: 'net', 'cogs.food': 'food', 'cogs.inventory': 'food', 'cogs.packaging': 'packaging',
-    'opex.payroll': 'labour', 'opex.visa': 'labour', 'opex.aggregator': 'platform', 'opex.rent': 'occupancy', 'opex.utilities': 'occupancy',
+    'opex.payroll': 'labour', 'opex.visa': 'labour', 'opex.provision': 'labour', 'opex.leave': 'labour', 'opex.aggregator': 'platform', 'opex.rent': 'occupancy', 'opex.utilities': 'occupancy',
     'opex.marketing': 'marketing', depreciation: 'net'
   };
   const splitLineOf = f => SPLIT_LINE[f] || (f.startsWith('opex.') ? 'ga' : 'net');
@@ -451,6 +451,18 @@
   // ('unallocated' would go wholly to Head office; depreciation follows Net Sales). Returns the statements month
   // for one branch, totals recomputed so the identities hold and the three
   // branches add up to the group to the fils (Head office takes the rounding).
+  // The month's statements with the HR estimate of gratuity and leave earned
+  // (provisionSplit, summed over the roster) added to the costs. Net Income and
+  // EBITDA move by that amount; the accounts' own figures stay in `accounts`.
+  function withProvision(d, pv) {
+    if (!d || !pv) return d;
+    const gr = r2(pv.gratuity || 0), lv = r2(pv.leave || 0), add = r2(gr + lv);
+    return Object.assign({}, d, {
+      opex: Object.assign({}, d.opex, { provision: gr, leave: lv, total: r2((d.opex.total || 0) + add) }),
+      ebitda: r2((d.ebitda || 0) - add), net: r2((d.net || 0) - add),
+      provision: { gratuity: gr, leave: lv, total: add }, accounts: { ebitda: d.ebitda, net: d.net }
+    });
+  }
   function splitMonth(x, shares, branch) {
     const share = line => (line === 'unallocated' ? (branch === 'Head office' ? 1 : 0) : ((shares[line] || {})[branch] || 0));
     const part = (v, line) => {
@@ -658,5 +670,5 @@
   // The document as the API sends it: the newest 50 log entries.
   const publicDoc = d => { const D = normDoc(d); return Object.assign({}, D, { log: D.log.slice(-50) }); };
 
-  return { BRANCHES, bookKey, splitMonth, sharesFrom, LAYOUT, OPEX_KEYS, monDash, monLabel, build, html, sheet, headers, plan, cellValue, fmt, pct, resolveLayout, emptyDoc, normDoc, validateEdit, applyEdit, publicDoc, DOC_KEY: 'pnl_report.json' };
+  return { BRANCHES, bookKey, withProvision, splitMonth, sharesFrom, LAYOUT, OPEX_KEYS, monDash, monLabel, build, html, sheet, headers, plan, cellValue, fmt, pct, resolveLayout, emptyDoc, normDoc, validateEdit, applyEdit, publicDoc, DOC_KEY: 'pnl_report.json' };
 });
