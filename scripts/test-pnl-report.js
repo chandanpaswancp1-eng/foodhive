@@ -178,6 +178,21 @@ const twoCols = [{ month: '2026-10', data: oct }, { month: '2026-11', data: nov 
   rep = R.build(twoCols, {}, null, rm);
   ok(rowOf(rep, 'Condiments').remarks[0].text === 'sauces for launch' && rep.hasRemarks && rep.reportRemarks[0].text === 'Draft for review', 'remarks cleaned and shown');
   ok(R.headers(rep, { remarks: true }).slice(-1)[0] === 'Remarks', 'remarks column');
+// Prior-year block (the file's "2024 vs 2023" columns): same month last year,
+// shown as "-" until a prior year is loaded.
+{
+  const hp = R.headers(rep, { prior: true });
+  ok(hp.includes('Actual Nov-2025') && hp.includes('Nov-2026 vs Nov-2025') && hp.slice(-3).includes('Var %'), 'prior-year headers ' + hp.join('|'));
+  ok(!R.headers(rep).includes('Actual Nov-2025'), 'prior-year block is off by default');
+  const pr = rowOf(rep, 'Rent');
+  ok(R.cellValue(rep, pr, { t: 'pamt', k: 1 }) === null && R.cellValue(rep, pr, { t: 'pvar', k: 1 }) === null, 'prior-year cells empty without data');
+  const html = R.html(rep, { prior: true });
+  ok(html.includes('pr-c-pamt') && html.includes('pr-c-pvarp'), 'prior-year columns rendered');
+  const withPrior = Object.assign({}, rep, { rows: rep.rows.map(r => (r.kind === 'l' ? Object.assign({}, r, { prior: [100, 100] }) : r)), priorNet: [1000, 1000] });
+  const pw = rowOf(withPrior, 'Rent');
+  near(R.cellValue(withPrior, pw, { t: 'pvar', k: 1 }), pw.values[1] - 100, 'prior-year variance = actual − prior');
+  near(R.cellValue(withPrior, pw, { t: 'ppct', k: 1 }), 0.1, 'prior-year % of sales', 1e-9);
+}
   // Branch scope: a Motor City figure does not touch the group view.
   let br = apply(R.emptyDoc(), { op: 'value', month: '2026-11', key: condKey, value: 500, branch: 'Motor City' });
   ok(Object.keys(br.values)[0] === '2026-11@Motor City', 'branch book key');

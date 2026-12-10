@@ -1,8 +1,8 @@
 // Parity test for public/pnl-figures.js (FHPnlFigures): the shared platform
 // cost figures must equal the page's original code, to the cent, on real data.
 //
-// The "before" side is platformCosts exactly as it was in git HEAD's
-// public/app.js (read with git show; not kept in this file). The "after" side
+// The "before" side is platformCosts exactly as it was before the move
+// (scripts/fixtures/platform-costs-before.js, a snapshot). The "after" side
 // is the shared module with the context the page now builds. Both run on the
 // saved orders and finance documents in data/ when they are present locally
 // (skipped otherwise, so the suite still runs on a clean checkout).
@@ -10,7 +10,6 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const { execFileSync } = require('child_process');
 const root = path.join(__dirname, '..');
 const F = require('../public/pnl-figures.js');
 const C = require('../public/commission.js');
@@ -27,13 +26,7 @@ if (!fs.existsSync(orderFile) || !fs.existsSync(docFile('agg_settlements'))) {
   process.exit(0);
 }
 
-// Read the "before" code from git HEAD: from the cost constants through the end of platformCosts.
-const head = execFileSync('git', ['show', 'HEAD:public/app.js'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-const start = head.indexOf('const pcAll = ');
-const pcStart = head.indexOf('function platformCosts(orders, from, to, opts = {}) {');
-const pcEnd = head.indexOf('\n}\n', pcStart) + 3;
-const oldSrc = head.slice(start, pcEnd);
-if (start < 0 || pcStart < 0) { console.log('FAIL could not find the original code in git HEAD'); process.exit(1); }
+const oldSrc = fs.readFileSync(path.join(__dirname, 'fixtures', 'platform-costs-before.js'), 'utf8');
 
 const DUBAI_OFFSET_MS = 4 * 3600 * 1000;
 const dubaiDate = t => new Date(new Date(t).getTime() + DUBAI_OFFSET_MS);
