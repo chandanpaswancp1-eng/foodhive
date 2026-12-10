@@ -196,6 +196,19 @@ const twoCols = [{ month: '2026-10', data: oct }, { month: '2026-11', data: nov 
   near(R.cellValue(rep, rowOf(rep, 'Employee Benefits'), { t: 'amt', k: 0 }), 40, 'visa and leave on Employee Benefits');
   ok(!rep.problems.some(p => /net income|EBITDA/.test(p)), 'ties: no problem with the estimate ' + rep.problems.join(' / '));
 }
+// The shared helper (FHBooks.withProvision): applied once, and the flash
+// carries the accrual pro-rated to the days elapsed.
+{
+  const B = require('../public/fin-workbooks.js');
+  const d = { revenue: { total: 1000 }, cogs: { food: 300, packaging: 0, inventory: 0, total: 300 }, opex: { total: 110, payroll: 110 }, ebitda: 590, depreciation: 0, net: 590 };
+  const once = B.withProvision(d, { gratuity: 20, leave: 30 });
+  near(once.net, 540, 'overlay: net after the estimate');
+  near(B.withProvision(once, { gratuity: 20, leave: 30 }).net, 540, 'overlay: applied once only');
+  const stm = { months: { '2026-10': d, '2026-11': d }, lastMonth: '2026-11' };
+  const fl = B.flashMonth(stm, '2026-12', { through: '2026-12-10', revenue: { talabat: 1000 }, orders: 10, food: 0, packaging: 0, platform: 0, payroll: null, provision: { gratuity: 31, leave: 62 } }, {});
+  near(fl.opex.provision, 10, 'flash: gratuity pro-rated to 10 of 31 days');
+  near(fl.opex.leave, 20, 'flash: leave pro-rated to 10 of 31 days');
+}
 // Prior-year block (the file's "2024 vs 2023" columns): same month last year,
 // shown as "-" until a prior year is loaded.
 {

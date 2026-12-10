@@ -2841,6 +2841,8 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 /* Flash estimate (a month the management accounts do not cover yet) */
 .kv-note.kv-flash { color: #b26a00; }
 .mg-tbl .mg-est { font-style: italic; color: #5c4a1f; }
+/* The label column stays in view when the month columns scroll sideways. */
+.mg-tbl td:first-child, .mg-tbl th:first-child { position: sticky; left: 0; background: #fff; z-index: 1; min-width: 210px; }
 .mg-tbl th.mg-est { cursor: help; }
 
 /* "More figures": clusters past the headline ones on crowded pages (KPI_MORE) */
