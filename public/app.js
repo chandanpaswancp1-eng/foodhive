@@ -7184,11 +7184,19 @@ function renderFinance() {
   zohoSyncLine();
   const [from, to] = feRange();
   const hl = fbHeadline(from, to);
+  // One note says the month is an estimate; the figures carry no label of their own.
+  const stEl = $('#fe-status-finance');
+  if (stEl) {
+    let note = stEl.parentElement.querySelector('.fin-flash-note');
+    if (!note) { note = document.createElement('div'); note.className = 'fin-flash-note'; stEl.after(note); }
+    note.innerHTML = hl && hl.flash ? `<b>Flash estimate:</b> ${esc(feMonthName(hl.flash.months[0]))} is not closed yet. Its figures use order sales and the last three months' cost ratios until its management accounts are uploaded. Hover a figure for its basis.` : '';
+    note.style.display = note.innerHTML ? '' : 'none';
+  }
   const offE = hl ? hl.m : null;
   const st = pnlStatement(S.f.location, from, to, offE ? offE.depreciation : null);
   const off = offE ? FHPnl.fromStatements(offE) : null;
   const H = off || st, L = H.lines, R = H.ratios;
-  const badge = fbHeadBadge(hl);
+  const badge = '';
   const fw = fbFlashWhy(hl);
   const meS = hl && hl.monthEnd ? FHPnl.fromStatements(hl.monthEnd) : null;
   const pcv = v => (v == null ? '–' : pc(v, 1));
@@ -7211,7 +7219,7 @@ function renderFinance() {
   kpis('kpi-finance', [
     ['EBITDA', money(L.ebitda) + badge, false, () => show('ebitda'), false, FHMetrics.tip('EBITDA') + fw + ' Click for the full statement.', 'nav'],
     ['EBITDA Margin %', pcv(R.ebitdaPct) + badge, false, () => show('ebitda'), false, FHMetrics.tip('EBITDA Margin %') + fw, 'nav'],
-    ...(meS ? [['Projected Month-End EBITDA', money(meS.lines.ebitda) + ' ' + fbFlashBadge, false, () => show('ebitda'), false, FHMetrics.tip('Projected Month-End EBITDA') + ` Net Sales projected by weekday: ${money(meS.lines.net)}.`, 'nav']] : []),
+    ...(meS ? [['Projected Month-End EBITDA', money(meS.lines.ebitda), false, () => show('ebitda'), false, FHMetrics.tip('Projected Month-End EBITDA') + ` Net Sales projected by weekday: ${money(meS.lines.net)}.`, 'nav']] : []),
     ['Net Sales', money(L.net) + badge, false, () => show('ebitda'), false, FHMetrics.tip('Net Sales'), 'nav'],
     ['Gross Profit %', pcv(R.gpPct) + badge, false, () => show('ebitda'), false, FHMetrics.tip('Gross Profit %'), 'nav'],
     ['Contribution %', pcv(R.cmPct) + badge, false, () => show('ebitda'), false, FHMetrics.tip('Contribution %'), 'nav'],
@@ -7258,7 +7266,7 @@ function renderFinance() {
   if (ct) {
     const cur = FHPnl.rows(H), prev = FHPnl.rows(lc);
     const sign = r => (r.kind === 'cost' ? '(−) ' : r.kind === 'sub' || r.kind === 'total' ? '= ' : '');
-    ct.innerHTML = `<thead><tr><th>Line</th><th class="num">${esc(shortDay(from))} – ${esc(shortDay(to))}${fbHeadBadge(hl)}</th><th class="num">%</th><th class="num">${esc(feMonthName(lastClosed))}${lc.official ? ' ' + fbBadge : lc.flash ? ' ' + fbFlashBadge : ''}</th><th class="num">%</th><th class="num" title="Change in share of Net Sales, percentage points">Δ % pts</th></tr></thead><tbody>${
+    ct.innerHTML = `<thead><tr><th>Line</th><th class="num">${esc(shortDay(from))} – ${esc(shortDay(to))}</th><th class="num">%</th><th class="num">${esc(feMonthName(lastClosed))}${lc.official ? ' ' + fbBadge : lc.flash ? ' ' + fbFlashBadge : ''}</th><th class="num">%</th><th class="num" title="Change in share of Net Sales, percentage points">Δ % pts</th></tr></thead><tbody>${
       cur.filter(r => r.value != null || prev.find(p => p.k === r.k).value != null).map(r => { const p = prev.find(x => x.k === r.k); const dp = r.pct != null && p.pct != null && r.k !== 'net' ? (r.pct - p.pct) * 100 : null; const good = dp == null ? '' : (r.kind === 'cost' ? dp <= 0 : dp >= 0) ? 'fe-ok' : 'fe-bad'; return `<tr class="${r.kind === 'sub' || r.kind === 'total' ? 'fe-total' : ''}"><td>${sign(r)}${esc(r.label)}</td><td class="num">${r.value == null ? '–' : money(r.value)}</td><td class="num muted">${r.pct == null ? '' : pc(r.pct, 1)}</td><td class="num">${p.value == null ? '–' : money(p.value)}</td><td class="num muted">${p.pct == null ? '' : pc(p.pct, 1)}</td><td class="num ${Math.abs(dp || 0) >= 0.05 ? good : ''}">${dp == null ? '' : (dp > 0 ? '+' : '') + dp.toFixed(1)}</td></tr>`; }).join('')
     }</tbody>`;
   }
