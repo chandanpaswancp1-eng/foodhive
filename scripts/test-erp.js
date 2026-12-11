@@ -107,4 +107,52 @@ t('recipe cost: per menu item from the last price per ingredient; a missing pric
   assert.deepStrictEqual(wrap.missing, ['Garlic sauce']);
 });
 
+t('cost of item: price per base unit from the verified valuation rows only', () => {
+  const priceOf = F.priceOfFromValuation([
+    { item: 'Chicken Thigh', countUnit: 'KG', verified: true, pricePerCount: 20 },
+    { item: 'Flatbread', countUnit: 'PCS', verified: true, pricePerCount: 1.5 },
+    { item: 'Olive oil', countUnit: 'LTR', verified: false, pricePerCount: 30 }
+  ]);
+  assert.strictEqual(priceOf(F.ingKey('Chicken Thigh'), 'mass'), 20);
+  assert.strictEqual(priceOf(F.ingKey('Flatbread'), 'each'), 1.5);
+  assert.strictEqual(priceOf(F.ingKey('Olive oil'), 'vol'), null, 'unverified pack size is not priced');
+  assert.strictEqual(priceOf(F.ingKey('Chicken Thigh'), 'vol'), null, 'a different dimension is not converted');
+});
+
+t('ingredient cost: quantity used per kitchen, missing price and no-recipe lines', () => {
+  const recipes = [
+    { item: 'Chicken Wrap', ingredient: 'Chicken thigh', qty: 250, unit: 'g' },
+    { item: 'Chicken Wrap', ingredient: 'Flatbread', qty: 1, unit: 'pc' },
+    { item: 'Garlic Dip', ingredient: 'Garlic sauce', qty: 30, unit: 'ml' }
+  ];
+  const priceOf = (ing, dim) => ({ 'chicken thigh': { mass: 20 }, flatbread: { each: 1.5 } }[ing] || {})[dim] || null;
+  const lines = [
+    { item: 'Chicken Wrap', brand: 'Bagel Bloom', location: 'Motor City', qty: 2 },
+    { item: 'Chicken Wrap', brand: 'Bagel Bloom', location: 'Motor City', qty: 1 },
+    { item: 'Chicken Wrap', brand: 'Bagel Bloom', location: 'Jaddaf', qty: 1 },
+    { item: 'Garlic Dip', brand: 'Bagel Bloom', location: 'Motor City', qty: 4 },
+    { item: 'Salad', brand: 'Bagel Bloom', location: 'Motor City', qty: 1 },
+    { item: 'Chicken Wrap', brand: 'Bagel Bloom', location: 'Motor City', qty: 0 }
+  ];
+  const { rows, total, unmatchedUnits } = F.ingredientCosts(lines, recipes, priceOf);
+  const mc = rows.find(r => r.ingredient === 'Chicken thigh' && r.kitchen === 'Motor City');
+  close(mc.qtyUsed, 0.75, 1e-9); // 3 wraps x 250 g, converted to kg
+  close(mc.cost, 15, 1e-9);
+  assert.strictEqual(mc.unit, 'kg');
+  assert.strictEqual(mc.dishes, 1);
+  const jd = rows.find(r => r.ingredient === 'Chicken thigh' && r.kitchen === 'Jaddaf');
+  close(jd.cost, 5, 1e-9);
+  const flat = rows.find(r => r.ingredient === 'Flatbread' && r.kitchen === 'Motor City');
+  close(flat.qtyUsed, 3, 1e-9);
+  close(flat.cost, 4.5, 1e-9);
+  const garlic = rows.find(r => r.ingredient === 'Garlic sauce');
+  close(garlic.qtyUsed, 0.12, 1e-9); // 4 dips x 30 ml, in litres
+  assert.strictEqual(garlic.status, 'missing price');
+  assert.strictEqual(garlic.cost, null, 'a missing price is not counted as zero');
+  assert.strictEqual(rows[rows.length - 1].ingredient, 'Garlic sauce', 'unpriced ingredients sort last');
+  close(total, 15 + 5 + 4.5 + 1.5, 1e-9, );
+  close(unmatchedUnits, 1, 1e-9); // the salad has no recipe; the zero-quantity line is not a sale
+  close(mc.share, 15 / 26, 1e-9);
+});
+
 console.log(`\n${passed} passed`);

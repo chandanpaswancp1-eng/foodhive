@@ -194,6 +194,10 @@
     // ---- Targets ----
     ['Net Sales Target', 'Targets', 'Monthly company target (Target Setup)', 'AED', 0, 'Browser settings', 'targets'],
     ['Status', 'Targets', 'On track ≥ 98% of the pro-rated target, at risk 90–98%, off track < 90%', 'status', 0, 'Targets', 'targets'],
+    ['Ingredient Cost', 'Menu', 'Recipe quantity of each ingredient × units of the menu items sold in the dates, priced at the last price paid per unit (ex-VAT). Left out: ingredients with no price and units sold with no recipe', 'AED', -1, 'Recipe sheet (Inventory & COGS), order lines, last price paid (inventory valuation)', 'itemcost'],
+    ['Ingredients Priced', 'Menu', 'Recipe ingredients sold in the dates that have a verified price paid ÷ all recipe ingredients sold', '%', 1, 'Recipe sheet, inventory valuation', 'itemcost'],
+    ['Ingredients Missing a Price', 'Menu', 'Recipe ingredients sold in the dates with no verified price paid; their cost is left blank, not counted as zero', 'count', -1, 'Recipe sheet, inventory valuation', 'itemcost'],
+    ['Largest Ingredient Share', 'Menu', 'Cost of the ingredient with the highest cost in the dates ÷ total cost of the priced ingredients', '%', 0, 'Recipe sheet, order lines, last price paid', 'itemcost'],
     ['Projected Net Sales', 'Targets', 'Run-rate of the last 30 complete days × days in the month; each kitchen is divided by the days it traded', 'AED', 1, 'Orders', 'targets'],
     ['Achieved MTD', 'Targets', 'Net Sales month to date', 'AED', 1, 'Orders', 'targets'],
     ['Projected % of Target', 'Targets', 'Projected Net Sales ÷ target', '%', 1, 'Orders, targets', 'targets'],

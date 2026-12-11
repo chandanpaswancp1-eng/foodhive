@@ -143,5 +143,59 @@
     return out;
   }
 
-  return { UNITS, SIZELESS, ingKey, unitOf, parseRecipes, cleanRecipe, validRecipeRow, recipeIndex, usage, stockAt, recipeCost };
+  // Ingredient price per base unit (kg, litre, piece) from the inventory valuation
+  // rows: the last price paid per count unit (ex-VAT). Only rows whose pack size is
+  // verified are priced, so an unknown size is never guessed. Returns priceOf(ing, dim).
+  const COUNT_DIM = { KG: 'mass', LTR: 'vol', PCS: 'each' };
+  function priceOfFromValuation(rows) {
+    const byIng = new Map();
+    (rows || []).forEach(r => {
+      const dim = COUNT_DIM[String(r.countUnit || '').toUpperCase()];
+      if (!dim || !r.verified || !(num(r.pricePerCount) > 0)) return;
+      const k = ingKey(r.item);
+      if (!byIng.has(k)) byIng.set(k, { dim, price: num(r.pricePerCount) });
+    });
+    return (ing, dim) => { const p = byIng.get(ing); return p && p.dim === dim ? p.price : null; };
+  }
+
+  // Ingredients used by the menu items sold. lines: { item, qty, location } per
+  // sale; the recipe quantity of each ingredient (base unit: kg, litre or each)
+  // times the quantity sold, per kitchen. The cost is the quantity used times the
+  // price per base unit (priceOf), or blank when no price is known (never zero).
+  // Lines whose dish has no recipe are counted in unmatchedUnits, not costed.
+  const BASE_LABEL = { mass: 'kg', vol: 'L', each: 'each' };
+  function ingredientCosts(lines, recipes, priceOf) {
+    const index = recipeIndex(recipes);
+    const acc = new Map();
+    let unmatchedUnits = 0;
+    (lines || []).forEach(l => {
+      const q = num(l.qty) || 0;
+      if (!(q > 0) || !l.item) return;
+      const rec = index.get(ingKey(l.item));
+      if (!rec) { unmatchedUnits += q; return; }
+      rec.forEach(r => {
+        const k = `${l.location || ''}|${r.ing}|${r.dim}`;
+        const row = acc.get(k) || { kitchen: l.location || '', ing: r.ing, ingredient: r.ingredient, dim: r.dim, qtyUsed: 0, dishes: new Set() };
+        row.qtyUsed += r.qty * q;
+        row.dishes.add(ingKey(l.item));
+        acc.set(k, row);
+      });
+    });
+    const rows = [...acc.values()].map(row => {
+      const price = priceOf(row.ing, row.dim);
+      const priced = price != null && isFinite(price);
+      const cost = priced ? row.qtyUsed * price : null;
+      return {
+        ingredient: row.ingredient, ing: row.ing, kitchen: row.kitchen, unit: BASE_LABEL[row.dim], dim: row.dim,
+        price: priced ? price : null, qtyUsed: row.qtyUsed, cost, dishes: row.dishes.size,
+        status: priced ? 'priced' : 'missing price'
+      };
+    });
+    const total = rows.reduce((a, r) => a + (r.cost || 0), 0);
+    rows.forEach(r => { r.share = r.cost != null && total > 0 ? r.cost / total : null; });
+    rows.sort((a, b) => (a.status === b.status ? (b.cost || 0) - (a.cost || 0) : a.status === 'priced' ? -1 : 1));
+    return { rows, total, unmatchedUnits };
+  }
+
+  return { UNITS, SIZELESS, ingKey, unitOf, parseRecipes, cleanRecipe, validRecipeRow, recipeIndex, usage, stockAt, recipeCost, priceOfFromValuation, ingredientCosts };
 });
