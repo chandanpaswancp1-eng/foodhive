@@ -7702,6 +7702,7 @@ function feProcBoardData(f, prev) {
   const late = live.filter(p => p.deliveryDate && p.deliveryDate < today && p.undelivered > 0);
   const oldest = live.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)))[0] || null;
   const pay = fePayables();
+  const perDayInclVat = cg.total * 1.05 / f.days;
   // Stock counts: latest per branch.
   feLoadInv();
   const invIx = (FE.inv.index && FE.inv.index.months) || {};
