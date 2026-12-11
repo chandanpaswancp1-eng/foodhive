@@ -2999,7 +2999,7 @@ function commissionChannelAgg() {
   const chanAgg = [...groups.entries()].map(([k, rows]) => {
     const cNet = sum(rows, o => o.netSales), c = pcs.byCh[k] || { commission: 0, subsidy: 0, marketing: 0, cancel: 0, above: 0, card: 0, adjust: 0, fixed: 0, bankActual: 0, bankEst: 0, contractOfBank: 0 };
     const total = c.commission + c.subsidy + c.marketing + (c.cancel || 0) + (c.above || 0) + (c.aboveEst || 0) + (c.card || 0) + (c.adjust || 0) + c.fixed;
-    return { k, netSales: cNet, base: cNet * FHCommission.BASE_VAT, commission: c.commission, subsidy: c.subsidy, marketing: c.marketing, cancel: c.cancel || 0, above: c.above || 0, card: c.card || 0, adjust: c.adjust || 0, fixed: c.fixed, bankActual: c.bankActual || 0, bankEst: c.bankEst || 0, contractOfBank: c.contractOfBank || 0, contractActual: c.contractActual || 0, salesActual: c.salesActual || 0, salesEst: c.salesEst || 0, nActual: c.nActual || 0, nEst: c.nEst || 0, invoiced: c.invoiced || 0, contractInvoiced: c.contractInvoiced || 0, total, orders: rows.length, effRate: cNet ? total / cNet : 0, commRate: cNet ? c.commission / cNet : 0 };
+    return { k, netSales: cNet, base: cNet * FHCommission.BASE_VAT, commission: c.commission, subsidy: c.subsidy, marketing: c.marketing, cancel: c.cancel || 0, above: c.above || 0, card: c.card || 0, adjust: c.adjust || 0, fixed: c.fixed, bankActual: c.bankActual || 0, bankEst: c.bankEst || 0, aboveEst: c.aboveEst || 0, contractOfBank: c.contractOfBank || 0, contractActual: c.contractActual || 0, salesActual: c.salesActual || 0, salesEst: c.salesEst || 0, nActual: c.nActual || 0, nEst: c.nEst || 0, invoiced: c.invoiced || 0, contractInvoiced: c.contractInvoiced || 0, total, orders: rows.length, effRate: cNet ? total / cNet : 0, commRate: cNet ? c.commission / cNet : 0 };
   });
   return { net, gross, commission: pcs.commission, pcs, total: pcs.total, chanAgg };
 }
@@ -3106,15 +3106,47 @@ function renderCommission() {
   const rh = $('#c-commbar') && $('#c-commbar').closest('.panel').querySelector('.ph');
   if (rh) rh.innerHTML = 'Platform Cost % of Net Sales by Channel' + (freeCh.length ? ` <span class="muted small">(none: ${esc(freeCh.join(', '))})</span>` : '');
 
-  // Per-channel breakdown.
+  // Per-channel breakdown: aggregators ranked by platform cost % of net sales,
+  // cost families as columns (a family with nothing in it is hidden), and the
+  // own channels as one summary row so the total reconciles to the tiles.
   const ct = $('#commChanTable');
   if (ct) {
-    const rows = chanAgg.filter(r => r.total > 0 || r.netSales > 0).sort((a, b) => b.total - a.total);
-    const T = k => sum(rows, r => r[k]);
-    const cell = v => `<td class="num">${v ? money(v) : '<span class="muted">–</span>'}</td>`;
-    ct.innerHTML = `<thead><tr><th>Channel</th><th class="num">Orders</th><th class="num">Net Sales</th><th class="num" title="Net sales × 1.05: the VAT-inclusive order value after your discounts, which the contracts charge on">Contract base</th><th class="num">Commission</th><th class="num">Keeta subsidy</th><th class="num">Careem marketing</th>${pcs.bank.on ? '<th class="num" title="Bank settlements: what the platform kept beyond the contract parts">Above contract</th><th class="num">Card fees</th><th class="num">One-off</th>' : ''}<th class="num">Fixed fees</th><th class="num">Total</th><th class="num">% of Net</th></tr></thead><tbody>${
-      rows.map(r => `<tr class="fe-click" data-ch="${esc(r.k)}" title="Filter the page to ${esc(r.k)}"><td><b>${esc(r.k)}</b></td><td class="num">${cnt(r.orders)}</td><td class="num">${money(r.netSales)}</td><td class="num">${money(r.base)}</td>${cell(r.commission)}${cell(r.subsidy)}${cell(r.marketing)}${pcs.bank.on ? cell(r.above) + cell(r.card) + cell(r.adjust) : ''}${cell(r.fixed)}<td class="num"><b>${money(r.total)}</b></td><td class="num">${r.netSales ? pc(r.effRate, 1) : '–'}</td></tr>`).join('')
-    }<tr class="fe-total"><td>Total</td><td class="num">${cnt(T('orders'))}</td><td class="num">${money(T('netSales'))}</td><td class="num">${money(T('base'))}</td><td class="num">${money(T('commission'))}</td><td class="num">${money(T('subsidy'))}</td><td class="num">${money(T('marketing'))}</td>${pcs.bank.on ? `<td class="num">${money(T('above'))}</td><td class="num">${money(T('card'))}</td><td class="num">${money(T('adjust'))}</td>` : ''}<td class="num">${money(T('fixed'))}</td><td class="num">${money(T('total'))}</td><td class="num">${net ? pc(total / net, 1) : '–'}</td></tr></tbody>`;
+    const isAgg = k => FHEntries.AGGREGATORS.includes(k);
+    const famOf = r => ({ commission: r.commission + r.subsidy, marketing: r.marketing + r.above + (r.aboveEst || 0), fees: r.card + r.adjust + r.fixed + r.cancel });
+    const live = chanAgg.filter(r => r.total > 0 || r.netSales > 0);
+    const aggRows = live.filter(r => isAgg(r.k)).sort((a, b) => b.effRate - a.effRate);
+    const ownRows = live.filter(r => !isAgg(r.k));
+    const sumRows = list => list.reduce((t, r) => {
+      const f = famOf(r);
+      ['orders', 'netSales', 'total'].forEach(k => { t[k] = (t[k] || 0) + (r[k] || 0); });
+      t.commission = (t.commission || 0) + f.commission; t.marketing = (t.marketing || 0) + f.marketing; t.fees = (t.fees || 0) + f.fees;
+      return t;
+    }, {});
+    const ownSum = ownRows.length ? sumRows(ownRows) : null;
+    const allTot = sumRows(aggRows.concat(ownRows));
+    const show = { commission: allTot.commission > 0, marketing: allTot.marketing > 0, fees: allTot.fees > 0 };
+    const hiddenFams = [!show.marketing && 'Marketing', !show.fees && 'Fees'].filter(Boolean);
+    const cell = (v, title) => `<td class="num"${title ? ` title="${esc(title)}"` : ''}>${v ? money(v) : '<span class="muted">–</span>'}</td>`;
+    const largest = f => { const e = Object.entries({ Commission: f.commission, Marketing: f.marketing, Fees: f.fees }).sort((a, b) => b[1] - a[1])[0]; return e && e[1] > 0 ? e[0] : '–'; };
+    const rowHtml = (r, fam, isOwn) => {
+      const pctW = Math.max(0, Math.min(100, (r.effRate || 0) * 100)).toFixed(1);
+      const hover = { commission: `Commission ${money(r.commission)}, Keeta subsidy ${money(r.subsidy)}`, marketing: `Careem marketing ${money(r.marketing)}, above contract ${money(r.above + (r.aboveEst || 0))}`, fees: `Card fees ${money(r.card)}, one-off ${money(r.adjust)}, fixed ${money(r.fixed)}, cancellation fee ${money(r.cancel)}` };
+      const attrs = isOwn ? 'class="fe-own"' : `class="fe-click${S.f.channel === r.k ? ' fe-on' : ''}" data-ch="${esc(r.k)}" title="Filter the page to ${esc(r.k)}"`;
+      return `<tr ${attrs}><td><b>${esc(r.k)}</b></td><td class="num">${cnt(r.orders)}</td><td class="num">${money(r.netSales)}</td><td class="num"><b>${money(r.total)}</b></td><td class="pcb"><span class="pcb-track"><span class="pcb-fill" style="width:${pctW}%"></span></span><span class="num">${r.netSales ? pc(r.effRate, 1) : '–'}</span></td><td>${largest(fam)}</td>${cell(fam.commission, hover.commission)}${show.marketing ? cell(fam.marketing, hover.marketing) : ''}${show.fees ? cell(fam.fees, hover.fees) : ''}</tr>`;
+    };
+    const ownLabel = ownRows.length ? { k: 'Own channels (' + ownRows.map(r => r.k).join(', ') + ')', orders: ownSum.orders, netSales: ownSum.netSales, total: ownSum.total, effRate: ownSum.netSales ? ownSum.total / ownSum.netSales : 0, commission: 0, subsidy: 0, marketing: 0, above: 0, aboveEst: 0, card: 0, adjust: 0, fixed: 0, cancel: 0 } : null;
+    const ownFam = ownRows.length ? { commission: ownSum.commission, marketing: ownSum.marketing, fees: ownSum.fees } : null;
+    ct.innerHTML = `<thead><tr><th>Channel</th><th class="num">Orders</th><th class="num">Net Sales</th><th class="num">Platform cost</th><th>% of Net Sales</th><th>Largest cost</th><th class="num">Commission</th>${show.marketing ? '<th class="num">Marketing</th>' : ''}${show.fees ? '<th class="num">Fees</th>' : ''}</tr></thead><tbody>${
+      aggRows.map(r => rowHtml(r, famOf(r), false)).join('')
+    }${ownLabel ? rowHtml(Object.assign(ownLabel, { commission: ownFam.commission, marketing: ownFam.marketing, fees: ownFam.fees }), ownFam, true) : ''
+    }<tr class="fe-total"><td>Total</td><td class="num">${cnt(allTot.orders)}</td><td class="num">${money(allTot.netSales)}</td><td class="num">${money(allTot.total)}</td><td class="num">${allTot.netSales ? pc(allTot.total / allTot.netSales, 1) : '–'}</td><td>${largest({ commission: allTot.commission, marketing: allTot.marketing, fees: allTot.fees })}</td><td class="num">${money(allTot.commission)}</td>${show.marketing ? `<td class="num">${money(allTot.marketing)}</td>` : ''}${show.fees ? `<td class="num">${money(allTot.fees)}</td>` : ''}</tr></tbody>`;
+    const wrap = ct.closest('.tbl-wrap');
+    if (wrap) {
+      let note = wrap.parentElement.querySelector('.comm-chan-note');
+      if (!note) { note = document.createElement('div'); note.className = 'comm-chan-note muted small'; wrap.after(note); }
+      note.textContent = hiddenFams.length ? `Hidden: ${hiddenFams.join(', ')} (zero for every channel in these dates).` : '';
+      note.style.display = hiddenFams.length ? '' : 'none';
+    }
     $$('tr[data-ch]', ct).forEach(tr => { tr.onclick = () => { const ch = tr.dataset.ch; S.f.channel = S.f.channel === ch ? 'All' : ch; syncFilterUI(); render(); }; });
   }
 

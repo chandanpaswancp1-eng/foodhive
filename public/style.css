@@ -3110,3 +3110,10 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 #page-defs .panel {
   border-radius: 8px; overflow: hidden;
 }
+
+/* Platform Cost by Channel: headline bar and own-channel summary row */
+#commChanTable .pcb { white-space: nowrap; }
+#commChanTable .pcb-track { display: inline-block; width: 72px; height: 8px; background: #eef1f2; border-radius: 4px; vertical-align: middle; margin-right: 8px; overflow: hidden; }
+#commChanTable .pcb-fill { display: block; height: 100%; background: #FDCB3C; border-radius: 4px; }
+#commChanTable tr.fe-own td { color: #6b7478; font-style: italic; }
+.comm-chan-note { margin-top: 6px; }
