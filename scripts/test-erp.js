@@ -155,4 +155,38 @@ t('ingredient cost: quantity used per kitchen, missing price and no-recipe lines
   close(mc.share, 15 / 26, 1e-9);
 });
 
+t('dish cost: food cost % against sales, coverage, and flags', () => {
+  const recipes = [
+    { item: 'Chicken Wrap', ingredient: 'Chicken thigh', qty: 250, unit: 'g' },
+    { item: 'Chicken Wrap', ingredient: 'Flatbread', qty: 1, unit: 'pc' },
+    { item: 'Garlic Dip', ingredient: 'Garlic sauce', qty: 30, unit: 'ml' }
+  ];
+  const priceOf = (ing, dim) => ({ 'chicken thigh': { mass: 20 }, flatbread: { each: 1.5 } }[ing] || {})[dim] || null;
+  const lines = [
+    { item: 'Chicken Wrap', brand: 'Bagel Bloom', location: 'Motor City', qty: 3, revenue: 75 },
+    { item: 'Chicken Wrap', brand: 'Bagel Bloom', location: 'Jaddaf', qty: 1, revenue: 25 },
+    { item: 'Garlic Dip', brand: 'Bagel Bloom', location: 'Motor City', qty: 4, revenue: 20 },
+    { item: 'Salad', brand: 'Bagel Bloom', location: 'Motor City', qty: 1, revenue: 15 },
+    { item: 'Chicken Wrap', brand: 'Bagel Bloom', location: 'Motor City', qty: 0, revenue: 99 }
+  ];
+  const d = F.dishCosts(lines, recipes, priceOf, 0.25);
+  assert.strictEqual(d.rows.length, 4, 'a zero-quantity line is not a sale');
+  const mc = d.rows.find(r => r.item === 'Chicken Wrap' && r.kitchen === 'Motor City');
+  close(mc.costPerUnit, 0.25 * 20 + 1.5, 1e-9); // 6.5 per wrap
+  close(mc.salePerUnit, 25, 1e-9);
+  close(mc.foodPct, 0.26, 1e-9);
+  close(mc.marginPerUnit, 18.5, 1e-9);
+  assert.strictEqual(mc.overTarget, true, '26% is above the 25% target');
+  const dip = d.rows.find(r => r.item === 'Garlic Dip');
+  assert.strictEqual(dip.status, 'missing price');
+  assert.strictEqual(dip.cost, null, 'a missing price is not counted as zero');
+  assert.strictEqual(d.rows[d.rows.length - 1].item, 'Salad', 'dishes without a recipe sort last');
+  assert.strictEqual(d.rows[d.rows.length - 1].status, 'no recipe');
+  close(d.salesCosted, 100, 1e-9);
+  close(d.salesAll, 135, 1e-9);
+  close(d.costCosted, 6.5 * 3 + 6.5, 1e-9);
+  close(d.foodPct, 26 / 100, 1e-9);
+  close(d.coverage, 100 / 135, 1e-9);
+});
+
 console.log(`\n${passed} passed`);
