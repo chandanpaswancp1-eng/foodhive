@@ -143,5 +143,104 @@
     return out;
   }
 
-  return { UNITS, SIZELESS, ingKey, unitOf, parseRecipes, cleanRecipe, validRecipeRow, recipeIndex, usage, stockAt, recipeCost };
+  // Ingredient price per base unit (kg, litre, piece) from the inventory valuation
+  // rows: the last price paid per count unit (ex-VAT). Only rows whose pack size is
+  // verified are priced, so an unknown size is never guessed. Returns priceOf(ing, dim).
+  const COUNT_DIM = { KG: 'mass', LTR: 'vol', PCS: 'each' };
+  function priceOfFromValuation(rows) {
+    const byIng = new Map();
+    (rows || []).forEach(r => {
+      const dim = COUNT_DIM[String(r.countUnit || '').toUpperCase()];
+      if (!dim || !r.verified || !(num(r.pricePerCount) > 0)) return;
+      const k = ingKey(r.item);
+      if (!byIng.has(k)) byIng.set(k, { dim, price: num(r.pricePerCount) });
+    });
+    return (ing, dim) => { const p = byIng.get(ing); return p && p.dim === dim ? p.price : null; };
+  }
+
+  // Ingredients used by the menu items sold. lines: { item, qty, location } per
+  // sale; the recipe quantity of each ingredient (base unit: kg, litre or each)
+  // times the quantity sold, per kitchen. The cost is the quantity used times the
+  // price per base unit (priceOf), or blank when no price is known (never zero).
+  // Lines whose dish has no recipe are counted in unmatchedUnits, not costed.
+  // Dishes sold, costed from their recipe: cost per unit = sum of recipe quantity
+  // x price per base unit. Sales are ex-VAT (lines carry the net revenue). A dish
+  // with no recipe, or an ingredient with no price, is not costed: its cost is
+  // left blank, never guessed. Rows: costed dishes first, worst food cost % first.
+  function dishCosts(lines, recipes, priceOf, target) {
+    const index = recipeIndex(recipes);
+    const acc = new Map();
+    (lines || []).forEach(l => {
+      const q = num(l.qty) || 0;
+      if (!(q > 0) || !l.item) return;
+      const k = `${l.location || ''}|${l.brand || ''}|${ingKey(l.item)}`;
+      const row = acc.get(k) || { item: l.item, brand: l.brand || '', kitchen: l.location || '', units: 0, sales: 0 };
+      row.units += q; row.sales += num(l.revenue) || 0;
+      acc.set(k, row);
+    });
+    const rows = [...acc.values()].map(row => {
+      const out = { ...row, status: 'no recipe', missing: [], costPerUnit: null, cost: null, salePerUnit: row.units > 0 ? row.sales / row.units : null, foodPct: null, marginPerUnit: null, overTarget: false };
+      const rec = index.get(ingKey(row.item));
+      if (!rec) return out;
+      let cpu = 0;
+      rec.forEach(r => {
+        const pr = priceOf(r.ing, r.dim);
+        if (pr == null || !isFinite(pr)) out.missing.push(r.ingredient); else cpu += r.qty * pr;
+      });
+      if (out.missing.length) { out.status = 'missing price'; return out; }
+      out.status = 'ok';
+      out.costPerUnit = cpu; out.cost = cpu * row.units;
+      if (out.salePerUnit > 0) {
+        out.foodPct = cpu / out.salePerUnit;
+        out.marginPerUnit = out.salePerUnit - cpu;
+        out.overTarget = target != null && out.foodPct > target;
+      }
+      return out;
+    });
+    const order = { ok: 0, 'missing price': 1, 'no recipe': 2 };
+    rows.sort((a, b) => (order[a.status] - order[b.status]) || (a.status === 'ok' ? (b.foodPct || 0) - (a.foodPct || 0) : b.sales - a.sales));
+    const costed = rows.filter(r => r.status === 'ok');
+    const salesAll = rows.reduce((t, r) => t + r.sales, 0);
+    const salesCosted = costed.reduce((t, r) => t + r.sales, 0);
+    const costCosted = costed.reduce((t, r) => t + r.cost, 0);
+    return { rows, salesAll, salesCosted, costCosted,
+      foodPct: salesCosted > 0 ? costCosted / salesCosted : null,
+      coverage: salesAll > 0 ? salesCosted / salesAll : null };
+  }
+
+  const BASE_LABEL = { mass: 'kg', vol: 'L', each: 'each' };
+  function ingredientCosts(lines, recipes, priceOf) {
+    const index = recipeIndex(recipes);
+    const acc = new Map();
+    let unmatchedUnits = 0;
+    (lines || []).forEach(l => {
+      const q = num(l.qty) || 0;
+      if (!(q > 0) || !l.item) return;
+      const rec = index.get(ingKey(l.item));
+      if (!rec) { unmatchedUnits += q; return; }
+      rec.forEach(r => {
+        const k = `${l.location || ''}|${r.ing}|${r.dim}`;
+        const row = acc.get(k) || { kitchen: l.location || '', ing: r.ing, ingredient: r.ingredient, dim: r.dim, qtyUsed: 0, dishes: new Set() };
+        row.qtyUsed += r.qty * q;
+        row.dishes.add(ingKey(l.item));
+        acc.set(k, row);
+      });
+    });
+    const rows = [...acc.values()].map(row => {
+      const price = priceOf(row.ing, row.dim);
+      const priced = price != null && isFinite(price);
+      const cost = priced ? row.qtyUsed * price : null;
+      return {
+        ingredient: row.ingredient, ing: row.ing, kitchen: row.kitchen, unit: BASE_LABEL[row.dim], dim: row.dim,
+        price: priced ? price : null, qtyUsed: row.qtyUsed, cost, dishes: row.dishes.size,
+        status: priced ? 'priced' : 'missing price'
+      };
+    });
+    const total = rows.reduce((a, r) => a + (r.cost || 0), 0);
+    rows.forEach(r => { r.share = r.cost != null && total > 0 ? r.cost / total : null; });
+    rows.sort((a, b) => (a.status === b.status ? (b.cost || 0) - (a.cost || 0) : a.status === 'priced' ? -1 : 1));
+    return { rows, total, unmatchedUnits };
+  }
+
+  return { UNITS, SIZELESS, ingKey, unitOf, parseRecipes, cleanRecipe, validRecipeRow, recipeIndex, usage, stockAt, recipeCost, priceOfFromValuation, ingredientCosts, dishCosts };
 });

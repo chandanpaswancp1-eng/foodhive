@@ -436,6 +436,7 @@ const FILTERS = {
   cancel: [['brand', 'Brand'], ['location', 'Branch'], ['reason', 'Reason'], ['channel', 'Channel'], ['post', 'Post Cancelled'], ['dates', 'Received At']],
   // Dates too: without them Prep Time silently showed whatever range another page last set.
   prep: [['dates', 'Received At'], ['brand', 'Brand'], ['location', 'Branch']],
+  itemcost: [['dates', 'Received At'], ['brand', 'Brand'], ['location', 'Branch']],
   ratings: [['location', 'Branch'], ['dates', 'Received At']],
   items: [['brand', 'Brand'], ['location', 'Branch'], ['dates', 'Received At']],
   delayed: [['brand', 'Brand'], ['location', 'Branch'], ['dates', 'Received At']],
@@ -9202,7 +9203,7 @@ function feAllProcReady() {
   const ms = feAllProcMonths();
   feLoadZoho(ms);
   const need = ms.filter(m => !(m in FE.docs.proc) && !FE.pending.has('proc' + m));
-  if (need.length && Date.now() - FE.failedAt > 30000) feFetch('proc', need).then(() => { if (PROC_PAGES.includes(S.page)) render(); }, () => {});
+  if (need.length && Date.now() - FE.failedAt > 30000) feFetch('proc', need).then(() => { if (PROC_PAGES.includes(S.page) || S.page === 'itemcost') render(); }, () => {});
   return ms.every(m => m in FE.docs.proc && m in FE.zoho.proc);
 }
 let feItemsKey = '', feItemsCat = null;
@@ -9707,7 +9708,7 @@ const hrSetPin = p => { hrPinMem = p ? String(p) : ''; };
 // refreshed or locked (hrPin, memory only). The APIs behind them (/api/entries, /api/accounting,
 // /api/ops-review, /api/hr) check it too (api/_lib/pin.js), so the lock is
 // not only on screen.
-const PIN_PAGES = new Set(['finance', 'commission', 'ebitda', 'acctsales', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'hr', 'hrdocs', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs']);
+const PIN_PAGES = new Set(['finance', 'commission', 'ebitda', 'acctsales', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs']);
 const pinLocked = page => PIN_PAGES.has(page) && !hrPin();
 // fetch with the PIN header. No PIN: rejects without a request. A 401 means
 // the stored PIN is wrong (changed on the server): it is forgotten and the
@@ -11645,7 +11646,79 @@ function renderDefs() {
   const inp = $('#defsQ', el);
   if (inp) inp.oninput = () => { DEFS.q = inp.value; const pos = inp.selectionStart; renderDefs(); const n = $('#defsQ'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } };
 }
-const RENDER = { hr: renderHr, hrdocs: renderHrDocs, hrattend: renderHrAttend, hrdeck: renderHrDeck, sources: renderSources, sales: renderSales, cancel: renderCancel, prep: renderPrep, ratings: renderRatings, items: renderItemsPage, delayed: renderDelayed, commission: renderCommission, ebitda: renderEbitda, targets: renderTargets, finance: renderFinance, expenses: renderExpenses, procpos: renderProcPos, payables: renderPayablesPage, inventory: renderInventoryPage, acctsales: renderAcctSales, procsales: renderProcSales, export: renderExport, exec: renderExec, weekly: renderWeekly, pnlreport: renderPnlReport, defs: renderDefs };
+// Cost of Item: each dish sold costed from its recipe (food cost % against its
+// sales), and the cost of each recipe ingredient, at the last price paid per unit.
+let icRetry = null;
+function renderItemCost() {
+  feEnsure(['proc']);
+  feLoadRef('recipes');
+  const { soldBase, revenueOf } = itemSalesBase();
+  const lines = soldBase.filter(x => dateOk(x.at)).map(x => ({ item: x.item, brand: x.brand, location: x.location, qty: x.qty, revenue: revenueOf(x) }));
+  const hl = $('#ic-headline'), dtbl = $('#ic-dishes'), tbl = $('#ic-table');
+  const val = feInvValuation();
+  if (!val) {
+    // Purchase months load in the background and do not redraw this page, so
+    // retry until the prices are in (one pending retry at a time).
+    if (hl) hl.textContent = 'Loading purchase prices…'; kpis('kpi-itemcost', []);
+    if (dtbl) dtbl.innerHTML = ''; if (tbl) tbl.innerHTML = '';
+    if (!FE.zoho.state) feRefresh(); // the Zoho state arrives with the background refresh
+    if (!icRetry) icRetry = setTimeout(() => { icRetry = null; if (S.page === 'itemcost') render(); }, 1500);
+    return;
+  }
+  const recipes = (FE.ref.recipes && FE.ref.recipes.rows) || [];
+  const priceOf = FHErp.priceOfFromValuation(val.rows);
+  const target = FE.settings && FE.settings.foodCostTarget;
+  const d = FHErp.dishCosts(lines, recipes, priceOf, target);
+  const ing = FHErp.ingredientCosts(lines, recipes, priceOf);
+  const dishes = d.rows, costed = dishes.filter(r => r.status === 'ok');
+  const over = costed.filter(r => r.overTarget).length;
+  const noRecipe = dishes.filter(r => r.status === 'no recipe').length;
+  const missingIng = new Set(ing.rows.filter(r => r.status !== 'priced').map(r => r.ing));
+  const unmatched = Math.round(ing.unmatchedUnits);
+  const noRecipeNote = unmatched > 0 ? ` ${cnt(unmatched)} units sold have no recipe and are not costed.` : '';
+  if (hl) hl.innerHTML = !recipes.length
+    ? 'No recipe sheet is saved yet, so no dish or ingredient has a cost. Upload it under Inventory &amp; COGS → ⤒ Recipes.'
+    : !dishes.length ? `No menu items sold in these dates.${noRecipeNote}`
+    : `<b>${cnt(dishes.length)} dishes sold.</b> Food cost ${pc(d.foodPct)} of sales on the ${cnt(costed.length)} costed dishes (target ${pc(target, 0)}); ${pc(d.coverage, 0)} of sales is costed and ${cnt(over)} dishes are above target.${noRecipeNote}`;
+  kpis('kpi-itemcost', [
+    ['Menu Food Cost %', pc(d.foodPct), false, null, false, FHMetrics.tip('Menu Food Cost %')],
+    ['Recipe Coverage %', pc(d.coverage), false, null, false, FHMetrics.tip('Recipe Coverage %')],
+    ['Dishes Above Target', cnt(over), false, null, false, FHMetrics.tip('Dishes Above Target')],
+    ['Dishes Without a Recipe', cnt(noRecipe), false, null, false, FHMetrics.tip('Dishes Without a Recipe')],
+    ['Ingredient Cost', ing.rows.length ? money(ing.total) : '–', false, null, false, FHMetrics.tip('Ingredient Cost')],
+    ['Ingredients Missing a Price', cnt(missingIng.size), false, null, false, FHMetrics.tip('Ingredients Missing a Price')]
+  ]);
+  if (dtbl) {
+    if (!dishes.length) dtbl.innerHTML = '<p class="muted pad">No menu items sold in these dates.</p>';
+    else {
+      const action = r => r.status === 'ok' ? (r.overTarget ? 'Above target: reprice or cut cost' : 'On target')
+        : r.status === 'missing price' ? `Missing price: ${esc(r.missing.slice(0, 3).join(', '))}` : 'No recipe';
+      dtbl.innerHTML = `<table class="fe-table"><thead><tr><th>Dish</th><th>Brand</th><th>Kitchen</th><th class="num">Units</th><th class="num">Sales (ex-VAT)</th><th class="num">Cost / unit</th><th class="num">Sale / unit</th><th class="num">Food cost %</th><th class="num">Margin / unit</th><th>Action</th></tr></thead><tbody>${dishes.map(r => `<tr>
+    <td>${esc(r.item)}</td><td>${esc(r.brand)}</td><td>${esc(r.kitchen)}</td>
+    <td class="num">${cnt(r.units)}</td><td class="num">${money(r.sales)}</td>
+    <td class="num">${r.costPerUnit == null ? '–' : money(r.costPerUnit)}</td>
+    <td class="num">${r.salePerUnit == null ? '–' : money(r.salePerUnit)}</td>
+    <td class="num${r.overTarget ? ' kv-neg' : ''}">${pc(r.foodPct)}</td>
+    <td class="num">${r.marginPerUnit == null ? '–' : money(r.marginPerUnit)}</td>
+    <td>${action(r)}</td></tr>`).join('')}</tbody></table>`;
+    }
+  }
+  if (tbl) {
+    if (!ing.rows.length) tbl.innerHTML = '<p class="muted pad">No recipe ingredients sold in these dates.</p>';
+    else {
+      const qty = r => `${+r.qtyUsed.toFixed(3)} ${r.unit}`;
+      tbl.innerHTML = `<table class="fe-table"><thead><tr><th>Ingredient</th><th>Kitchen</th><th>Unit</th><th class="num">Last price / unit</th><th class="num">Quantity used</th><th class="num">Cost in dates</th><th class="num">Share</th><th class="num">Dishes using it</th><th>Status</th></tr></thead><tbody>${ing.rows.map(r => `<tr>
+    <td>${esc(r.ingredient)}</td><td>${esc(r.kitchen)}</td><td>${r.unit}</td>
+    <td class="num">${r.price == null ? '–' : money(r.price)}</td>
+    <td class="num">${qty(r)}</td>
+    <td class="num">${r.cost == null ? '–' : money(r.cost)}</td>
+    <td class="num">${pc(r.share)}</td>
+    <td class="num">${cnt(r.dishes)}</td>
+    <td>${r.status === 'priced' ? 'Priced' : 'Missing price'}</td></tr>`).join('')}</tbody></table>`;
+    }
+  }
+}
+const RENDER = { itemcost: renderItemCost, hr: renderHr, hrdocs: renderHrDocs, hrattend: renderHrAttend, hrdeck: renderHrDeck, sources: renderSources, sales: renderSales, cancel: renderCancel, prep: renderPrep, ratings: renderRatings, items: renderItemsPage, delayed: renderDelayed, commission: renderCommission, ebitda: renderEbitda, targets: renderTargets, finance: renderFinance, expenses: renderExpenses, procpos: renderProcPos, payables: renderPayablesPage, inventory: renderInventoryPage, acctsales: renderAcctSales, procsales: renderProcSales, export: renderExport, exec: renderExec, weekly: renderWeekly, pnlreport: renderPnlReport, defs: renderDefs };
 // Public names in the address bar (#pnl) for pages whose internal id kept
 // its old name; old links (#ebitda) still open them.
 const HASH_OF = { ebitda: 'pnl', acctsales: 'cash', procsales: 'purchasing' };
