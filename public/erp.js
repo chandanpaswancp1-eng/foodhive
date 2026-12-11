@@ -170,9 +170,13 @@
   function dishCosts(lines, recipes, priceOf, target) {
     const index = recipeIndex(recipes);
     const acc = new Map();
+    let compUnits = 0;
     (lines || []).forEach(l => {
       const q = num(l.qty) || 0;
       if (!(q > 0) || !l.item) return;
+      // Free units (no revenue) are not a sale: their food cost would inflate the
+      // food cost %. They are counted apart so the page can say so.
+      if (!((num(l.revenue) || 0) > 0)) { compUnits += q; return; }
       const k = `${l.location || ''}|${l.brand || ''}|${ingKey(l.item)}`;
       const row = acc.get(k) || { item: l.item, brand: l.brand || '', kitchen: l.location || '', units: 0, sales: 0 };
       row.units += q; row.sales += num(l.revenue) || 0;
@@ -203,9 +207,41 @@
     const salesAll = rows.reduce((t, r) => t + r.sales, 0);
     const salesCosted = costed.reduce((t, r) => t + r.sales, 0);
     const costCosted = costed.reduce((t, r) => t + r.cost, 0);
-    return { rows, salesAll, salesCosted, costCosted,
+    return { rows, salesAll, salesCosted, costCosted, compUnits,
       foodPct: salesCosted > 0 ? costCosted / salesCosted : null,
       coverage: salesAll > 0 ? salesCosted / salesAll : null };
+  }
+
+  // Label for one dish's action. target null = no food-cost target set.
+  function dishAction(r, target, fmtList) {
+    if (r.status === 'ok') return target == null ? 'Costed (no target set)' : r.overTarget ? 'Above target: reprice or cut cost' : 'On target';
+    if (r.status === 'missing price') return `Missing price: ${fmtList(r.missing.slice(0, 3))}`;
+    return 'No recipe';
+  }
+
+  // Headline for the Cost of Item page. o: { hasRecipes, dishCount, costedCount,
+  // foodPct, coverage, over, target, compUnits, modifierUnits, unmatchedUnits };
+  // f: { pc, cnt, money } formatters. Returns HTML.
+  function costItemHeadline(o, f) {
+    if (!o.hasRecipes) return 'No recipe sheet is saved yet, so no dish or ingredient has a cost. Upload it under Inventory &amp; COGS → ⤒ Recipes.';
+    const notes = [];
+    if (o.unmatchedUnits > 0) notes.push(`${f.cnt(o.unmatchedUnits)} units sold have no recipe and are not costed.`);
+    if (o.compUnits > 0) notes.push(`${f.cnt(o.compUnits)} free (comped) units are left out of the food cost.`);
+    if (o.modifierUnits > 0) notes.push(`${f.cnt(o.modifierUnits)} modifier units are not costed.`);
+    const tail = notes.length ? ' ' + notes.join(' ') : '';
+    if (!o.dishCount) return `No menu items sold in these dates.${tail}`;
+    const target = o.target == null ? 'no food-cost target set' : `target ${f.pc(o.target, 0)}`;
+    if (!o.costedCount) return `<b>${f.cnt(o.dishCount)} dishes sold</b>, but none has a full recipe costed yet, so no food cost % can be shown.${tail}`;
+    return `<b>${f.cnt(o.dishCount)} dishes sold.</b> Food cost ${f.pc(o.foodPct)} of sales on the ${f.cnt(o.costedCount)} costed dishes (${target}); ${f.pc(o.coverage, 0)} of sales is costed and ${f.cnt(o.over)} dishes are above target.${tail}`;
+  }
+
+  // Retry while the purchase prices load: keep trying until the tries run out,
+  // then report an error rather than re-rendering forever.
+  const IC_MAX_TRIES = 8;
+  function icRetryPlan(tries, loaded) {
+    if (loaded) return { retry: false, error: false };
+    if (tries >= IC_MAX_TRIES) return { retry: false, error: true };
+    return { retry: true, error: false };
   }
 
   const BASE_LABEL = { mass: 'kg', vol: 'L', each: 'each' };
@@ -242,5 +278,5 @@
     return { rows, total, unmatchedUnits };
   }
 
-  return { UNITS, SIZELESS, ingKey, unitOf, parseRecipes, cleanRecipe, validRecipeRow, recipeIndex, usage, stockAt, recipeCost, priceOfFromValuation, ingredientCosts, dishCosts };
+  return { UNITS, SIZELESS, ingKey, unitOf, parseRecipes, cleanRecipe, validRecipeRow, recipeIndex, usage, stockAt, recipeCost, priceOfFromValuation, ingredientCosts, dishCosts, dishAction, costItemHeadline, icRetryPlan, IC_MAX_TRIES };
 });
