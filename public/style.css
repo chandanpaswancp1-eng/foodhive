@@ -3120,3 +3120,7 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 
 /* Finance Overview: one note for a flash estimate month */
 .fin-flash-note { margin: 6px 0 10px; padding: 8px 12px; background: #fff8e1; border-left: 3px solid var(--y); border-radius: 4px; font-size: 12px; color: #5a4a00; }
+
+/* Profit & Loss: one headline sentence above the tiles */
+.pl-headline { margin: 4px 0 10px; font-size: 14px; color: var(--k); }
+.pl-headline:empty { display: none; }

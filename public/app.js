@@ -3546,6 +3546,13 @@ function renderEbitda() {
   const tipOf = l => FHMetrics.tip(l) + why;
   const drill = () => openEbitdaDrillModal();
   const toTable = () => { const el = $('#plTable'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+  // One sentence with the answer, from the same figures as the tiles below it.
+  const plHead = $('#pl-headline');
+  if (plHead) {
+    const period = from === to ? shortDay(from) : `${shortDay(from)} – ${shortDay(to)}`;
+    const flashTxt = hl && hl.flash ? ` Flash estimate for ${esc(feMonthName(hl.flash.months[0]))}.` : '';
+    plHead.innerHTML = `<b>${esc(period)}:</b> EBITDA ${money(L.ebitda)} on net sales of ${money(L.net)} (${pcv(R.ebitdaPct)} of net sales).${narrowed ? ' Filtered view.' : ''}${flashTxt}`;
+  }
   kpis('kpi-ebitda', [
     ['EBITDA', money(L.ebitda) + badge, false, drill, false, tipOf('EBITDA') + est, 'drill'],
     ['EBITDA Margin %', pcv(R.ebitdaPct) + badge, false, drill, false, tipOf('EBITDA Margin %'), 'drill'],
