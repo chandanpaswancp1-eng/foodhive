@@ -189,4 +189,56 @@ t('dish cost: food cost % against sales, coverage, and flags', () => {
   close(d.coverage, 100 / 135, 1e-9);
 });
 
+t('free (comped) units are left out of the food cost and counted apart', () => {
+  const recipes = [{ item: 'Wrap', ingredient: 'Chicken', qty: 250, unit: 'g' }];
+  const priceOf = (ing, dim) => (ing === 'chicken' && dim === 'mass' ? 20 : null);
+  const lines = [
+    { item: 'Wrap', brand: 'B', location: 'MC', qty: 4, revenue: 100 },
+    { item: 'Wrap', brand: 'B', location: 'MC', qty: 2, revenue: 0 }
+  ];
+  const d = F.dishCosts(lines, recipes, priceOf, 0.25);
+  const w = d.rows[0];
+  assert.strictEqual(w.units, 4, 'only paid units are costed');
+  close(w.costPerUnit, 5, 1e-9);
+  close(d.foodPct, 0.2, 1e-9); // 5 / 25 per paid wrap, not 5 / (100 / 6)
+  assert.strictEqual(d.compUnits, 2);
+});
+
+t('dish action labels: target set, no target, missing price, no recipe', () => {
+  const fmt = xs => xs.join(', ');
+  assert.strictEqual(F.dishAction({ status: 'ok', overTarget: true }, 0.25, fmt), 'Above target: reprice or cut cost');
+  assert.strictEqual(F.dishAction({ status: 'ok', overTarget: false }, 0.25, fmt), 'On target');
+  assert.strictEqual(F.dishAction({ status: 'ok', overTarget: false }, null, fmt), 'Costed (no target set)');
+  assert.strictEqual(F.dishAction({ status: 'missing price', missing: ['Dough', 'Sauce'] }, 0.25, fmt), 'Missing price: Dough, Sauce');
+  assert.strictEqual(F.dishAction({ status: 'no recipe' }, 0.25, fmt), 'No recipe');
+});
+
+t('page headline: no sheet, nothing sold, and the notes for comped, modifier and unmatched units', () => {
+  const f = { pc: (n, d = 1) => (n == null ? '–' : (n * 100).toFixed(d) + '%'), cnt: n => String(Math.round(n)), money: n => n.toFixed(2) };
+  const none = F.costItemHeadline({ hasRecipes: false }, f);
+  assert.match(none, /No recipe sheet is saved yet/);
+  const empty = F.costItemHeadline({ hasRecipes: true, dishCount: 0, modifierUnits: 3 }, f);
+  assert.match(empty, /No menu items sold/);
+  assert.match(empty, /3 modifier units are not costed/);
+  const full = F.costItemHeadline({ hasRecipes: true, dishCount: 10, costedCount: 4, foodPct: 0.3, coverage: 0.5, over: 2, target: 0.25,
+    compUnits: 5, modifierUnits: 7, unmatchedUnits: 9 }, f);
+  assert.match(full, /10 dishes sold/);
+  assert.match(full, /target 25%/);
+  assert.match(full, /5 free \(comped\) units are left out of the food cost/);
+  assert.match(full, /7 modifier units are not costed/);
+  assert.match(full, /9 units sold have no recipe/);
+  const none2 = F.costItemHeadline({ hasRecipes: true, dishCount: 5, costedCount: 0, foodPct: null, coverage: 0, over: 0, target: 0.25 }, f);
+  assert.match(none2, /none has a full recipe costed yet/);
+  assert.doesNotMatch(none2, /on the 0 costed/);
+  const noTarget = F.costItemHeadline({ hasRecipes: true, dishCount: 1, costedCount: 1, foodPct: 0.1, coverage: 1, over: 0, target: null }, f);
+  assert.match(noTarget, /no food-cost target set/);
+});
+
+t('the retry while prices load stops after the tries run out, and reports an error', () => {
+  assert.deepStrictEqual(F.icRetryPlan(0, false), { retry: true, error: false });
+  assert.deepStrictEqual(F.icRetryPlan(F.IC_MAX_TRIES - 1, false), { retry: true, error: false });
+  assert.deepStrictEqual(F.icRetryPlan(F.IC_MAX_TRIES, false), { retry: false, error: true });
+  assert.deepStrictEqual(F.icRetryPlan(3, true), { retry: false, error: false });
+});
+
 console.log(`\n${passed} passed`);

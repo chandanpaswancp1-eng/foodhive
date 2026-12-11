@@ -2700,8 +2700,8 @@ function itemSalesBase() {
   const orderIds = new Set(S.orders.map(o => String(o.id)));
   let firstOrderAt = Infinity; S.orders.forEach(o => { if (o.receivedAt < firstOrderAt) firstOrderAt = o.receivedAt; });
   const hasOrder = x => orderIds.has(String(x.orderId)) || +x.at < firstOrderAt;
-  const preItemFilter = S.lineItems.filter(x =>
-    !cancelledIds.has(x.orderId) && x.type === 'Menu Item' && hasOrder(x) &&
+  const inScope = x =>
+    !cancelledIds.has(x.orderId) && hasOrder(x) &&
     // Items has no Channel control, so a channel picked on another page
     // must not narrow it unseen.
     eq(x.brand, f.brand) && eq(x.location, f.location) &&
@@ -2709,8 +2709,10 @@ function itemSalesBase() {
     // apply here too (they used to narrow only Order Details). All lines of
     // an order share its time, so whole orders stay together.
     (f.hour == null || f.hour === 'All' || String(dubaiHour(x.at)) === String(f.hour)) &&
-    (!f.slot || f.slot === 'All' || slotOf(dubaiHour(x.at)) === f.slot)
-  );
+    (!f.slot || f.slot === 'All' || slotOf(dubaiHour(x.at)) === f.slot);
+  const preItemFilter = S.lineItems.filter(x => x.type === 'Menu Item' && inScope(x));
+  // Modifier lines in the same scope: not costed, but counted so the page can say so.
+  const modifiers = S.lineItems.filter(x => x.type === 'Modifier' && inScope(x));
   const ordersById = new Map(S.orders.map(o => [o.id, o]));
   const grossByOrder = new Map();
   preItemFilter.forEach(x => grossByOrder.set(x.orderId, (grossByOrder.get(x.orderId) || 0) + x.lineTotal));
@@ -2735,7 +2737,7 @@ function itemSalesBase() {
     return (ratio >= 0 && ratio <= MAX_PRORATION_RATIO) ? x.lineTotal * ratio : x.lineTotal;
   };
   const soldBase = preItemFilter.filter(x => f.item === 'All' || x.item === f.item);
-  return { soldBase, revenueOf };
+  return { soldBase, revenueOf, modifiers };
 }
 
 function renderItemSales() {
@@ -11646,75 +11648,111 @@ function renderDefs() {
   const inp = $('#defsQ', el);
   if (inp) inp.oninput = () => { DEFS.q = inp.value; const pos = inp.selectionStart; renderDefs(); const n = $('#defsQ'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } };
 }
+// Click a header of a Cost of Item table to sort it (numbers by value, text A–Z).
+document.addEventListener('click', e => {
+  const th = e.target.closest && e.target.closest('tr.ic-sort th');
+  if (!th) return;
+  const table = th.closest('table'), tb = table && table.tBodies[0];
+  if (!tb) return;
+  const i = [...th.parentNode.children].indexOf(th);
+  const dir = th.dataset.dir === 'asc' ? 'desc' : 'asc';
+  [...th.parentNode.children].forEach(c => delete c.dataset.dir);
+  th.dataset.dir = dir;
+  const key = tr => { const td = tr.children[i]; const v = td.dataset.v; return v === undefined ? td.textContent.trim().toLowerCase() : (v === '' ? null : +v); };
+  const rows = [...tb.rows].sort((a, b) => {
+    const x = key(a), y = key(b);
+    if (x === y) return 0;
+    if (x === null) return 1; if (y === null) return -1; // blanks always last
+    const c = typeof x === 'number' ? x - y : (x < y ? -1 : 1);
+    return dir === 'asc' ? c : -c;
+  });
+  rows.forEach(r => tb.appendChild(r));
+});
 // Cost of Item: each dish sold costed from its recipe (food cost % against its
 // sales), and the cost of each recipe ingredient, at the last price paid per unit.
-let icRetry = null;
+let icRetry = null, icTries = 0;
+const icDay = ms => (ms ? new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Dubai' }) : 'not saved');
 function renderItemCost() {
   feEnsure(['proc']);
   feLoadRef('recipes');
-  const { soldBase, revenueOf } = itemSalesBase();
+  feLoadSettings(); // the saved food-cost target (default 25% until it loads)
+  const { soldBase, revenueOf, modifiers } = itemSalesBase();
   const lines = soldBase.filter(x => dateOk(x.at)).map(x => ({ item: x.item, brand: x.brand, location: x.location, qty: x.qty, revenue: revenueOf(x) }));
-  const hl = $('#ic-headline'), dtbl = $('#ic-dishes'), tbl = $('#ic-table');
+  const modifierUnits = modifiers.filter(x => dateOk(x.at)).reduce((t, x) => t + (+x.qty || 0), 0);
+  const hl = $('#ic-headline'), asof = $('#ic-asof'), dtbl = $('#ic-dishes'), tbl = $('#ic-table');
   const val = feInvValuation();
+  const plan = FHErp.icRetryPlan(icTries, !!val);
   if (!val) {
     // Purchase months load in the background and do not redraw this page, so
-    // retry until the prices are in (one pending retry at a time).
+    // retry a few times, then say what is wrong instead of re-rendering forever.
+    if (plan.error) {
+      if (hl) hl.textContent = 'The purchase data did not load, so no cost can be shown. Check Data Sources (Zoho Books) and reload this page.';
+      kpis('kpi-itemcost', []); if (asof) asof.textContent = ''; if (dtbl) dtbl.innerHTML = ''; if (tbl) tbl.innerHTML = '';
+      return;
+    }
     if (hl) hl.textContent = 'Loading purchase prices…'; kpis('kpi-itemcost', []);
+    if (asof) asof.textContent = '';
     if (dtbl) dtbl.innerHTML = ''; if (tbl) tbl.innerHTML = '';
-    if (!FE.zoho.state) feRefresh(); // the Zoho state arrives with the background refresh
-    if (!icRetry) icRetry = setTimeout(() => { icRetry = null; if (S.page === 'itemcost') render(); }, 1500);
+    if (!FE.zoho.state && icTries === 0) feRefresh(); // the Zoho state arrives with the background refresh
+    icTries++;
+    if (plan.retry && !icRetry) icRetry = setTimeout(() => { icRetry = null; if (S.page === 'itemcost') render(); }, 1500);
     return;
   }
+  icTries = 0;
   const recipes = (FE.ref.recipes && FE.ref.recipes.rows) || [];
   const priceOf = FHErp.priceOfFromValuation(val.rows);
   const target = FE.settings && FE.settings.foodCostTarget;
-  const d = FHErp.dishCosts(lines, recipes, priceOf, target);
+  const tgt = target == null ? null : target;
+  const d = FHErp.dishCosts(lines, recipes, priceOf, tgt);
   const ing = FHErp.ingredientCosts(lines, recipes, priceOf);
   const dishes = d.rows, costed = dishes.filter(r => r.status === 'ok');
   const over = costed.filter(r => r.overTarget).length;
   const noRecipe = dishes.filter(r => r.status === 'no recipe').length;
   const missingIng = new Set(ing.rows.filter(r => r.status !== 'priced').map(r => r.ing));
-  const unmatched = Math.round(ing.unmatchedUnits);
-  const noRecipeNote = unmatched > 0 ? ` ${cnt(unmatched)} units sold have no recipe and are not costed.` : '';
-  if (hl) hl.innerHTML = !recipes.length
-    ? 'No recipe sheet is saved yet, so no dish or ingredient has a cost. Upload it under Inventory &amp; COGS → ⤒ Recipes.'
-    : !dishes.length ? `No menu items sold in these dates.${noRecipeNote}`
-    : `<b>${cnt(dishes.length)} dishes sold.</b> Food cost ${pc(d.foodPct)} of sales on the ${cnt(costed.length)} costed dishes (target ${pc(target, 0)}); ${pc(d.coverage, 0)} of sales is costed and ${cnt(over)} dishes are above target.${noRecipeNote}`;
+  // Latest purchase in the dashboard: the prices are only as new as this.
+  const purchases = Object.values(feProcDocs()).flatMap(x => x.purchases || []).filter(x => x.location !== 'Group' && x.date);
+  const pricesAsOf = purchases.reduce((m, x) => (x.date > m ? x.date : m), '');
+  if (asof) asof.textContent = `Recipe sheet saved ${icDay(recipes.length ? FE.ref.recipes.savedAt : 0)} · purchase prices to ${pricesAsOf || '–'}.`;
+  const fmt = { pc, cnt, money };
+  if (hl) hl.innerHTML = FHErp.costItemHeadline({
+    hasRecipes: recipes.length > 0, dishCount: dishes.length, costedCount: costed.length,
+    foodPct: d.foodPct, coverage: d.coverage, over, target: tgt, compUnits: d.compUnits,
+    modifierUnits, unmatchedUnits: Math.round(ing.unmatchedUnits)
+  }, fmt);
   kpis('kpi-itemcost', [
     ['Menu Food Cost %', pc(d.foodPct), false, null, false, FHMetrics.tip('Menu Food Cost %')],
     ['Recipe Coverage %', pc(d.coverage), false, null, false, FHMetrics.tip('Recipe Coverage %')],
-    ['Dishes Above Target', cnt(over), false, null, false, FHMetrics.tip('Dishes Above Target')],
+    ['Dishes Above Target', tgt == null ? '–' : cnt(over), false, null, false, FHMetrics.tip('Dishes Above Target')],
     ['Dishes Without a Recipe', cnt(noRecipe), false, null, false, FHMetrics.tip('Dishes Without a Recipe')],
-    ['Ingredient Cost', ing.rows.length ? money(ing.total) : '–', false, null, false, FHMetrics.tip('Ingredient Cost')],
+    ['Priced Ingredient Cost', ing.rows.length ? money(ing.total) : '–', false, null, false, FHMetrics.tip('Priced Ingredient Cost')],
     ['Ingredients Missing a Price', cnt(missingIng.size), false, null, false, FHMetrics.tip('Ingredients Missing a Price')]
   ]);
   if (dtbl) {
     if (!dishes.length) dtbl.innerHTML = '<p class="muted pad">No menu items sold in these dates.</p>';
     else {
-      const action = r => r.status === 'ok' ? (r.overTarget ? 'Above target: reprice or cut cost' : 'On target')
-        : r.status === 'missing price' ? `Missing price: ${esc(r.missing.slice(0, 3).join(', '))}` : 'No recipe';
-      dtbl.innerHTML = `<table class="fe-table"><thead><tr><th>Dish</th><th>Brand</th><th>Kitchen</th><th class="num">Units</th><th class="num">Sales (ex-VAT)</th><th class="num">Cost / unit</th><th class="num">Sale / unit</th><th class="num">Food cost %</th><th class="num">Margin / unit</th><th>Action</th></tr></thead><tbody>${dishes.map(r => `<tr>
+      const list = xs => esc(xs.join(', '));
+      dtbl.innerHTML = `<table class="fe-table"><thead><tr class="ic-sort"><th>Dish</th><th>Brand</th><th>Kitchen</th><th class="num">Units</th><th class="num">Sales (ex-VAT)</th><th class="num">Cost / unit</th><th class="num">Sale / unit</th><th class="num">Food cost %</th><th class="num">Margin / unit</th><th>Action</th></tr></thead><tbody>${dishes.map(r => `<tr>
     <td>${esc(r.item)}</td><td>${esc(r.brand)}</td><td>${esc(r.kitchen)}</td>
-    <td class="num">${cnt(r.units)}</td><td class="num">${money(r.sales)}</td>
-    <td class="num">${r.costPerUnit == null ? '–' : money(r.costPerUnit)}</td>
-    <td class="num">${r.salePerUnit == null ? '–' : money(r.salePerUnit)}</td>
-    <td class="num${r.overTarget ? ' kv-neg' : ''}">${pc(r.foodPct)}</td>
-    <td class="num">${r.marginPerUnit == null ? '–' : money(r.marginPerUnit)}</td>
-    <td>${action(r)}</td></tr>`).join('')}</tbody></table>`;
+    <td class="num" data-v="${r.units}">${cnt(r.units)}</td><td class="num" data-v="${r.sales}">${money(r.sales)}</td>
+    <td class="num" data-v="${r.costPerUnit == null ? '' : r.costPerUnit}">${r.costPerUnit == null ? '–' : money(r.costPerUnit)}</td>
+    <td class="num" data-v="${r.salePerUnit == null ? '' : r.salePerUnit}">${r.salePerUnit == null ? '–' : money(r.salePerUnit)}</td>
+    <td class="num${r.overTarget ? ' kv-neg' : ''}" data-v="${r.foodPct == null ? '' : r.foodPct}">${pc(r.foodPct)}</td>
+    <td class="num" data-v="${r.marginPerUnit == null ? '' : r.marginPerUnit}">${r.marginPerUnit == null ? '–' : money(r.marginPerUnit)}</td>
+    <td>${FHErp.dishAction(r, tgt, list)}</td></tr>`).join('')}</tbody></table>`;
     }
   }
   if (tbl) {
     if (!ing.rows.length) tbl.innerHTML = '<p class="muted pad">No recipe ingredients sold in these dates.</p>';
     else {
       const qty = r => `${+r.qtyUsed.toFixed(3)} ${r.unit}`;
-      tbl.innerHTML = `<table class="fe-table"><thead><tr><th>Ingredient</th><th>Kitchen</th><th>Unit</th><th class="num">Last price / unit</th><th class="num">Quantity used</th><th class="num">Cost in dates</th><th class="num">Share</th><th class="num">Dishes using it</th><th>Status</th></tr></thead><tbody>${ing.rows.map(r => `<tr>
+      tbl.innerHTML = `<table class="fe-table"><thead><tr class="ic-sort"><th>Ingredient</th><th>Kitchen</th><th>Unit</th><th class="num">Last price / unit</th><th class="num">Quantity used</th><th class="num">Cost in dates</th><th class="num">Share</th><th class="num">Dishes using it</th><th>Status</th></tr></thead><tbody>${ing.rows.map(r => `<tr>
     <td>${esc(r.ingredient)}</td><td>${esc(r.kitchen)}</td><td>${r.unit}</td>
-    <td class="num">${r.price == null ? '–' : money(r.price)}</td>
-    <td class="num">${qty(r)}</td>
-    <td class="num">${r.cost == null ? '–' : money(r.cost)}</td>
-    <td class="num">${pc(r.share)}</td>
-    <td class="num">${cnt(r.dishes)}</td>
-    <td>${r.status === 'priced' ? 'Priced' : 'Missing price'}</td></tr>`).join('')}</tbody></table>`;
+    <td class="num" data-v="${r.price == null ? '' : r.price}">${r.price == null ? '–' : money(r.price)}</td>
+    <td class="num" data-v="${r.qtyUsed}">${qty(r)}</td>
+    <td class="num" data-v="${r.cost == null ? '' : r.cost}">${r.cost == null ? '–' : money(r.cost)}</td>
+    <td class="num" data-v="${r.share == null ? '' : r.share}">${pc(r.share)}</td>
+    <td class="num" data-v="${r.dishes}">${cnt(r.dishes)}</td>
+    <td${r.status === 'priced' ? '' : ' title="No purchase price for this name. It may be a prep item made in-house, or named differently on the card."'}>${r.status === 'priced' ? 'Priced' : 'No purchase price'}</td></tr>`).join('')}</tbody></table>`;
     }
   }
 }
