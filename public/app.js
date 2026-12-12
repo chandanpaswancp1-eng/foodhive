@@ -3063,6 +3063,37 @@ function renderCommBank(chanAgg, pcs) {
   el.innerHTML = rows.length ? `<thead><tr><th>Channel</th><th class="num">Orders settled</th><th class="num">Customer paid</th><th class="num">Kept by platform</th><th class="num" title="Kept by the platform ÷ what customers paid (receipt − discount, incl. VAT); VAT on Careem, Deliveroo and Noon fees is taken out of the kept figure">% of paid</th><th class="num">Contract figure</th><th class="num">Above contract</th><th>Bank vs contract</th><th class="num" title="After the last settlement: estimated at the last three runs' rate">Orders after</th><th class="num">Estimated</th><th>Settled to</th></tr></thead><tbody>${body}<tr class="fe-total"><td>Total</td><td class="num">${cnt(T('nActual'))}</td><td class="num">${money(T('salesActual'))}</td><td class="num">${money(T('bankActual'))}</td><td class="num">${T('salesActual') ? pc(T('bankActual') / T('salesActual'), 1) : '–'}</td><td class="num">${money(T('contractActual'))}</td><td class="num">${money(T('bankActual') - T('contractActual'))}</td><td></td><td class="num">${cnt(T('nEst'))}</td><td class="num">${money(T('bankEst'))}</td><td></td></tr></tbody>`
     : '<tbody><tr><td class="muted">No Motor City aggregator orders in these dates fall in or after a bank settlement.</td></tr></tbody>';
 }
+// Portal vs contract, per aggregator with portal payouts (fin workbooks'
+// portal document: what each platform paid out, read from its partner portal).
+// Portal deduction = customer paid (receipt − discount) − paid out over the
+// portal's own period; contract = the signed rates on the same orders, incl.
+// 5% VAT. All branches and every brand, whatever the page filters.
+function renderCommPortal() {
+  const el = $('#commPortalTable'), panel = el && el.closest('.panel');
+  if (!el) return;
+  const portal = fbDoc('portal');
+  const pays = portal && Array.isArray(portal.payouts) ? portal.payouts : [];
+  if (panel) panel.hidden = !pays.length;
+  if (!pays.length) return;
+  const VAT = 1.05;
+  const d = x => (x ? fmtDay(Date.parse(x + 'T12:00:00Z')) : '–');
+  const rows = [...new Set(pays.map(p => p.channel))].map(ch => {
+    const mine = pays.filter(p => p.channel === ch);
+    const from = mine.map(p => p.periodFrom).sort()[0], to = mine.map(p => p.periodTo).sort().slice(-1)[0];
+    const paid = sum(mine, p => p.paid);
+    const O = S.orders.filter(o => !o.cancelled && o.channel === ch && dkey(o.receivedAt) >= from && dkey(o.receivedAt) <= to);
+    const cust = sum(O, o => (o.receiptTotal || 0) - (o.discount || 0));
+    const deduction = cust - paid;
+    const contract = sum(O, o => FHCommission.platformParts(o).total) * VAT;
+    return { ch, from, to, n: O.length, cust, paid, deduction, contract, diff: deduction - contract };
+  });
+  const tot = k => sum(rows, r => r[k]);
+  const cell = (v, fmt) => (v == null || !isFinite(v) ? '–' : fmt(v));
+  const diffCell = r => (r.contract ? `${money(r.diff)} <span class="fe-badge ${r.diff > 0 ? 'bad' : 'ok'}">${r.diff > 0 ? '+' : ''}${pc(r.diff / r.contract, 1)}</span>` : money(r.diff));
+  el.innerHTML = `<thead><tr><th>Channel</th><th>Portal period</th><th class="num">Orders</th><th class="num">Customer paid</th><th class="num">Paid out</th><th class="num" title="Customer paid less paid out: what the platform kept">Portal deduction</th><th class="num" title="Contract platform cost on the same orders, incl. 5% VAT">Contract (incl. VAT)</th><th class="num">Portal − Contract</th></tr></thead>` +
+    `<tbody>${rows.map(r => `<tr><td><b>${esc(r.ch)}</b></td><td>${d(r.from)} – ${d(r.to)}</td><td class="num">${cnt(r.n)}</td><td class="num">${money(r.cust)}</td><td class="num">${money(r.paid)}</td><td class="num"><b>${money(r.deduction)}</b></td><td class="num">${money(r.contract)}</td><td class="num">${diffCell(r)}</td></tr>`).join('')}</tbody>` +
+    `<tfoot><tr><td colspan="2"><b>Total</b></td><td class="num">${cnt(tot('n'))}</td><td class="num">${money(tot('cust'))}</td><td class="num">${money(tot('paid'))}</td><td class="num"><b>${money(tot('deduction'))}</b></td><td class="num">${money(tot('contract'))}</td><td class="num">${money(tot('diff'))}</td></tr></tfoot>`;
+}
 function renderCommission() {
   const { net, gross, commission, pcs, total, chanAgg } = commissionChannelAgg();
   const top = chanAgg.slice().sort((a, b) => b.total - a.total)[0];
@@ -3163,6 +3194,7 @@ function renderCommission() {
 
   renderCommBank(chanAgg, pcs);
   renderCommInvoices(pcs);
+  renderCommPortal();
   const cpanel = $('#contractsTable') && $('#contractsTable').closest('.panel');
   const reg = fbDoc('settlements') ? FHBooks.contractsRegister(fbDoc('settlements'), feToday()) : null;
   if (cpanel) cpanel.hidden = !reg;
