@@ -1155,13 +1155,13 @@
     const openAll = new Map();
     (bills || []).forEach(b => {
       const bal = +b.balance || 0;
-      if (bal <= 0 || /draft|void/i.test(b.status || '')) return;
+      if (bal <= 0 || /draft|void|rejected/i.test(b.status || '')) return;
       const k = partyKey(b.vendor_name || '(no supplier)') || String(b.vendor_name || '(no supplier)').toLowerCase();
       openAll.set(k, (openAll.get(k) || 0) + bal);
     });
     (bills || []).forEach(b => {
       const bal = +b.balance || 0;
-      if (bal <= 0 || /draft|void/i.test(b.status || '')) return;
+      if (bal <= 0 || /draft|void|rejected/i.test(b.status || '')) return;
       const branch = billBranch(b);
       if (locs && !locs.includes(branch)) return;
       const name = b.vendor_name || '(no supplier)';
@@ -1193,7 +1193,7 @@
     const n = days || 30, from = addDays(today, -(n - 1));
     let open = 0, billed = 0;
     (bills || []).forEach(b => {
-      if (/draft|void/i.test(b.status || '')) return;
+      if (/draft|void|rejected/i.test(b.status || '')) return;
       if (locs && !locs.includes(billBranch(b))) return;
       if ((+b.balance || 0) > 0) open += +b.balance;
       if (b.date && b.date >= from && b.date <= today) billed += +b.total || 0;
@@ -2492,7 +2492,7 @@
   }
 
   // Zoho invoices and bills that are open today: balance above zero, not a
-  // draft or void. This is the set the Cash & Receivables tiles count (the
+  // draft, void or rejected bill (Zoho's aging summary leaves rejected out). This is the set the Cash & Receivables tiles count (the
   // overdue rule, the aging summary). Days overdue follow the overdue rule:
   // a pending bill is goods received and never overdue.
   const ZOHO_STATUS = { partially_paid: 'Partly paid', unpaid: 'Unpaid', sent: 'Sent', overdue: 'Overdue', open: 'Open', paid: 'Paid', pending_approval: 'Pending approval', 'pending approval': 'Pending approval' };
@@ -2504,9 +2504,10 @@
   // Pending approval items are left out, as Zoho's aging summary leaves them
   // out: they are shown on their own (zohoPendingItems), not in the tiles.
   const isPending = x => /pending/i.test(x.status || '');
+  const isRejected = x => /rejected/i.test(x.status || '');
   function zohoOpenItems(list, today) {
     return (list || [])
-      .filter(x => (+x.balance || 0) > 0.005 && x.status !== 'draft' && x.status !== 'void' && !isPending(x))
+      .filter(x => (+x.balance || 0) > 0.005 && x.status !== 'draft' && x.status !== 'void' && !isRejected(x) && !isPending(x))
       .map(x => {
         const due = x.due_date || x.date || '';
         const days = due && today && due < today ? dayDiff(today, due) : 0;
