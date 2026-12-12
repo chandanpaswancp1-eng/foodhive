@@ -3801,7 +3801,7 @@ function renderAccountingOverdueDrillBody(kind) {
   // "outstanding" filter just above.
   const todayKey = dkey(Date.now());
   const records = ((kind === 'invoices' ? z.invoices : z.bills) || [])
-    .filter(x => (+x.balance || 0) > 0 && (x.due_date || x.date) && (x.due_date || x.date) < todayKey && x.status !== 'draft' && x.status !== 'void')
+    .filter(x => (+x.balance || 0) > 0 && (x.due_date || x.date) && (x.due_date || x.date) < todayKey && x.status !== 'draft' && x.status !== 'void' && !/rejected/i.test(x.status || ''))
     .sort((a, b) => (a.due_date || a.date || '').localeCompare(b.due_date || b.date || ''));
   const who = kind === 'invoices' ? 'Customer' : 'Vendor';
   const numberLabel = kind === 'invoices' ? 'Invoice #' : 'Bill #';

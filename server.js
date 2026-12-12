@@ -1031,7 +1031,7 @@ async function syncZoho() {
     // records.
     const todayKey = today();
     // Drafts and voids are not yet (or no longer) owed, so never overdue.
-    const isOverdue = x => (+x.balance || 0) > 0 && (x.due_date || x.date) && (x.due_date || x.date) < todayKey && x.status !== 'draft' && x.status !== 'void' && !/pending/i.test(x.status || '');
+    const isOverdue = x => (+x.balance || 0) > 0 && (x.due_date || x.date) && (x.due_date || x.date) < todayKey && x.status !== 'draft' && x.status !== 'void' && !/rejected|pending/i.test(x.status || '');
     const overdueInvoices = allInvoices.filter(isOverdue);
     const overdueBills = allBills.filter(isOverdue);
 

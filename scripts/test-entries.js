@@ -865,6 +865,15 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     assert.deepStrictEqual(p.unused.map(t => t.supplier), ['Baalbak Castle']);
     assert.strictEqual(E.payables(bills, terms, '2026-12-05', ['Jaddaf']).open, 300, 'branch from the Zoho location');
   });
+  await t('payables: a rejected bill is not owed (Zoho aging leaves it out)', () => {
+    const b = [
+      { status: 'open', date: '2026-12-01', due_date: '2026-12-20', total: 100, balance: 100, vendor_name: 'V', location_name: 'X - MC' },
+      { status: 'rejected', date: '2026-12-05', due_date: '2026-12-20', total: 118.13, balance: 118.13, vendor_name: 'V', location_name: 'X - MC' }
+    ];
+    const p = E.payables(b, [], '2026-12-12');
+    assert.strictEqual(p.open, 100, 'rejected bill left out of open payables');
+    assert.strictEqual(E.daysPayable(b, '2026-12-12', null, 30).open, 100, 'days payable counts only the open bill');
+  });
   await t('inventory: count file read, location and month found, waste skipped', () => {
     const sheets = [
       { name: 'November Inventory', rows: [['FoodHive  |  November 2026 Inventory'], ['Select the UOM'], ['Main Code', 'SKU', 'Item Name', 'Category', 'UOM', 'Opening Stock', 'Physical Count', 'Jaddaf Sheet Name'], ['5011', '5011-001', 'BEEF TOPSIDE', 'Meat', 'GM', '', 30000, ''], ['5011', '5011-002', 'NOT COUNTED', 'Meat', 'GM', '', '', '']] },
