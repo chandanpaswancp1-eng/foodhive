@@ -999,7 +999,10 @@ const KPI_ORDER = {
 // first; in a cluster, the rate comparable across periods before the counts;
 // supporting detail and "top X" tiles last.
 // Pages with many tiles: how many clusters show before "More figures".
-const KPI_MORE = { acctsales: 2, commission: 2, ebitda: 2, finance: 3 };
+const KPI_MORE = {};
+// Finance pages show only the headline cluster (the first group in KPI_CLUSTERS).
+// The other tiles are not drawn at all, so there is no "More figures" button.
+const KPI_HEADLINE_ONLY = ['finance', 'ebitda', 'commission', 'acctsales', 'expenses'];
 const KPI_MORE_KEY = 'fh_kpi_more_v1';
 const kpiMoreOpen = page => { try { return !!(JSON.parse(localStorage.getItem(KPI_MORE_KEY) || '{}')[page]); } catch (_) { return false; } };
 const kpiMoreSet = (page, on) => { try { const m = JSON.parse(localStorage.getItem(KPI_MORE_KEY) || '{}'); if (on) m[page] = 1; else delete m[page]; localStorage.setItem(KPI_MORE_KEY, JSON.stringify(m)); } catch (_) {} };
@@ -1217,6 +1220,10 @@ function kpis(id, list) {
   list = orderKpis(page, list);
   const split = kpiSplitLines(page);
   const groupOf = KPI_GROUPS[page] || {};
+  if (KPI_HEADLINE_ONLY.includes(page) && KPI_CLUSTERS[page]) {
+    const head = KPI_CLUSTERS[page][0][1];
+    list = list.filter(t => head.includes(t[0]));
+  }
   const tileHtml = ([h, v, wide, , isActive, tooltip, kind], idx) => {
     const act = isActive ? ' active' : '';
     const kindCls = kind && kind !== 'filter' ? ` kpi--${kind}` : '';
@@ -7831,10 +7838,10 @@ function feProcBoard(f, prev, only) {
 // own sections; the sections are the ones the old Procurement & Sales tabs
 // held, drawn by the same renderers.
 const PROC_BOARD = {
-  procsales: ['Sales by branch', 'Cost of goods', 'Spend', 'Suppliers', 'Prices & compliance'],
+  procsales: ['Cost of goods'],
   procpos: ['Purchase orders', 'Invoices & PO matching'],
   payables: ['Payables'],
-  inventory: ['Cost of goods', 'Stock']
+  inventory: ['Stock']
 };
 function renderProcPage(page, title, sub) {
   const ready = feEnsure(['proc']);
