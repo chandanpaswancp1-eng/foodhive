@@ -14,6 +14,7 @@ const { URL } = require('url');
 const N = require('./public/normalize.js');
 const FHSources = require('./public/sources.js');
 const FHRatings = require('./public/ratings.js');
+const FHCompetitors = require('./public/competitors.js');
 const FHOpsReview = require('./public/ops-review.js');
 const FHEntries = require('./public/finance-entries.js');
 const FHBooks = require('./public/fin-workbooks.js');
@@ -382,7 +383,8 @@ const STORE = {
   upConn: null,
   upWh: {},
   // Aggregator store ratings captured from partner portals (public/ratings.js).
-  brandRatings: null
+  brandRatings: null,
+  competitors: null
 };
 
 // 1. Initial preload from disk
@@ -440,6 +442,11 @@ function preloadData() {
   const ratingsFile = path.join(__dirname, 'data', 'brand_ratings.json');
   if (fs.existsSync(ratingsFile)) {
     try { STORE.brandRatings = JSON.parse(fs.readFileSync(ratingsFile, 'utf8')); } catch (_) {}
+  }
+
+  const competitorsFile = path.join(__dirname, 'data', 'competitor_menus.json');
+  if (fs.existsSync(competitorsFile)) {
+    try { STORE.competitors = JSON.parse(fs.readFileSync(competitorsFile, 'utf8')); } catch (_) {}
   }
 
   const opsReviewFile = path.join(__dirname, 'data', 'ops_review.json');
@@ -1212,6 +1219,7 @@ http.createServer(async (req, res) => {
         items86: { configured: gcConfigured, lastSync: STORE.itemsLastSync || 0, records: STORE.itemsArray.length },
         ...AtlasSync.upFacts(STORE.upMeta, STORE.upOrders.length, STORE.upConn),
         aggRatings: { configured: true, lastSync: FHRatings.lastCapture(STORE.brandRatings), records: STORE.brandRatings ? FHRatings.cellCount(STORE.brandRatings) : null, note: STORE.brandRatings ? null : 'No ratings imported yet' },
+        competitors: FHCompetitors.sourceFacts(STORE.competitors),
         acctEntries: entriesSourceFacts('acct'),
         procEntries: entriesSourceFacts('proc'),
         hrDocs: (() => { let ix = null; try { ix = JSON.parse(fs.readFileSync(path.join(HR_DIR, 'hr_docs.json'), 'utf8')); } catch (_) {} const n = ix && Array.isArray(ix.docs) ? ix.docs.length : 0; return { configured: true, lastSync: (ix && ix.updatedAt) || 0, records: n || null, note: n ? null : 'No documents uploaded yet' }; })(),
@@ -1221,6 +1229,24 @@ http.createServer(async (req, res) => {
         zoho: { configured: zohoConfigured, lastSync: STORE.zoho && STORE.zoho.lastSync }
       });
       return sendGzip(req, res, 200, { checkedAt: Date.now(), summary: FHSources.summarize(sources), sources });
+    }
+
+    if (u.pathname === '/api/competitors') {
+      if (req.method === 'GET') return sendGzip(req, res, 200, STORE.competitors || FHCompetitors.empty());
+      if (req.method !== 'POST') return sendGzip(req, res, 405, { ok: false, error: 'Method not allowed' });
+      let body;
+      try { body = JSON.parse(await readRequestBody(req) || '{}'); } catch (_) { return sendGzip(req, res, 400, { ok: false, error: 'Body is not valid JSON' }); }
+      if (body && body.confirm) {
+        const c = body.confirm;
+        if (!c || typeof c.competitor !== 'string' || typeof c.item !== 'string' || !(c.ours === null || typeof c.ours === 'string')) return sendGzip(req, res, 400, { ok: false, error: 'confirm needs competitor, item and ours (or null)' });
+        STORE.competitors = FHCompetitors.confirm(STORE.competitors, c.competitor, c.item, c.ours);
+      } else {
+        const err = FHCompetitors.validate(body);
+        if (err) return sendGzip(req, res, 400, { ok: false, error: err });
+        try { STORE.competitors = FHCompetitors.merge(STORE.competitors, body); } catch (e) { return sendGzip(req, res, 400, { ok: false, error: e.message }); }
+      }
+      fs.writeFileSync(path.join(__dirname, 'data', 'competitor_menus.json'), JSON.stringify(STORE.competitors));
+      return sendGzip(req, res, 200, { ok: true, doc: STORE.competitors });
     }
 
     if (u.pathname === '/api/brand-ratings') {
