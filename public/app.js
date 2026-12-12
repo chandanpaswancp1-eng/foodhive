@@ -11798,7 +11798,10 @@ function renderCompetitors() {
   const names = Object.keys(doc.competitors || {});
   if (!names.length) {
     if (hl) hl.innerHTML = 'No competitor menu captured yet. Use <b>Update menu</b> to capture one from a delivery-app page you can see.';
-    kpis('kpi-competitors', []); main.innerHTML = ''; return;
+    kpis('kpi-competitors', []);
+    main.innerHTML = '<div class="row" style="gap:6px"><button class="btn-yellow" id="cpUpdate" style="padding:4px 12px;font-size:12px">Update menu</button></div>';
+    $('#cpUpdate').onclick = openCompetitorModal;
+    return;
   }
   if (!names.includes(S.cp)) S.cp = names[0];
   const cp = S.cp;
