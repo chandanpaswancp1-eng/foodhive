@@ -2970,7 +2970,7 @@ function mailShare(o) {
 }
 // Page context for the shared profit figures (public/pnl-figures.js).
 function pcCtx() {
-  return { settlements: fbDoc('settlements'), rates: fbDoc('rates'), mail: mailChargeInfo(), dkey, filters: S.f, today: feToday() };
+  return { settlements: fbDoc('settlements'), rates: fbDoc('rates'), mail: mailChargeInfo(), portal: fbDoc('portal'), dkey, filters: S.f, today: feToday() };
 }
 function platformCosts(orders, from, to, opts = {}) {
   return FHPnlFigures.platformCosts(orders, from, to, opts, pcCtx());
