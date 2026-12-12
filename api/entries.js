@@ -82,6 +82,14 @@ async function handle({ method, query, body, meta }, io) {
     // Finance workbooks (management accounts, bank settlements, verified rates).
     if (query.fin) {
       if (!FHBooks.DOC_KEYS[query.fin]) return { status: 400, json: { ok: false, error: 'fin must be ' + Object.keys(FHBooks.DOC_KEYS).join(', ') } };
+      if (query.fin === 'portal') {
+        // Monthly documents; until the first monthly save, the old single document.
+        const ix = await io.readDoc(FHBooks.PORTAL_INDEX_KEY);
+        if (!ix) return { status: 200, json: (await io.readDoc(FHBooks.DOC_KEYS.portal)) || { data: null, savedAt: 0 } };
+        const docs = {};
+        for (const m of ix.months || []) docs[m] = ((await io.readDoc(FHBooks.portalMonthKey(m))) || {}).data || null;
+        return { status: 200, json: { data: FHBooks.joinPortal(docs, ix), savedAt: ix.savedAt || 0, fileName: 'agg_portal (' + (ix.months || []).length + ' months)' } };
+      }
       return { status: 200, json: (await io.readDoc(FHBooks.DOC_KEYS[query.fin])) || { data: null, savedAt: 0 } };
     }
     // PO & invoice trackers (GRPO workbooks): ?grpo=index or ?grpo=YYYY-MM.
@@ -212,10 +220,23 @@ async function handle({ method, query, body, meta }, io) {
     return io.withLock('entries', async () => {
       const now = Date.now();
       const data = FHBooks.clean(body.fin, body.data);
-      const doc = { data, fileName: String(body.fileName || '').slice(0, 120), savedAt: now };
-      await io.writeDoc(FHBooks.DOC_KEYS[body.fin], doc);
+      let shown = data;
+      if (body.fin === 'portal') {
+        // Each month of payment is its own document; only months in this
+        // import are rewritten, the others stay as they are.
+        const parts = FHBooks.splitPortal(data);
+        const old = (await io.readDoc(FHBooks.PORTAL_INDEX_KEY)) || { months: [] };
+        for (const [m, part] of Object.entries(parts)) await io.writeDoc(FHBooks.portalMonthKey(m), { data: part, savedAt: now });
+        const months = [...new Set([...(old.months || []), ...Object.keys(parts)])].sort();
+        await io.writeDoc(FHBooks.PORTAL_INDEX_KEY, { months, asOf: data.asOf, portals: data.portals, savedAt: now });
+        const docs = {};
+        for (const m of months) docs[m] = ((await io.readDoc(FHBooks.portalMonthKey(m))) || {}).data || null;
+        shown = FHBooks.joinPortal(docs, { asOf: data.asOf, portals: data.portals });
+      } else {
+        await io.writeDoc(FHBooks.DOC_KEYS[body.fin], { data, fileName: String(body.fileName || '').slice(0, 120), savedAt: now });
+      }
       const ix = Object.assign({}, (await io.readDoc(FHEntries.REF_INDEX_KEY)) || {}, { ['fin_' + body.fin]: now });
-      ix.finInfo = Object.assign({}, ix.finInfo || {}, { [body.fin]: { asOf: FHBooks.asOfOf(body.fin, data), summary: FHBooks.summaryOf(body.fin, data), savedAt: now } });
+      ix.finInfo = Object.assign({}, ix.finInfo || {}, { [body.fin]: { asOf: FHBooks.asOfOf(body.fin, shown), summary: FHBooks.summaryOf(body.fin, shown), savedAt: now } });
       await io.writeDoc(FHEntries.REF_INDEX_KEY, ix);
       return { status: 200, json: { ok: true, savedAt: now } };
     });
