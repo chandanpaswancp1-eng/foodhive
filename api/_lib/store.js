@@ -343,6 +343,8 @@ async function withLock(name, fn, { ttlMs = 90 * 1000, waitMs = 20 * 1000 } = {}
 
 // Aggregator store ratings, captured from partner portals (public/ratings.js).
 const readBrandRatings = () => readDoc('brand_ratings.json', null);
+const readCompetitors = () => readDoc('competitor_menus.json', null);
+const writeCompetitors = doc => writeDoc('competitor_menus.json', doc);
 const writeBrandRatings = doc => writeDoc('brand_ratings.json', doc);
 // Weekly Ops Metrics: typed targets, remarks and notes (public/ops-review.js).
 const readOpsReview = () => readDoc('ops_review.json', null);
@@ -376,7 +378,7 @@ module.exports = {
   readBlobJson: readDoc, writeBlobJson: writeDoc,
   readUpOrders, writeUpOrders, readUpOrderItems, writeUpOrderItems, readUpMeta, writeUpMeta,
   readUpCatalog, writeUpCatalog, readUpItems, writeUpItems, readUpConn, writeUpConn,
-  readAllOrders, readAllOrderItems, withSource, readBrandRatings, writeBrandRatings, readOpsReview, writeOpsReview,
+  readAllOrders, readAllOrderItems, withSource, readBrandRatings, writeBrandRatings, readCompetitors, writeCompetitors, readOpsReview, writeOpsReview,
   readEntries, writeEntries, readEntriesIndex, writeEntriesIndex,
   putUpEvent, listUpEvents, readUpEvent, delUpEvents, readUpWh, writeUpWh, readUpWhPending, writeUpWhPending,
   readUpWhKey, writeUpWhKey, withLock, withBlobLock: withLock,
