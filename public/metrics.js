@@ -120,7 +120,9 @@
     ['Total Liabilities', 'Cash & receivables', 'Balance sheet today', 'AED', -1, 'Zoho Books', 'acctsales'],
     ['Total Equity', 'Cash & receivables', 'Zoho balance sheet\'s own equity figure today (checked against assets − liabilities)', 'AED', 1, 'Zoho Books', 'acctsales'],
     // ---- Cash & receivables (Accounts & Sales) ----
-    ['Recon Variance', 'Cash & receivables', 'Declared − system (customer-paid, non-cancelled) over declared lines', 'AED', 0, 'Typed / Zoho daily sales vs orders', 'acctsales'],
+    ['Recon Variance', 'Cash & receivables', 'Declared − system (customer-paid, non-cancelled), over the declared day, branch and tender lines only; sales never declared are under Not Declared', 'AED', 0, 'Typed / Zoho daily sales vs orders', 'acctsales'],
+    ['Till Count Variance', 'Cash & receivables', 'Counted till − (opening float + cash sales), for the till days with a count', 'AED', 0, 'Till float entries vs orders', 'acctsales'],
+    ['Not Declared', 'Cash & receivables', 'System sales (customer-paid, non-cancelled) on a day, branch and tender with no declared line', 'AED', 0, 'Typed / Zoho daily sales vs orders', 'acctsales'],
     ['Cash Short/Excess', 'Cash & receivables', 'Declared cash − system cash', 'AED', 0, 'Typed / Zoho vs orders', 'acctsales'],
     ['Days Reconciled', 'Cash & receivables', 'Branch-days that traded and have a declaration ÷ branch-days that traded', 'count', 1, 'Entries', 'acctsales'],
     ['Expense % of Net Sales', 'Expenses & budget', 'Total expenses ÷ Net Sales', '%', -1, 'Zoho, entries, payroll', 'expenses'],
