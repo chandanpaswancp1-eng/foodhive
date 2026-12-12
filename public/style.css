@@ -2772,8 +2772,8 @@ body.pin-locked #nav a.pin-page::after { content: '🔒'; position: absolute; le
 .fb-list { margin: 4px 0 0 16px; padding: 0; }
 .fb-list li { margin: 2px 0; }
 /* Commission: bank settlements vs contract (renderCommBank) */
-.a-commbank, .a-comminv { grid-column: span 12; }
-.g-commission .a-commbank, .a-commbank .tbl-wrap, .g-commission .a-comminv, .a-comminv .tbl-wrap { height: auto !important; }
+.a-commbank, .a-comminv, .a-commportal { grid-column: span 12; }
+.g-commission .a-commbank, .a-commbank .tbl-wrap, .g-commission .a-comminv, .a-comminv .tbl-wrap, .g-commission .a-commportal, .a-commportal .tbl-wrap { height: auto !important; }
 .fe-claims { padding: 10px 12px; font-size: 12px; border-top: 1px solid var(--line, #d9dfe1); }
 .fe-claims table { margin-top: 6px; }
 /* Accounting: management accounts panel (renderAcctMgmt) */
