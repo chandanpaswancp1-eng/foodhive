@@ -388,6 +388,25 @@
     };
   }
 
+  // Partner-portal payouts are stored one document per month of payment
+  // (payouts and itemised rows by paidOn; open amounts, which are unpaid, by
+  // periodTo). PORTAL_INDEX_KEY lists the months; the flat shape is joined back.
+  const PORTAL_INDEX_KEY = 'agg_portal_index.json';
+  const portalMonthKey = m => 'agg_portal_' + m + '.json';
+  function splitPortal(d) {
+    const out = {};
+    const slot = m => (out[m] = out[m] || { payouts: [], itemised: [], open: [] });
+    (d.payouts || []).forEach(r => slot(r.paidOn.slice(0, 7)).payouts.push(r));
+    (d.itemised || []).forEach(r => slot(r.paidOn.slice(0, 7)).itemised.push(r));
+    (d.open || []).forEach(r => slot(r.periodTo.slice(0, 7)).open.push(r));
+    return out;
+  }
+  function joinPortal(docs, meta) {
+    const months = Object.keys(docs).sort();
+    const pick = k => months.reduce((a, m) => a.concat((docs[m] && docs[m][k]) || []), []);
+    return { asOf: (meta && meta.asOf) || null, portals: (meta && meta.portals) || '', payouts: pick('payouts'), itemised: pick('itemised'), open: pick('open') };
+  }
+
   // POST { fin: kind, data, fileName } -> error text or null.
   function validate(body) {
     if (!body || !DOC_KEYS[body.fin]) return 'fin must be ' + Object.keys(DOC_KEYS).join(', ');
@@ -849,5 +868,5 @@
     return out;
   }
 
-  return { DOC_KEYS, LABELS, asOfOf, summaryOf, sourceFacts, PLATFORM_OF, SETTLED_LOCATION, bankCost, cardFeeFor, adjustmentsIn, feeCountsFrom, feeCoverage, feeList, payoutRows, mailPayoutRows, portalPayoutRows, mergePayouts, cleanPortal, mailCharges, chargePart, CHARGE_PARTS, cleanMail, monthsSum, flashMonth, flashHistory, withFlash, withProvision, FLASH_HISTORY, reconcileLines, costStructure, contractsRegister, PLATFORMS, CHANNEL, OPEX_LABEL, sheetsFrom, detect, parse, parseStatements, parseSettlements, parseRates, clean, validate, serialDay, monthOf, runsOf, vatOnFees, cardFee, costRate, coveredTo, talabatBrands };
+  return { DOC_KEYS, PORTAL_INDEX_KEY, portalMonthKey, splitPortal, joinPortal, LABELS, asOfOf, summaryOf, sourceFacts, PLATFORM_OF, SETTLED_LOCATION, bankCost, cardFeeFor, adjustmentsIn, feeCountsFrom, feeCoverage, feeList, payoutRows, mailPayoutRows, portalPayoutRows, mergePayouts, cleanPortal,mailCharges, chargePart, CHARGE_PARTS, cleanMail, monthsSum, flashMonth, flashHistory, withFlash, withProvision, FLASH_HISTORY, reconcileLines, costStructure, contractsRegister, PLATFORMS, CHANNEL, OPEX_LABEL, sheetsFrom, detect, parse, parseStatements, parseSettlements, parseRates, clean, validate, serialDay, monthOf, runsOf, vatOnFees, cardFee, costRate, coveredTo, talabatBrands };
 });

@@ -237,6 +237,20 @@ ok(B.parse({ Sheet1: [[1]] }).error, 'an unrelated workbook is refused');
   ok(m3.find(r => r.receivedOn === '2026-11-12').split.Jaddaf === 0, 'each credit sums only its own window');
   const m4 = B.mergePayouts([], st2, null, B.clean('portal', { payouts: [], itemised: itemised.itemised.slice(0, 2) }));
   ok(!m4.find(r => r.receivedOn === '2026-11-30').split, 'no split when the outlet payments do not add up to the credit');
+  // Portal payouts are stored per month of payment (open amounts by periodTo).
+  const pm = B.clean('portal', { asOf: '2026-12-10', portals: 'test', payouts: [
+    { channel: 'Deliveroo', periodFrom: '2026-10-26', periodTo: '2026-11-01', paidOn: '2026-11-04', paid: 100, ref: 'a' },
+    { channel: 'Deliveroo', periodFrom: '2026-11-02', periodTo: '2026-11-08', paidOn: '2026-12-02', paid: 200, ref: 'b' },
+    { channel: 'Talabat', periodFrom: '2026-11-27', periodTo: '2026-12-03', paidOn: '2026-12-07', paid: 300, ref: 'c' }
+  ], itemised: [{ channel: 'Talabat', paidOn: '2026-12-07', split: { 'Motor City': 300 } }], open: [{ channel: 'Noon', periodFrom: '2026-12-01', periodTo: '2026-12-07', amount: 50 }] });
+  const sp = B.splitPortal(pm);
+  ok(Object.keys(sp).sort().join() === '2026-11,2026-12', 'split keys: payment months');
+  ok(sp['2026-11'].payouts.length === 1 && sp['2026-12'].payouts.length === 2 && sp['2026-12'].itemised.length === 1 && sp['2026-12'].open.length === 1, 'payouts and itemised by paidOn, open by periodTo');
+  const pj = B.joinPortal(sp, pm);
+  const srt = a => JSON.stringify(a.slice().sort((x, y) => (JSON.stringify(x) < JSON.stringify(y) ? -1 : 1)));
+  ok(['payouts', 'itemised', 'open'].every(f => srt(pj[f]) === srt(pm[f])), 'split then join returns the same payouts, itemised and open');
+  ok(pj.asOf === '2026-12-10' && pj.portals === 'test', 'join keeps asOf and portals');
+  ok(B.joinPortal({}, null).payouts.length === 0, 'join of no months is empty');
   const ch = B.mailCharges(mail)['Talabat|2026-11'];
   near(ch.net, 1545, 'invoice month net');
   near(ch.parts.commission, 1000, 'commission part'); near(ch.parts.payment, 100, 'payment part'); near(ch.parts.marketing, 400, 'marketing part'); near(ch.parts.delivery, 30, 'delivery part'); near(ch.parts.compensation, 15, 'compensation part');

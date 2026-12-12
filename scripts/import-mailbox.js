@@ -15,10 +15,10 @@
  * against the bank settlements already saved and any difference is printed
  * (the bank settlements win for the periods they cover).
  *
- * Partner-portal payouts (data/agg_portal.json: { asOf, portals, payouts:
- * [{ channel, periodFrom, periodTo, paidOn, paid, ref, note }], open:
- * [{ channel, periodFrom, periodTo, amount, dueOn, note }] }) go through the
- * same steps with scripts/import-portal.js (or --portal).
+ * Partner-portal payouts (data/agg_portal.json: { asOf, portals, months: { 'YYYY-MM':
+ * { payouts: [{ channel, periodFrom, periodTo, paidOn, paid, ref, note }], itemised, open:
+ * [{ channel, periodFrom, periodTo, amount, dueOn, note }] } } }, or the flat list
+ * { asOf, portals, payouts, open }) go through the same steps with scripts/import-portal.js (or --portal).
  */
 const fs = require('fs');
 const path = require('path');
@@ -47,7 +47,9 @@ async function main() {
       withLock: (n, fn) => fn()
     };
   }
-  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  let raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  // A portal file keyed by month ({ asOf, portals, months: { 'YYYY-MM': { payouts, itemised, open } } }) is joined back to the flat list.
+  if (raw.months) raw = FHBooks.joinPortal(raw.months, raw);
   const KIND = a.includes('--portal') || raw.portals !== undefined ? 'portal' : 'mail';
   const SRC = KIND === 'portal' ? 'portal' : 'emails';
   const err = FHBooks.validate({ fin: KIND, data: raw });
