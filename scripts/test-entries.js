@@ -1326,5 +1326,88 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     assert.strictEqual(other.total.orders, 0);
   });
 
+  await t('reconcile: a sale with nothing declared is a difference, not a balanced day', () => {
+    // 1 Dec card 50 and Talabat 210 are system sales; only the cash line is declared.
+    const r = E.reconcile([{ date: '2026-12-01', location: 'Motor City', tender: 'Cash', declared: 100 }], orders, dayOf);
+    const card = r.lines.find(l => l.date === '2026-12-01' && l.tender === 'Card');
+    assert.ok(card && card.undeclared && card.status === 'Not declared' && card.declared === 0);
+    close(card.variance, -50, 'card');
+    close(r.lines.find(l => l.tender === 'Talabat').variance, -210, 'talabat');
+    assert.strictEqual(r.undeclared, 3, 'card, talabat and the 2 Dec cash');
+    close(r.undeclaredAmount, 50 + 210 + 40, 'undeclared amount');
+    close(r.variance, 0, 'headline variance is over declared lines only (cash 1 Dec balances at 100)');
+    close(r.undeclaredAmount, 300, 'undeclared sales are reported apart');
+    assert.strictEqual(r.daysReconciled, 1, 'only the declared day counts as reconciled');
+  });
+  await t('reconcile: cash lines are Balanced, Over or Short at exactly zero', () => {
+    const r = E.reconcile([
+      { date: '2026-12-01', location: 'Motor City', tender: 'Cash', declared: 90 },
+      { date: '2026-12-02', location: 'Motor City', tender: 'Cash', declared: 40 },
+      { date: '2026-12-03', location: 'Motor City', tender: 'Cash', declared: 10 }
+    ], orders, dayOf);
+    const st = d => r.lines.find(l => l.date === d && l.tender === 'Cash').status;
+    assert.strictEqual(st('2026-12-01'), 'Short', 'system 100, declared 90');
+    assert.strictEqual(st('2026-12-02'), 'Balanced', 'system 40, declared 40');
+    assert.strictEqual(st('2026-12-03'), 'Over', 'no sales that day, cash declared 10');
+  });
+  await t('reconcile: two declared lines for one day, branch and tender are flagged as a duplicate', () => {
+    const r = E.reconcile([
+      { date: '2026-12-01', location: 'Motor City', tender: 'Cash', declared: 60 },
+      { date: '2026-12-01', location: 'Motor City', tender: 'Cash', declared: 40 }
+    ], orders, dayOf);
+    const cash = r.lines.find(l => l.date === '2026-12-01' && l.tender === 'Cash');
+    close(cash.declared, 100, 'summed'); assert.strictEqual(cash.duplicate, true);
+    assert.strictEqual(r.duplicates.length, 1);
+  });
+  await t('validate: one save may not declare the same day, branch and tender twice', () => {
+    const row = (declared) => ({ date: '2026-12-01', location: 'Motor City', tender: 'Cash', declared, note: '' });
+    const err = E.validate({ book: 'acct', month: '2026-12', section: 'recon', op: 'upsert', rows: [row(60), row(40)] });
+    assert.ok(err && /declared twice/.test(err), err);
+    assert.strictEqual(E.validate({ book: 'acct', month: '2026-12', section: 'recon', op: 'upsert', rows: [row(60)] }), null);
+  });
+  await t('tenderOf: PREPAID and ONLINE are Online; CARD stays Card', () => {
+    assert.strictEqual(E.tenderOf({ channel: 'Take Away', payment: 'PREPAID' }), 'Online');
+    assert.strictEqual(E.tenderOf({ channel: 'Take Away', payment: 'ONLINE' }), 'Online');
+    assert.strictEqual(E.tenderOf({ channel: 'Take Away', payment: 'CARD' }), 'Card');
+    assert.strictEqual(E.tenderOf({ channel: 'Talabat', payment: 'PREPAID' }), 'Talabat');
+  });
+  await t('cancelled orders with a receipt are listed as refunds to check, own channels only', () => {
+    const cx = [
+      { receivedAt: at('2026-12-01'), location: 'Motor City', channel: 'Take Away', payment: 'CASH', receiptTotal: 105, discount: 5, netSales: 95.24, cancelled: true },
+      { receivedAt: at('2026-12-01'), location: 'Motor City', channel: 'Talabat', payment: 'CASH', receiptTotal: 210, discount: 0, netSales: 200, cancelled: true }
+    ];
+    const c = E.cancelledPaid(cx, dayOf);
+    assert.strictEqual(c.length, 1, 'aggregator cancellations are the platform\'s');
+    assert.strictEqual(c[0].tender, 'Cash');
+    close(c[0].amount, E.paidOf(cx[0]), 'amount is what was paid');
+    const r = E.reconcile([], cx, dayOf);
+    assert.strictEqual(r.cancelled.length, 1); close(r.cancelledTotal, c[0].amount);
+    assert.strictEqual(r.lines.length, 0, 'cancelled orders are not system sales');
+  });
+  await t('till check: expected till = opening float + cash sales; no count stays No count', () => {
+    // 1 Dec: cash sales 100. Float 50, counted 150 → balanced. 2 Dec: cash 40, float 50, no count.
+    const r = E.reconcile([], orders, dayOf, [
+      { date: '2026-12-01', location: 'Motor City', opening: 50, closing: 150 },
+      { date: '2026-12-02', location: 'Motor City', opening: 50 }
+    ]);
+    const d1 = r.tills.find(t => t.date === '2026-12-01');
+    close(d1.cashSales, 100, 'cash sales'); close(d1.expected, 150, 'expected'); assert.strictEqual(d1.status, 'Balanced');
+    const d2 = r.tills.find(t => t.date === '2026-12-02');
+    assert.strictEqual(d2.status, 'No count'); assert.strictEqual(d2.variance, null);
+    assert.strictEqual(r.tillsNotCounted, 1);
+    close(r.tillVariance, 0, 'only counted days add up');
+  });
+  await t('till check: a short count is Short with its amount', () => {
+    const r = E.reconcile([], orders, dayOf, [{ date: '2026-12-01', location: 'Motor City', opening: 50, closing: 140 }]);
+    const d = r.tills[0];
+    assert.strictEqual(d.status, 'Short'); close(d.variance, -10);
+  });
+  await t('validate: one till float per day and branch in a save', () => {
+    const row = { date: '2026-12-01', location: 'Motor City', opening: 50 };
+    const err = E.validate({ book: 'acct', month: '2026-12', section: 'float', op: 'upsert', rows: [row, { ...row, opening: 60 }] });
+    assert.ok(err && /till float twice/.test(err), err);
+    assert.strictEqual(E.validate({ book: 'acct', month: '2026-12', section: 'float', op: 'upsert', rows: [row] }), null);
+    assert.ok(E.validate({ book: 'acct', month: '2026-12', section: 'float', op: 'upsert', rows: [{ date: '2026-12-01', location: 'Motor City' }] }), 'opening float is required');
+  });
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
 })();

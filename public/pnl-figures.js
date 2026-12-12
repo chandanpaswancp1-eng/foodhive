@@ -69,6 +69,32 @@
   //  - adjust: one-off deductions between runs (Talabat registration fees);
   //  - fixed: monthly fees not already netted from a settlement.
   // A platform month that was invoiced takes its invoices line by line instead.
+  // Portal rate for orders after the last bank settlement. For each channel with
+  // portal payouts, over the paid periods that start after the settlements end:
+  // rate = (customer paid − paid out) ÷ 1.05 (VAT on fees) ÷ customer paid.
+  // Only orders inside those periods take it; everything else keeps the bank estimate.
+  function portalRates(orders, ctx) {
+    const out = {};
+    const payouts = ctx.portal && Array.isArray(ctx.portal.payouts) ? ctx.portal.payouts : [];
+    [...new Set(payouts.map(p => p.channel))].forEach(ch => {
+      const cov = FHBooks.feeCoverage(ctx.settlements, ch);
+      if (!cov || !cov.to) return;
+      const mine = payouts.filter(p => p.channel === ch && p.periodFrom > cov.to);
+      if (!mine.length) return;
+      const from = mine.map(p => p.periodFrom).sort()[0], to = mine.map(p => p.periodTo).sort().slice(-1)[0];
+      const O = orders.filter(o => { if (o.cancelled || o.channel !== ch) return false; const d = ctx.dkey(o.receivedAt); return d >= from && d <= to; });
+      const paid = O.reduce((a, o) => a + (o.receiptTotal || 0) - (o.discount || 0), 0);
+      if (paid <= 0) return;
+      const out_ = mine.reduce((a, p) => a + (p.paid || 0), 0);
+      const rate = (paid - out_) / 1.05 / paid;
+      // A rate outside 0–50% means the portal paid out more than our orders hold
+      // (Noon, 16–30 Nov 2026): the portal figure is not used, the bank estimate stays.
+      if (!(rate > 0 && rate < 0.5)) return;
+      out[ch] = { from, to, rate };
+    });
+    return out;
+  }
+
   function platformCosts(orders, from, to, opts, ctx) {
     opts = opts || {};
     const st = ctx.settlements, rt = ctx.rates, mail = ctx.mail, F = ctx.filters || {};
@@ -76,6 +102,7 @@
     const byCh = {};
     const chOf = k => byCh[k] || (byCh[k] = { commission: 0, subsidy: 0, marketing: 0, cancel: 0, above: 0, aboveEst: 0, card: 0, adjust: 0, fixed: 0, invoiced: 0, contractInvoiced: 0, bankActual: 0, bankEst: 0, contractOfBank: 0, contractActual: 0, salesActual: 0, salesEst: 0, nActual: 0, nEst: 0 });
     const invMonths = {};
+    const pr = st && ctx.portal ? portalRates(orders, ctx) : {};
     let invAdjust = 0, invFixed = 0; const invFixedBy = {};
     orders.forEach(o => {
       // Cancelled orders cost nothing except Noon's 2% fee on a cancellation
@@ -109,7 +136,11 @@
       }
       commission += p.commission; subsidy += p.subsidy; marketing += p.marketing;
       c.commission += p.commission; c.subsidy += p.subsidy; c.marketing += p.marketing;
-      const b = st ? FHBooks.bankCost(o, st, rt) : null;
+      const b0 = st ? FHBooks.bankCost(o, st, rt) : null;
+      // After the last settlement the bank estimate is replaced by the portal rate, inside the portal's paid periods.
+      const po = pr[o.channel], dOrder = po ? ctx.dkey(o.receivedAt) : null;
+      const b = b0 && !b0.actual && po && dOrder >= po.from && dOrder <= po.to
+        ? { cost: po.rate * ((o.receiptTotal || 0) - (o.discount || 0)), actual: false, portal: true } : b0;
       if (b) {
         // Actual settlements only in 'above'; estimated days (after the last settlement) in aboveEst, still part of the total.
         if (b.actual) { above += b.cost - p.total; c.above += b.cost - p.total; } else { aboveEst += b.cost - p.total; c.aboveEst += b.cost - p.total; }

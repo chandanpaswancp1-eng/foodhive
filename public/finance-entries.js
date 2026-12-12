@@ -24,7 +24,7 @@
   // Aggregators settle by payout; their sales are reconciled against their own
   // reports. Everything else is the kitchen's own till (cash or card).
   const AGGREGATORS = ['Talabat', 'Keeta 2.0', 'Deliveroo', 'Careem', 'Noon'];
-  const TENDERS = ['Cash', 'Card'].concat(AGGREGATORS);
+  const TENDERS = ['Cash', 'Card', 'Online'].concat(AGGREGATORS);
   // 'Other' holds only what no other category names (8 Dec 2026, the user asked
   // that "Other" say what is in it: software, professional fees, insurance,
   // office supplies and vehicles used to sit there unnamed).
@@ -60,6 +60,17 @@
           F('location', 'Branch', 'branch', { required: true, aliases: ['kitchen', 'location', 'outlet'] }),
           F('tender', 'Tender', 'enum', { required: true, options: TENDERS, aliases: ['channel', 'payment', 'payment method', 'aggregator'] }),
           F('declared', 'Declared amount (AED)', 'num', { required: true, aliases: ['amount', 'declared', 'collected', 'actual', 'reported'] }),
+          F('note', 'Note', 'text', { aliases: ['remarks', 'comment'] })
+        ]
+      },
+      float: {
+        label: 'Till float', dateKey: 'date',
+        help: 'The cash put in the till at opening, and the till count at close if counted. Expected till = opening float + cash sales (system). Leave the closing count blank until it is counted.',
+        fields: [
+          F('date', 'Date', 'date', { required: true, aliases: ['day', 'business date'] }),
+          F('location', 'Branch', 'branch', { required: true, aliases: ['kitchen', 'location', 'outlet'] }),
+          F('opening', 'Opening float (AED)', 'num', { required: true, aliases: ['float', 'opening float', 'start float', 'opening'] }),
+          F('closing', 'Closing till count (AED)', 'num', { aliases: ['till count', 'closing count', 'counted', 'closing'] }),
           F('note', 'Note', 'text', { aliases: ['remarks', 'comment'] })
         ]
       },
@@ -198,10 +209,21 @@
     if (body.op !== 'upsert') return 'op must be upsert or delete';
     if (!Array.isArray(body.rows) || !body.rows.length) return 'rows must be a non-empty list';
     if (body.rows.length > MAX_POST_ROWS) return `At most ${MAX_POST_ROWS} rows per save`;
+    const seen = new Set();
     for (let i = 0; i < body.rows.length; i++) {
       const r = cleanRow(body.book, body.section, body.rows[i]);
       if (r.error) return `Row ${i + 1}: ${r.error}`;
       if (monthOf(body.book, body.section, r.row) !== body.month) return `Row ${i + 1}: ${SECTIONS[body.book][body.section].dateKey} is not in ${body.month}`;
+      if (body.book === 'acct' && body.section === 'recon') {
+        const k = [r.row.date, r.row.location, r.row.tender].join('|');
+        if (seen.has(k)) return `Row ${i + 1}: ${k.replace(/\|/g, ', ')} is declared twice in this save; one declared amount per day, branch and tender`;
+        seen.add(k);
+      }
+      if (body.book === 'acct' && body.section === 'float') {
+        const k = [r.row.date, r.row.location].join('|');
+        if (seen.has(k)) return `Row ${i + 1}: ${k.replace(/\|/g, ', ')} has a till float twice in this save; one per day and branch`;
+        seen.add(k);
+      }
     }
     return null;
   }
@@ -361,6 +383,7 @@
     const fields = SECTIONS[book][section].fields;
     const ex = {
       recon: ['2026-12-01', 'Motor City', 'Cash', '1250.50', ''],
+      float: ['2026-12-01', 'Motor City', '500', '', ''],
       expenses: ['2026-12-01', 'Motor City', 'Utilities', 'DEWA', '2400', '120', 'November bill'],
       payouts: ['Talabat', 'Motor City', '2026-11-16', '2026-11-30', '18500', '2026-12-05', 'TLB-1130'],
       purchases: ['2026-12-01', 'Motor City', 'Al Ain Farms', 'INV-1042', 'Dairy', 'Fresh milk', '24', 'L', '4.75', '5.70'],
@@ -388,7 +411,8 @@
     if (AGGREGATORS.includes(o.channel)) return o.channel;
     const p = String(o.payment || '').toUpperCase();
     if (p === 'CASH') return 'Cash';
-    if (p === 'CARD' || p === 'PREPAID' || p === 'ONLINE') return 'Card';
+    if (p === 'CARD') return 'Card';
+    if (p === 'PREPAID' || p === 'ONLINE') return 'Online'; // gateway-settled, not the till terminal
     return null; // FOC and unknown: nothing to collect
   }
   // System amount per day|branch|tender, customer-paid (VAT-inclusive).
@@ -403,30 +427,89 @@
     }
     return m;
   }
-  // Declared rows against the system. Only (day, branch, tender) combinations
-  // someone declared are compared; variance = declared − system (negative = short).
-  function reconcile(reconRows, orders, dayOf) {
+  // Declared rows against the system, per day, branch and tender.
+  // variance = declared − system (negative = short). A system amount with no
+  // declared line is a line too (declared 0, "Not declared"), so it counts in
+  // the variance. Two declared lines for one key are flagged as duplicates.
+  // Cancelled orders that carry a receipt are listed apart: they are not sales,
+  // but the money may have been taken and refunded.
+  function reconcile(reconRows, orders, dayOf, floatRows = []) {
     const sys = systemByTender(orders, dayOf);
     const decl = new Map();
     for (const r of reconRows) {
       const k = `${r.date}|${r.location}|${r.tender}`;
-      const g = decl.get(k) || { date: r.date, location: r.location, tender: r.tender, declared: 0, notes: [] };
+      const g = decl.get(k) || { date: r.date, location: r.location, tender: r.tender, declared: 0, notes: [], entries: 0 };
       g.declared += r.declared || 0;
+      g.entries++;
       if (r.note) g.notes.push(r.note);
       decl.set(k, g);
     }
+    for (const k of sys.keys()) {
+      if (decl.has(k)) continue;
+      const [date, location, tender] = k.split('|');
+      decl.set(k, { date, location, tender, declared: 0, notes: [], entries: 0, undeclared: true });
+    }
     const lines = [...decl.entries()].map(([k, g]) => {
-      const system = round2(sys.get(k) || 0);
-      return Object.assign(g, { declared: round2(g.declared), system, variance: round2(g.declared - system) });
+      const system = round2(sys.get(k) || 0), declared = round2(g.declared), variance = round2(declared - system);
+      const status = g.undeclared ? 'Not declared'
+        : g.tender === 'Cash' ? (Math.abs(variance) < 0.005 ? 'Balanced' : variance > 0 ? 'Over' : 'Short') : null;
+      return Object.assign(g, { declared, system, variance, status, duplicate: g.entries > 1 });
     }).sort((a, b) => a.date.localeCompare(b.date) || a.location.localeCompare(b.location) || TENDERS.indexOf(a.tender) - TENDERS.indexOf(b.tender));
     const tot = (f, ls = lines) => round2(ls.reduce((s, l) => s + f(l), 0));
     const cash = lines.filter(l => l.tender === 'Cash');
+    const declaredLines = lines.filter(l => !l.undeclared);
+    const cancelled = cancelledPaid(orders, dayOf);
+    // Till check: expected till = opening float + cash sales; the count, when
+    // taken, is compared with it. A day with no count stays "No count".
+    const tm = new Map();
+    for (const f of floatRows || []) {
+      const k = `${f.date}|${f.location}`;
+      const t = tm.get(k) || { date: f.date, location: f.location, opening: 0, closing: null };
+      t.opening += f.opening || 0;
+      if (f.closing != null) t.closing = (t.closing || 0) + f.closing;
+      tm.set(k, t);
+    }
+    const tills = [...tm.values()].map(t => {
+      const opening = round2(t.opening), cashSales = round2(sys.get(`${t.date}|${t.location}|Cash`) || 0);
+      const expected = round2(opening + cashSales);
+      const closing = t.closing == null ? null : round2(t.closing);
+      const variance = closing == null ? null : round2(closing - expected);
+      const status = variance == null ? 'No count' : Math.abs(variance) < 0.005 ? 'Balanced' : variance > 0 ? 'Over' : 'Short';
+      return { date: t.date, location: t.location, opening, cashSales, expected, closing, variance, status };
+    }).sort((a, b) => a.date.localeCompare(b.date) || a.location.localeCompare(b.location));
+    const counted = tills.filter(t => t.variance != null);
     return {
       lines,
-      declared: tot(l => l.declared), system: tot(l => l.system), variance: tot(l => l.variance),
-      absVariance: tot(l => Math.abs(l.variance)), cashVariance: cash.length ? tot(l => l.variance, cash) : null,
-      daysReconciled: new Set(lines.map(l => `${l.date}|${l.location}`)).size
+      // Variance is over declared lines only: a sale nobody declared is a gap in
+      // the record (undeclaredAmount), not a short till. System covers every line.
+      declared: tot(l => l.declared, declaredLines), system: tot(l => l.system), variance: tot(l => l.variance, declaredLines),
+      absVariance: tot(l => Math.abs(l.variance), declaredLines),
+      cashVariance: cash.some(l => !l.undeclared) ? tot(l => l.variance, cash.filter(l => !l.undeclared)) : null,
+      undeclared: lines.filter(l => l.undeclared).length, undeclaredAmount: tot(l => l.system, lines.filter(l => l.undeclared)),
+      duplicates: lines.filter(l => l.duplicate),
+      cancelled, cancelledTotal: round2(cancelled.reduce((s, c) => s + c.amount, 0)),
+      tills, tillVariance: counted.length ? round2(counted.reduce((s, t) => s + t.variance, 0)) : null,
+      tillsNotCounted: tills.filter(t => t.variance == null).length,
+      daysReconciled: new Set(declaredLines.map(l => `${l.date}|${l.location}`)).size
     };
+  }
+  // Orders cancelled after payment, own channels only: the amount that was
+  // paid and may need refunding, by day, branch and tender.
+  function cancelledPaid(orders, dayOf) {
+    const m = new Map();
+    for (const o of orders) {
+      if (!o.cancelled || AGGREGATORS.includes(o.channel)) continue;
+      const t = tenderOf(o);
+      if (!t) continue;
+      const amount = paidOf(o);
+      if (!amount) continue;
+      const k = `${dayOf(o.receivedAt)}|${o.location}|${t}`;
+      const c = m.get(k) || { date: dayOf(o.receivedAt), location: o.location, tender: t, amount: 0, n: 0 };
+      c.amount += amount; c.n++;
+      m.set(k, c);
+    }
+    return [...m.values()].map(c => Object.assign(c, { amount: round2(c.amount) }))
+      .sort((a, b) => a.date.localeCompare(b.date) || a.location.localeCompare(b.location));
   }
 
   // Expected payout per order: what the customer paid less the aggregator's
@@ -2484,7 +2567,7 @@
     isMonth, isDate, docKey, monthOf, addMonths, monthsBetween, daysInMonth,
     emptyDoc, emptyIndex, cleanRow, validate, merge, touchIndex, rowCount, newId,
     parseTable, parseDate, parseNum, matchOption, mapHeaders, rowsFromTable, templateCsv, dupKey,
-    daysPayable, tenderOf, paidOf, systemByTender, reconcile, expectedPayout, VAT_ON_FEES, receivables, cogs, priceChanges, itemKey, isGenericLine, itemCatalog, packOf, supplierMatrix, supplierKey, recurringEstimates, isRecurringAccount, CONTRACT_COSTS,
+    daysPayable, tenderOf, paidOf, systemByTender, reconcile, cancelledPaid, expectedPayout, VAT_ON_FEES, receivables, cogs, priceChanges, itemKey, isGenericLine, itemCatalog, packOf, supplierMatrix, supplierKey, recurringEstimates, isRecurringAccount, CONTRACT_COSTS,
     REF_KEYS, REF_INDEX_KEY, partyKey, sameParty, parseSupplierTerms, parsePriceList, validateRef, cleanRef, payables, priceIndex, approvedFor, priceCheck, ABOVE_TOL,
     invPackMath, inventoryMasterIndex, inventoryMasterFor, inventoryMasterPack, parseInventoryMaster,
     invUomPack, invNameIndex, invPackText, invCountPack, inventoryValuation, INV_CAT_CODE, INV_CAT_ORDER

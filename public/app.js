@@ -1021,7 +1021,7 @@ const KPI_CLUSTERS = {
   // Planning-mode and live-month tile names both listed; only one set shows at a time.
   targets: [['Target', ['Net Sales Target', 'Status']], ['Progress', ['Projected Net Sales', 'Achieved MTD', 'Projected % of Target', 'Achievement %', 'Gap to Target']], ['Pace', ['Target / Day vs Run-rate / Day', 'Need / Day vs Current / Day', 'Projected Month-End', 'Projected Orders', 'Orders vs Target']]],
   finance: [['Profit', ['EBITDA', 'EBITDA Margin %', 'Net Sales']], ['Month-end outlook', ['Projected Month-End EBITDA']], ['Margins', ['Gross Profit %', 'Contribution %', 'Prime Cost %']], ['Outlook', ['Net Sales vs Target', 'Break-even Gap']], ['Cash & working capital', ['Cash at Bank', 'Aggregator Receivable', 'Days Sales Outstanding', 'Overdue to Suppliers', 'Stock on Hand']]],
-  acctsales: [['Reconciliation', ['Recon Variance', 'Cash Short/Excess', 'Days Reconciled']], ['Receivables', ['Aggregator Outstanding', 'Days Sales Outstanding', 'Collection %', 'Overdue Payouts', 'Next Aggregator Payout']], ['Cash · today', ['Bank Balance', 'Cash']], ['Owed · today', ['A/R Outstanding', 'A/P Outstanding', 'Overdue Invoices', 'Overdue Bills', 'Top Vendor Owed']], ['Balance Sheet · today', ['Total Assets', 'Total Liabilities', 'Total Equity']], ['Result', ['Operating Profit', 'Management Accounts', 'Net Sales']]],
+  acctsales: [['Reconciliation', ['Recon Variance', 'Not Declared', 'Cash Short/Excess', 'Till Count Variance', 'Days Reconciled']], ['Receivables', ['Aggregator Outstanding', 'Days Sales Outstanding', 'Collection %', 'Overdue Payouts', 'Next Aggregator Payout']], ['Cash · today', ['Bank Balance', 'Cash']], ['Owed · today', ['A/R Outstanding', 'A/P Outstanding', 'Overdue Invoices', 'Overdue Bills', 'Top Vendor Owed']], ['Balance Sheet · today', ['Total Assets', 'Total Liabilities', 'Total Equity']], ['Result', ['Operating Profit', 'Management Accounts', 'Net Sales']]],
   expenses: [['Budget', ['Expenses vs Budget', 'Budget Variance', 'Categories Over Budget']], ['Expenses', ['Total Expenses', 'Expense % of Net Sales', 'Payroll', 'Top Expense Category', 'Estimated Costs']]],
   procsales: [['Cost', ['Actual Food Cost %', 'Food Cost vs Target', 'COGS', 'Packaging %']], ['Purchases', ['Purchases % of Sales', 'Total Purchases', 'Purchases / Order']], ['Stock', ['Closing Stock', 'Stock Days on Hand']], ['Suppliers', ['Top Supplier', 'Price Increases']], ['Payables · today', ['Supplier Payables', 'Overdue to Suppliers', 'Over Credit Limit']], ['Price list', ['Paid Above Approved Price', 'Off-list Supplier Buys']]]
 };
@@ -2970,7 +2970,7 @@ function mailShare(o) {
 }
 // Page context for the shared profit figures (public/pnl-figures.js).
 function pcCtx() {
-  return { settlements: fbDoc('settlements'), rates: fbDoc('rates'), mail: mailChargeInfo(), dkey, filters: S.f, today: feToday() };
+  return { settlements: fbDoc('settlements'), rates: fbDoc('rates'), mail: mailChargeInfo(), portal: fbDoc('portal'), dkey, filters: S.f, today: feToday() };
 }
 function platformCosts(orders, from, to, opts = {}) {
   return FHPnlFigures.platformCosts(orders, from, to, opts, pcCtx());
@@ -6788,7 +6788,8 @@ function acctFigures(loc, opts) {
   const platform = platformCosts(O, from, to, { locs: feLocs(kitchen), channels: sel.tender ? [sel.tender] : null, brand: 'All' });
   const commission = platform.total;
   const reconRows = feRows('acct', 'recon', { from, to, loc: kitchen }).filter(r => !sel.tender || r.tender === sel.tender);
-  const recon = FHEntries.reconcile(reconRows, O, dkey);
+  const floatRows = sel.tender ? [] : feRows('acct', 'float', { from, to, loc: kitchen });
+  const recon = FHEntries.reconcile(reconRows, O, dkey, floatRows);
   const typedExp = feRows('acct', 'expenses', { from, to, loc: kitchen }).filter(r => !sel.category || r.category === sel.category);
   // Zoho P&L expense accounts, spread by days (Group rows only under All).
   const zohoExp = feZohoExpenses(from, to, kitchen).filter(r => !sel.category || r.category === sel.category);
@@ -6809,12 +6810,12 @@ function acctFigures(loc, opts) {
   const traded = new Set(live.map(o => dkey(o.receivedAt) + '|' + o.location));
   const branchDays = traded.size;
   // Declared branch-days that traded (a declaration for a closed day does not count).
-  recon.daysReconciled = new Set(recon.lines.map(l => l.date + '|' + l.location).filter(k => traded.has(k))).size;
+  recon.daysReconciled = new Set(recon.lines.filter(l => !l.undeclared).map(l => l.date + '|' + l.location).filter(k => traded.has(k))).size;
   const goods = cg.foodCogs + cg.packaging;
   // Profit needs every cost: not shown for one tender or one expense category.
   const partial = !!(sel.tender || sel.category);
   const estExp = sum(zohoExp.filter(r => r.estimated), r => r.amount || 0);
-  return { from, to, sel, net, commission, platform, reconRows, recon, exp, typedExp, zohoExp, zohoExpTotal, estExp, payroll, payrollTotal, enteredExp, expTotal, byCat, pays, recv, cg, goods, branchDays, partial, byTender: !!sel.tender, opProfit: partial ? null : net - commission - goods - expTotal, orders: O };
+  return { from, to, sel, net, commission, platform, reconRows, floatRows, recon, exp, typedExp, zohoExp, zohoExpTotal, estExp, payroll, payrollTotal, enteredExp, expTotal, byCat, pays, recv, cg, goods, branchDays, partial, byTender: !!sel.tender, opProfit: partial ? null : net - commission - goods - expTotal, orders: O };
 }
 
 // Figures for Procurement & Sales, following the page's selection
@@ -7023,13 +7024,33 @@ function feDrillRecon(lines, title, subtitle) {
   const rows = lines.slice().sort((a, b) => Math.abs(b.variance) - Math.abs(a.variance) || a.date.localeCompare(b.date));
   feModal(title, subtitle + ' Click a line to see its orders.', feTable([
     { label: 'Date', val: l => l.date }, { label: 'Branch', val: l => l.location }, { label: 'Tender', val: l => l.tender },
-    { label: 'Declared', num: true, val: l => feAmt(l.declared) }, { label: 'System', num: true, val: l => feAmt(l.system) },
+    { label: 'Declared', num: true, val: l => feAmt(l.declared) }, { label: 'System', num: true, val: l => feAmt(l.system) }, { label: 'Status', val: l => l.status || '' },
     { label: 'Variance', num: true, html: l => (l.t ? `<b>${feVar(l.variance)}</b>` : feVar(l.variance)) }, { label: 'Note', val: l => (l.notes || []).join('; ') }
   ], rows, { total: { t: 1, date: 'Total', location: '', tender: '', declared: sum(rows, l => l.declared), system: sum(rows, l => l.system), variance: sum(rows, l => l.variance) }, onRow: l => feDrillOrders(l.date, l.location, l.tender) }), null);
   $$('#kpiModalBody tr.fe-click').forEach(tr => { tr.onclick = () => { const l = rows[+tr.dataset.i]; feDrillOrders(l.date, l.location, l.tender); }; });
 }
+// Till counts: expected till (opening float + cash sales) against the count.
+function feDrillTills(tills) {
+  const rows = tills.filter(t => t.variance != null).sort((a, b) => Math.abs(b.variance) - Math.abs(a.variance) || a.date.localeCompare(b.date));
+  feModal('Till count', 'Counted till against opening float + cash sales. Positive = over, negative = short.', feTable([
+    { label: 'Date', val: t => t.date }, { label: 'Branch', val: t => t.location }, { label: 'Opening float', num: true, val: t => feAmt(t.opening) },
+    { label: 'Cash sales', num: true, val: t => feAmt(t.cashSales) }, { label: 'Expected', num: true, val: t => feAmt(t.expected) },
+    { label: 'Counted', num: true, val: t => feAmt(t.closing) }, { label: 'Variance', num: true, html: t => feVar(t.variance) }, { label: 'Status', val: t => t.status }
+  ], rows, { total: { t: 1, date: 'Total', location: '', opening: '', cashSales: '', expected: '', closing: '', variance: sum(rows, t => t.variance), status: '' } }));
+}
+// Orders cancelled after payment (own channels): check each for a refund.
+function feRenderRefunds(list, total) {
+  const el = $('#fe-refunds');
+  if (!el) return;
+  if (!list.length) { el.hidden = true; el.innerHTML = ''; return; }
+  el.hidden = false;
+  el.innerHTML = `<div class="fe-refunds-head"><b>Cancelled after payment</b> <span class="muted">${list.reduce((s, c) => s + c.n, 0)} orders, ${money(total)} paid on orders now cancelled. Check each one was refunded.</span></div>`
+    + `<div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Date</th><th>Branch</th><th>Tender</th><th class="num">Orders</th><th class="num">Paid (AED)</th></tr></thead><tbody>`
+    + list.map(c => `<tr><td>${esc(shortDay(c.date))}</td><td>${esc(c.location)}</td><td>${esc(c.tender)}</td><td class="num">${c.n}</td><td class="num">${feAmt(c.amount)}</td></tr>`).join('')
+    + `</tbody></table></div>`;
+}
 function feDrillUnreconciled(f) {
-  const done = new Set(f.recon.lines.map(l => l.date + '|' + l.location));
+  const done = new Set(f.recon.lines.filter(l => !l.undeclared).map(l => l.date + '|' + l.location));
   const by = new Map();
   f.orders.filter(o => !o.cancelled).forEach(o => {
     const k = dkey(o.receivedAt) + '|' + o.location;
@@ -7482,7 +7503,7 @@ function renderAcctSales() {
   feChips('acctsales');
   {
     const [a, b] = feRange();
-    feTabs('acct', { recon: feRows('acct', 'recon', { from: a, to: b }).length, payouts: feRows('acct', 'payouts', {}).filter(p => p.periodTo >= a && p.periodTo <= b).length });
+    feTabs('acct', { recon: feRows('acct', 'recon', { from: a, to: b }).length, float: feRows('acct', 'float', { from: a, to: b }).length, payouts: feRows('acct', 'payouts', {}).filter(p => p.periodTo >= a && p.periodTo <= b).length });
   }
   const sel = FE.sel.acctsales;
   // Tiles follow the selection (f); charts and tables use the whole range
@@ -7495,8 +7516,10 @@ function renderAcctSales() {
   const topCat = Object.entries(f.byCat).sort((a, b) => b[1] - a[1])[0];
   const sign = v => (v > 0 ? '+' : '') + money(v);
   kpis('kpi-acctsales', [
-    ['Recon Variance', r.lines.length ? sign(r.variance) : '–', false, () => feDrillRecon(r.lines.filter(l => Math.abs(l.variance) >= 0.01), 'Reconciliation differences', `Declared − system for every line that does not match (absolute total ${money(r.absVariance)}).`), false, `Declared − system, over the ${r.lines.length} day/branch/tender lines entered (customer-paid, VAT-inclusive). Negative = short, positive = excess. Click for the lines that differ.`, 'drill'],
-    ['Cash Short/Excess', r.cashVariance == null ? '–' : sign(r.cashVariance), false, () => feDrillRecon(r.lines.filter(l => l.tender === 'Cash'), 'Cash: declared vs system', 'Every cash line, biggest difference first.'), false, 'Cash declared − cash orders in the system (own channels, payment CASH), on the days cash was declared. Click for each day.', 'drill'],
+    ['Recon Variance', r.lines.length ? sign(r.variance) : '–', false, () => feDrillRecon(r.lines.filter(l => !l.undeclared && Math.abs(l.variance) >= 0.01), 'Reconciliation differences', `Declared − system for every line that does not match (absolute total ${money(r.absVariance)}).`), false, `Declared − system over the ${r.lines.length - r.undeclared} declared day/branch/tender lines (customer-paid, VAT-inclusive). Negative = short, positive = excess. Sales never declared are under Not Declared.`, 'drill'],
+    ['Not Declared', r.undeclared ? money(r.undeclaredAmount) : '–', false, () => feDrillRecon(r.lines.filter(l => l.undeclared), 'Sales not declared', 'System sales with no declared line for that day, branch and tender. Declare them or confirm they were not taken.'), false, `Sales in the system with no declared line (${r.undeclared} day/branch/tender). Not counted in Recon Variance.`, 'drill'],
+    ['Cash Short/Excess', r.cashVariance == null ? '–' : sign(r.cashVariance), false, () => feDrillRecon(r.lines.filter(l => l.tender === 'Cash' && !l.undeclared), 'Cash: declared vs system', 'Every cash line, biggest difference first.'), false, 'Cash declared − cash orders in the system (own channels, payment CASH), on the days cash was declared. Click for each day.', 'drill'],
+    ['Till Count Variance', r.tillVariance == null ? '–' : sign(r.tillVariance), false, () => feDrillTills(r.tills), false, `Counted till − (opening float + cash sales), for the ${r.tills.length - r.tillsNotCounted} till day${r.tills.length - r.tillsNotCounted === 1 ? '' : 's'} with a count. ${r.tillsNotCounted ? r.tillsNotCounted + ' day' + (r.tillsNotCounted === 1 ? '' : 's') + ' with a float but no count yet.' : ''}`, 'drill'],
     ['Days Reconciled', f.branchDays ? `${r.daysReconciled} / ${f.branchDays}` : '–', false, () => feDrillUnreconciled(f), false, `Branch-days with at least one declared line (typed, or daily sales booked in Zoho${FHEntries.zohoReconLastDay(FE.zoho.payouts) ? ` up to ${shortDay(FHEntries.zohoReconLastDay(FE.zoho.payouts))}` : ''}), out of branch-days that traded in the range. Click for the days still missing.`, 'drill'],
     ['Aggregator Outstanding', f.recv.expected ? money(f.recv.outstanding) : f.recv.dueUnrecorded ? `${money(f.recv.dueUnrecorded)} <small class="kv-note">due, not recorded</small>` : '–', false, () => feDrillReceivables(f, false), false, `Expected aggregator payouts for sales in the range (customer-paid − platform costs − VAT on fees where the platform charges it) minus payouts received. Where a bank settlement covers the sales, the cost is what the platform actually kept, so a paid run shows nothing outstanding; later sales use each platform's last three runs.${f.recv.untracked ? ` ${money(f.recv.untracked)} of expected payouts are for sales after the last payout recorded for that channel${f.recv.trackedTo ? ` (latest ${shortDay(f.recv.trackedTo)})` : ''}, so whether they were paid is not known; ${money(f.recv.dueUnrecorded)} of them are past their contract payout date ("due, not recorded").` : ''} Click for each payout period.`, 'drill'],
     ['Next Aggregator Payout', f.recv.nextDue ? `${money(f.recv.nextDue.amount)} <small class="kv-note">${shortDay(f.recv.nextDue.date)}</small>` : '–', false, () => feDrillReceivables(f, false), false, 'The next payout date under the contracts (Deliveroo weekly, paid within 2 business days of each Sunday; Careem weekly; Noon fortnightly; Talabat and Keeta weekly, assumed) and the expected amount for the range\'s sales it covers. Click for each payout period.', 'drill'],
@@ -7583,8 +7606,18 @@ function renderAcctSales() {
   const reconRows = fAll.reconRows.filter(x => (!sel.day || x.date === sel.day) && (!sel.tender || x.tender === sel.tender));
   feSection('acct', 'recon', reconRows, [
     { label: 'System', val: x => { const l = lineOf.get(`${x.date}|${x.location}|${x.tender}`); return l ? feAmt(l.system) : ''; } },
-    { label: 'Variance', val: x => { const l = lineOf.get(`${x.date}|${x.location}|${x.tender}`); return l ? feVar(l.variance) : ''; } }
+    { label: 'Variance', val: x => { const l = lineOf.get(`${x.date}|${x.location}|${x.tender}`); return l ? feVar(l.variance) : ''; } },
+    { label: 'Check', val: x => { const l = lineOf.get(`${x.date}|${x.location}|${x.tender}`); return l && l.duplicate ? 'Declared twice' : ''; } }
   ], { onRow: x => feDrillOrders(x.date, x.location, x.tender), rowTitle: 'Click to see the orders behind the system figure' });
+  // Till float per day and branch: expected till against the count.
+  const tillOf = new Map(fAll.recon.tills.map(t => [`${t.date}|${t.location}`, t]));
+  const floatRowsShown = fAll.floatRows.filter(x => (!sel.day || x.date === sel.day));
+  feSection('acct', 'float', floatRowsShown, [
+    { label: 'Cash sales', val: x => { const t = tillOf.get(`${x.date}|${x.location}`); return t ? feAmt(t.cashSales) : ''; } },
+    { label: 'Expected till', val: x => { const t = tillOf.get(`${x.date}|${x.location}`); return t ? feAmt(t.expected) : ''; } },
+    { label: 'Till check', val: x => { const t = tillOf.get(`${x.date}|${x.location}`); return t ? (t.variance == null ? 'No count' : feVar(t.variance)) : ''; } }
+  ], { rowTitle: 'Till float: opening float and the count at close' });
+  feRenderRefunds(fAll.recon.cancelled, fAll.recon.cancelledTotal);
   const payRows = feRows('acct', 'payouts', { loc: S.f.location }).filter(p => p.periodTo >= fAll.from && p.periodTo <= fAll.to && (!sel.tender || p.channel === sel.tender) && (!sel.day || (sel.day >= p.periodFrom && sel.day <= p.periodTo)));
   const expectedFor = p => sum(S.orders.filter(o => !o.cancelled && o.channel === p.channel && o.location === p.location && dkey(o.receivedAt) >= p.periodFrom && dkey(o.receivedAt) <= p.periodTo), o => FHEntries.expectedPayout(o, feCostFor));
   // One tab per aggregator inside Aggregator payouts (user, 5 Dec 2026):

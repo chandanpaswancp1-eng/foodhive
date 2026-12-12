@@ -89,7 +89,8 @@ check('Recon Variance', f => {
     { receivedAt: at('2026-11-02'), location: 'Motor City', channel: 'Take Away', payment: 'CASH', receiptTotal: 40, discount: 0, cancelled: true }
   ];
   const r = E.reconcile([{ date: '2026-11-02', location: 'Motor City', tender: 'Cash', declared: 95 }], orders, ms => new Date(ms + 4 * 3600e3).toISOString().slice(0, 10));
-  close(r.variance, 95 - 100); // card has no declared line, so it is not compared
+  close(r.variance, 95 - 100); // declared lines only; the card 50 was never declared, reported as undeclaredAmount
+  close(r.undeclaredAmount, 50);
   close(r.cashVariance, -5);
   assert.strictEqual(r.daysReconciled, 1);
 });
