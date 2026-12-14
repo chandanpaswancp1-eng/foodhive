@@ -35,6 +35,7 @@
     <nav id="nav">
       <div class="nav-sec" data-sec="sales"><button type="button" class="nav-sec-h">Sales</button>
       <a data-page="sales" href="#sales"><img src="assets/sales.png" alt=""><span>Order Details</span></a>
+      <a data-page="comparison" href="#comparison"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Crect x='13' y='24' width='6' height='12' fill='%231d1d1d'/%3E%3Crect x='21' y='18' width='6' height='18' fill='%231d1d1d'/%3E%3Cpolyline points='30,20 35,14 29,14 35,14 35,20' fill='none' stroke='%231d1d1d' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" alt=""><span>Comparison</span></a>
       <a data-page="targets" href="#targets"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='20' fill='%23FDCB3C' stroke='%231d1d1d' stroke-width='2.5'/%3E%3Ccircle cx='24' cy='24' r='11' fill='none' stroke='%231d1d1d' stroke-width='2.4'/%3E%3Ccircle cx='24' cy='24' r='4.5' fill='%231d1d1d'/%3E%3C/svg%3E" alt=""><span>Targets &amp; Growth</span></a>
       </div>
       <div class="nav-sec" data-sec="operations"><button type="button" class="nav-sec-h">Operations</button>
@@ -585,6 +586,36 @@
 
 
     <!-- PAGE : TARGETS & GROWTH (company & channel targets, channel promotion plans) -->
+    <section class="page" id="page-comparison">
+      <header class="filters" id="filters-comparison"></header>
+      <div id="cmpActiveFilters" class="cmp-active-filters"></div>
+      <div class="kpis" id="kpi-comparison"></div>
+      <div class="grid g-comparison">
+        <div class="panel a-cmpchannel">
+          <div class="ph">Channel Comparison <span class="muted small">(Day-over-Day &amp; Week-over-Week)</span></div>
+          <div class="tbl-wrap"><table id="cmpChannelTable"></table></div>
+        </div>
+        <div class="panel a-cmphourly">
+          <div class="ph"><span id="t-cmphourly">Hourly Net Sales</span> <span class="muted small">(Today vs Same Day Last Week)</span></div>
+          <div class="pb"><canvas id="c-cmphourly"></canvas></div>
+        </div>
+        <div class="panel a-cmpbrand">
+          <div class="ph">Brand Comparison <span class="muted small">(Previous Day vs Same Day Last Week)</span></div>
+          <input type="text" id="cmpBrandSearch" placeholder="Search brand…" class="cmp-search">
+          <div class="tbl-wrap"><table id="cmpBrandTable"></table></div>
+        </div>
+        <div class="panel a-cmpdatewise">
+          <div class="ph">Date-wise Comparison <span class="muted small" id="t-cmpdatewise-sub">(pick any two dates, by channel)</span></div>
+          <div class="cmp-datewise-pick">
+            <label>Date A <input type="date" id="cmpDateA"></label>
+            <label>Date B <input type="date" id="cmpDateB"></label>
+            <button type="button" class="pp-btn" id="cmpDateSdlwBtn">Same Day Last Week</button>
+            <div class="seg" id="cmpDateDimSeg"></div>
+          </div>
+          <div class="tbl-wrap"><table id="cmpDateTable"></table></div>
+        </div>
+      </div>
+    </section>
     <section class="page" id="page-targets">
       <div class="pg-head">
         <h2 class="pg-title">Targets &amp; Growth</h2>
