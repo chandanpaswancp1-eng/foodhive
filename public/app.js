@@ -260,7 +260,8 @@ function combo(id, rows, { vk = 'v', name = 'Value', pctName = '%GT', fmt = mone
   }];
   const scales = {
     x: { ...gridless, ticks: { maxRotation: 55, minRotation: 0, autoSkip: false, font: { size: 10 }, callback(v) { return trunc(this.getLabelForValue(v), 16); } } },
-    y: { beginAtZero: true, ticks: { callback: fmt, maxTicksLimit: 5 }, grid: { color: '#eee' } }
+    // Headroom above the tallest bar, so its value label and the legend never sit on the top edge.
+    y: { beginAtZero: true, suggestedMax: rows.reduce((m, r) => Math.max(m, +r[vk] || 0), 0) * 1.18, ticks: { callback: fmt, maxTicksLimit: 5 }, grid: { color: '#eee' } }
   };
   if (!horizontal) {
     ds.push({
@@ -2038,7 +2039,7 @@ function renderCancel() {
       labels: tr.map(r => r.k.slice(5)),
       datasets: [
         { type: 'bar', label: val ? 'Orders Value' : 'Cancelled Orders', data: tr.map(mv), backgroundColor: cBarColors, yAxisID: 'y', order: 2, datalabels: tr.length > 32 ? { display: false } : lbl(lbf) },
-        { type: 'line', label: '%GT Cancelled Orders', data: tr.map(r => r.orders / tot * 100), borderColor: BLUE, backgroundColor: BLUE, borderWidth: 1.6, pointRadius: 2, cubicInterpolationMode: 'monotone', yAxisID: 'y1', order: 1, datalabels: tr.length > 12 ? { display: false } : pctLbl() }
+        { type: 'line', label: '%GT Cancelled Orders', data: tr.map(r => r.orders / tot * 100), borderColor: BLUE, backgroundColor: BLUE, borderWidth: 1.6, pointRadius: 2, cubicInterpolationMode: 'default', yAxisID: 'y1', order: 1, datalabels: tr.length > 12 ? { display: false } : pctLbl() }
       ]
     },
     options: cTrendOpts
