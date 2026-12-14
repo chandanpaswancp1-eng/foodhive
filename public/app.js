@@ -252,12 +252,15 @@ function combo(id, rows, { vk = 'v', name = 'Value', pctName = '%GT', fmt = mone
   // chart): keep the bar values, the % stays in the tooltip.
   const busy = rows.length > 12;
   const curF = filterKey ? S.f[filterKey] : 'All';
+  const topV = rows.reduce((m, r) => Math.max(m, +r[vk] || 0), 0) || 1;
   const colors = rows.map(r => (curF !== 'All' ? (String(r.k) === String(curF) ? '#1d1d1d' : '#FEEBB4') : color));
 
   const ds = [{
     type: 'bar', label: name, data: rows.map(r => r[vk]), backgroundColor: colors, order: 2, yAxisID: 'y',
     // Value labels sit inside the top of each bar, so the % line's markers have the space above.
-    datalabels: many ? { display: false } : lbl(fmt, { align: 'start' })
+    // A bar too short to hold its label (under 12% of the tallest) puts the label above it instead,
+    // clear of the axis labels.
+    datalabels: many ? { display: false } : lbl(fmt, { align: ctx => ((+ctx.dataset.data[ctx.dataIndex] || 0) / topV < 0.12 ? 'end' : 'start') })
   }];
   const scales = {
     x: { ...gridless, ticks: { maxRotation: 55, minRotation: 0, autoSkip: false, font: { size: 12 }, callback(v) { return trunc(this.getLabelForValue(v), 16); } } },
