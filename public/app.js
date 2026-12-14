@@ -7468,35 +7468,6 @@ function expOpenBudget(bva) {
   };
 }
 
-// The Grubtech vs aggregators sheet (api/entries.js ?sheet=1 refreshes it from Google
-// at most every 10 minutes; this page asks again every 5 minutes).
-let feSheetReq = null;
-function feLoadSheet(force) {
-  const K = FE.sheet || (FE.sheet = { doc: null, at: 0 });
-  if (feSheetReq || (!force && K.at && Date.now() - K.at < 5 * 60 * 1000)) return;
-  feSheetReq = pinFetch('/api/entries?sheet=1' + (force ? '&force=1' : ''), { cache: 'no-store' }).then(r => r.json())
-    .then(j => { K.doc = j; K.at = Date.now(); })
-    .catch(e => { K.doc = { error: e.message }; K.at = Date.now(); })
-    .finally(() => { feSheetReq = null; if (S.page === 'acctsales') render(); });
-}
-function feSheetHtml() {
-  const K = FE.sheet;
-  if (!K || !K.doc) return '<p class="muted small">Loading the sheet…</p>';
-  const d = K.doc;
-  const f = v => (v == null || v === '' ? '–' : typeof v === 'number' ? (+v).toLocaleString('en', { maximumFractionDigits: 2 }) : esc(v));
-  const pct = v => (typeof v === 'number' ? (+v).toFixed(1) + '%' : v == null ? '–' : esc(v));
-  const note = d.error ? `<span class="fe-bad">${d.stale ? 'Showing the last saved copy: ' : ''}${esc(d.error)}</span>` : '';
-  const head = `<p class="small muted" style="margin:0 0 6px">${note}${note ? ' · ' : ''}Sheet prepared ${esc(d.prepared || '–')}${d.fetchedAt ? ` · saved ${esc(new Date(d.fetchedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dubai' }))} (Dubai)` : ''}</p>`;
-  const sales = d.sales_and_payouts || [], bank = d.bank_vs_statements || [];
-  if (!sales.length && !bank.length) return head;
-  const cols = ['Aggregator', 'Payout cycle', 'Grubtech orders', 'Grubtech gross sales', 'Grubtech earnings (after discount)', 'Payout % used', 'Est. payout on sales', 'Received so far for those sales', 'Est. still to come', 'Next payout (est.)'];
-  const key = ['Aggregator', 'Payout cycle', 'Grubtech orders', 'Grubtech gross sales', 'Grubtech earnings (after discount)', 'Payout % used', 'Est. payout on 1-9 Dec sales', 'Received so far for Dec sales', 'Est. still to come', 'Next payout (est.)'];
-  const t1 = `<div class="tbl-wrap"><table class="fe-table"><thead><tr>${cols.map((c, i) => `<th${i > 1 && i < 9 ? ' class="num"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>${sales.map(r => `<tr>${key.map((k, i) => `<td${i > 1 && i < 9 ? ' class="num"' : ''}>${i === 5 ? pct(r[k]) : f(r[k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
-  const bcols = ['Aggregator', 'Bank credits', 'Received in bank', 'Checked against a statement', 'Statement amount', 'Difference', 'Not checkable (no statement)'];
-  const bkey = ['Aggregator', 'Bank credits', 'Received in bank', 'Of which checked against a statement', 'Statement amount', 'Difference', 'Not checkable (no statement)'];
-  const t2 = `<div class="tbl-wrap" style="margin-top:8px"><table class="fe-table"><thead><tr>${bcols.map((c, i) => `<th${i > 0 ? ' class="num"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>${bank.map(r => `<tr>${bkey.map((k, i) => `<td${i > 0 ? ' class="num"' : ''}>${f(r[k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
-  return head + t1 + t2;
-}
 function renderAcctSales() {
   const ready = feEnsure(['acct', 'proc']);
   feStatus('acctsales', ['acct'], ready);
@@ -7582,8 +7553,6 @@ function renderAcctSales() {
 
   // Each contract payout period: what was received against its sales and what
   // is still to come, with the payout due date (FHEntries.receivables periods).
-  feLoadSheet(false);
-  $('#fe-sheet') && ($('#fe-sheet').innerHTML = feSheetHtml());
   const pt = $('#fe-periods');
   if (pt) {
     const T = FHCommission.PAYOUT_TERMS;
