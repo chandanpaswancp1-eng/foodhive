@@ -2042,7 +2042,9 @@ function renderCancel() {
     data: {
       labels: tr.map(r => r.k.slice(5)),
       datasets: [
-        { type: 'bar', label: val ? 'Orders Value' : 'Cancelled Orders', data: tr.map(mv), backgroundColor: cBarColors, yAxisID: 'y', order: 2, datalabels: tr.length > 32 ? { display: false } : lbl(lbf) },
+        { type: 'bar', label: val ? 'Orders Value' : 'Cancelled Orders', data: tr.map(mv), backgroundColor: cBarColors, yAxisID: 'y', order: 2,
+          // White box behind each value, so the % line crossing a peak does not hide the number.
+          datalabels: tr.length > 32 ? { display: false } : lbl(lbf, { backgroundColor: 'rgba(255,255,255,.9)', borderRadius: 3, padding: 1 }) },
         { type: 'line', label: '%GT Cancelled Orders', data: tr.map(r => r.orders / tot * 100), borderColor: BLUE, backgroundColor: BLUE, borderWidth: 1.6, pointRadius: 2, cubicInterpolationMode: 'default', yAxisID: 'y1', order: 1, datalabels: tr.length > 12 ? { display: false } : pctLbl() }
       ]
     },
