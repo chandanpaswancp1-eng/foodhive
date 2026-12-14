@@ -1155,6 +1155,27 @@ function kpiSplitLines(page) {
 
 // Motor City vs Jaddaf table for a page, in place of its single-location
 // chart. Rows are the page's per-kitchen figures in the standard order.
+// Sales by cuisine: one row per cuisine over the same orders as the page totals.
+// Cancelled orders are left out; a brand with no cuisine shows as "Unmapped".
+function cuisineTable(tableId, orders) {
+  const el = document.getElementById(tableId);
+  if (!el) return;
+  const by = {};
+  orders.forEach(o => {
+    const c = o.cuisine && o.cuisine !== 'No Cluster' ? o.cuisine : 'Unmapped';
+    const r = by[c] || (by[c] = { c, n: 0, net: 0, gross: 0 });
+    r.n++; r.net += +o.netSales || 0; r.gross += +o.receiptTotal || 0;
+  });
+  const rows = Object.values(by).sort((a, b) => b.net - a.net);
+  const totNet = rows.reduce((s, r) => s + r.net, 0);
+  const totN = rows.reduce((s, r) => s + r.n, 0);
+  const totG = rows.reduce((s, r) => s + r.gross, 0);
+  const cols = ['Cuisine', 'Orders', 'Net Sales', 'Gross Sales', 'AOV', 'Share of Net Sales'];
+  el.innerHTML = `<thead><tr>${cols.map((c, i) => `<th${i ? ' class="num"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>${
+    rows.map(r => `<tr><td>${esc(r.c)}</td><td class="num">${cnt(r.n)}</td><td class="num">${money(r.net)}</td><td class="num">${money(r.gross)}</td><td class="num">${money(r.n ? r.net / r.n : 0)}</td><td class="num">${totNet > 0 ? pc(r.net / totNet, 1) : '–'}</td></tr>`).join('')
+  }<tr><td><b>Total</b></td><td class="num"><b>${cnt(totN)}</b></td><td class="num"><b>${money(totNet)}</b></td><td class="num"><b>${money(totG)}</b></td><td class="num"><b>${money(totN ? totNet / totN : 0)}</b></td><td class="num"><b>${totNet > 0 ? pc(1, 1) : '–'}</b></td></tr></tbody>`;
+}
+
 function kitchenCompareTable(tableId, page) {
   const el = document.getElementById(tableId);
   if (!el || !KITCHEN_CALC[page]) return;
@@ -1682,6 +1703,7 @@ function renderSales() {
 
   // Kitchens side by side (replaces the single-location bar chart).
   kitchenCompareTable('kc-sales', 'sales');
+  cuisineTable('cuisine-table', all.filter(o => !o.cancelled));
 
   // Through the day, not by size: Breakfast → … → Overnight.
   const slotIdx = k => SLOTS.findIndex(x => x[0] === k);
