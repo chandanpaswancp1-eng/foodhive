@@ -234,6 +234,20 @@ http://localhost:3000
   - **First live Jaddaf day** per channel (non-cancelled orders): Keeta 16 Nov, Deliveroo and Careem 17 Nov, Talabat 18 Nov, noon 19 Nov 2026.
   - Split rows keep the source badge, carry the share in `ref` and `splitOf` (the whole credit), and add up to the credit to the fils.
 
+## Keeta tax invoices (14 Dec 2026)
+- Keeta emails one tax invoice a month to growth@foodhive.ae, each with a download link (no attachment). Read from the PDFs, one line per invoice (page 1), and the summary page for the breakdown:
+
+| Period | Invoice | Commission ex-VAT | VAT 5% | Total |
+|---|---|---|---|---|
+| Sep 2026 | 2105492967710142513001 | 24.09 | 1.20 | 25.29 |
+| Oct 2026 | 2116727003816251465001 | 16,989.66 | 849.48 | 17,839.14 |
+| Nov 2026 | 2127598950758371337001 | 31,170.34 (summary lines sum to 31,170.35) | 1,558.52 | 32,728.86 |
+
+- Oct and Nov break down as order commission 11,377.01 / 21,015.70, bank commission 985.79 / 1,804.46, and delivery subsidy (AED 4 per order, merchant-covered) 4,626.86 / 8,350.19.
+- The dashboard's Keeta cost before the invoices: Oct 17,205.12 (bank settlements), Nov 29,119.47 (settlements plus an estimate for 22–30 Nov). Both now use the invoice totals: `aggregator mailbox` document `agg_mailbox.json` holds seven Keeta charge lines (Sep 1, Oct 3, Nov 3), added through `scripts/import-mailbox.js --prod`. Keeta charges in those months are invoiced, so they skip the bank and contract parts.
+- Sep is 24.09 because the dashboard has two Keeta orders that month (receipts 74.00, matching the invoice's "total credit sales").
+- Keeta's own summary line sum differs from page 1 by AED 0.01 in November, from rounding.
+
 ## Flash estimate for months after the management accounts (8 Dec 2026)
 - The user asked to "calculate the data for Dec as well" and chose: the estimate is the **headline** (badge "flash est."), revenue = order Net Sales, both month to date and projected month-end.
 - `FHBooks.flashMonth(stm, month, dash, { monthEnd })` (`public/fin-workbooks.js`, pure) returns the month in the `monthsSum` shape (`estimate`, `partial`, `elapsed`, `dim`, `history`, `basis` per line), so `FHPnl.fromStatements`, `reconcileLines` and `costStructure` read it unchanged. History = last 3 statements months with revenue (`flashHistory`).
