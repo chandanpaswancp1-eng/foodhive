@@ -1,6 +1,6 @@
 # FoodHive Operations & Sales Dashboard
 
-FoodHive Operations & Sales Analytics Dashboard — an exact visual and functional replica of the Power BI operations dashboard, connected live to GrubCENTER API and decrypted Excel caches.
+FoodHive Operations & Sales Analytics Dashboard — a functional replica of the Power BI operations dashboard, connected live to GrubCENTER API and decrypted Excel caches. The look is no longer required to match Power BI: the Dec 2026 visual theme (end of `public/style.css`) is the reference.
 
 ## Architecture
 - **Storage (Vercel)**: Neon Postgres through Prisma 7 (`prisma/schema.prisma`, migrations in `prisma/migrations/`, `prisma.config.ts`). It replaced the private Vercel Blob store on 29 Nov 2026; `api/_lib/store.js` keeps the function names it had then (`readOrders`, `writeUpOrders`, `readBlobJson`, `withBlobLock`…), so callers are unchanged.
