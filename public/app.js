@@ -7486,7 +7486,7 @@ function feSheetHtml() {
   const f = v => (v == null || v === '' ? '–' : typeof v === 'number' ? (+v).toLocaleString('en', { maximumFractionDigits: 2 }) : esc(v));
   const pct = v => (typeof v === 'number' ? (+v).toFixed(1) + '%' : v == null ? '–' : esc(v));
   const note = d.error ? `<span class="fe-bad">${d.stale ? 'Showing the last saved copy: ' : ''}${esc(d.error)}</span>` : '';
-  const head = `<p class="small muted" style="margin:0 0 6px">${note}${note ? ' · ' : ''}Sheet prepared ${esc(d.prepared || '–')}${d.fetchedAt ? ` · saved ${esc(hrDate(d.fetchedAt))}` : ''}</p>`;
+  const head = `<p class="small muted" style="margin:0 0 6px">${note}${note ? ' · ' : ''}Sheet prepared ${esc(d.prepared || '–')}${d.fetchedAt ? ` · saved ${esc(new Date(d.fetchedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dubai' }))} (Dubai)` : ''}</p>`;
   const sales = d.sales_and_payouts || [], bank = d.bank_vs_statements || [];
   if (!sales.length && !bank.length) return head;
   const cols = ['Aggregator', 'Payout cycle', 'Grubtech orders', 'Grubtech gross sales', 'Grubtech earnings (after discount)', 'Payout % used', 'Est. payout on sales', 'Received so far for those sales', 'Est. still to come', 'Next payout (est.)'];
