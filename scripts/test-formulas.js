@@ -158,6 +158,25 @@ check('Status', f => {
   assert.strictEqual(G.projectedRag(29400, 30000), 'on'); assert.strictEqual(G.projectedRag(26000, 30000), 'off');
 });
 
+check('Target Achieved To Date', f => {
+  // Target 100,000 over 30 days; 10 complete days have passed, so 33,333.33 should be reached by now.
+  // Achieved 40,000 ÷ 33,333.33 = 1.20 (120%).
+  assert.match(f, /pro-rated|complete days/);
+  const a = G.achievement({ achieved: 40000, target: 100000, elapsedDays: 10, totalDays: 30 });
+  close(a.paceRatio, 1.2, 0.0001);
+  // Today's part-day sales are not counted until the day completes: 10 complete days, today 1,500 so far.
+  const b = G.achievement({ achieved: 41500, target: 100000, elapsedDays: 11, totalDays: 30, partialDay: true, todaySoFar: 1500 });
+  close(b.paceRatio, 40000 / (100000 * 10 / 30), 0.0001);
+});
+check('Stock Turnover', f => {
+  // COGS 3,000 in a 30-day month; opening 1,000 and closing 2,000 → average 1,500.
+  // Turns = 3,000 ÷ 1,500 = 2.00; a year = 2 × 365 ÷ 30 = 24.33; days on hand = 2,000 ÷ (3,000 ÷ 30) = 20.
+  assert.match(f, /average stock/);
+  const t = E.stockTurns(3000, 1000, 2000, 30);
+  close(t.avg, 1500); close(t.turns, 2); close(t.annual, 24.33, 0.01); close(t.daysOnHand, 20);
+  assert.strictEqual(E.stockTurns(3000, 0, 2000, 30).basis, 'closing');
+});
+
 // ---------- HR (FHHR) ----------
 const staff = { basic: 3000, housing: 2250, travel: 1500, other: 750, total: 7500, joiningDate: '2025-12-01' };
 check('Gratuity Accrued', f => { assert.match(f, /21 days/); close(H.gratuity(staff, '2026-11-30'), 3000 / 30 * 21, 0.01); /* service days count the joining day: one year to 30 Nov */
