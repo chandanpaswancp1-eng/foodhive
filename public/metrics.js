@@ -217,6 +217,7 @@
     ['Achieved MTD', 'Targets', 'Net Sales month to date', 'AED', 1, 'Orders', 'targets'],
     ['Projected % of Target', 'Targets', 'Projected Net Sales ÷ target', '%', 1, 'Orders, targets', 'targets'],
     ['Achievement %', 'Targets', 'Achieved to date ÷ the month\'s whole target (Status compares against the target pro-rated to complete days)', '%', 1, 'Orders, targets', 'targets'],
+    ['Target Achieved To Date', 'Targets', 'Net Sales achieved to date ÷ (Net Sales target × complete days ÷ days in the month); today\'s part-day sales are not counted until the day completes. Above 100% = ahead of pace', '%', 1, 'Targets', 'targets'],
     ['Gap to Target', 'Targets', 'Before the month starts: target − projected Net Sales; once it starts: target − achieved to date', 'AED', -1, 'Orders, targets', 'targets'],
     ['Target / Day vs Run-rate / Day', 'Targets', 'Target ÷ days in month against the recent daily run-rate', 'AED', 0, 'Orders, targets', 'targets'],
     ['Need / Day vs Current / Day', 'Targets', '(Target − achieved) ÷ days left against the current daily rate', 'AED', 0, 'Orders, targets', 'targets'],
