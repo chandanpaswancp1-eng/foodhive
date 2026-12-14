@@ -238,7 +238,10 @@ function pctClear(ctx) {
   if (!sy || !sy1) return show;
   const bar = ch.data.datasets[0] && ch.data.datasets[0].data[i];
   const yb = sy.getPixelForValue(+bar || 0) - 10;          // bar label centre
-  const yl = sy1.getPixelForValue(+ctx.dataset.data[i] || 0) + 13; // % label centre
+  const py = sy1.getPixelForValue(+ctx.dataset.data[i] || 0);
+  const yl = py + 13; // % label centre
+  // A point at the foot of the plot (a tiny share) puts its label on the axis labels.
+  if (ch.chartArea && py > ch.chartArea.bottom - 22) return false;
   return Math.abs(yb - yl) > 16 ? show : false;
 }
 function combo(id, rows, { vk = 'v', name = 'Value', pctName = '%GT', fmt = money, horizontal = false, color = Y, filterKey } = {}) {
@@ -262,7 +265,7 @@ function combo(id, rows, { vk = 'v', name = 'Value', pctName = '%GT', fmt = mone
   if (!horizontal) {
     ds.push({
       type: 'line', label: pctName, data: rows.map(r => r[vk] / total * 100),
-      borderColor: BLUE, backgroundColor: BLUE, borderWidth: 1.6, pointRadius: 2, cubicInterpolationMode: 'monotone', yAxisID: 'y1', order: 1,
+      borderColor: BLUE, backgroundColor: BLUE, borderWidth: 1.6, pointRadius: 2, cubicInterpolationMode: 'default', yAxisID: 'y1', order: 1,
       datalabels: many || busy ? { display: false } : Object.assign(pctLbl(), { display: pctClear })
     });
     scales.y1 = { position: 'right', beginAtZero: true, grid: { display: false }, ticks: { callback: v => v + '%', maxTicksLimit: 5 } };
