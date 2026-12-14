@@ -3187,7 +3187,7 @@ function renderCommission() {
       ['orders', 'netSales', 'total'].forEach(k => { t[k] = (t[k] || 0) + (r[k] || 0); });
       t.commission = (t.commission || 0) + f.commission; t.marketing = (t.marketing || 0) + f.marketing; t.fees = (t.fees || 0) + f.fees;
       return t;
-    }, {});
+    }, { orders: 0, netSales: 0, total: 0, commission: 0, marketing: 0, fees: 0 });
     const ownSum = ownRows.length ? sumRows(ownRows) : null;
     const allTot = sumRows(aggRows.concat(ownRows));
     const show = { commission: allTot.commission > 0, marketing: allTot.marketing > 0, fees: allTot.fees > 0 };
