@@ -2497,9 +2497,10 @@
   // a pending bill is goods received and never overdue.
   const ZOHO_STATUS = { partially_paid: 'Partly paid', unpaid: 'Unpaid', sent: 'Sent', overdue: 'Overdue', open: 'Open', paid: 'Paid', pending_approval: 'Pending approval', 'pending approval': 'Pending approval' };
   const zohoStatusLabel = s => ZOHO_STATUS[String(s || '').toLowerCase()] || (s ? String(s).replace(/_/g, ' ') : '–');
-  // Aging buckets as Zoho's aging summary groups days past due.
-  const AGE_BUCKETS = ['Current', '1–30 days', '31–60 days', '61–90 days', 'Over 90 days'];
-  const ageBucket = d => (d <= 0 ? 0 : d <= 30 ? 1 : d <= 60 ? 2 : d <= 90 ? 3 : 4);
+  // Aging buckets as Zoho's aging summary groups days past due: 1–15, 16–30,
+  // 31–45 and above 45 (the labels in Zoho's own aging report).
+  const AGE_BUCKETS = ['Current', '1–15 days', '16–30 days', '31–45 days', 'Above 45 days'];
+  const ageBucket = d => (d <= 0 ? 0 : d <= 15 ? 1 : d <= 30 ? 2 : d <= 45 ? 3 : 4);
   const dayDiff = (a, b) => Math.round((Date.parse(a + 'T00:00:00Z') - Date.parse(b + 'T00:00:00Z')) / 86400000);
   // Pending approval items are left out, as Zoho's aging summary leaves them
   // out: they are shown on their own (zohoPendingItems), not in the tiles.

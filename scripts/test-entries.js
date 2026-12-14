@@ -180,10 +180,10 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     const byNo = Object.fromEntries(open.map(x => [x.invoice_number, x]));
     assert.strictEqual(byNo['INV-1']._days, 35, '15 Nov to 20 Dec');
     assert.strictEqual(byNo['INV-2']._days, 0, 'not yet due');
-    assert.strictEqual(byNo['INV-1']._bucket, 2, '31–60 days');
+    assert.strictEqual(byNo['INV-1']._bucket, 3, '31–45 days (35 days past due)');
     const b = E.zohoAgingBuckets(open);
     close(b.reduce((s, x) => s + x.amount, 0), open.reduce((s, x) => s + x.balance, 0));
-    close(b[0].amount, 50); close(b[2].amount, 100);
+    close(b[0].amount, 50); close(b[3].amount, 100);
     assert.strictEqual(E.zohoStatusLabel('partially_paid'), 'Partly paid');
   });
   await t('expected payout: costs are ex-VAT, so every platform adds 5% back (Keeta: fees VAT-inclusive)', () => {
