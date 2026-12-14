@@ -256,7 +256,8 @@ function combo(id, rows, { vk = 'v', name = 'Value', pctName = '%GT', fmt = mone
 
   const ds = [{
     type: 'bar', label: name, data: rows.map(r => r[vk]), backgroundColor: colors, order: 2, yAxisID: 'y',
-    datalabels: many ? { display: false } : lbl(fmt)
+    // Value labels sit inside the top of each bar, so the % line's markers have the space above.
+    datalabels: many ? { display: false } : lbl(fmt, { align: 'start' })
   }];
   const scales = {
     x: { ...gridless, ticks: { maxRotation: 55, minRotation: 0, autoSkip: false, font: { size: 10 }, callback(v) { return trunc(this.getLabelForValue(v), 16); } } },
