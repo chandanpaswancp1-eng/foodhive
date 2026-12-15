@@ -7564,16 +7564,46 @@ function renderAcctSales() {
     const chkText = chk.ok
       ? `The channel totals equal the sum of their payout periods below (expected ${feAmt(chk.expected)}, received ${feAmt(chk.received)}).`
       : `<span class="fe-warn">Does not agree with the payout periods below: expected differs by ${feAmt(chk.diffExpected)}, received by ${feAmt(chk.diffReceived)}. Check before using these figures.</span>`;
-    const recvCaption = `<caption class="fe-cap small muted">One row per aggregator for the sales in the range. ${chkText}</caption>`;
+    const recvCaption = `<caption class="fe-cap small muted">One column per aggregator for the sales in the range, ex-VAT. ${chkText}</caption>`;
     const T = FHCommission.PAYOUT_TERMS;
-    const nd = n => (n ? `${shortDay(n.date)} · ${feAmt(n.amount)}` : '–');
-    const amt = (v, cls) => `<td class="num${v > 0.5 && cls ? ' ' + cls : ''}">${v > 0.005 ? feAmt(v) : '–'}</td>`;
-    rt.innerHTML = `${recvCaption}<thead><tr><th>Aggregator</th><th>Payout cycle</th><th class="num" title="Customer-paid − platform costs (bank-settled where known) − VAT on fees (Careem, Deliveroo, Noon) for every aggregator sale in the range">Expected payout</th><th class="num" title="Payouts recorded (bank settlements from the Finance workbooks, Zoho transfers or typed) against these sales">Received</th><th class="num" title="Expected − received, for sales up to the last recorded payout">Outstanding</th><th class="num" title="Past the contract payout date, but no payout is recorded: the payout may simply not be booked yet">Due, not recorded</th><th class="num" title="The contract payout date has not come yet">Not yet due</th><th title="The next contract payout date and the expected amount">Next payout</th><th class="num" title="Recorded sales more than ${FHEntries.PAYOUT_GRACE_DAYS} days past their contract payout date that no payout reached">Overdue</th><th>Payouts recorded to</th></tr></thead><tbody>${
-      ch.length ? ch.map(c => { const t = T[c.channel]; return `<tr class="fe-click${sel.tender === c.channel ? ' fe-on' : ''}" data-k="${esc(c.channel)}" title="Show only ${esc(c.channel)} in the tables below"><td>${esc(c.channel)}</td><td class="small" title="${esc(t ? t.basis : '')}">${t ? esc(t.label) : '–'}</td><td class="num">${feAmt(c.expectedAll)}</td><td class="num"${c.extra > 0.5 ? ` title="Payouts so far are ${feAmt(c.extra)} more than every expected payout up to them (the commission estimate is a little high, or a statement adjustment). Not set against these sales."` : ''}>${c.received > 0.005 ? feAmt(c.received) : '–'}${c.extra > 0.5 ? ` <span class="muted small">+${feAmt(c.extra)} extra</span>` : ''}</td>${amt(c.outstanding, 'fe-warn')}${amt(c.dueUnrecorded, 'fe-warn')}${amt(c.notYetDue)}<td>${nd(c.nextDue)}</td>${amt(c.overdue, 'fe-bad')}<td class="small">${c.trackedTo ? shortDay(c.trackedTo) : '<span class="muted">none recorded</span>'}</td></tr>`; }).join('')
-        + `<tr class="fe-total"><td>Total</td><td></td><td class="num">${feAmt(fAll.recv.expectedAll)}</td><td class="num">${fAll.recv.received > 0.005 ? feAmt(fAll.recv.received) : '–'}</td>${amt(fAll.recv.outstanding)}${amt(fAll.recv.dueUnrecorded)}${amt(fAll.recv.notYetDue)}<td>${nd(fAll.recv.nextDue)}</td>${amt(fAll.recv.overdue)}<td></td></tr>`
-        : '<tr><td colspan="10" class="fe-empty">No aggregator sales in this range.</td></tr>'
-    }<tr><td colspan="10" class="small muted fe-recv-note">Payout dates follow the contracts: Deliveroo weekly (Mon–Sun), paid within 2 business days; Careem weekly; Noon fortnightly; Keeta for 1–7, 8–14, 15–21 and 22–month end, paid within 4 business days (General Terms). Talabat (not in its LOA) pays twice a week, Sat–Mon and Tue–Fri runs about 3 days later, as its payment emails show; its notices and noon's payment advices from the company mailbox continue the bank settlements (badge Email). Received counts payouts recorded in Zoho or typed under Entries → Aggregator payouts${ut ? `; Zoho's bookkeeping of aggregator transfers stopped on 7 Oct and Jaddaf's payouts were never booked, so later sales past their payout date show as "Due, not recorded" (not Overdue) until the payouts are booked or typed` : ''}. Expected payouts are estimates: statements also carry refunds and adjustments.</td></tr></tbody>`;
-    $$('tr.fe-click', rt).forEach(tr => { tr.onclick = () => feSelect('acctsales', 'tender', tr.dataset.k); });
+    const AG = ['Talabat', 'Deliveroo', 'Keeta 2.0', 'Careem', 'Noon'];
+    // Gross and discount from the orders (receipt and discount are VAT-inclusive, so ÷ 1.05);
+    // commission is the contract commission from platformCosts (ex-VAT); expected, received
+    // and payout cycle come from FHEntries.receivables (fAll.recv).
+    const agOrders = feOrders().filter(o => !o.cancelled && AG.includes(o.channel));
+    const agCost = platformCosts(agOrders, S.f.from, S.f.to).byCh || {};
+    const cols = AG.map(name => {
+      const rs = agOrders.filter(o => o.channel === name);
+      const c = ch.find(x => x.channel === name) || {};
+      const gross = rs.reduce((a, o) => a + (+o.receiptTotal || 0), 0) / 1.05;
+      const disc = rs.reduce((a, o) => a + (+o.discount || 0), 0) / 1.05;
+      const commission = (agCost[name] && agCost[name].commission) || 0;
+      const expected = c.expectedAll || 0, received = c.received || 0;
+      return { name, gross, disc, net: gross - disc, commission, cycle: T[name] ? T[name].label : '–', expected, received, diff: expected - received, payout: expected };
+    });
+    const sumOf = k => cols.reduce((a, c) => a + (c[k] || 0), 0);
+    const money = v => (Math.abs(v) > 0.005 ? feAmt(v) : '–');
+    const rowDef = [
+      ['Gross Sales', 'gross', 'Receipt (VAT-inclusive) of non-cancelled orders ÷ 1.05'],
+      ['Discount', 'disc', 'Discount of those orders ÷ 1.05'],
+      ['Net Sales', 'net', 'Gross Sales − Discount'],
+      ['Commission as per contract', 'commission', 'Contract commission on Net Sales (Platform Costs, ex-VAT)'],
+      ['Payout cycle as per contract', 'cycle', 'FHCommission.PAYOUT_TERMS: the contract payout cycle (observed where the contract gives no day count)'],
+      ['Expected Amount', 'expected', 'Customer-paid − platform costs (bank-settled where known) − VAT on fees, for every sale in the range'],
+      ['Amount Received', 'received', 'Payouts recorded against these sales (Finance workbook settlements, mailbox, portal, Zoho or typed)'],
+      ['Difference', 'diff', 'Expected Amount − Amount Received (positive = still to come)'],
+      ['Total Payout', 'payout', 'Expected Amount: what the aggregator owes for these sales, after commission and VAT on fees'],
+    ];
+    const cellOf = (c, k) => (k === 'cycle' ? `<td class="small">${esc(c.cycle)}</td>` : `<td class="num">${money(c[k])}</td>`);
+    const headCells = cols.map(c => `<th class="num fe-click${sel.tender === c.name ? ' fe-on' : ''}" data-k="${esc(c.name)}" title="Show only ${esc(c.name)} in the tables below">${esc(c.name)}</th>`).join('');
+    const bodyRows = rowDef.map(([label, k, tip]) => {
+      const totalCell = k === 'cycle' ? '<td></td>' : `<td class="num"><b>${money(sumOf(k))}</b></td>`;
+      return `<tr><td title="${esc(tip)}">${esc(label)}</td>${cols.map(c => cellOf(c, k)).join('')}${totalCell}</tr>`;
+    }).join('');
+    const totalCheck = Math.abs(sumOf('payout') - (fAll.recv.expectedAll || 0)) <= 0.01 ? '' : ' <span class="fe-warn">Total Payout does not equal the Expected total on the channel figures.</span>';
+    rt.innerHTML = `${recvCaption}<thead><tr><th>Aggregator</th>${headCells}<th class="num">Total</th></tr></thead><tbody>${bodyRows}`
+      + `<tr><td colspan="7" class="small muted fe-recv-note">Payout dates follow the contracts: Deliveroo weekly (Mon–Sun), paid within 2 business days; Careem weekly; Noon fortnightly; Keeta for 1–7, 8–14, 15–21 and 22–month end, paid within 4 business days (General Terms). Talabat (not in its LOA) pays twice a week, Sat–Mon and Tue–Fri runs about 3 days later, as its payment emails show. Received counts payouts recorded in Zoho or typed under Entries → Aggregator payouts${ut ? `; Zoho's bookkeeping of aggregator transfers stopped on 7 Oct and Jaddaf's payouts were never booked, so later sales past their payout date show as "Due, not recorded" until the payouts are booked or typed` : ''}. Expected payouts are estimates: statements also carry refunds and adjustments.${totalCheck}</td></tr></tbody>`;
+    $$('th.fe-click', rt).forEach(th => { th.onclick = () => feSelect('acctsales', 'tender', th.dataset.k); });
   }
 
   // Each contract payout period: what was received against its sales and what
