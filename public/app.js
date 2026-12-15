@@ -9807,7 +9807,7 @@ const hrSetPin = p => { hrPinMem = p ? String(p) : ''; };
 // refreshed or locked (hrPin, memory only). The APIs behind them (/api/entries, /api/accounting,
 // /api/ops-review, /api/hr) check it too (api/_lib/pin.js), so the lock is
 // not only on screen.
-const PIN_PAGES = new Set(['finance', 'commission', 'ebitda', 'acctsales', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'exec', 'weekly', 'opsmanager', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs']);
+const PIN_PAGES = new Set(['finance', 'commission', 'ebitda', 'acctsales', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs']);
 const pinLocked = page => PIN_PAGES.has(page) && !hrPin();
 // fetch with the PIN header. No PIN: rejects without a request. A 401 means
 // the stored PIN is wrong (changed on the server): it is forgotten and the
@@ -9836,13 +9836,13 @@ function pinLock() {
 // After an unlock: drop anything a locked request cached as empty and load
 // the Zoho figures the pages need.
 function pinUnlocked() {
-  feSettingsReq = null; feIndexReq = null; S.opsReview = null; wkLoading = null; S.opsManager = null; omLoading = null;
+  feSettingsReq = null; feIndexReq = null; S.opsReview = null; wkLoading = null;
   if (FE.zoho.pos && FE.zoho.pos.error) FE.zoho.pos = null;
   pinFetch('/api/accounting').then(r => r.json()).then(z => { S.zoho = z; FE.ver++; if (PIN_PAGES.has(S.page)) render(); }).catch(() => {});
   pinUi();
   show(S.page);
 }
-const PIN_TITLES = { finance: 'Finance Overview', commission: 'Platform Costs', ebitda: 'Profit & Loss', acctsales: 'Cash & Receivables', expenses: 'Expenses & Budget', procsales: 'Purchasing', procpos: 'POs & Invoices', payables: 'Payables & Terms', inventory: 'Inventory & COGS', hr: 'Staff & Payroll', hrdocs: 'Staff Documents', exec: 'Executive Summary', weekly: 'Weekly Ops Metrics', opsmanager: 'AI Operations Manager', hrdeck: 'HR Review', sources: 'Data Sources', export: 'Data Export', defs: 'Definitions' };
+const PIN_TITLES = { finance: 'Finance Overview', commission: 'Platform Costs', ebitda: 'Profit & Loss', acctsales: 'Cash & Receivables', expenses: 'Expenses & Budget', procsales: 'Purchasing', procpos: 'POs & Invoices', payables: 'Payables & Terms', inventory: 'Inventory & COGS', hr: 'Staff & Payroll', hrdocs: 'Staff Documents', exec: 'Executive Summary', weekly: 'Weekly Ops Metrics', hrdeck: 'HR Review', sources: 'Data Sources', export: 'Data Export', defs: 'Definitions' };
 function renderPinGate() {
   const g = $('#pin-gate');
   if (!g) return;
@@ -12494,135 +12494,7 @@ function renderComparison() {
   }
   renderDateCompareTable();
 }
-// AI Operations Manager (#opsmanager): six specialists propose changes from the
-// dashboard's own figures; the manager approves, rejects with a fix, or escalates
-// to the owner. Rules: public/ops-manager.js. Saved decisions: /api/ops-manager.
-let omLoading = null;
-function loadOpsManager(force) {
-  if (S.opsManager && !force) return Promise.resolve(S.opsManager);
-  if (omLoading && !force) return omLoading;
-  omLoading = Promise.all([
-    pinFetch('/api/ops-manager', { cache: 'no-store' }).then(r => (r.ok ? r.json() : FHOpsManager.empty())).catch(() => FHOpsManager.empty()),
-    fetch('/api/brand-ratings', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null),
-  ]).then(([d, ratings]) => { S.opsManager = d; S.omRatings = ratings; omLoading = null; return d; });
-  return omLoading;
-}
-function omSave(body) {
-  return pinFetch('/api/ops-manager', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-    .then(r => r.json().then(j => { if (!r.ok || !j.ok) throw new Error(j.error || 'Save failed'); S.opsManager = j.doc; return j.doc; }));
-}
-// The month to date, all kitchens, from the same figures the Profit & Loss page uses.
-function omContext() {
-  const today = dkey(Date.now()), from = today.slice(0, 7) + '-01';
-  const L = pnlStatement('All', from, today, null).lines || {};
-  const net = L.net || 0;
-  const O = S.orders.filter(o => { const d = oDay(o); return d >= from && d <= today; });
-  const live = O.filter(o => !o.cancelled);
-  const timed = live.filter(o => o.delay != null);
-  const offNow = [...new Set(['Motor City', 'Jaddaf'].flatMap(k => (itemsOffNow(k) || []).map(x => x.item)))];
-  const low = new Map();
-  Object.values((S.omRatings && S.omRatings.byChannel) || {}).forEach(c => (c.rows || []).forEach(r => {
-    if (r.rating < 4 && r.count >= 3) { const cur = low.get(r.brand); if (!cur || r.rating < cur.rating) low.set(r.brand, { brand: r.brand, rating: r.rating, count: r.count }); }
-  }));
-  return {
-    day: today,
-    foodCostPct: net > 0 && L.food != null ? (L.food / net) * 100 : null,
-    labourPct: net > 0 && L.labour != null ? (L.labour / net) * 100 : null,
-    net,
-    offNow,
-    delayedPct: timed.length ? (timed.filter(o => o.delay > DELAY_LIMIT).length / timed.length) * 100 : null,
-    cancelRate: O.length ? ((O.length - live.length) / O.length) * 100 : null,
-    lowRated: [...low.values()],
-    // Not connected in this version: no late-PO, overdue-payout or channel-plan
-    // inputs yet, and ratings carry no review text. Empty, never guessed.
-    lateOrders: [], overdue: [], promos: [], reviewTexts: [], shiftSavingPct: null,
-  };
-}
-function omDecide(p, sys, decision) {
-  const by = (S.opsManager && FHOpsManager.settingsOf(S.opsManager).ownerName) || '';
-  const overridden = decision !== sys.decision;
-  return omSave({ op: 'decide', id: p.id, agent: p.agent, action: p.title, decision, reason: overridden ? 'Decided by the owner' : sys.reason, overridden, by });
-}
-function renderOpsManager() {
-  const deck = $('#omDeck');
-  if (!deck) return;
-  if (!S.opsManager) { loadOpsManager().then(() => { if (S.page === 'opsmanager') render(); }); deck.innerHTML = '<div class="muted small">Loading…</div>'; return; }
-  const doc = S.opsManager, st = FHOpsManager.settingsOf(doc);
-  const cx = omContext();
-  const rows = FHOpsManager.propose(cx, st).map(p => {
-    const sys = FHOpsManager.review(p, st), saved = doc.decisions[p.id];
-    return { p, sys, saved, now: saved ? saved.decision : sys.decision };
-  });
-  const count = d => rows.filter(r => r.now === d).length;
-  const waiting = rows.filter(r => r.now === 'escalate' && !r.saved).length;
-  const wa = (st.ownerWhatsApp || '').replace(/\D/g, '');
-  const tile = (label, v, cls = '') => `<div class="om-tile ${cls}"><div class="om-tile-l">${esc(label)}</div><div class="om-tile-v">${v}</div></div>`;
-  const badge = (d, overridden) => `<span class="om-badge om-${d}">${({ approve: 'Approved', reject: 'Rejected', escalate: 'Owner' })[d]}${overridden ? ' · owner' : ''}</span>`;
-  deck.innerHTML = `
-    <div class="om-tiles">
-      ${tile('Approved', count('approve'), 'good')}
-      ${tile('Rejected', count('reject'), 'bad')}
-      ${tile('Waiting for owner', waiting, waiting ? 'warn' : '')}
-      ${tile('Food cost', cx.foodCostPct == null ? '–' : cx.foodCostPct.toFixed(1) + '%', 'note')}
-      ${tile('Labour', cx.labourPct == null ? '–' : cx.labourPct.toFixed(1) + '%', 'note')}
-    </div>
-    <div class="om-card">
-      <h3>Targets &amp; owner</h3>
-      <div class="om-form" id="omSettings">
-        <label>Food cost ≤ % <input type="number" min="0" max="100" step="0.1" data-k="foodCostTarget" value="${st.foodCostTarget}"></label>
-        <label>Labour ≤ % <input type="number" min="0" max="100" step="0.1" data-k="labourTarget" value="${st.labourTarget}"></label>
-        <label>Owner must approve over AED <input type="number" min="0" step="1" data-k="spendLimit" value="${st.spendLimit}"></label>
-        <label>Owner name <input type="text" maxlength="80" data-k="ownerName" value="${esc(st.ownerName)}"></label>
-        <label>Owner WhatsApp <input type="text" maxlength="20" data-k="ownerWhatsApp" placeholder="+971…" value="${esc(st.ownerWhatsApp)}"></label>
-        <button class="btn-dark" id="omSaveSettings">Save targets</button>
-      </div>
-    </div>
-    <div class="om-card">
-      <h3>Proposals this month</h3>
-      ${rows.length ? `<table class="om-table"><thead><tr><th>Agent</th><th>Proposal</th><th>Decision</th><th>Reason and fix</th><th></th></tr></thead><tbody>
-        ${rows.map(r => `<tr>
-          <td>${esc(r.p.agent)}</td>
-          <td><strong>${esc(r.p.title)}</strong><div class="muted small">${esc(r.p.detail)}</div></td>
-          <td>${badge(r.now, !!(r.saved && r.saved.overridden))}</td>
-          <td class="small">${esc(r.saved && r.saved.overridden ? r.saved.reason : r.sys.reason)}${r.sys.fix && r.now === 'reject' ? `<div><em>Fixed version:</em> ${esc(r.sys.fix)}</div>` : ''}</td>
-          <td class="om-acts">
-            ${r.now !== 'approve' ? `<button class="btn-dark" data-om="approve" data-id="${esc(r.p.id)}">Approve</button>` : ''}
-            ${r.now !== 'reject' ? `<button class="btn-dark" data-om="reject" data-id="${esc(r.p.id)}">Reject</button>` : ''}
-            ${r.now === 'escalate' && wa ? `<a class="btn-yellow" href="https://wa.me/${wa}?text=${encodeURIComponent(`${r.p.agent}: ${r.p.title}. Needs your decision.`)}" target="_blank" rel="noopener">WhatsApp owner</a>` : ''}
-          </td></tr>`).join('')}
-      </tbody></table>` : '<div class="muted small">No proposals: nothing is over target, and no item, rating or review needs action.</div>'}
-    </div>
-    <div class="om-card">
-      <h3>Log</h3>
-      ${(doc.log || []).length ? `<table class="om-table"><thead><tr><th>Time</th><th>Agent</th><th>Action</th><th>Decision</th><th>Reason</th></tr></thead><tbody>
-        ${doc.log.slice(-50).reverse().map(l => `<tr><td class="small">${esc(new Date(l.at).toLocaleString('en-GB', { timeZone: 'Asia/Dubai' }))}</td><td>${esc(l.agent)}</td><td>${esc(l.action)}</td><td>${esc(l.decision)}${l.overridden ? ' (owner)' : ''}</td><td class="small">${esc(l.reason)}</td></tr>`).join('')}
-      </tbody></table>` : '<div class="muted small">No decisions yet.</div>'}
-    </div>`;
-  if (!deck.dataset.wired) {
-    deck.dataset.wired = '1';
-    deck.addEventListener('click', e => {
-      const b = e.target.closest('[data-om]');
-      if (b) {
-        const id = b.dataset.id, cur = rowsById(id);
-        if (!cur) return;
-        omDecide(cur.p, cur.sys, b.dataset.om).then(() => render()).catch(err => alert(err.message));
-        return;
-      }
-      if (e.target.id === 'omSaveSettings') {
-        const settings = {};
-        deck.querySelectorAll('#omSettings [data-k]').forEach(i => { settings[i.dataset.k] = i.type === 'number' ? +i.value : i.value; });
-        omSave({ op: 'settings', settings, by: settings.ownerName || '' }).then(() => render()).catch(err => alert(err.message));
-      }
-    });
-  }
-  // The decide buttons look their proposal up again on click (ids are stable).
-  function rowsById(id) {
-    const d = S.opsManager, s = FHOpsManager.settingsOf(d);
-    return FHOpsManager.propose(omContext(), s).map(p => ({ p, sys: FHOpsManager.review(p, s) })).find(x => x.p.id === id) || null;
-  }
-}
-
-const RENDER = { competitors: renderCompetitors, itemcost: renderItemCost, hr: renderHr, hrdocs: renderHrDocs, hrattend: renderHrAttend, hrdeck: renderHrDeck, sources: renderSources, sales: renderSales, comparison: renderComparison, cancel: renderCancel, prep: renderPrep, ratings: renderRatings, items: renderItemsPage, delayed: renderDelayed, commission: renderCommission, ebitda: renderEbitda, targets: renderTargets, finance: renderFinance, expenses: renderExpenses, procpos: renderProcPos, payables: renderPayablesPage, inventory: renderInventoryPage, acctsales: renderAcctSales, procsales: renderProcSales, export: renderExport, exec: renderExec, weekly: renderWeekly, opsmanager: renderOpsManager, pnlreport: renderPnlReport, defs: renderDefs };
+const RENDER = { competitors: renderCompetitors, itemcost: renderItemCost, hr: renderHr, hrdocs: renderHrDocs, hrattend: renderHrAttend, hrdeck: renderHrDeck, sources: renderSources, sales: renderSales, comparison: renderComparison, cancel: renderCancel, prep: renderPrep, ratings: renderRatings, items: renderItemsPage, delayed: renderDelayed, commission: renderCommission, ebitda: renderEbitda, targets: renderTargets, finance: renderFinance, expenses: renderExpenses, procpos: renderProcPos, payables: renderPayablesPage, inventory: renderInventoryPage, acctsales: renderAcctSales, procsales: renderProcSales, export: renderExport, exec: renderExec, weekly: renderWeekly, pnlreport: renderPnlReport, defs: renderDefs };
 // Public names in the address bar (#pnl) for pages whose internal id kept
 // its old name; old links (#ebitda) still open them.
 const HASH_OF = { ebitda: 'pnl', acctsales: 'cash', procsales: 'purchasing' };
@@ -13577,7 +13449,6 @@ async function waitForBackgroundSync(since, opts = {}) {
   window.timeRangeForGrain = timeRangeForGrain;
   window.syncFilterUI = syncFilterUI;
   window.FoodHive = { S, show, render, setData, base, syncFilterUI, charts, syncNow };
-
 })();
 
 // "Last synced Xm ago", independent of any particular data fetch so it

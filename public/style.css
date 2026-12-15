@@ -3273,27 +3273,3 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .side-menu-caret { transition: none; }
 }
-
-/* AI Operations Manager (#opsmanager, app.js renderOpsManager) */
-.om-page { display: grid; gap: 16px; }
-.om-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-.om-tile { background: #fff; border: 1px solid var(--line, #d9dfe1); border-radius: 12px; padding: 12px 14px; }
-.om-tile-l { font-size: 12px; color: var(--muted, #5b6470); text-transform: uppercase; letter-spacing: .04em; }
-.om-tile-v { font-size: 22px; font-weight: 700; margin-top: 4px; }
-.om-tile.good .om-tile-v { color: #1d6b3a; }
-.om-tile.bad .om-tile-v { color: #a12a2a; }
-.om-tile.warn .om-tile-v { color: #8a5a00; }
-.om-card { background: #fff; border: 1px solid var(--line, #d9dfe1); border-radius: 12px; padding: 14px 16px; overflow-x: auto; }
-.om-card h3 { margin: 0 0 10px; font-size: 15px; }
-.om-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
-.om-form label { display: grid; gap: 4px; font-size: 12px; color: var(--muted, #5b6470); }
-.om-form input { min-width: 140px; padding: 6px 8px; border: 1px solid var(--line, #d9dfe1); border-radius: 8px; font: inherit; }
-.om-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.om-table th, .om-table td { text-align: left; padding: 8px 6px; border-top: 1px solid var(--line, #d9dfe1); vertical-align: top; }
-.om-table th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #5b6470); border-top: 0; }
-.om-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
-.om-approve { background: #e3f4ea; color: #1d6b3a; }
-.om-reject { background: #fbe5e5; color: #a12a2a; }
-.om-escalate { background: #fff1d6; color: #8a5a00; }
-.om-acts { white-space: nowrap; display: flex; gap: 6px; flex-wrap: wrap; }
-@media (max-width: 760px) { .om-table th:nth-child(4), .om-table td:nth-child(4) { min-width: 180px; } }
