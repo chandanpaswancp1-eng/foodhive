@@ -1023,7 +1023,7 @@ const KPI_ORDER = {
 const KPI_MORE = {};
 // Finance pages show only the headline cluster (the first group in KPI_CLUSTERS).
 // The other tiles are not drawn at all, so there is no "More figures" button.
-const KPI_HEADLINE_ONLY = ['finance', 'ebitda', 'commission', 'acctsales', 'expenses'];
+const KPI_HEADLINE_ONLY = ['finance', 'ebitda', 'commission', 'expenses'];
 const KPI_MORE_KEY = 'fh_kpi_more_v1';
 const kpiMoreOpen = page => { try { return !!(JSON.parse(localStorage.getItem(KPI_MORE_KEY) || '{}')[page]); } catch (_) { return false; } };
 const kpiMoreSet = (page, on) => { try { const m = JSON.parse(localStorage.getItem(KPI_MORE_KEY) || '{}'); if (on) m[page] = 1; else delete m[page]; localStorage.setItem(KPI_MORE_KEY, JSON.stringify(m)); } catch (_) {} };
