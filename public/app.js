@@ -13503,3 +13503,33 @@ setInterval(tickLastSync, 20000);
   setOpen(false);
   phone.addEventListener('change', () => { if (!phone.matches) setOpen(false); });
 })();
+
+// Laptop/desktop sidebar: collapse to an icon-only rail and expand again. The
+// choice is remembered in this browser. Phones use the menu button above
+// instead (initPhoneMenu), so this button is hidden there.
+(function initSideRail() {
+  const side = document.querySelector('.side');
+  if (!side) return;
+  const KEY = 'fh_side_rail_v1';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'sideRail';
+  btn.className = 'side-rail-btn';
+  btn.setAttribute('aria-controls', 'nav');
+  const set = rail => {
+    side.classList.toggle('side-rail', rail);
+    btn.textContent = rail ? '»' : '«';
+    btn.title = rail ? 'Expand sidebar' : 'Collapse sidebar';
+    btn.setAttribute('aria-label', rail ? 'Expand sidebar' : 'Collapse sidebar');
+    btn.setAttribute('aria-expanded', String(!rail));
+  };
+  side.prepend(btn);
+  let rail = false;
+  try { rail = localStorage.getItem(KEY) === '1'; } catch (_) {}
+  set(rail);
+  btn.addEventListener('click', () => {
+    rail = !side.classList.contains('side-rail');
+    set(rail);
+    try { localStorage.setItem(KEY, rail ? '1' : '0'); } catch (_) {}
+  });
+})();

@@ -3227,6 +3227,27 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
    On a phone the whole sidebar used to stack above the data (about 1,500 px
    of links before the first chart). Cap the menu at a scrollable height and
    give the links finger-sized targets. Looks only. */
+/* Laptop sidebar rail: collapses to icons only (initSideRail in app.js). */
+.side-rail-btn {
+  display: flex; align-items: center; justify-content: center;
+  align-self: flex-end; width: 30px; height: 30px; margin: 0 0 6px;
+  background: #fff; color: var(--ink); border: 2px solid var(--ink); border-radius: 8px;
+  font-size: 16px; font-weight: 700; line-height: 1; cursor: pointer;
+}
+.side-rail-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (max-width: 760px) { .side-rail-btn { display: none; } }
+@media (min-width: 761px) {
+  .side.side-rail { width: 64px; padding: 14px 8px; align-items: stretch; }
+  .side.side-rail .side-rail-btn { align-self: center; }
+  .side.side-rail .logo-card, .side.side-rail .logo-sub, .side.side-rail .side-icons,
+  .side.side-rail .side-toggles, .side.side-rail .side-foot, .side.side-rail .nav-sec-h,
+  .side.side-rail .nav-lock { display: none; }
+  .side.side-rail .nav-sec { margin-bottom: 6px; }
+  .side.side-rail .nav-sec a, .side.side-rail .nav-sec.closed a { display: flex !important; justify-content: center; padding: 8px 0; }
+  .side.side-rail nav a span { display: none; }
+  .side.side-rail nav a img { margin: 0; }
+}
+
 /* Phone menu: the sidebar body sits behind one button (see initPhoneMenu in
    app.js). Closed by default; the button shows the current page name. */
 .side-menu-btn { display: none; }
