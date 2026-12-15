@@ -3195,3 +3195,30 @@ body { background: var(--bg); color: var(--ink); }
   letter-spacing: -.01em;
   padding: 4px 12px 12px;
 }
+
+/* ================= VISUAL REFINEMENT (Dec 2026, pass 2) =================
+   Looks only: keyboard focus rings, softer table rules and row hover, a
+   readable section label on the yellow sidebar (WCAG AA). No markup, class
+   or logic changed. */
+:root { --focus: #1b2a9b; }
+
+/* Keyboard focus is always visible, in brand blue (not colour alone) */
+a:focus-visible, button:focus-visible, select:focus-visible,
+input:focus-visible, textarea:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.fbox:focus-within { box-shadow: 0 0 0 3px rgba(27, 42, 155, .14); }
+
+/* Tables inside panels: softer header rule and a light row hover */
+.panel th { border-bottom-color: var(--line); }
+.panel table tbody tr:hover td,
+.kc-table tbody tr:hover td { background: #f6f9fb; }
+
+/* Sidebar section labels: 0.6 opacity on yellow was about 4:1; now about 6:1 */
+.nav-sec-h { color: rgba(29, 29, 29, .8); }
+
+/* Motion preference respected for the refinements above */
+@media (prefers-reduced-motion: reduce) {
+  .nav-sec-h::after { transition: none; }
+}
