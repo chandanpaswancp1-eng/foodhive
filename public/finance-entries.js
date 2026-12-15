@@ -231,7 +231,7 @@
   // Apply a validated body to a month document. Stock counts are one per
   // branch and category: saving one replaces the earlier count.
   function merge(doc, body, now, newId) {
-    const d = doc && typeof doc === 'object' ? JSON.parse(JSON.stringify(doc)) : emptyDoc(body.book, body.month);
+    const d = doc && typeof doc === 'object' ? structuredClone(doc) : emptyDoc(body.book, body.month);
     Object.keys(SECTIONS[body.book]).forEach(s => { if (!Array.isArray(d[s])) d[s] = []; });
     d.month = body.month;
     const list = d[body.section];
@@ -259,7 +259,7 @@
   }
   const rowCount = (book, doc) => Object.keys(SECTIONS[book]).reduce((n, s) => n + ((doc && doc[s]) || []).length, 0);
   function touchIndex(index, book, month, doc, now) {
-    const ix = index && typeof index === 'object' ? JSON.parse(JSON.stringify(index)) : emptyIndex();
+    const ix = index && typeof index === 'object' ? structuredClone(index) : emptyIndex();
     if (!ix[book]) ix[book] = { updatedAt: 0, months: {} };
     const n = rowCount(book, doc);
     if (n) ix[book].months[month] = n; else delete ix[book].months[month];

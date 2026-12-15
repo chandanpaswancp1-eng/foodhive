@@ -607,7 +607,7 @@
   function applyEdit(doc, op, meta) {
     const err = validateEdit(doc, op);
     if (err) return { error: err, status: op && op.op === 'undo' && /changed again|already/.test(err) ? 409 : 400 };
-    const D = JSON.parse(JSON.stringify(normDoc(doc)));
+    const D = structuredClone(normDoc(doc));
     const m = meta || {};
     const rows = resolveLayout(D);
     const row = rows.find(r => r.key === op.key);

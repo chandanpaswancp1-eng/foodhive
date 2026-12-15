@@ -89,7 +89,7 @@
   // Applies one validated change. Empty text or a null target removes the
   // entry, so the automatic text or default target shows again.
   function merge(doc, b) {
-    const d = JSON.parse(JSON.stringify(doc || empty()));
+    const d = structuredClone(doc || empty());
     d.targets = d.targets || {}; d.months = d.months || {};
     if (b.targets) Object.keys(b.targets).forEach(k => { if (b.targets[k] == null) delete d.targets[k]; else d.targets[k] = b.targets[k]; });
     if ('presenter' in b) d.presenter = b.presenter.trim();

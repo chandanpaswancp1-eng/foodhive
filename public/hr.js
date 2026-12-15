@@ -651,7 +651,7 @@
   }
   // fromScans with one confirmed update merged in.
   function addScan(fromScans, u, at) {
-    const out = JSON.parse(JSON.stringify(fromScans || {}));
+    const out = structuredClone(fromScans || {});
     const o = out[u.staffId] = out[u.staffId] || {};
     const stamp = { docId: u.docId, at };
     if (u.visaStatus) o.visaStatus = Object.assign({ value: 'Done' }, stamp);

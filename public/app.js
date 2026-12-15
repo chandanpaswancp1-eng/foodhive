@@ -9647,7 +9647,7 @@ function feOpenForm(book, section, row, prefill) {
 function feOpenSettings() {
   openKpiModal('Targets & payroll', 'Saved for everyone. The food-cost target is also the estimate used for any branch-month with no food purchases entered. Payroll is a company total per month, split between the kitchens by each month\'s Net Sales share.');
   const body = $('#kpiModalBody');
-  const st = JSON.parse(JSON.stringify(FE.settings));
+  const st = structuredClone(FE.settings);
   const draw = msg => {
     body.innerHTML = `<form class="fe-form" id="feSetForm" novalidate>
       <div class="fe-fields">
@@ -10487,7 +10487,7 @@ function hxCropEditor({ source, kind, corners, box }) {
     cv.addEventListener('pointerdown', e => {
       const p = at(e), q = pts();
       const near = q.map((c, i) => [Math.hypot(c.x - p.x, c.y - p.y) * k, i]).sort((a, b) => a[0] - b[0])[0];
-      if (near[0] < 22) drag = { corner: near[1], from: p, shape0: JSON.parse(JSON.stringify(shape)) };
+      if (near[0] < 22) drag = { corner: near[1], from: p, shape0: structuredClone(shape) };
       else if (kind === 'photo' && p.x > shape.x && p.x < shape.x + shape.w && p.y > shape.y && p.y < shape.y + shape.h) drag = { move: true, from: p, shape0: Object.assign({}, shape) };
       if (drag) { cv.setPointerCapture(e.pointerId); e.preventDefault(); }
     });
