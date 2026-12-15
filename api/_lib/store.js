@@ -349,6 +349,8 @@ const writeBrandRatings = doc => writeDoc('brand_ratings.json', doc);
 // Weekly Ops Metrics: typed targets, remarks and notes (public/ops-review.js).
 const readOpsReview = () => readDoc('ops_review.json', null);
 const writeOpsReview = doc => writeDoc('ops_review.json', doc);
+const readOpsManager = () => readDoc('ops_manager.json', null);
+const writeOpsManager = doc => writeDoc('ops_manager.json', doc);
 // Accounts & Sales / Procurement & Sales entries (public/finance-entries.js):
 // one document per book per month, plus a small index of months held.
 const readEntries = (book, month) => readDoc(`${book}_${month}.json`, null);
@@ -378,7 +380,7 @@ module.exports = {
   readBlobJson: readDoc, writeBlobJson: writeDoc,
   readUpOrders, writeUpOrders, readUpOrderItems, writeUpOrderItems, readUpMeta, writeUpMeta,
   readUpCatalog, writeUpCatalog, readUpItems, writeUpItems, readUpConn, writeUpConn,
-  readAllOrders, readAllOrderItems, withSource, readBrandRatings, writeBrandRatings, readCompetitors, writeCompetitors, readOpsReview, writeOpsReview,
+  readAllOrders, readAllOrderItems, withSource, readBrandRatings, writeBrandRatings, readCompetitors, writeCompetitors, readOpsReview, writeOpsReview, readOpsManager, writeOpsManager,
   readEntries, writeEntries, readEntriesIndex, writeEntriesIndex,
   putUpEvent, listUpEvents, readUpEvent, delUpEvents, readUpWh, writeUpWh, readUpWhPending, writeUpWhPending,
   readUpWhKey, writeUpWhKey, withLock, withBlobLock: withLock,

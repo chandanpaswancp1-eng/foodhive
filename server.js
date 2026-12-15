@@ -17,6 +17,7 @@ const FHSources = require('./public/sources.js');
 const FHRatings = require('./public/ratings.js');
 const FHCompetitors = require('./public/competitors.js');
 const FHOpsReview = require('./public/ops-review.js');
+const { apply: applyOpsManager } = require('./api/ops-manager.js');
 const FHEntries = require('./public/finance-entries.js');
 const FHBooks = require('./public/fin-workbooks.js');
 const FHGrpo = require('./public/grpo.js');
@@ -437,6 +438,10 @@ function preloadData() {
     try { STORE.competitors = JSON.parse(fs.readFileSync(competitorsFile, 'utf8')); } catch (_) {}
   }
 
+  const opsManagerFile = path.join(__dirname, 'data', 'ops_manager.json');
+  if (fs.existsSync(opsManagerFile)) {
+    try { STORE.opsManager = JSON.parse(fs.readFileSync(opsManagerFile, 'utf8')); } catch (_) {}
+  }
   const opsReviewFile = path.join(__dirname, 'data', 'ops_review.json');
   if (fs.existsSync(opsReviewFile)) {
     try { STORE.opsReview = JSON.parse(fs.readFileSync(opsReviewFile, 'utf8')); } catch (_) {}
@@ -1239,9 +1244,23 @@ http.createServer(async (req, res) => {
     }
 
     // Finance, report and data endpoints need the dashboard PIN (api/_lib/pin.js).
-    if (['/api/ops-review', '/api/entries', '/api/accounting', '/api/accounting/refresh'].includes(u.pathname)) {
+    if (['/api/ops-review', '/api/ops-manager', '/api/entries', '/api/accounting', '/api/accounting/refresh'].includes(u.pathname)) {
       const no = checkPin(req.headers, String(req.socket && req.socket.remoteAddress || ''));
       if (no) return sendGzip(req, res, no.status, no.json);
+    }
+    if (u.pathname === '/api/ops-manager') {
+      // Same handler as api/ops-manager.js; files in data/ (gitignored).
+      let body = {};
+      if (req.method === 'POST') {
+        try { body = JSON.parse(await readRequestBody(req) || '{}'); } catch (_) { return sendGzip(req, res, 400, { ok: false, error: 'Body is not valid JSON' }); }
+      }
+      const io = {
+        read: async () => STORE.opsManager || null,
+        write: async doc => { STORE.opsManager = doc; fs.writeFileSync(path.join(__dirname, 'data', 'ops_manager.json'), JSON.stringify(doc)); },
+        withLock: (name, fn) => fn(),
+      };
+      const r = await applyOpsManager(req.method, body, io);
+      return sendGzip(req, res, r.status, r.json);
     }
     if (u.pathname === '/api/ops-review') {
       if (req.method === 'GET') return sendGzip(req, res, 200, STORE.opsReview || FHOpsReview.empty());
