@@ -1204,7 +1204,19 @@ const tagSource = (arr, source) => (arr || []).map(o => (o && !o.source ? { ...o
 const allOrders = () => tagSource(STORE.ordersArray, 'grubcenter').concat(tagSource(STORE.upOrders, 'urbanpiper'));
 const allOrderItems = () => tagSource(STORE.orderItemsArray, 'grubcenter').concat(tagSource(STORE.upOrderItems, 'urbanpiper'));
 
+// Same security headers as vercel.json (keep the two in step). The CSP is
+// report-only until its violations have been checked in the browser console.
+const SECURITY_HEADERS = {
+  'Content-Security-Policy-Report-Only': "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self'; frame-ancestors 'self'; object-src 'none'; base-uri 'none'",
+  'X-Frame-Options': 'SAMEORIGIN',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Strict-Transport-Security': 'max-age=300',
+};
+
 http.createServer(async (req, res) => {
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
   const u = new URL(req.url, 'http://x');
   try {
     if (u.pathname === '/api/auth-config') {
