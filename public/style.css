@@ -3273,3 +3273,107 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .side-menu-caret { transition: none; }
 }
+
+/* ================= DESIGN SYSTEM (Dec 2026) =================
+   The professional, clean pass (owner's choice): keep the brand yellow, use
+   one set of line icons in the menu, one border colour, one radius scale and
+   one table style. This block comes last, so it wins over the passes above.
+   Looks only: no class names, ids, markup or logic change (the top buttons
+   keep their ids and handlers). */
+:root {
+  --line: #E3E8EC;
+  --line-strong: #CFD6DC;
+  --radius: 12px;
+  --radius-sm: 8px;
+  --y-soft: #FFF7D6;
+}
+body { font-variant-numeric: tabular-nums; }
+
+/* One radius and border for every card, filter box and logo card */
+.panel, .kpi, .kpis--clustered .kpi-cluster, .logo-card {
+  border-color: var(--line);
+  border-radius: var(--radius);
+}
+.logo-card { box-shadow: 0 1px 3px rgba(16, 24, 40, .10); }
+.fbox { border: 1px solid var(--line); border-radius: var(--radius-sm); background: #fff; }
+.msel-btn, .msel-panel { border-radius: var(--radius-sm); }
+
+/* Panel headers: one height and one alignment on every page */
+.ph { display: flex; align-items: center; min-height: 42px; padding: 0 14px; }
+
+/* Buttons and toggles share one radius and border */
+.btn-dark, .btn-sync, .tg {
+  border-radius: var(--radius-sm);
+  border-color: var(--line-strong);
+}
+.tg:hover:not(.on) { border-color: var(--k); }
+
+/* Sidebar: calm, clear selection, no heavy outline */
+.side { box-shadow: inset -1px 0 0 rgba(0, 0, 0, .06); }
+nav a { border: 0; border-radius: var(--radius-sm); padding: 8px 10px; margin-bottom: 2px; }
+nav a:hover { background: rgba(255, 255, 255, .5); }
+nav a.on { background: #fff; box-shadow: 0 1px 3px rgba(16, 24, 40, .16); }
+.nav-sec-h { margin-top: 12px; }
+nav a .ni { color: var(--k); }
+
+/* Line icons for the menu: one stroke, one size, follows the text colour */
+nav a .ni {
+  width: 19px;
+  height: 19px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Top buttons: labelled, quiet, same height and radius as the filters */
+.side-icons { gap: 6px; }
+.ico-btn {
+  flex: 1;
+  width: auto;
+  height: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 8px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+.ico-btn:hover { border-color: var(--line-strong); box-shadow: var(--shadow); }
+.ico-btn .ni { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Tables: one header, one row rule, one muted label colour */
+.kc-table th, .fe-table th, .proc-table th, .fe-proc-table th {
+  color: var(--muted);
+  font-weight: 600;
+  border-bottom: 1px solid var(--line);
+}
+.kc-table td, .fe-table td, .proc-table td, .fe-proc-table td {
+  border-bottom-color: #EEF2F5;
+}
+
+/* Laptop rail and phone menu use the same icons */
+@media (min-width: 761px) {
+  .side.side-rail nav a .ni { margin: 0 auto; }
+}
+@media (max-width: 760px) {
+  nav a .ni { width: 20px; height: 20px; }
+}
+
+/* Chart cards with a period switch (Daily / Weekly ...): the switch sits on
+   the title row, so every header lines up with its neighbours. */
+.panel:has(> .seg) { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.panel:has(> .seg) > .ph { grid-column: 1; grid-row: 1; border-bottom: 0; }
+.panel:has(> .seg) > .seg { grid-column: 2; grid-row: 1; align-self: center; margin: 0 10px 0 0; }
+.panel:has(> .seg) > .pb { grid-column: 1 / -1; grid-row: 2; border-top: 1px solid var(--line); }
+
+/* PIN-lock badge sits at the row's right edge, clear of the smaller icons */
+body.pin-locked #nav a.pin-page::after { left: auto; right: 8px; top: 50%; margin-top: -7px; font-size: 11px; }
