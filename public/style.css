@@ -3222,3 +3222,13 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .nav-sec-h::after { transition: none; }
 }
+
+/* ================= PHONE NAVIGATION (Dec 2026, pass 3) =================
+   On a phone the whole sidebar used to stack above the data (about 1,500 px
+   of links before the first chart). Cap the menu at a scrollable height and
+   give the links finger-sized targets. Looks only. */
+@media (max-width: 760px) {
+  .side nav { max-height: 42vh; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+  nav a { min-height: 40px; align-items: center; }
+  .nav-sec-h { min-height: 36px; align-items: center; }
+}
