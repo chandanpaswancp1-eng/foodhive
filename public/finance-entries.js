@@ -968,9 +968,9 @@
   // supplier_terms.json / price_list.json (REF_KEYS), with ref_index.json
   // holding their save times. Cheque numbers are never kept: only the
   // security cheque's amount and whether a PDC was given.
-  const REF_KEYS = { terms: 'supplier_terms.json', prices: 'price_list.json', items: 'inventory_master.json', recipes: 'recipes.json' };
+  const REF_KEYS = { terms: 'supplier_terms.json', prices: 'price_list.json', items: 'inventory_master.json', recipes: 'recipes.json', menu_costs: 'menu_costs.json' };
   const REF_INDEX_KEY = 'ref_index.json';
-  const REF_MAX = { terms: 500, prices: 3000, items: 1000, recipes: 5000 };
+  const REF_MAX = { terms: 500, prices: 3000, items: 1000, recipes: 5000, menu_costs: 500 };
   // Supplier names differ between Zoho, the tracker and the price list
   // ("M.H. ENTERPRISES (L.L.C.)", "MH Enterprises L.L.C", "MH"): dots are
   // dropped, then legal and trade words, then plurals.
@@ -1105,7 +1105,7 @@
     return out.length ? { rows: out } : { error: 'No items under the header' };
   }
   // POST { ref: 'terms'|'prices'|'items', rows, fileName } -> error text or null.
-  const REF_ROW = { terms: ['supplier', 'supplier'], prices: ['item', 'item'], items: ['item', 'item'], recipes: ['item', 'menu item'] };
+  const REF_ROW = { terms: ['supplier', 'supplier'], prices: ['item', 'item'], items: ['item', 'item'], recipes: ['item', 'menu item'], menu_costs: ['item', 'menu item'] };
   function validateRef(body) {
     if (!body || !REF_KEYS[body.ref]) return 'ref must be ' + Object.keys(REF_KEYS).join(', ');
     if (!Array.isArray(body.rows) || !body.rows.length) return 'No rows';
@@ -1138,6 +1138,8 @@
         ? body.rows.map(cleanItemMaster)
         : body.ref === 'recipes'
           ? body.rows.map(r => ({ item: str(r.item, 160).trim(), ingredient: str(r.ingredient, 160).trim(), qty: num(r.qty), unit: str(r.unit, 20).trim() }))
+        : body.ref === 'menu_costs'
+          ? body.rows.map(r => ({ item: str(r.item, 160).trim(), brand: str(r.brand, 80).trim(), category: str(r.category, 60), food: num(r.food), packaging: num(r.packaging), cost: num(r.cost), price: num(r.price), cogsPct: num(r.cogsPct) }))
         : body.rows.map(r => ({ code: str(r.code, 30), item: str(r.item, 160).trim(), pack: str(r.pack, 60), category: str(r.category, 40), quotes: (Array.isArray(r.quotes) ? r.quotes : []).slice(0, 3).map(x => ({ supplier: str(x && x.supplier, 80), price: num(x && x.price) })).filter(x => x.supplier && x.price > 0), lowest: num(r.lowest), recommended: str(r.recommended, 80), status: str(r.status, 60) }));
     return { rows, fileName: str(body.fileName, 120), savedAt: now };
   }

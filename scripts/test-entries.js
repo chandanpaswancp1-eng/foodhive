@@ -819,7 +819,12 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     const clean = E.cleanRef({ ref: 'terms', rows: r.map(x => Object.assign({ pdcText: 'CHQ No.000016' }, x)), fileName: 'f.xlsx' }, 5);
     assert.ok(!/000016|pdcText/.test(JSON.stringify(clean)), 'unknown fields never stored');
     assert.strictEqual(E.validateRef({ ref: 'terms', rows: [{ supplier: '' }] }), 'Row 1 has no supplier');
-    assert.strictEqual(E.validateRef({ ref: 'x', rows: [] }), 'ref must be terms, prices, items, recipes');
+    // Menu costs: one row per menu item; unknown fields are dropped.
+    assert.strictEqual(E.validateRef({ ref: 'menu_costs', rows: [{ item: '' }] }), 'Row 1 has no menu item');
+    assert.strictEqual(E.validateRef({ ref: 'menu_costs', rows: [{ item: 'NUTELLA CREPE', brand: 'WHAT THE CREPE' }] }), null);
+    const mc = E.cleanRef({ ref: 'menu_costs', rows: [{ item: ' NUTELLA CREPE ', brand: 'WHAT THE CREPE', cost: 6.2975, price: 25, cogsPct: 0.2519, secret: 'x' }], fileName: 'm.xlsx' }, 7);
+    assert.strictEqual(mc.rows[0].item, 'NUTELLA CREPE'); assert.strictEqual(mc.rows[0].secret, undefined); assert.strictEqual(mc.rows[0].cost, 6.2975);
+    assert.strictEqual(E.validateRef({ ref: 'x', rows: [] }), 'ref must be terms, prices, items, recipes, menu_costs');
   });
   await t('parsePriceList: lowest and recommended from the quotes', () => {
     const rows = [['CATEGORY', 'NO.', 'ITEM CODE', 'ITEM DESCRIPTION', 'MAIN SPEC / PACKING', '1st SUPPLIER', 'PRICE 1 (AED)', '2nd SUPPLIER', 'PRICE 2 (AED)', '3rd SUPPLIER', 'PRICE 3 (AED)', 'LOWEST PRICE (AED)', 'RECOMMENDED SUPPLIER', 'STATUS / REMARKS'],

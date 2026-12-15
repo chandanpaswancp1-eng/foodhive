@@ -106,7 +106,7 @@ async function handle({ method, query, body, meta }, io) {
     }
     // Supplier terms and the approved price list (uploaded on Procurement & Sales).
     if (query.ref) {
-      if (!FHEntries.REF_KEYS[query.ref]) return { status: 400, json: { ok: false, error: 'ref must be terms, prices, items or recipes' } };
+      if (!FHEntries.REF_KEYS[query.ref]) return { status: 400, json: { ok: false, error: 'ref must be terms, prices, items, recipes or menu_costs' } };
       return { status: 200, json: (await io.readDoc(FHEntries.REF_KEYS[query.ref])) || { rows: [], savedAt: 0 } };
     }
     // Grubtech vs aggregators sheet (refreshed from Google, see sheetDoc above).
