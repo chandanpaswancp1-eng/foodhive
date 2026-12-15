@@ -3227,8 +3227,28 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
    On a phone the whole sidebar used to stack above the data (about 1,500 px
    of links before the first chart). Cap the menu at a scrollable height and
    give the links finger-sized targets. Looks only. */
+/* Phone menu: the sidebar body sits behind one button (see initPhoneMenu in
+   app.js). Closed by default; the button shows the current page name. */
+.side-menu-btn { display: none; }
 @media (max-width: 760px) {
-  .side nav { max-height: 42vh; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+  .side-menu-btn {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    width: 100%; min-height: 44px; margin: 8px 0; padding: 10px 14px;
+    background: #fff; color: var(--ink); border: 2px solid var(--ink); border-radius: 10px;
+    font-size: 15px; font-weight: 700; text-align: left; cursor: pointer;
+  }
+  .side-menu-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .side-menu-caret { transition: transform .15s; }
+  .side-open .side-menu-caret { transform: rotate(180deg); }
+  .side:not(.side-open) > .side-icons,
+  .side:not(.side-open) > #sideTogglesTop,
+  .side:not(.side-open) > #nav,
+  .side:not(.side-open) > #sideTogglesBottom,
+  .side:not(.side-open) > .side-foot { display: none; }
+  .side nav { max-height: 62vh; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
   nav a { min-height: 40px; align-items: center; }
   .nav-sec-h { min-height: 36px; align-items: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .side-menu-caret { transition: none; }
 }

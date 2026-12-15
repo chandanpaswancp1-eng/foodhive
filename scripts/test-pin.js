@@ -157,14 +157,43 @@ test('a wrong PIN during a lock does not extend it', () => {
 });
 
 // ---- ip and guard() -------------------------------------------------------
-test('ipOf takes the first X-Forwarded-For address', () => {
-  assert.strictEqual(ipOf({ headers: { 'x-forwarded-for': '1.2.3.4, 5.6.7.8' } }), '1.2.3.4');
+test('ipOf takes the last X-Forwarded-For address (the one the platform appends)', () => {
+  assert.strictEqual(ipOf({ headers: { 'x-forwarded-for': '1.2.3.4, 5.6.7.8' } }), '5.6.7.8');
+});
+test('a spoofed first X-Forwarded-For value does not change the address used', () => {
+  assert.strictEqual(ipOf({ headers: { 'x-forwarded-for': '1.1.1.1, 2.2.2.2' } }), '2.2.2.2');
 });
 test('ipOf falls back to the socket address', () => {
   assert.strictEqual(ipOf({ headers: {}, socket: { remoteAddress: '9.9.9.9' } }), '9.9.9.9');
 });
+test('an empty X-Forwarded-For header falls back to the socket address', () => {
+  assert.strictEqual(ipOf({ headers: { 'x-forwarded-for': '' }, socket: { remoteAddress: '9.9.9.9' } }), '9.9.9.9');
+  assert.strictEqual(ipOf({ headers: { 'x-forwarded-for': ' , ' }, socket: { remoteAddress: '9.9.9.9' } }), '9.9.9.9');
+});
+test('a missing X-Forwarded-For header falls back to the socket address', () => {
+  assert.strictEqual(ipOf({ headers: { 'x-hr-pin': 'x' }, socket: { remoteAddress: '8.8.8.8' } }), '8.8.8.8');
+});
 test('ipOf with no headers and no socket returns empty string (no crash)', () => {
   assert.strictEqual(ipOf({}), '');
+});
+test('rotating a spoofed first X-Forwarded-For value still locks the real address', () => {
+  process.env.HR_PIN = PIN;
+  const real = freshIp();
+  const res = { setHeader() {}, status() { return { json() {} }; } };
+  for (let i = 0; i < 5; i++) {
+    const req = { headers: { 'x-hr-pin': 'bad', 'x-forwarded-for': `203.0.113.${i}, ${real}` } };
+    assert.strictEqual(guard(req, res), false);
+  }
+  const right = { headers: { 'x-hr-pin': PIN, 'x-forwarded-for': `203.0.113.99, ${real}` } };
+  assert.strictEqual(guard(right, res), false, 'the locked address is refused even with a new spoofed first value');
+});
+test('after 16 minutes an address with old failures starts from zero (4 + wait + 4 do not lock)', () => {
+  const ip = freshIp(), other = freshIp();
+  for (let i = 0; i < 4; i++) checkPin(hdr('bad'), ip, env);
+  advance(16 * 60 * 1000);
+  checkPin(hdr('bad'), other, env); // a later request from another address prunes the stale entry
+  for (let i = 0; i < 4; i++) assert.strictEqual(checkPin(hdr('bad'), ip, env).status, 401);
+  assert.strictEqual(checkPin(hdr(PIN), ip, env), null);
 });
 test('guard() returns true for the right PIN and sends nothing', () => {
   process.env.HR_PIN = PIN;

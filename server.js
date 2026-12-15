@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { DUBAI_OFFSET_MS, pad2, dayChunks, dubaiDateKey, monthRange } = require('./api/_lib/dubai-calendar.js');
 /* FoodHive Dashboard Server
  * - High-speed in-memory cached order engine
  * - Consolidates historical exports (32,000+ orders) + live GrubCENTER telemetry
@@ -272,13 +273,6 @@ async function fetchPagedOneRange(pathPart, from, to, maxPages, s, pid) {
 // day instead of losing a whole multi-week pull, keeps each day's page set
 // small (busy days run ~300 rows), and matches how GrubCENTER's own
 // dashboard reports daily totals.
-function dayChunks(from, to) {
-  const days = [];
-  for (let d = new Date(from + 'T00:00:00Z'); d <= new Date(to + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)) {
-    days.push(d.toISOString().slice(0, 10));
-  }
-  return days;
-}
 
 // Up to 2 retries with growing backoff before giving up on a day -- and log
 // it either way, so a transient failure shows up as a visible gap instead
@@ -355,12 +349,6 @@ async function fetchPaged(pathPart, from, to, maxPages = 20) {
 // This matters doubly on Vercel, where the function runtime's local
 // timezone is UTC by default regardless of what this dev machine happens
 // to be set to.
-const DUBAI_OFFSET_MS = 4 * 3600 * 1000;
-const pad2 = n => String(n).padStart(2, '0');
-function dubaiDateKey(ms) {
-  const d = new Date(ms + DUBAI_OFFSET_MS);
-  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
-}
 const today = () => dubaiDateKey(Date.now());
 const daysAgo = n => dubaiDateKey(Date.now() - n * 864e5);
 
@@ -843,29 +831,6 @@ function flattenPL(rows, map) {
   return map;
 }
 
-function monthRange(offsetMonths) {
-  const now = new Date(Date.now() + DUBAI_OFFSET_MS);
-  const y = now.getUTCFullYear(), m = now.getUTCMonth() + offsetMonths;
-  const start = new Date(Date.UTC(y, m, 1));
-  const end = new Date(Date.UTC(y, m + 1, 0));
-  const iso = d => d.toISOString().slice(0, 10);
-  // Current month only: cap `to` at today, not the calendar month-end. The
-  // frontend's GrubCENTER current-month revenue figure
-  // (grubCenterMonthFigures()) is always month-to-date (no future orders
-  // can exist), so the Zoho expense window fetched here must share that
-  // same anchor -- otherwise Net Profit/True Net Profit blend a
-  // month-to-date revenue figure against a full-month expense figure (e.g.
-  // a pre-dated recurring bill later in the month would count as an
-  // expense before its matching revenue days have actually happened).
-  // Closed/past months keep the full calendar month-end, since "today"
-  // doesn't apply to them.
-  const to = offsetMonths === 0 ? iso(now) : iso(end);
-  return {
-    from: iso(start), to,
-    key: `${start.getUTCFullYear()}-${pad2(start.getUTCMonth() + 1)}`,
-    label: start.toLocaleString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' })
-  };
-}
 
 async function fetchPLTotals(from, to) {
   const j = await zget('/reports/profitandloss', { from_date: from, to_date: to });
@@ -1541,4 +1506,4 @@ http.createServer(async (req, res) => {
     console.error('Server error:', e);
     sendGzip(req, res, 502, { error: e.message });
   }
-}).listen(CFG.port, () => console.log(`FoodHive Operations & Sales server running on port ${CFG.port} with ${STORE.ordersArray.length} master Foodhive orders pre-warmed.`));
+}).listen(CFG.port, '127.0.0.1', () => console.log(`FoodHive Operations & Sales server running on port ${CFG.port} with ${STORE.ordersArray.length} master Foodhive orders pre-warmed.`));

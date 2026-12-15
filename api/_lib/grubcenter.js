@@ -3,6 +3,7 @@
  * (via store.js) and passed in/out explicitly instead of living in a
  * module-level variable, since nothing here can rely on surviving between
  * invocations other than what's written to the Blob store. */
+const { DUBAI_OFFSET_MS, pad2, dayChunks, dubaiDateKey } = require('./dubai-calendar.js');
 const N = require('../../public/normalize.js');
 const { readOrders, writeOrders, readItems, writeItems, readOrderItems, writeOrderItems, readMeta, writeMeta, readBlobJson, writeBlobJson } = require("./store");
 // Historical 86 events from the original GrubCENTER export (raw rows,
@@ -247,13 +248,6 @@ async function fetchPagedOneRange(pathPart, from, to, maxPages, session, pid) {
 // Note: on Vercel this means sync duration scales with the day count in
 // [from, to] -- keep the window reasonable or it may hit the function's
 // max execution duration.
-function dayChunks(from, to) {
-  const days = [];
-  for (let d = new Date(from + 'T00:00:00Z'); d <= new Date(to + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)) {
-    days.push(d.toISOString().slice(0, 10));
-  }
-  return days;
-}
 
 // One retry before giving up on a day (kept short -- Vercel functions have
 // a max execution duration, so this trades some reliability for staying
@@ -329,12 +323,6 @@ async function fetchPaged(pathPart, from, to, maxPages, session) {
 // Vercel that runtime defaults to UTC, so this isn't just a theoretical
 // 4-hour edge case, it's the normal case there. dubaiDateKey() computes the
 // correct Dubai-local calendar date for any timestamp regardless of host TZ.
-const DUBAI_OFFSET_MS = 4 * 3600 * 1000;
-const pad2 = n => String(n).padStart(2, '0');
-function dubaiDateKey(ms) {
-  const d = new Date(ms + DUBAI_OFFSET_MS);
-  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
-}
 const today = () => dubaiDateKey(Date.now());
 const daysAgo = n => dubaiDateKey(Date.now() - n * 864e5);
 const REOPENED_RE = /\breopen(ed)?\b/i;

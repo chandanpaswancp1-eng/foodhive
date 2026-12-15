@@ -3,6 +3,7 @@
  * meta blob (via store.js) and passed in/out explicitly instead of living
  * in a module-level variable, since nothing here can rely on surviving
  * between invocations other than what's written to the Blob store. */
+const { DUBAI_OFFSET_MS, pad2, monthRange } = require('./dubai-calendar.js');
 const { readZoho, writeZoho, readZohoMeta, writeZohoMeta, readDoc, writeDoc, withLock } = require('./store');
 const ZohoFinance = require('./zoho-finance');
 
@@ -73,31 +74,6 @@ function flattenPL(rows, map) {
   return map;
 }
 
-const DUBAI_OFFSET_MS = 4 * 3600 * 1000;
-const pad2 = n => String(n).padStart(2, '0');
-function monthRange(offsetMonths) {
-  const now = new Date(Date.now() + DUBAI_OFFSET_MS);
-  const y = now.getUTCFullYear(), m = now.getUTCMonth() + offsetMonths;
-  const start = new Date(Date.UTC(y, m, 1));
-  const end = new Date(Date.UTC(y, m + 1, 0));
-  const iso = d => d.toISOString().slice(0, 10);
-  // Current month only: cap `to` at today, not the calendar month-end. The
-  // frontend's GrubCENTER current-month revenue figure
-  // (grubCenterMonthFigures()) is always month-to-date (no future orders
-  // can exist), so the Zoho expense window fetched here must share that
-  // same anchor -- otherwise Net Profit/True Net Profit blend a
-  // month-to-date revenue figure against a full-month expense figure (e.g.
-  // a pre-dated recurring bill later in the month would count as an
-  // expense before its matching revenue days have actually happened).
-  // Closed/past months keep the full calendar month-end, since "today"
-  // doesn't apply to them.
-  const to = offsetMonths === 0 ? iso(now) : iso(end);
-  return {
-    from: iso(start), to,
-    key: `${start.getUTCFullYear()}-${pad2(start.getUTCMonth() + 1)}`,
-    label: start.toLocaleString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' })
-  };
-}
 function dubaiToday() {
   const d = new Date(Date.now() + DUBAI_OFFSET_MS);
   return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;

@@ -13470,3 +13470,36 @@ async function tickLastSync() {
 tickLastSync();
 setInterval(tickLastSync, 20000);
 })();
+
+// Phone menu: on narrow screens the sidebar body (navigation, toggles and
+// footer) is behind one button that shows the current page name. Desktop never
+// shows the button and keeps the full sidebar.
+(function initPhoneMenu() {
+  const side = document.querySelector('.side');
+  const nav = document.getElementById('nav');
+  const logoSub = document.querySelector('.logo-sub');
+  if (!side || !nav || !logoSub) return;
+  const phone = window.matchMedia('(max-width: 760px)');
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'sideMenu';
+  btn.className = 'side-menu-btn';
+  btn.setAttribute('aria-controls', 'nav');
+  btn.setAttribute('aria-expanded', 'false');
+  logoSub.after(btn);
+  const label = () => {
+    const on = nav.querySelector('a.on span');
+    btn.innerHTML = `<span>${on ? on.textContent.replace(/&/g, '&amp;').replace(/</g, '&lt;') : 'Menu'}</span><span class="side-menu-caret" aria-hidden="true">▾</span>`;
+  };
+  const setOpen = open => {
+    side.classList.toggle('side-open', open);
+    btn.setAttribute('aria-expanded', String(open));
+  };
+  btn.addEventListener('click', () => setOpen(!side.classList.contains('side-open')));
+  // Choosing a page on a phone closes the menu so the page is in view.
+  nav.addEventListener('click', e => { if (phone.matches && e.target.closest('a[data-page]')) setOpen(false); });
+  new MutationObserver(label).observe(nav, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  label();
+  setOpen(false);
+  phone.addEventListener('change', () => { if (!phone.matches) setOpen(false); });
+})();
