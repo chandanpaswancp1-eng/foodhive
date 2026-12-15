@@ -177,6 +177,17 @@ check('Stock Turnover', f => {
   assert.strictEqual(E.stockTurns(3000, 0, 2000, 30).basis, 'closing');
 });
 
+check('Count Coverage', f => {
+  // Five counted items; three have a price (valued), one has no match, one is in a count unit with no price.
+  // Coverage = 3 ÷ 5 = 60%.
+  assert.match(f, /counted items with a price/i);
+  const s = E.inventorySummary({ rows: [
+    { status: 'valued', value: 100 }, { status: 'valued', value: 50 }, { status: 'valued', value: 25 },
+    { status: 'no-match' }, { status: 'unit' },
+  ] });
+  close(s.valued / s.items, 0.6, 0.0001);
+});
+
 // ---------- HR (FHHR) ----------
 const staff = { basic: 3000, housing: 2250, travel: 1500, other: 750, total: 7500, joiningDate: '2025-12-01' };
 check('Gratuity Accrued', f => { assert.match(f, /21 days/); close(H.gratuity(staff, '2026-11-30'), 3000 / 30 * 21, 0.01); /* service days count the joining day: one year to 30 Nov */
