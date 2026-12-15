@@ -97,11 +97,11 @@ async function t(name, fn) {
     assert.ok(names().includes('orders') && names().includes('zoho') && names().includes('atlas'));
   });
 
-  await t('with CRON_SECRET unset the check is skipped and the job runs (current behaviour)', async () => {
+  await t('with CRON_SECRET unset the job is refused (503) and no step runs', async () => {
     delete process.env.CRON_SECRET;
     const res = await run({});
-    assert.strictEqual(res.code, 200);
-    assert.ok(names().includes('orders'));
+    assert.strictEqual(res.code, 503);
+    assert.strictEqual(names().length, 0);
   });
 
   await t('the seven-day order window, yesterday\'s line items and the 6-day Atlas window use Dubai dates', async () => {

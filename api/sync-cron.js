@@ -12,12 +12,15 @@ const upIo = require('./_lib/up-blob-io');
 const { foldOnce, retryFailed } = require('./_lib/up-webhooks');
 
 module.exports = async (req, res) => {
-  if (process.env.CRON_SECRET) {
-    const auth = req.headers['authorization'] || '';
-    if (auth !== `Bearer ${process.env.CRON_SECRET}`) {
-      res.status(401).json({ error: 'Unauthorized' });
-      return;
-    }
+  // Fail closed: with no secret set, nobody may run the job.
+  if (!process.env.CRON_SECRET) {
+    res.status(503).json({ error: 'CRON_SECRET is not set' });
+    return;
+  }
+  const auth = req.headers['authorization'] || '';
+  if (auth !== `Bearer ${process.env.CRON_SECRET}`) {
+    res.status(401).json({ error: 'Unauthorized' });
+    return;
   }
   try {
     // Must finish inside 60 s, or nothing is saved. 14 days of orders plus

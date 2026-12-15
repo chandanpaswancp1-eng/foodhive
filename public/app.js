@@ -2260,7 +2260,7 @@ function renderPrep() {
       return (a.k < b.k ? -1 : 1);
     });
     const rowFilterKey = g === 'brand' ? 'brand' : 'cuisine';
-    t.innerHTML = `<thead><tr><th>${gname}</th>${STAGES.map(s => `<th style="${S.ui.activeStage === s[0] ? 'background:#FCD258;color:#000;font-weight:700' : ''}">${s[1].replace(' → ', ' →<br>')}</th>`).join('')}</tr></thead><tbody>${sortedGrp.map(gr => {
+    t.innerHTML = `<thead><tr><th>${esc(gname)}</th>${STAGES.map(s => `<th style="${S.ui.activeStage === s[0] ? 'background:#FCD258;color:#000;font-weight:700' : ''}">${s[1].replace(' → ', ' →<br>')}</th>`).join('')}</tr></thead><tbody>${sortedGrp.map(gr => {
       const isRowActive = S.f[rowFilterKey] === gr.k;
       return `<tr data-key="${esc(gr.k)}" style="cursor:pointer;background:${isRowActive ? '#FFFDF2' : ''};outline:${isRowActive ? '2px solid #b38600' : ''}"><td><b>${esc(gr.k)}</b></td>${STAGES.map(([k]) => { const v = avgOf(gr.rows, k); return `<td style="${S.ui.activeStage === k ? 'background:rgba(253,203,60,0.2);font-weight:700' : ''}">${v ? v.toFixed(2) : ''}</td>`; }).join('')}</tr>`;
     }).join('')}</tbody>`;
@@ -5164,7 +5164,7 @@ const ATLAS_ORIGIN = 'https://atlas.urbanpiper.com';
       j = await r.json().catch(() => ({ ok: false, error: 'HTTP ' + r.status }));
     } catch (err) { j = { ok: false, error: err.message }; }
     try { e.source.postMessage({ type: 'fh-atlas-connected', ok: !!j.ok, error: j.error || null, useUntil: j.useUntil || null }, ATLAS_ORIGIN); } catch (_) {}
-    const t = j.ok ? `Atlas connected until ${new Date(j.useUntil).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}. Syncing Jaddaf with Motor City…` : 'Atlas not connected: ' + j.error;
+    const t = j.ok ? `Atlas connected until ${new Date(j.useUntil).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dubai' })}. Syncing Jaddaf with Motor City…` : 'Atlas not connected: ' + j.error;
     const m = $('#syncMsg'); if (m) { m.textContent = t; m.className = 'sync-msg' + (j.ok ? ' ok' : ' err'); }
     refreshSources();
     if (j.ok) syncNow(false);
@@ -11527,7 +11527,7 @@ function prShares(m, through) {
   if (hr) amounts.labour = hr;
   return (FIN.cache[key] = { shares: FHPnlReport.sharesFrom(amounts), amounts, payBy: hr ? 'hr' : 'sales' });
 }
-function prWhen(t) { const d = new Date(t); return `${d.getDate()} ${d.toLocaleString('en-GB', { month: 'short' })} ${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+function prWhen(t) { const d = dubaiDate(t); return `${d.getUTCDate()} ${d.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`; }
 // The month's HR estimate of gratuity and annual leave earned, from the saved
 // roster (FHHR.provisionSplit summed over everyone). null without the roster.
 function prProvision(m) {
@@ -13036,7 +13036,6 @@ $('#mFile').onchange = async e => {
   if (orders || items) { setData(orders, items, null, 'import', `Imported file data (${(orders || S.orders).length})`); setDates(...fullRange()); render(); }
   e.target.value = '';
 };
-$('#mDemo').onclick = () => { loadDemo(); log('Demo data loaded.'); };
 $('#mLive').onclick = async () => { const ok = await loadLive(); if (ok) $('#modal').hidden = true; };
 if ($('#mCached')) $('#mCached').onclick = async () => { await loadCached(); };
 $('#btnData').onclick = () => { $('#modal').hidden = false; $('#mStatus').textContent = $('#srcBadge').textContent; };
@@ -13208,60 +13207,6 @@ async function loadCached() {
   }
 }
 
-// ---------------- demo data (FoodHive fallback) ----------------
-function loadDemo() {
-  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const pick = (a, w) => { if (!w) return a[Math.floor(rnd() * a.length)]; let t = rnd() * w.reduce((x, y) => x + y, 0); for (let i = 0; i < a.length; i++) { t -= w[i]; if (t <= 0) return a[i]; } return a[a.length - 1]; };
-  const brands = [['Manakeesh Corner Dine In', 'Arabic', 4], ['The Burger Company', 'Burger', 2], ['The Pasta Company', 'Pasta', 2], ['Alfredo Pasta', 'Pasta', 1.5], ['Firebox Pizza', 'Pizza', 1], ['Rukn Al Manakeesh', 'Arabic', 1], ['Dukkan Al-Mankoush', 'Arabic', .8], ['Simply Burgers', 'Burger', .8]];
-  const locs = ['Motor City'];
-  const lw = [1];
-  const chans = ['Deliveroo', 'Careem', 'Take Away', 'Talabat', 'Noon', 'Pickup', 'Keeta 2.0', 'Dine-in'], cw = [10, 6, 5, 3, 2, 0.8, 0.5, 0.1];
-  const reasons = ['Item Out of Stock', 'Kitchen Busy / Long Prep Time', 'Customer Changed Mind', 'Aggregator Rider Unavailable'];
-  const hw = [1, .7, .5, .3, .3, .5, 1, 1.5, 2, 2.5, 3, 4, 5.5, 5, 3.5, 3, 3.2, 3.6, 4.2, 5, 5.5, 4.5, 3.5, 2];
-  const bq = Object.fromEntries(brands.map(b => [b[0], rnd() * 1.2 - 0.9]));
-  const orders = []; const now = new Date(); now.setHours(0, 0, 0, 0);
-  const N = 2600;
-  for (let i = 0; i < N; i++) {
-    const [brand, cuisine] = pick(brands, brands.map(b => b[2]));
-    const loc = pick(locs, lw); const day = Math.floor(rnd() * 60);
-    const h = pick([...Array(24).keys()], hw);
-    const t0 = new Date(now); t0.setDate(t0.getDate() - day); t0.setHours(h, Math.floor(rnd() * 60), Math.floor(rnd() * 60)); if (t0 > Date.now()) continue;
-    const channel = pick(chans, cw); const gross = 25 + Math.exp(rnd() * 2.2) * 8; const dr = rnd() < .45 ? 0.1 + rnd() * .4 : 0; const disc = gross * dr;
-    const cancelled = rnd() < .056; const accepted = t0.getTime() + (30 + rnd() * 150) * 1000; const m = 60000;
-    const brandSlow = 1 + (bq[brand] < -.5 ? .5 : 0);
-    const started = accepted + (0.2 + rnd() * 2) * m * brandSlow, prepared = started + (6 + rnd() * 16) * m * brandSlow, std = prepared + (0.3 + rnd() * 3) * m;
-    const disp = std + (0.3 + rnd() * 2.5) * m, deliv = disp + (8 + rnd() * 18) * m;
-    const r = rnd(); const base5 = 4.6 + bq[brand] + (rnd() - .5) * 1.4;
-    orders.push({
-      id: 'D' + (100000 + i), receivedAt: t0.getTime(), acceptedAt: accepted, startedAt: cancelled ? null : started, preparedAt: cancelled ? null : prepared, stdAt: cancelled ? null : std, dispatchedAt: cancelled ? null : disp, deliveredAt: cancelled ? null : deliv,
-      brand, cuisine, location: loc, channel, payment: pick(['Online', 'Prepaid'], [6, 4]), partner: channel,
-      netSales: +(gross - disc).toFixed(2), receiptTotal: +gross.toFixed(2), discount: +disc.toFixed(2), cancelled, postCancelled: cancelled && rnd() < .5, reason: cancelled ? pick(reasons) : '',
-      rating: !cancelled && r < .55 ? Math.max(1, Math.min(5, Math.round(base5))) : null, estPrep: pick([12, 15, 18, 20], [1, 3, 3, 1])
-    });
-  }
-  const itemNames = { Arabic: ['Zaatar Manakish', 'Cheese Manakish', 'Meat Fatayer'], Pasta: ['Alfredo Pasta', 'Arrabiata'], Burger: ['Classic Burger', 'Crispy Chicken'], Pizza: ['Margherita Pizza', 'Pepperoni'] };
-  const items = [];
-  for (let i = 0; i < 87; i++) {
-    const [brand, cuisine] = pick(brands, brands.map(b => b[2])); const t = new Date(now); t.setDate(t.getDate() - Math.floor(rnd() * 30)); t.setHours(Math.floor(rnd() * 24));
-    items.push({ item: pick(itemNames[cuisine] || ['Special Combo']), brand, cuisine, location: 'Motor City', type: 'Menu Item', source: pick(['Master GrubKDS', 'Master'], [8, 2]), at: t.getTime() });
-  }
-  const lineItems = [];
-  orders.forEach(o => {
-    if (o.cancelled) return;
-    const names = itemNames[o.cuisine] || ['Special Combo'];
-    const lineCount = pick([1, 2], [3, 1]);
-    for (let n = 0; n < lineCount; n++) {
-      const qty = pick([1, 1, 1, 2], null);
-      lineItems.push({
-        orderId: o.id, item: pick(names), itemId: '', modifier: '', modifierId: '', type: 'Menu Item',
-        qty, unitPrice: o.receiptTotal / lineCount, lineTotal: (o.netSales / lineCount) * qty, discount: o.discount / lineCount,
-        brand: o.brand, location: o.location, channel: o.channel, at: o.receivedAt
-      });
-    }
-  });
-  setData(orders, items, lineItems, 'demo', '◌ Demo data (not live)');
-  setDates(...fullRange()); render();
-}
 
 // ---------------- live data refresh ----------------
 // lastSync of the dataset currently in S.orders. Used to tell a real update
@@ -13363,9 +13308,9 @@ async function waitForBackgroundSync(since, opts = {}) {
     console.warn('Fast boot error:', err);
   }
 
-  // Fallback if needed
+  // Fallback if needed: a failed load shows the empty state, never fake orders
   if (!S.orders.length) {
-    try { await loadCached(); } catch (_) { loadDemo(); }
+    try { await loadCached(); } catch (err) { console.warn('Cached load failed:', err); }
   }
   show(initialPage);
 
