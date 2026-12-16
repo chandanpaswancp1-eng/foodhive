@@ -4,6 +4,7 @@ const { syncAtlasOnce } = require('./_lib/atlas-sync');
 const upIo = require('./_lib/up-blob-io');
 const { foldOnce } = require('./_lib/up-webhooks');
 const { readUpMeta } = require('./_lib/store');
+const { guard } = require('./_lib/pin.js');
 
 // Keep on-demand refreshes inside the function's maxDuration (60s on
 // Vercel). A 14-day pull takes ~6 minutes locally -- far past that limit --
@@ -38,9 +39,17 @@ async function jaddafResult(r) {
   return r;
 }
 
+// A plain Sync Now (3-day window) is open to everyone, so it cannot start a
+// second GrubCENTER pull while one runs in this instance or within a minute of
+// the last one. Full 45-day re-syncs are the expensive case and need the PIN.
+const MIN_GAP_MS = 60 * 1000;
+let lastStart = 0;
+let running = null;
+
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   const url = new URL(req.url, 'http://x');
+  if (url.searchParams.get('full') === '1' && !guard(req, res)) return;
   // atlasFrom=YYYY-MM-DD re-reads Jaddaf from that day (at most 44 days
   // back), e.g. to rebuild history after a change to the Atlas rules.
   const af = url.searchParams.get('atlasFrom');
@@ -68,7 +77,13 @@ module.exports = async (req, res) => {
   const from = clampFrom(url.searchParams.get('from'), to);
   // Orders now; line items for today (or yesterday until it is closed) in
   // their own run, started by the client's next /api/order-items call.
-  waitUntil(syncOnce(from, to).catch(() => {}));
+  const now = Date.now();
+  const started = !running && now - lastStart >= MIN_GAP_MS;
+  if (started) {
+    lastStart = now;
+    running = syncOnce(from, to).catch(() => {}).finally(() => { running = null; });
+    waitUntil(running);
+  }
   const atlas = await atlasRun;
-  res.status(200).json({ ok: true, configured: true, message: 'Sync started', from, to, atlas });
+  res.status(200).json({ ok: true, configured: true, message: started ? 'Sync started' : 'A sync is already running or has just finished; try again in a minute', from, to, atlas });
 };

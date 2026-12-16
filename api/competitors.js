@@ -1,5 +1,6 @@
 const { readCompetitors, writeCompetitors } = require('./_lib/store');
 const FHCompetitors = require('../public/competitors.js');
+const { guard } = require('./_lib/pin.js');
 
 // Competitor menus. GET returns the saved document. POST either saves one
 // competitor's capture (replacing its items) or records the user's decision on
@@ -25,6 +26,7 @@ module.exports = async (req, res) => {
       res.status(405).json({ ok: false, error: 'Method not allowed' });
       return;
     }
+    if (!guard(req, res)) return;
     let body;
     try { body = await readJsonBody(req); } catch (_) {
       res.status(400).json({ ok: false, error: 'Body is not valid JSON' });

@@ -1211,6 +1211,7 @@ http.createServer(async (req, res) => {
     if (u.pathname === '/api/competitors') {
       if (req.method === 'GET') return sendGzip(req, res, 200, STORE.competitors || FHCompetitors.empty());
       if (req.method !== 'POST') return sendGzip(req, res, 405, { ok: false, error: 'Method not allowed' });
+      { const no = checkPin(req.headers, String(req.socket && req.socket.remoteAddress || '')); if (no) return sendGzip(req, res, no.status, no.json); }
       let body;
       try { body = JSON.parse(await readRequestBody(req) || '{}'); } catch (_) { return sendGzip(req, res, 400, { ok: false, error: 'Body is not valid JSON' }); }
       if (body && body.confirm) {
@@ -1229,6 +1230,7 @@ http.createServer(async (req, res) => {
     if (u.pathname === '/api/brand-ratings') {
       if (req.method === 'GET') return sendGzip(req, res, 200, STORE.brandRatings || FHRatings.empty());
       if (req.method !== 'POST') return sendGzip(req, res, 405, { ok: false, error: 'Method not allowed' });
+      { const no = checkPin(req.headers, String(req.socket && req.socket.remoteAddress || '')); if (no) return sendGzip(req, res, no.status, no.json); }
       let body;
       try { body = JSON.parse(await readRequestBody(req) || '{}'); } catch (_) { return sendGzip(req, res, 400, { ok: false, error: 'Body is not valid JSON' }); }
       const err = FHRatings.validate(body);
@@ -1239,7 +1241,7 @@ http.createServer(async (req, res) => {
     }
 
     // Finance, report and data endpoints need the dashboard PIN (api/_lib/pin.js).
-    if (['/api/ops-review', '/api/entries', '/api/accounting', '/api/accounting/refresh'].includes(u.pathname)) {
+    if (['/api/ops-review', '/api/entries', '/api/accounting', '/api/accounting/refresh', '/api/up-import'].includes(u.pathname)) {
       const no = checkPin(req.headers, String(req.socket && req.socket.remoteAddress || ''));
       if (no) return sendGzip(req, res, no.status, no.json);
     }
@@ -1360,6 +1362,8 @@ http.createServer(async (req, res) => {
     }
 
     if (u.pathname === '/api/refresh') {
+      // A full 45-day re-sync needs the PIN, like the Vercel handler (api/refresh.js).
+      if (u.searchParams.get('full') === '1') { const no = checkPin(req.headers, String(req.socket && req.socket.remoteAddress || '')); if (no) return sendGzip(req, res, no.status, no.json); }
       // Sync Now pulls both kitchens at once. Atlas (Jaddaf) finishes inside
       // this request and its exact result goes back in `atlas`; GrubCENTER
       // (Motor City) runs on and the client polls lastSync.
