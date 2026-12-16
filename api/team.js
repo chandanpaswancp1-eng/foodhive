@@ -23,7 +23,7 @@ async function appendLog(io, entry) {
 async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, env = process.env) {
   const sec = G.secret(env);
   if (!sec) return { status: 503, json: { ok: false, error: 'The PIN is not set on the server (env HR_PIN, at least 6 characters).' } };
-  const readTeam = async () => (await io.readDoc('team.json')) || { roles: {}, people: [] };
+  const readTeam = async () => (await io.readDoc('team.json')) || T.freshTeam();
 
   if (method === 'GET') {
     // Who is signed in: the owner PIN, or a person's token. Any role counts.
