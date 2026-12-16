@@ -7202,7 +7202,7 @@ function feChannelTx(f, ch, expectedFor, periods, c) {
       { label: 'Source', val: p => FE_SRC_LABEL[p.source] || 'Typed' },
       { label: 'Expected for period', num: true, val: p => feAmt(expectedFor(p)) },
       { label: 'Received', num: true, val: p => feAmt(p.received || 0) },
-      { label: 'Difference', num: true, html: p => feVar(p.received - expectedFor(p)) },
+      { label: 'Difference', num: true, html: p => feVar(expectedFor(p) - (p.received || 0)) },
       { label: 'Status', val: statusOf }
     ], P);
     const rec = sum(P, p => p.received || 0), exp = sum(P, p => expectedFor(p));

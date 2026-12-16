@@ -582,8 +582,14 @@
   // include Jaddaf sales (Keeta shop 20, noon and Deliveroo outlets).
   const portalPayoutRows = (portal, st) => laterRows(portal && portal.payouts, coveredBy(payoutRows(st)), 'portal', 'pp', 'Partner portal');
   function mailPayoutRows(mail, st, portal) {
-    const covered = coveredBy(payoutRows(st).concat(portalPayoutRows(portal, st)));
-    return laterRows(mail && mail.payouts, covered, 'email', 'em', 'Payment email');
+    const known = payoutRows(st).concat(portalPayoutRows(portal, st));
+    const covered = coveredBy(known);
+    // A payment email for a transfer the bank or portal already holds is that
+    // transfer: same channel, same amount, same day paid. Its period end can
+    // differ by a day (Talabat 10 Dec 2026: portal 4–6 Dec, email 5–7 Dec),
+    // so the period test alone counted it twice.
+    const same = r => known.some(k => k.channel === r.channel && Math.abs(k.received - r.paid) < 0.01 && k.receivedOn === r.paidOn);
+    return laterRows(((mail && mail.payouts) || []).filter(r => !same(r)), covered, 'email', 'em', 'Payment email');
   }
   // Kitchen split of each company-wide credit from what the portal itemises
   // per shop or outlet (Keeta per shop, Talabat per outlet): the itemised

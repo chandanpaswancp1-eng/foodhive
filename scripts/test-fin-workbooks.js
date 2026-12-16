@@ -221,6 +221,14 @@ ok(B.parse({ Sheet1: [[1]] }).error, 'an unrelated workbook is refused');
   ok(pRows.length === 1 && pRows[0].source === 'portal' && pRows[0].periodFrom === '2026-11-27' && pRows[0].received === 77, 'portal payouts only after the last bank settlement');
   const merged2 = B.mergePayouts([], st, mail, portal);
   ok(merged2.filter(r => r.source === 'portal').length === 1 && merged2.filter(r => r.source === 'email').length === 1 && merged2.find(r => r.source === 'email').periodFrom === '2026-12-01', 'precedence: bank, then portal, then email after both');
+  // The same Talabat transfer in the portal (period 4–6 Dec) and the mailbox
+  // (period 5–7 Dec), paid 10 Dec for 8,285.83: counted once, the portal's row.
+  const dupPortal = B.clean('portal', { payouts: [{ channel: 'Talabat', periodFrom: '2026-12-04', periodTo: '2026-12-06', paidOn: '2026-12-10', paid: 8285.83, ref: 'talabat-run-2026-12-10', note: 'run' }] });
+  const dupMail = B.clean('mail', { payouts: [{ channel: 'Talabat', periodFrom: '2026-12-05', periodTo: '2026-12-07', paidOn: '2026-12-10', paid: 8285.83, transfers: 21, note: 'till 07th Dec-2026' }], charges: [] });
+  const dupMerged = B.mergePayouts([], null, dupMail, dupPortal);
+  ok(dupMerged.filter(r => Math.abs(r.received - 8285.83) < 0.01).length === 1 && dupMerged.find(r => Math.abs(r.received - 8285.83) < 0.01).source === 'portal', 'a payment email for a transfer the portal holds (same amount and day) is not counted again');
+  const notDup = B.clean('mail', { payouts: [{ channel: 'Talabat', periodFrom: '2026-12-05', periodTo: '2026-12-07', paidOn: '2026-12-11', paid: 8285.83, transfers: 21, note: 'x' }], charges: [] });
+  ok(B.mergePayouts([], null, notDup, dupPortal).filter(r => r.source === 'email').length === 1, 'an email paid on another day is kept');
   ok(merged2.filter(r => r.source === 'bank' || r.source === 'portal' || r.source === 'email').every(r => r.companyWide), 'bank, portal and email rows are company-wide (split per kitchen by FHEntries.splitPayouts)');
   const portal3 = B.clean('portal', { payouts: [{ channel: 'Talabat', periodFrom: '2026-11-10', periodTo: '2026-11-26', paidOn: '2026-11-29', paid: 600, split: { 'Motor City': 590, Jaddaf: 10, Elsewhere: 5 } }] });
   ok(JSON.stringify(portal3.payouts[0].split) === '{"Motor City":590,"Jaddaf":10}', 'cleanPortal keeps the kitchen split, kitchens only');
