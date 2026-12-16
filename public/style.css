@@ -3381,3 +3381,20 @@ body.pin-locked #nav a.pin-page::after { left: auto; right: 8px; top: 50%; margi
 /* Channel filter on Aggregator Receivables (Cash & Receivables). */
 .fe-ch-filter { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; font-weight: 500; }
 .fe-ch-filter select { font: inherit; padding: 2px 6px; border: 1px solid #d9dfe1; border-radius: 6px; background: #fff; }
+
+/* Brand Status page (#brands): one cell per aggregator, the state as of its capture. */
+.bs-wrap { overflow-x: auto; }
+.bs-table { font-size: 12px; }
+.bs-table th, .bs-table td { white-space: nowrap; }
+.bs-table td.bs-on { color: #137a3a; font-weight: 600; }
+.bs-table td.bs-off { color: #b3261e; font-weight: 600; }
+.bs-table td.bs-pause { color: #9a6700; font-weight: 600; }
+.bs-table td.bs-na { color: #7a8187; font-weight: 400; }
+.bs-table td.bs-stale { opacity: .6; font-style: italic; }
+.bs-table tr.bs-row { cursor: pointer; }
+.bs-table tr.bs-row:hover td { background: #fff6d6; }
+.bs-sub { font-size: 10px; font-weight: 400; color: #7a8187; }
+.bs-flag { font-size: 10px; font-weight: 500; color: #9a6700; white-space: normal; }
+.bs-stale-txt { color: #9a6700; font-weight: 600; }
+.bs-up { color: #137a3a; }
+.bs-down { color: #b3261e; }
