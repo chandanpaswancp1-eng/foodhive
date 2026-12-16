@@ -59,7 +59,10 @@ const CAP = { channel: 'Talabat', capturedAt: T0, rows: [
     let d = S.merge(null, CAP, T0);
     d = S.merge(d, { channel: 'Deliveroo', capturedAt: T0, rows: [{ brand: 'Bagel Bloom', state: 'online' }] }, T0);
     d = S.merge(d, { channel: 'Talabat', capturedAt: T0 + 1000, rows: [{ brand: 'Bagel Bloom', location: 'Motor City', state: 'paused' }] }, T0);
-    assert.strictEqual(d.byChannel.Talabat.rows.length, 1);
+    const tal = d.byChannel.Talabat.rows;
+    assert.strictEqual(tal.filter(r => r.location === 'Motor City').length, 1, 'Motor City rows replaced');
+    assert.strictEqual(tal.find(r => r.location === 'Motor City').state, 'paused');
+    assert.ok(tal.some(r => r.location === 'Jaddaf'), 'Jaddaf rows of the earlier capture kept');
     assert.ok(d.byChannel.Deliveroo, 'Deliveroo kept');
   });
   await ok('a future capture time is capped at now', async () => {
@@ -102,10 +105,18 @@ const CAP = { channel: 'Talabat', capturedAt: T0, rows: [
       { brand: 'Smash & Stack', location: 'Jaddaf' }       // paused on Talabat
     ], T0);
     const t = S.summary(m);
-    assert.strictEqual(t.liveEverywhere, 1);
+    assert.strictEqual(t.liveEverywhere, 0, 'only Talabat is captured, so no brand is known live everywhere');
     assert.strictEqual(t.withOffline, 2);
     assert.strictEqual(t.offlineListings, 2);
     assert.strictEqual(t.oldestCapture, T0);
+  });
+
+  await ok('a brand is live everywhere only when every aggregator is captured and online', async () => {
+    let d = S.empty();
+    for (const ch of S.CHANNELS) d = S.merge(d, { channel: ch, capturedAt: T0, rows: [{ brand: 'Bagel Bloom', location: 'Motor City', state: 'online' }] }, T0);
+    const t = S.summary(S.matrix(d, [{ brand: 'Bagel Bloom', location: 'Motor City' }], T0));
+    assert.strictEqual(t.liveEverywhere, 1);
+    assert.strictEqual(t.unknown, 0);
   });
 
   console.log('Cross-check against orders');
@@ -145,6 +156,35 @@ const CAP = { channel: 'Talabat', capturedAt: T0, rows: [
     assert.strictEqual(r.code, 400);
     assert.ok(/non-empty/.test(r.body.error));
   });
+
+  // Regression: a capture for one kitchen keeps the other kitchen's rows.
+  {
+    const now = T0;
+    let d = S.merge(null, { channel: 'Talabat', capturedAt: now, rows: [
+      { brand: 'Bagel Bloom', location: 'Motor City', state: 'online' },
+      { brand: 'Bagel Bloom', location: 'Jaddaf', state: 'offline' }] }, now);
+    d = S.merge(d, { channel: 'Talabat', capturedAt: now, rows: [{ brand: 'Bagel Bloom', location: 'Motor City', state: 'online' }] }, now);
+    assert.strictEqual(S.cellOf(d, 'Bagel Bloom', 'Jaddaf', 'Talabat', now).state, 'offline');
+    // A capture with no kitchen replaces everything for that channel.
+    d = S.merge(d, { channel: 'Talabat', capturedAt: now, rows: [{ brand: 'Bagel Bloom', state: 'paused' }] }, now);
+    assert.strictEqual(S.cellOf(d, 'Bagel Bloom', 'Motor City', 'Talabat', now).state, 'paused');
+    assert.strictEqual(S.cellOf(d, 'Bagel Bloom', 'Jaddaf', 'Talabat', now).state, 'paused');
+  }
+  // Regression: a brand is not "live everywhere" when most aggregators are not captured.
+  {
+    const now = T0;
+    const d = S.merge(null, { channel: 'Talabat', capturedAt: now, rows: [{ brand: 'X', location: 'Motor City', state: 'online' }] }, now);
+    assert.strictEqual(S.summary(S.matrix(d, [{ brand: 'X', location: 'Motor City' }], now)).liveEverywhere, 0);
+  }
+  // Regression: a stale online state never counts as live.
+  {
+    const now = T0;
+    const old = now - S.STALE_MS - 60000;
+    const d = S.merge(null, { channel: 'Talabat', capturedAt: old, rows: [{ brand: 'X', location: 'Motor City', state: 'online' }] }, old);
+    const t = S.summary(S.matrix(d, [{ brand: 'X', location: 'Motor City' }], now));
+    assert.strictEqual(t.liveEverywhere, 0);
+    assert.strictEqual(t.unknown, 5);
+  }
 
   console.log(`\n${n} passed`);
   process.exit(0);

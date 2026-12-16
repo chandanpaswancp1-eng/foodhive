@@ -56,14 +56,21 @@
     return null;
   }
 
-  // The latest capture of a channel replaces that channel's rows only.
+  // A capture replaces the rows of the kitchens it covers for its channel. A
+  // capture with a row that has no kitchen covers every kitchen. Rows from an
+  // earlier capture for the other kitchen are kept, so a Motor City capture
+  // never makes Jaddaf "not in capture" (and never leaves an old no-kitchen
+  // row speaking for a kitchen the new capture reported on).
   function merge(doc, p, now = Date.now()) {
     const d = { ...empty(), ...(doc || {}) };
     const capturedAt = Math.min(+p.capturedAt || now, now);
     const rows = p.rows.map(r => ({
       brand: r.brand.trim(), location: r.location || null, store: r.store ? r.store.trim() : null, state: r.state
     }));
-    d.byChannel = { ...d.byChannel, [p.channel]: { capturedAt, rows } };
+    const prev = (d.byChannel[p.channel] || {}).rows || [];
+    const coversAll = rows.some(r => !r.location);
+    const kept = coversAll ? [] : prev.filter(r => r.location && !rows.some(n => n.location === r.location));
+    d.byChannel = { ...d.byChannel, [p.channel]: { capturedAt, rows: [...kept, ...rows] } };
     d.aliases = { ...d.aliases };
     for (const [k, v] of Object.entries(p.aliases || {})) if (typeof v === 'string' && v.trim()) d.aliases[norm(k)] = v.trim();
     d.updatedAt = now;
@@ -98,20 +105,25 @@
     return { rows, channels };
   }
 
-  // Tiles: counts over the matrix rows. A row "lives everywhere" when every
-  // channel that lists it is online and at least one lists it.
+  // Tiles: counts over the matrix rows, using only fresh states. A stale or
+  // uncaptured channel is unknown, so it never counts as live. A row "lives
+  // everywhere" when every channel is fresh, at least one lists it, and every
+  // listing is online.
   function summary(m) {
-    let liveEverywhere = 0, withOffline = 0, offlineListings = 0, listings = 0;
+    let liveEverywhere = 0, withOffline = 0, offlineListings = 0, listings = 0, unknown = 0;
     for (const r of m.rows) {
-      const listed = Object.values(r.cells).filter(c => c.state === 'online' || c.state === 'offline' || c.state === 'paused');
+      const cells = Object.values(r.cells);
+      const known = cells.filter(c => c.state !== 'notCaptured' && !c.stale);
+      const listed = known.filter(c => c.state === 'online' || c.state === 'offline' || c.state === 'paused');
       const off = listed.filter(c => c.state !== 'online').length;
+      unknown += cells.length - known.length;
       listings += listed.length;
       offlineListings += off;
       if (off) withOffline++;
-      if (listed.length && !off) liveEverywhere++;
+      if (listed.length && !off && known.length === cells.length) liveEverywhere++;
     }
     const caps = m.channels.filter(c => c.captured).map(c => c.capturedAt);
-    return { liveEverywhere, withOffline, offlineListings, listings, oldestCapture: caps.length ? Math.min(...caps) : null };
+    return { liveEverywhere, withOffline, offlineListings, listings, unknown, oldestCapture: caps.length ? Math.min(...caps) : null };
   }
 
   // Dubai hour of a timestamp (no DST in the UAE).

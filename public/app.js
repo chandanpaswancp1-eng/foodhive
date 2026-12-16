@@ -12686,7 +12686,7 @@ function bsHealth(orders, now, ratingOf) {
   const delayed = week.length ? wkValues(week.filter(o => !o.cancelled), []).delayed : null;
   return { net7, change: net14 ? (net7 - net14) / net14 : null, cancelRate: all7 ? cancel7 / all7 : null, delayed, rating: ratingOf, last, lastBy, orders: all7 };
 }
-const BS_STATE = { online: ['On', 'bs-on'], offline: ['Off', 'bs-off'], paused: ['Paused', 'bs-pause'], notListed: ['Not listed', 'bs-na'], notCaptured: ['Not captured', 'bs-na'] };
+const BS_STATE = { online: ['On', 'bs-on'], offline: ['Off', 'bs-off'], paused: ['Paused', 'bs-pause'], notListed: ['Not in capture', 'bs-na'], notCaptured: ['Not captured', 'bs-na'] };
 function bsCellHtml(cell, flag) {
   const [txt, cls] = BS_STATE[cell.state] || BS_STATE.notCaptured;
   const when = cell.capturedAt ? `Captured ${bsAgo(cell.capturedAt)}` : 'No capture yet';
