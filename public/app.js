@@ -12803,10 +12803,11 @@ function bsReadPaste() {
   const al = (S.brandStatus && S.brandStatus.aliases) || {};
   bsDraft = { capturedAt: p.capturedAt, rows: p.rows.map(r => {
     const m = FHRatings.matchStore(r.store, brands, al);
-    return { store: r.store, stateWord: r.state, state: FHBrandStatus.stateOf(r.state), brand: m.brand, location: m.location, auto: m.brand };
+    const channel = $('#bsChannel').value;
+    return { store: r.store, stateWord: r.state, state: FHBrandStatus.stateOf(r.state), brand: m.brand, location: FHBrandStatus.kitchenOf(channel, r.store, m.brand, m.location), auto: m.brand };
   }) };
   const brandOpts = b => `<option value=""${b ? '' : ' selected'}>– pick –</option>` + brands.map(x => `<option${x === b ? ' selected' : ''}>${esc(x)}</option>`).join('');
-  $('#bsPreview').innerHTML = `<table class="kc-table"><thead><tr><th class="ex-tl">Store</th><th>State</th><th>Brand</th><th>Kitchen</th></tr></thead><tbody>${bsDraft.rows.map((r, i) => `<tr><td class="ex-tl">${esc(r.store)}</td><td class="${r.state ? '' : 'bs-na'}">${r.state || 'unknown: ' + esc(r.stateWord)}</td><td><select data-bs-brand="${i}">${brandOpts(r.brand)}</select></td><td><select data-bs-loc="${i}"><option value="">Both</option><option${r.location === 'Motor City' ? ' selected' : ''}>Motor City</option><option${r.location === 'Jaddaf' ? ' selected' : ''}>Jaddaf</option></select></td></tr>`).join('')}</tbody></table>
+  $('#bsPreview').innerHTML = `<table class="kc-table"><thead><tr><th class="ex-tl">Store</th><th>State</th><th>Brand</th><th>Kitchen</th></tr></thead><tbody>${bsDraft.rows.map((r, i) => `<tr><td class="ex-tl">${esc(r.store)}</td><td class="${r.state ? '' : 'bs-na'}">${r.state || 'unknown: ' + esc(r.stateWord)}</td><td><select data-bs-brand="${i}">${brandOpts(r.brand)}</select></td><td><select data-bs-loc="${i}"><option value="">– choose –</option><option value="Motor City"${r.location === 'Motor City' ? ' selected' : ''}>Motor City</option><option value="Jaddaf"${r.location === 'Jaddaf' ? ' selected' : ''}>Jaddaf</option><option value="both">Both kitchens</option></select></td></tr>`).join('')}</tbody></table>
     <div class="row" style="gap:6px;margin-top:8px"><button class="btn-yellow" id="bsSave" style="padding:4px 12px;font-size:12px">Save status</button></div>`;
   $('#bsSave').onclick = () => bsSave();
   msg.textContent = `${bsDraft.rows.length} stores read. Check the brand and kitchen of each, then save.`;
@@ -12818,12 +12819,15 @@ async function bsSave() {
   const aliases = {};
   const rows = bsDraft.rows.map((r, i) => {
     const brand = document.querySelector(`[data-bs-brand="${i}"]`).value;
-    const loc = document.querySelector(`[data-bs-loc="${i}"]`).value || null;
+    const pick = document.querySelector(`[data-bs-loc="${i}"]`).value;
+    const loc = pick === 'both' ? null : pick || '';
     if (brand && brand !== r.auto) aliases[FHRatings.splitLocation(r.store).name] = brand;
     return { brand, location: loc, store: r.store, state: r.state };
   });
   const bad = rows.filter(r => !r.brand || !r.state);
   if (bad.length) { msg.textContent = `${bad.length} store${bad.length > 1 ? 's' : ''} need a brand and a valid state (online, offline or paused).`; return; }
+  const noKitchen = rows.filter(r => r.location === '');
+  if (noKitchen.length) { msg.textContent = `${noKitchen.length} store${noKitchen.length > 1 ? 's need' : ' needs'} a kitchen: Motor City, Jaddaf or Both kitchens.`; return; }
   const payload = { channel, capturedAt: bsDraft.capturedAt || Date.now(), aliases, rows };
   const err = FHBrandStatus.validate(payload);
   if (err) { msg.textContent = err; return; }

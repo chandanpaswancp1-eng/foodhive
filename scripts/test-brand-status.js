@@ -119,6 +119,14 @@ const CAP = { channel: 'Talabat', capturedAt: T0, rows: [
     assert.strictEqual(t.unknown, 0);
   });
 
+  console.log('Kitchen of a store');
+  await ok('a store takes its kitchen from its name, a "- J" suffix or the Talabat list; otherwise the user picks', async () => {
+    assert.strictEqual(S.kitchenOf('Talabat', 'Republic of Pizza', 'Republic of Pizza', null), 'Jaddaf');
+    assert.strictEqual(S.kitchenOf('Talabat', 'Smash & Stack - J', 'Smash & Stack', null), 'Jaddaf');
+    assert.strictEqual(S.kitchenOf('Talabat', 'Bagel Bloom - Motor City', 'Bagel Bloom', 'Motor City'), 'Motor City');
+    assert.strictEqual(S.kitchenOf('Deliveroo', 'Yo Pasta', 'Yo Pasta', null), null);
+  });
+
   console.log('Cross-check against orders');
   await ok('online with no order for 3 h during opening hours reads as quiet', async () => {
     assert.strictEqual(S.crossCheck('online', T0 - 4 * 3600e3, T0), 'quiet');

@@ -126,6 +126,18 @@
     return { liveEverywhere, withOffline, offlineListings, listings, unknown, oldestCapture: caps.length ? Math.min(...caps) : null };
   }
 
+  // Talabat outlets that trade from Jaddaf and carry no kitchen in their name
+  // (CLAUDE.md: first paid 26 Nov 2026 without a "Motor City" suffix).
+  const TALABAT_JADDAF = ['republic of pizza', 'the burger company', 'manakeesh corner', 'world of pizza'];
+  // A store's kitchen: the name's own kitchen, a "- J" suffix, the Talabat list,
+  // else null (the user picks; a null row would cover both kitchens).
+  function kitchenOf(channel, store, brand, fromName) {
+    if (fromName) return fromName;
+    if (/\s-\s*j$/i.test(String(store || '').trim())) return 'Jaddaf';
+    if (channel === 'Talabat' && TALABAT_JADDAF.includes(norm(brand))) return 'Jaddaf';
+    return null;
+  }
+
   // Dubai hour of a timestamp (no DST in the UAE).
   const dubaiHour = ms => new Date(ms + DUBAI_MS).getUTCHours();
   const openAt = ms => { const h = dubaiHour(ms); return h >= OPEN_FROM || h < OPEN_TO; };
@@ -139,5 +151,5 @@
     return null;
   }
 
-  return { CHANNELS, LOCATIONS, STATES, STALE_MS, OLD_ORDER_MS, QUIET_MS, empty, norm, stateOf, validate, merge, cellOf, matrix, summary, crossCheck, openAt };
+  return { CHANNELS, LOCATIONS, STATES, STALE_MS, OLD_ORDER_MS, QUIET_MS, empty, norm, stateOf, validate, merge, cellOf, matrix, summary, crossCheck, openAt, kitchenOf };
 });
