@@ -24,6 +24,7 @@
     { id: 'upOrders', name: 'UrbanPiper orders', kitchen: 'Jaddaf', staleAfter: DAY, what: 'Orders by UrbanPiper webhook, cross-checked with Atlas', atlas: true },
     { id: 'upCatalog', name: 'UrbanPiper catalogue', kitchen: 'Jaddaf', staleAfter: 7 * DAY, what: 'Items, prices, switched-off (86) items', atlas: true },
     { id: 'aggRatings', name: 'Aggregator ratings', kitchen: 'Group', staleAfter: 7 * DAY, what: 'Brand store ratings captured from partner portals' },
+    { id: 'brandStatus', name: 'Brand live status (partner portals)', kitchen: 'Group', staleAfter: 6 * HOUR, what: 'Each brand\'s store online, offline or paused per aggregator, captured from the partner portals (Brand Status page)' },
     { id: 'competitors', name: 'Competitor menus', kitchen: 'Group', staleAfter: 30 * DAY, what: 'Competitors\' menus captured from delivery apps (Competitor Menus page); dish prices, confirmed matches only feed the price figures' },
     { id: 'acctEntries', name: 'Accounts entries', kitchen: 'Group', staleAfter: 0, what: 'Typed or uploaded: sales reconciliation, expenses, aggregator payouts (Accounts & Sales page)' },
     { id: 'procEntries', name: 'Procurement entries', kitchen: 'Group', staleAfter: 0, what: 'Typed or uploaded: supplier purchases and month-end stock counts (Procurement & Sales page)' },

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FOOD HIVE · Operations &amp; Sales Dashboard</title>
 <link rel="icon" href="assets/favicon.png">
-<link rel="stylesheet" href="style.css?v=4.07">
+<link rel="stylesheet" href="style.css?v=4.08">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 <!-- xlsx-js-style: a drop-in SheetJS fork (same XLSX.* API used for CSV/XLSX import)
@@ -76,6 +76,7 @@
       <a data-page="prep" href="#prep"><svg class="ni" aria-hidden="true"><use href="#i-prep"/></svg><span>Prep Time</span></a>
       <a data-page="delayed" href="#delayed"><svg class="ni" aria-hidden="true"><use href="#i-delayed"/></svg><span>Delayed Orders</span></a>
       <a data-page="ratings" href="#ratings"><svg class="ni" aria-hidden="true"><use href="#i-ratings"/></svg><span>Ratings</span></a>
+      <a data-page="brandstatus" href="#brands"><svg class="ni" aria-hidden="true"><use href="#i-layers"/></svg><span>Brand Status</span></a>
       </div>
       <div class="nav-sec" data-sec="menu"><button type="button" class="nav-sec-h">Menu</button>
       <a data-page="items" href="#items"><svg class="ni" aria-hidden="true"><use href="#i-items"/></svg><span>Items Detail</span></a>
@@ -349,6 +350,17 @@
       <p class="pl-headline" id="cp-headline"></p>
       <div class="kpis" id="kpi-competitors"></div>
       <div id="cp-main"></div>
+    </section>
+    <section class="page" id="page-brandstatus">
+      <div class="pg-head">
+        <h2 class="pg-title">Brand Status</h2>
+        <p class="pg-sub">Each brand's stores on the five aggregators: online, offline or paused, as of the last capture from the partner portal, next to its sales and service.</p>
+      </div>
+      <header class="filters" id="filters-brandstatus"></header>
+      <p class="pl-headline" id="bs-headline"></p>
+      <div class="kpis" id="kpi-brandstatus"></div>
+      <div class="row" style="gap:6px;margin:8px 0"><button class="btn-yellow" id="bsUpdate" style="padding:4px 12px;font-size:12px">Update status</button></div>
+      <div id="bs-main"></div>
     </section>
     <section class="page" id="page-itemcost">
       <div class="pg-head">
@@ -934,6 +946,7 @@
 <script src="ops-review.js?v=1.1"></script>
 <script src="erp.js?v=1.06"></script>
 <script src="competitors.js?v=1.00"></script>
+<script src="brand-status.js?v=1.00"></script>
 <script src="finance-entries.js?v=2.32"></script>
 <script src="fin-workbooks.js?v=2.2"></script>
 <script src="grpo.js?v=1.1"></script>
@@ -948,6 +961,6 @@
 <script src="hr-deck.js?v=1.2"></script>
 <script src="hr-ocr.js?v=1.0"></script>
 <script src="hr-crop.js?v=1.2"></script>
-<script src="app.js?v=5.43"></script>
+<script src="app.js?v=5.44"></script>
 </body>
 </html>

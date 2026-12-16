@@ -15,6 +15,7 @@ const { URL } = require('url');
 const N = require('./public/normalize.js');
 const FHSources = require('./public/sources.js');
 const FHRatings = require('./public/ratings.js');
+const FHBrandStatus = require('./public/brand-status.js');
 const FHCompetitors = require('./public/competitors.js');
 const FHOpsReview = require('./public/ops-review.js');
 const FHEntries = require('./public/finance-entries.js');
@@ -372,6 +373,7 @@ const STORE = {
   upWh: {},
   // Aggregator store ratings captured from partner portals (public/ratings.js).
   brandRatings: null,
+  brandStatus: null,
   competitors: null
 };
 
@@ -430,6 +432,10 @@ function preloadData() {
   const ratingsFile = path.join(__dirname, 'data', 'brand_ratings.json');
   if (fs.existsSync(ratingsFile)) {
     try { STORE.brandRatings = JSON.parse(fs.readFileSync(ratingsFile, 'utf8')); } catch (_) {}
+  }
+  const statusFile = path.join(__dirname, 'data', 'brand_status.json');
+  if (fs.existsSync(statusFile)) {
+    try { STORE.brandStatus = JSON.parse(fs.readFileSync(statusFile, 'utf8')); } catch (_) {}
   }
 
   const competitorsFile = path.join(__dirname, 'data', 'competitor_menus.json');
@@ -1225,6 +1231,19 @@ http.createServer(async (req, res) => {
       }
       fs.writeFileSync(path.join(__dirname, 'data', 'competitor_menus.json'), JSON.stringify(STORE.competitors));
       return sendGzip(req, res, 200, { ok: true, doc: STORE.competitors });
+    }
+
+    if (u.pathname === '/api/brand-status') {
+      if (req.method === 'GET') return sendGzip(req, res, 200, STORE.brandStatus || FHBrandStatus.empty());
+      if (req.method !== 'POST') return sendGzip(req, res, 405, { ok: false, error: 'Method not allowed' });
+      { const no = checkPin(req.headers, String(req.socket && req.socket.remoteAddress || '')); if (no) return sendGzip(req, res, no.status, no.json); }
+      let body;
+      try { body = JSON.parse(await readRequestBody(req) || '{}'); } catch (_) { return sendGzip(req, res, 400, { ok: false, error: 'Body is not valid JSON' }); }
+      const err = FHBrandStatus.validate(body);
+      if (err) return sendGzip(req, res, 400, { ok: false, error: err });
+      STORE.brandStatus = FHBrandStatus.merge(STORE.brandStatus, body);
+      fs.writeFileSync(path.join(__dirname, 'data', 'brand_status.json'), JSON.stringify(STORE.brandStatus));
+      return sendGzip(req, res, 200, { ok: true, doc: STORE.brandStatus });
     }
 
     if (u.pathname === '/api/brand-ratings') {
