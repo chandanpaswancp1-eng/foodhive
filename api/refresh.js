@@ -1,10 +1,11 @@
+const { guardPages } = require('./_lib/team-guard.js');
+const { ENDPOINT_PAGES } = require('./_lib/team.js');
 const { waitUntil } = require('@vercel/functions');
 const { configured, syncOnce, dubaiDateKey } = require('./_lib/grubcenter');
 const { syncAtlasOnce } = require('./_lib/atlas-sync');
 const upIo = require('./_lib/up-blob-io');
 const { foldOnce } = require('./_lib/up-webhooks');
 const { readUpMeta } = require('./_lib/store');
-const { guard } = require('./_lib/pin.js');
 
 // Keep on-demand refreshes inside the function's maxDuration (60s on
 // Vercel). A 14-day pull takes ~6 minutes locally -- far past that limit --
@@ -49,7 +50,7 @@ let running = null;
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   const url = new URL(req.url, 'http://x');
-  if (url.searchParams.get('full') === '1' && !guard(req, res)) return;
+  if (url.searchParams.get('full') === '1' && !(await guardPages(req, res, ENDPOINT_PAGES.data))) return;
   // atlasFrom=YYYY-MM-DD re-reads Jaddaf from that day (at most 44 days
   // back), e.g. to rebuild history after a change to the Atlas rules.
   const af = url.searchParams.get('atlasFrom');

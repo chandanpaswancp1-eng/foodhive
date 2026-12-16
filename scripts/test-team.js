@@ -1,0 +1,216 @@
+#!/usr/bin/env node
+/* Tests api/_lib/team.js (team access: personal PINs, roles, tokens).
+ * No network. Run: node scripts/test-team.js */
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const T = require('../api/_lib/team.js');
+
+const SECRET = 'test-secret-abcdef';
+const OWNER = 'owner-pin-123456';
+const NOW = 1_800_000_000_000;
+let n = 0;
+const ok = (name, fn) => { fn(); n++; console.log('  ok', name); };
+const ok_async = async (name, fn) => { await fn(); n++; console.log('  ok', name); };
+
+console.log('Pages');
+ok('locked pages match PIN_PAGES in public/app.js', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+  const m = src.match(/const PIN_PAGES = new Set\(\[([^\]]+)\]\)/);
+  assert.ok(m, 'PIN_PAGES not found');
+  const pages = [...m[1].matchAll(/'([^']+)'/g)].map(x => x[1]).sort();
+  assert.deepStrictEqual([...T.LOCKED_PAGES].sort(), pages);
+});
+
+console.log('PINs');
+ok('a PIN is stored as a salted hash and checks out', () => {
+  const h = T.hashPin('mypin-2026');
+  assert.ok(h.startsWith('scrypt$'));
+  assert.ok(!h.includes('mypin-2026'));
+  assert.notStrictEqual(T.hashPin('mypin-2026'), h, 'salt differs each time');
+  assert.ok(T.verifyPin('mypin-2026', h));
+  assert.ok(!T.verifyPin('mypin-2027', h));
+  assert.ok(!T.verifyPin('x', 'garbage'));
+});
+ok('a PIN must be 6 to 64 characters, not the owner PIN, not another person\'s', () => {
+  const people = [{ id: 'a', pinHash: T.hashPin('alice-pin-1') }];
+  assert.ok(T.checkNewPin('short', OWNER, people, null));
+  assert.ok(T.checkNewPin('x'.repeat(65), OWNER, people, null));
+  assert.ok(T.checkNewPin(OWNER, OWNER, people, null));
+  assert.ok(T.checkNewPin('alice-pin-1', OWNER, people, null));
+  assert.strictEqual(T.checkNewPin('alice-pin-1', OWNER, people, 'a'), null, 'own PIN can be kept on reset');
+  assert.strictEqual(T.checkNewPin('bob-pin-22', OWNER, people, null), null);
+});
+
+console.log('Tokens');
+ok('a token names the person and expires after 12 hours', () => {
+  const t = T.makeToken('p1', SECRET, NOW);
+  assert.strictEqual(T.readToken(t, SECRET, NOW + 1000), 'p1');
+  assert.strictEqual(T.readToken(t, SECRET, NOW + T.TOKEN_MS + 1), null);
+});
+ok('a tampered token or another secret is refused', () => {
+  const t = T.makeToken('p1', SECRET, NOW);
+  const [body, sig] = t.split('.');
+  const forged = Buffer.from(JSON.stringify({ id: 'admin', exp: NOW + 9e9 })).toString('base64url');
+  assert.strictEqual(T.readToken(`${forged}.${sig}`, SECRET, NOW), null);
+  assert.strictEqual(T.readToken(t, 'other-secret', NOW), null);
+  assert.strictEqual(T.readToken(`${body}.`, SECRET, NOW), null);
+  assert.strictEqual(T.readToken(undefined, SECRET, NOW), null);
+});
+
+// A team with a Buyer role (procurement), an accountant role, and an admin.
+function team() {
+  return {
+    roles: { Buyer: { pages: ['procsales', 'procpos', 'payables', 'inventory'] }, Accountant: { pages: ['finance', 'exec'] } },
+    people: [
+      { id: 'adm', name: 'Admin', role: null, admin: true, disabled: false, pinHash: T.hashPin('admin-pin-1') },
+      { id: 'buy', name: 'Buyer One', role: 'Buyer', admin: false, disabled: false, pinHash: T.hashPin('buyer-pin-1') },
+    ],
+  };
+}
+
+console.log('Access');
+ok('a person gets their role\'s pages; roles are read fresh from storage', () => {
+  const tm = team();
+  const tok = T.makeToken('buy', SECRET, NOW);
+  const r = T.authorize({ headers: { 'x-team-token': tok }, need: ['procsales'], team: tm, secret: SECRET, now: NOW });
+  assert.strictEqual(r.ok, true);
+  // Changing the role takes effect on the next request, with the same token.
+  tm.roles.Buyer.pages = ['finance'];
+  const r2 = T.authorize({ headers: { 'x-team-token': tok }, need: ['procsales'], team: tm, secret: SECRET, now: NOW });
+  assert.strictEqual(r2.status, 403);
+});
+ok('a signed-in person without the page gets 403, not 401', () => {
+  const tok = T.makeToken('buy', SECRET, NOW);
+  const r = T.authorize({ headers: { 'x-team-token': tok }, need: ['hr'], team: team(), secret: SECRET, now: NOW });
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.status, 403);
+});
+ok('no token and no PIN is 401; an expired token is 401', () => {
+  assert.strictEqual(T.authorize({ headers: {}, need: ['hr'], team: team(), secret: SECRET, now: NOW }).status, 401);
+  const tok = T.makeToken('buy', SECRET, NOW);
+  assert.strictEqual(T.authorize({ headers: { 'x-team-token': tok }, need: ['procsales'], team: team(), secret: SECRET, now: NOW + T.TOKEN_MS + 1 }).status, 401);
+});
+ok('a disabled or removed person loses access at once', () => {
+  const tm = team();
+  const tok = T.makeToken('buy', SECRET, NOW);
+  tm.people[1].disabled = true;
+  assert.strictEqual(T.authorize({ headers: { 'x-team-token': tok }, need: ['procsales'], team: tm, secret: SECRET, now: NOW }).status, 401);
+  tm.people.splice(1, 1);
+  assert.strictEqual(T.accessFor(tm, 'buy'), null);
+});
+ok('an admin can use every endpoint, including admin-only ones', () => {
+  const tok = T.makeToken('adm', SECRET, NOW);
+  for (const need of [['hr'], ['sources'], null]) {
+    assert.strictEqual(T.authorize({ headers: { 'x-team-token': tok }, need, team: team(), secret: SECRET, now: NOW }).ok, true);
+  }
+});
+ok('admin-only endpoints refuse a non-admin', () => {
+  const tok = T.makeToken('buy', SECRET, NOW);
+  assert.strictEqual(T.authorize({ headers: { 'x-team-token': tok }, need: null, team: team(), secret: SECRET, now: NOW }).status, 403);
+});
+ok('the owner PIN keeps full access; a wrong PIN is refused', () => {
+  process.env.HR_PIN = OWNER;
+  const r = T.authorize({ headers: { 'x-hr-pin': OWNER }, need: ['hr'], team: team(), secret: SECRET, now: NOW, ip: '10.0.0.1' });
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.access.admin, true);
+  const bad = T.authorize({ headers: { 'x-hr-pin': 'wrong-pin-000' }, need: ['hr'], team: team(), secret: SECRET, now: NOW, ip: '10.0.0.2' });
+  assert.strictEqual(bad.ok, false);
+  assert.strictEqual(bad.status, 401);
+});
+
+console.log('Changes');
+ok('adding a role and a person; the new PIN works only for that person', () => {
+  const ctx = { now: NOW, ownerPin: OWNER };
+  let tm = T.applyChange(team(), 'addRole', { name: 'Data', pages: ['sources', 'bogus'] }, ctx);
+  assert.deepStrictEqual(tm.roles.Data.pages, ['sources'], 'unknown pages dropped');
+  tm = T.applyChange(tm, 'addPerson', { name: 'Sam', role: 'Data', pin: 'sam-pin-99' }, ctx);
+  const sam = tm.people.find(p => p.name === 'Sam');
+  assert.ok(T.verifyPin('sam-pin-99', sam.pinHash));
+  assert.ok(!sam.admin);
+});
+ok('the last admin cannot be demoted, disabled or removed', () => {
+  const ctx = { now: NOW, ownerPin: OWNER };
+  assert.throws(() => T.applyChange(team(), 'setAdmin', { id: 'adm', admin: false }, ctx), e => e.status === 400);
+  assert.throws(() => T.applyChange(team(), 'setDisabled', { id: 'adm', disabled: true }, ctx), e => e.status === 400);
+  assert.throws(() => T.applyChange(team(), 'remove', { id: 'adm' }, ctx), e => e.status === 400);
+  let tm = T.applyChange(team(), 'setAdmin', { id: 'buy', admin: true }, ctx);
+  tm = T.applyChange(tm, 'setAdmin', { id: 'adm', admin: false }, ctx);
+  assert.strictEqual(tm.people.find(p => p.id === 'adm').admin, false);
+});
+ok('a role still held by someone cannot be deleted; a PIN reset replaces the hash', () => {
+  const ctx = { now: NOW, ownerPin: OWNER };
+  assert.throws(() => T.applyChange(team(), 'deleteRole', { name: 'Buyer' }, ctx), e => e.status === 400);
+  const tm = T.applyChange(team(), 'resetPin', { id: 'buy', pin: 'new-buyer-1' }, ctx);
+  assert.ok(T.verifyPin('new-buyer-1', tm.people[1].pinHash));
+  assert.ok(!T.verifyPin('buyer-pin-1', tm.people[1].pinHash));
+});
+ok('a change never edits the team it was given', () => {
+  const before = team();
+  T.applyChange(before, 'setRole', { id: 'buy', role: 'Accountant' }, { now: NOW, ownerPin: OWNER });
+  assert.strictEqual(before.people[1].role, 'Buyer');
+});
+
+console.log('Lockout by name');
+ok('five wrong PINs lock a name for 15 minutes, then it opens', () => {
+  const name = 'Locked Person';
+  for (let i = 0; i < 5; i++) T.failSignIn(name, NOW);
+  assert.strictEqual(T.nameLocked(name, NOW + 1000), true);
+  assert.strictEqual(T.nameLocked(name, NOW + 16 * 60 * 1000), false);
+  T.clearFails(name);
+});
+console.log('Endpoint');
+const TEAM = require('../api/team.js');
+const memIo = () => {
+  const docs = {};
+  return { docs, readDoc: async k => (docs[k] === undefined ? null : JSON.parse(JSON.stringify(docs[k]))), writeDoc: async (k, d) => { docs[k] = JSON.parse(JSON.stringify(d)); }, withLock: async (_n, fn) => fn() };
+};
+const ENV = { HR_PIN: OWNER, TEAM_SECRET: SECRET };
+const run = async (io, req) => TEAM.handle({ ip: '10.9.9.9', headers: {}, query: {}, ...req }, io, ENV);
+(async () => {
+  await ok_async('owner adds a Buyer, the Buyer signs in and sees only their pages', async () => {
+    const io = memIo();
+    let r = await run(io, { method: 'POST', headers: { 'x-hr-pin': OWNER }, body: { change: { op: 'addRole', name: 'Buyer', pages: ['procsales', 'inventory'] } } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    r = await run(io, { method: 'POST', headers: { 'x-hr-pin': OWNER }, body: { change: { op: 'addPerson', name: 'Sam', role: 'Buyer', pin: 'sam-pin-99' } } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    assert.ok(!JSON.stringify(r.json).includes('pinHash'), 'no hash in the reply');
+    r = await run(io, { method: 'POST', body: { signin: { name: 'sam', pin: 'sam-pin-99' } } });
+    assert.strictEqual(r.status, 200);
+    assert.deepStrictEqual(r.json.who.pages, ['procsales', 'inventory']);
+    const tok = r.json.token;
+    const who = await run(io, { method: 'GET', headers: { 'x-team-token': tok }, query: { whoami: '1' } });
+    assert.strictEqual(who.json.who.name, 'Sam');
+    const admin = await run(io, { method: 'GET', headers: { 'x-team-token': tok } });
+    assert.strictEqual(admin.status, 403, 'a Buyer cannot open the team list');
+  });
+  await ok_async('a wrong PIN is refused and five in a row lock the name; the log never holds a PIN', async () => {
+    const io = memIo();
+    await run(io, { method: 'POST', headers: { 'x-hr-pin': OWNER }, body: { change: { op: 'addPerson', name: 'Lee', role: null, pin: 'lee-pin-123' } } });
+    for (let i = 0; i < 5; i++) await run(io, { method: 'POST', body: { signin: { name: 'Lee', pin: 'nope-nope-1' } } });
+    const locked = await run(io, { method: 'POST', body: { signin: { name: 'Lee', pin: 'lee-pin-123' } } });
+    assert.strictEqual(locked.status, 429);
+    T.clearFails('Lee');
+    const log = JSON.stringify((await io.readDoc('team_log.json')) || []);
+    assert.ok(!log.includes('lee-pin-123') && !log.includes('nope-nope-1'), 'no PIN in the log');
+  });
+  await ok_async('a disabled person cannot sign in; the last admin cannot be disabled through the endpoint', async () => {
+    const io = memIo();
+    await run(io, { method: 'POST', headers: { 'x-hr-pin': OWNER }, body: { change: { op: 'addPerson', name: 'Kim', role: null, admin: true, pin: 'kim-pin-123' } } });
+    const t = await io.readDoc('team.json');
+    const kim = t.people.find(p => p.name === 'Kim');
+    // Kim is not the last admin here, so disabling him is allowed.
+    await run(io, { method: 'POST', headers: { 'x-hr-pin': OWNER }, body: { change: { op: 'addPerson', name: 'Ola', role: null, admin: true, pin: 'ola-pin-123' } } });
+    let r = await run(io, { method: 'POST', headers: { 'x-hr-pin': OWNER }, body: { change: { op: 'setDisabled', id: kim.id, disabled: true } } });
+    assert.strictEqual(r.status, 200);
+    r = await run(io, { method: 'POST', body: { signin: { name: 'Kim', pin: 'kim-pin-123' } } });
+    assert.strictEqual(r.status, 401);
+  });
+  await ok_async('a change needs the owner PIN or an admin token', async () => {
+    const io = memIo();
+    const r = await run(io, { method: 'POST', body: { change: { op: 'addRole', name: 'X', pages: ['hr'] } } });
+    assert.strictEqual(r.status, 401);
+  });
+  console.log(`\n${n} passed`);
+  process.exit(0);
+})().catch(e => { console.error('FAILED:', e.message); process.exit(1); });

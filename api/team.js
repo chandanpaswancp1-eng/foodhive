@@ -1,0 +1,105 @@
+// Team access API: sign-in with a personal PIN, "who am I", the admin list and
+// admin changes (people, roles, PIN resets). Logic is in api/_lib/team.js; the
+// same handle() runs on Vercel and in server.js (with data/team.json).
+const T = require('./_lib/team.js');
+const G = require('./_lib/team-guard.js');
+
+const LOG_MAX = 500;
+
+// The people list for admins: never the PIN hash.
+function publicTeam(t) {
+  return {
+    people: (t.people || []).map(p => ({ id: p.id, name: p.name, role: p.role, admin: !!p.admin, disabled: !!p.disabled, createdAt: p.createdAt, pinSetAt: p.pinSetAt })),
+    roles: t.roles || {},
+  };
+}
+
+async function appendLog(io, entry) {
+  const log = (await io.readDoc('team_log.json')) || [];
+  log.push(entry);
+  await io.writeDoc('team_log.json', log.slice(-LOG_MAX));
+}
+
+async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, env = process.env) {
+  const sec = G.secret(env);
+  if (!sec) return { status: 503, json: { ok: false, error: 'The PIN is not set on the server (env HR_PIN, at least 6 characters).' } };
+  const readTeam = async () => (await io.readDoc('team.json')) || { roles: {}, people: [] };
+
+  if (method === 'GET') {
+    // Who is signed in: the owner PIN, or a person's token. Any role counts.
+    if (query.whoami) {
+      const r = T.authorize({ headers, ip, need: undefined, team: await readTeam(), secret: sec, now: Date.now() });
+      if (!r.ok) return { status: r.status, json: { ok: false, error: r.error } };
+      const a = r.access;
+      return { status: 200, json: { ok: true, who: { name: a.name, admin: a.admin, pages: a.admin ? T.LOCKED_PAGES : a.pages, owner: a.id === 'owner' } } };
+    }
+    // The admin view: people (no PIN hashes), roles, and the recent log.
+    const r = T.authorize({ headers, ip, need: null, team: await readTeam(), secret: sec, now: Date.now() });
+    if (!r.ok) return { status: r.status, json: { ok: false, error: r.error } };
+    const log = ((await io.readDoc('team_log.json')) || []).slice(-100).reverse();
+    return { status: 200, json: { ok: true, ...publicTeam(await readTeam()), pages: T.LOCKED_PAGES, log } };
+  }
+
+  if (method !== 'POST') return { status: 405, allow: 'GET, POST', json: { ok: false, error: 'Method not allowed' } };
+  const b = body || {};
+
+  if (b.signin) {
+    const name = String(b.signin.name || '').trim();
+    const pin = String(b.signin.pin || '');
+    if (!name) return { status: 400, json: { ok: false, error: 'Name is required' } };
+    if (T.nameLocked(name)) return { status: 429, json: { ok: false, error: 'Too many wrong PINs for this name. Try again in 15 minutes.' } };
+    const t = await readTeam();
+    const p = (t.people || []).find(x => x.name.toLowerCase() === name.toLowerCase());
+    const good = p && !p.disabled && T.verifyPin(pin, p.pinHash);
+    if (!good) {
+      T.failSignIn(name);
+      await appendLog(io, { at: Date.now(), who: name, what: 'sign-in failed' });
+      return { status: 401, json: { ok: false, error: 'Name or PIN is not right' } };
+    }
+    T.clearFails(name);
+    await appendLog(io, { at: Date.now(), who: p.name, what: 'signed in' });
+    const a = T.accessFor(t, p.id);
+    return { status: 200, json: { ok: true, token: T.makeToken(p.id, sec, Date.now()), who: { name: a.name, admin: a.admin, pages: a.admin ? T.LOCKED_PAGES : a.pages } } };
+  }
+
+  if (b.change) {
+    const r = T.authorize({ headers, ip, need: null, team: await readTeam(), secret: sec, now: Date.now() });
+    if (!r.ok) return { status: r.status, json: { ok: false, error: r.error } };
+    const { op, ...args } = b.change;
+    const actor = r.access.name;
+    const before = await readTeam();
+    try {
+      // One change at a time, under the team lock, so two admins cannot overwrite each other.
+      const out = await io.withLock('doc', async () => {
+        const next = T.applyChange(await readTeam(), op, args, { now: Date.now(), ownerPin: env.HR_PIN });
+        await io.writeDoc('team.json', next);
+        return next;
+      });
+      const who = (before.people || []).find(p => p.id === args.id);
+      const target = args.name || (who && who.name) || '';
+      await appendLog(io, { at: Date.now(), who: actor, what: op, target: String(target).slice(0, 60) });
+      return { status: 200, json: { ok: true, ...publicTeam(out) } };
+    } catch (e) {
+      if (e && e.status) return { status: e.status, json: { ok: false, error: e.error } };
+      throw e;
+    }
+  }
+
+  return { status: 400, json: { ok: false, error: 'Nothing to do' } };
+}
+
+module.exports = async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const io = G.storeIo();
+  try {
+    let body = null;
+    if (req.method === 'POST') body = typeof req.body === 'object' && req.body ? req.body : JSON.parse(req.body || '{}');
+    const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || (req.socket && req.socket.remoteAddress) || '';
+    const out = await handle({ method: req.method, headers: req.headers, body, query: req.query || {}, ip }, io);
+    if (out.allow) res.setHeader('Allow', out.allow);
+    res.status(out.status).json(out.json);
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+};
+module.exports.handle = handle;

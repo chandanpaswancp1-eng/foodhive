@@ -1,0 +1,44 @@
+// The one check every guarded endpoint calls: the owner PIN (pin.js) or a
+// person's signed token (team.js). The team document is read from the store on
+// Vercel, or from data/team.json when server.js calls useTeamIo().
+const T = require('./team.js');
+
+let io = null;
+const storeIo = () => {
+  const store = require('./store.js');
+  return { readDoc: k => store.readDoc(k, null), writeDoc: (k, d) => store.writeDoc(k, d), withLock: (n, fn) => store.withLock('team_' + n, fn) };
+};
+function useTeamIo(local) { io = local; }
+const active = () => io || storeIo();
+
+// The signing secret: TEAM_SECRET when set, else derived from the owner PIN (so
+// it exists without new setup; changing HR_PIN signs everyone out).
+function secret(env = process.env) {
+  if (env.TEAM_SECRET) return env.TEAM_SECRET;
+  return env.HR_PIN ? 'derived:' + env.HR_PIN : null;
+}
+
+// The check itself, for handlers that answer with { status, json } (hr.js, the
+// local server): null when the request may go on, else the refusal.
+// need: array of pages, null = admins only, undefined = any signed-in person.
+async function checkRequest(headers, ip, need, env = process.env, team) {
+  const sec = secret(env);
+  if (!sec) return { status: 503, json: { ok: false, error: 'The PIN is not set on the server (env HR_PIN, at least 6 characters).' } };
+  // The team is read only for a person's token: the owner PIN needs no storage.
+  const hasToken = !!(headers && headers['x-team-token']);
+  const t = team || (hasToken && (await active().readDoc('team.json'))) || { roles: {}, people: [] };
+  const r = T.authorize({ headers: headers || {}, ip, need, team: t, secret: sec, env, now: Date.now() });
+  return r.ok ? null : { status: r.status, json: { ok: false, error: r.error } };
+}
+
+// Vercel handlers: true when the request may go on; otherwise the refusal is
+// sent and false is returned.
+async function guardPages(req, res, need) {
+  const no = await checkRequest(req.headers, T.ipOf(req), need);
+  if (!no) return true;
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(no.status).json(no.json);
+  return false;
+}
+
+module.exports = { guardPages, checkRequest, secret, useTeamIo, active, storeIo };

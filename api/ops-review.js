@@ -1,3 +1,5 @@
+const { guardPages } = require('./_lib/team-guard.js');
+const { ENDPOINT_PAGES } = require('./_lib/team.js');
 const { readOpsReview, writeOpsReview } = require('./_lib/store');
 const FHOpsReview = require('../public/ops-review.js');
 
@@ -15,7 +17,7 @@ async function readJsonBody(req) {
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   // Weekly Ops Metrics is a report page, behind the dashboard PIN.
-  if (!require('./_lib/pin').guard(req, res)) return;
+  if (!(await guardPages(req, res, ENDPOINT_PAGES['ops-review']))) return;
   try {
     if (req.method === 'GET') {
       res.status(200).json((await readOpsReview()) || FHOpsReview.empty());

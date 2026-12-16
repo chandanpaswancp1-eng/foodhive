@@ -125,13 +125,13 @@ const COMP = { competitor: 'Test Rival', items: [{ item: 'Chicken wrap', price: 
   const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
   console.log('Local server (server.js) keeps the same guards');
   await ok("the PIN list in server.js includes /api/up-import", async () => {
-    assert.ok(/\['\/api\/ops-review'[^\]]*'\/api\/up-import'\]/.test(server));
+    assert.ok(/'\/api\/up-import': 'data'/.test(server), 'up-import is guarded by the data pages');
   });
   await ok('server.js checks the PIN on brand-ratings and competitors POST and on full re-sync', async () => {
     const block = (start) => server.slice(server.indexOf(start), server.indexOf(start) + 900);
-    assert.ok(/checkPin\(req\.headers/.test(block("if (u.pathname === '/api/competitors')")));
-    assert.ok(/checkPin\(req\.headers/.test(block("if (u.pathname === '/api/brand-ratings')")));
-    assert.ok(/checkPin\(req\.headers/.test(block("if (u.pathname === '/api/refresh')")));
+    assert.ok(/checkRequest\(req\.headers/.test(block("if (u.pathname === '/api/competitors')")));
+    assert.ok(/checkRequest\(req\.headers/.test(block("if (u.pathname === '/api/brand-ratings')")));
+    assert.ok(/checkRequest\(req\.headers/.test(block("if (u.pathname === '/api/refresh')")));
   });
 
   console.log(`\n${n} passed`);
