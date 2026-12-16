@@ -26,7 +26,7 @@ async function checkRequest(headers, ip, need, env = process.env, team) {
   if (!sec) return { status: 503, json: { ok: false, error: 'The PIN is not set on the server (env HR_PIN, at least 6 characters).' } };
   // The team is read only for a person's token: the owner PIN needs no storage.
   const hasToken = !!(headers && headers['x-team-token']);
-  const t = team || (hasToken && (await active().readDoc('team.json'))) || { roles: {}, people: [] };
+  const t = team || (hasToken && (await active().readDoc('team.json'))) || T.freshTeam();
   const r = T.authorize({ headers: headers || {}, ip, need, team: t, secret: sec, env, now: Date.now() });
   return r.ok ? null : { status: r.status, json: { ok: false, error: r.error } };
 }

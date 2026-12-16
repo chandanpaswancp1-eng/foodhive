@@ -168,11 +168,11 @@ const memIo = () => {
 const ENV = { HR_PIN: OWNER, TEAM_SECRET: SECRET };
 const run = async (io, req) => TEAM.handle({ ip: '10.9.9.9', headers: {}, query: {}, ...req }, io, ENV);
 (async () => {
-  await ok_async('owner adds a Buyer, the Buyer signs in and sees only their pages', async () => {
+  await ok_async('owner adds a role, a person in it signs in and sees only its pages', async () => {
     const io = memIo();
-    let r = await run(io, { method: 'POST', headers: { 'x-hr-pin': OWNER }, body: { change: { op: 'addRole', name: 'Buyer', pages: ['procsales', 'inventory'] } } });
+    let r = await run(io, { method: 'POST', headers: { 'x-hr-pin': OWNER }, body: { change: { op: 'addRole', name: 'Stock', pages: ['procsales', 'inventory'] } } });
     assert.strictEqual(r.status, 200, JSON.stringify(r.json));
-    r = await run(io, { method: 'POST', headers: { 'x-hr-pin': OWNER }, body: { change: { op: 'addPerson', name: 'Sam', role: 'Buyer', pin: 'sam-pin-99' } } });
+    r = await run(io, { method: 'POST', headers: { 'x-hr-pin': OWNER }, body: { change: { op: 'addPerson', name: 'Sam', role: 'Stock', pin: 'sam-pin-99' } } });
     assert.strictEqual(r.status, 200, JSON.stringify(r.json));
     assert.ok(!JSON.stringify(r.json).includes('pinHash'), 'no hash in the reply');
     r = await run(io, { method: 'POST', body: { signin: { name: 'sam', pin: 'sam-pin-99' } } });
@@ -182,7 +182,7 @@ const run = async (io, req) => TEAM.handle({ ip: '10.9.9.9', headers: {}, query:
     const who = await run(io, { method: 'GET', headers: { 'x-team-token': tok }, query: { whoami: '1' } });
     assert.strictEqual(who.json.who.name, 'Sam');
     const admin = await run(io, { method: 'GET', headers: { 'x-team-token': tok } });
-    assert.strictEqual(admin.status, 403, 'a Buyer cannot open the team list');
+    assert.strictEqual(admin.status, 403, 'a non-admin cannot open the team list');
   });
   await ok_async('a wrong PIN is refused and five in a row lock the name; the log never holds a PIN', async () => {
     const io = memIo();
@@ -210,6 +210,25 @@ const run = async (io, req) => TEAM.handle({ ip: '10.9.9.9', headers: {}, query:
     const io = memIo();
     const r = await run(io, { method: 'POST', body: { change: { op: 'addRole', name: 'X', pages: ['hr'] } } });
     assert.strictEqual(r.status, 401);
+  });
+  await ok_async('a new team starts with the default roles; a deleted default role stays deleted', async () => {
+    const io = memIo();
+    let r = await run(io, { method: 'GET', headers: { 'x-hr-pin': OWNER } });
+    assert.deepStrictEqual(Object.keys(r.json.roles).sort(), ['Accountant', 'Buyer', 'HR', 'Manager']);
+    for (const role of Object.values(T.DEFAULT_ROLES)) for (const p of role.pages) assert.ok(T.LOCKED_PAGES.includes(p), p);
+    r = await run(io, { method: 'POST', headers: { 'x-hr-pin': OWNER }, body: { change: { op: 'addPerson', name: 'Ama', role: 'Buyer', admin: false, pin: 'ama-pin-123' } } });
+    assert.strictEqual(r.status, 200);
+    r = await run(io, { method: 'POST', headers: { 'x-hr-pin': OWNER }, body: { change: { op: 'deleteRole', name: 'Manager' } } });
+    assert.strictEqual(r.status, 200);
+    r = await run(io, { method: 'POST', headers: { 'x-hr-pin': OWNER }, body: { change: { op: 'addPerson', name: 'Tom', role: null, admin: false, pin: 'tom-pin-123' } } });
+    assert.strictEqual(r.status, 200);
+    r = await run(io, { method: 'GET', headers: { 'x-hr-pin': OWNER } });
+    assert.ok(!('Manager' in r.json.roles), 'Manager came back after deletion');
+    assert.ok('Buyer' in r.json.roles);
+    const signin = await run(io, { method: 'POST', body: { signin: { name: 'Ama', pin: 'ama-pin-123' } } });
+    assert.strictEqual(signin.status, 200);
+    const pages = signin.json.who.pages;
+    assert.ok(pages.includes('procsales') && !pages.includes('hr'), 'Buyer gets its pages only');
   });
   console.log(`\n${n} passed`);
   process.exit(0);

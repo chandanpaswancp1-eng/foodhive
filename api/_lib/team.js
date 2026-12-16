@@ -119,9 +119,19 @@ function authorize({ headers = {}, ip, need, team, secret, env = process.env, no
   return { ok: true, access };
 }
 
+// Roles a new team starts with (only while team.json does not exist yet: once
+// the team is saved, the roles as they are then are kept, edits and deletions too).
+const DEFAULT_ROLES = {
+  Buyer: { pages: ['procsales', 'procpos', 'payables', 'inventory', 'itemcost'] },
+  Accountant: { pages: ['finance', 'ebitda', 'commission', 'acctsales', 'expenses', 'exec', 'weekly'] },
+  HR: { pages: ['hr', 'hrdocs', 'hrdeck'] },
+  Manager: { pages: ['exec', 'weekly', 'finance'] },
+};
+const freshTeam = () => ({ roles: JSON.parse(JSON.stringify(DEFAULT_ROLES)), people: [] });
+
 // Admin changes. Pure: returns the new team or throws { status, error }.
 function applyChange(team, op, args, ctx) {
-  const t = JSON.parse(JSON.stringify(team || { roles: {}, people: [] }));
+  const t = JSON.parse(JSON.stringify(team || freshTeam()));
   const find = id => { const p = t.people.find(x => x.id === id); if (!p) throw { status: 404, error: 'No such person' }; return p; };
   const adminsLeft = () => t.people.filter(p => p.admin && !p.disabled).length;
   const fail = (status, error) => { throw { status, error }; };
@@ -177,4 +187,4 @@ function applyChange(team, op, args, ctx) {
   return t;
 }
 
-module.exports = { LOCKED_PAGES, ENDPOINT_PAGES, hashPin, verifyPin, checkNewPin, makeToken, readToken, accessFor, canUse, authorize, applyChange, nameLocked, failSignIn, clearFails, ipOf, TOKEN_MS };
+module.exports = { LOCKED_PAGES, ENDPOINT_PAGES, DEFAULT_ROLES, freshTeam, hashPin, verifyPin, checkNewPin, makeToken, readToken, accessFor, canUse, authorize, applyChange, nameLocked, failSignIn, clearFails, ipOf, TOKEN_MS };
