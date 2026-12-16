@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FOOD HIVE · Operations &amp; Sales Dashboard</title>
 <link rel="icon" href="assets/favicon.png">
-<link rel="stylesheet" href="style.css?v=4.06">
+<link rel="stylesheet" href="style.css?v=4.07">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 <!-- xlsx-js-style: a drop-in SheetJS fork (same XLSX.* API used for CSV/XLSX import)
@@ -482,8 +482,9 @@
       <div class="fe-sel" id="fe-sel-acctsales" hidden></div>
       <div class="kpis" id="kpi-acctsales"></div>
       <div class="grid fe-grid">
-        <div class="panel fe-half fe-tblp"><div class="ph">Aggregator Receivables <span class="muted small">(expected payout is an estimate; payouts pay the oldest unpaid sales first)</span></div><div class="tbl-wrap"><table class="fe-table" id="fe-recv"></table></div></div>
+        <div class="panel fe-half fe-tblp"><div class="ph">Aggregator Receivables <span class="muted small">(expected payout is an estimate; payouts pay the oldest unpaid sales first)</span> <label class="fe-ch-filter small">Channel <select id="fe-recv-ch" aria-label="Aggregator channel"></select></label></div><div class="tbl-wrap"><table class="fe-table" id="fe-recv"></table></div></div>
         <div class="panel fe-half fe-tblp"><div class="ph">Payout Schedule by Contract Period <span class="muted small">(received is matched to each period's sales; the same payouts as the table above)</span></div><div class="tbl-wrap"><table class="fe-table" id="fe-periods"></table></div></div>
+        <div class="panel fe-tblp" id="fe-chan-tx" style="grid-column:1/-1;display:none"></div>
         <div class="panel fe-half fe-chart"><div class="ph">Declared vs System Sales by Day <span class="muted small">(reconciled tenders only)</span></div><div class="pb"><canvas id="c-fe-recon"></canvas></div></div>
         <div class="panel fe-half fe-tblp"><div class="ph">Kitchens: Motor City vs Jaddaf</div><div class="tbl-wrap kc-wrap"><table class="kc-table" id="kc-acctsales"></table></div></div>
         <div class="panel fe-half fe-chart"><div class="ph">Accounts Receivable Aging <span class="muted small">(Zoho invoices, today)</span></div><div class="pb"><canvas id="c-araging"></canvas></div></div>
@@ -934,7 +935,7 @@
 <script src="erp.js?v=1.06"></script>
 <script src="competitors.js?v=1.00"></script>
 <script src="finance-entries.js?v=2.32"></script>
-<script src="fin-workbooks.js?v=2.1"></script>
+<script src="fin-workbooks.js?v=2.2"></script>
 <script src="grpo.js?v=1.1"></script>
 <script src="pnl.js?v=1.3"></script>
 <script src="pnl-figures.js?v=1.2"></script>
@@ -947,6 +948,6 @@
 <script src="hr-deck.js?v=1.2"></script>
 <script src="hr-ocr.js?v=1.0"></script>
 <script src="hr-crop.js?v=1.2"></script>
-<script src="app.js?v=5.38"></script>
+<script src="app.js?v=5.42"></script>
 </body>
 </html>
