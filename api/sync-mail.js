@@ -1,9 +1,14 @@
 /* Vercel function: the mailbox report sync (CLAUDE.md "Mailbox report sync").
- * Called every 4 hours by the scheduler (see that section); same auth as
- * api/sync-cron.js: bearer CRON_SECRET, and nothing runs when it is unset. */
+ * Two ways in, both behind bearer CRON_SECRET (same auth as api/sync-cron.js;
+ * nothing runs when it is unset):
+ *   - no body: reads the newest report from Gmail (needs GMAIL_* env);
+ *   - JSON body { messageId, csv }: the caller read the report itself (a
+ *     scheduled Claude task through the Gmail connector) and sends the CSV. */
 const gmail = require('./_lib/gmail');
 const { runMailSync } = require('./_lib/mail-sync');
 const { readDoc, writeDoc, withLock } = require('./_lib/store');
+
+const MAX_CSV = 2 * 1024 * 1024;
 
 module.exports = async (req, res) => {
   if (!process.env.CRON_SECRET) {
@@ -14,12 +19,21 @@ module.exports = async (req, res) => {
     res.status(401).json({ ok: false, error: 'Unauthorized' });
     return;
   }
-  if (!gmail.configured()) {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const pushed = typeof body.csv === 'string' && body.csv.length > 0;
+  if (pushed && body.csv.length > MAX_CSV) {
+    res.status(413).json({ ok: false, error: 'The report is larger than 2 MB' });
+    return;
+  }
+  if (!pushed && !gmail.configured()) {
     res.status(503).json({ ok: false, error: 'Gmail is not configured (GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN)' });
     return;
   }
+  const source = pushed
+    ? async () => ({ messageId: String(body.messageId || 'pushed').slice(0, 120), csv: body.csv })
+    : gmail.latestReport;
   try {
-    const out = await runMailSync({ io: { readDoc, writeDoc, withLock }, source: gmail.latestReport, force: req.query && req.query.force === '1' });
+    const out = await runMailSync({ io: { readDoc, writeDoc, withLock }, source, force: (req.query && req.query.force === '1') || pushed });
     res.status(out.ok ? 200 : 502).json(out);
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
