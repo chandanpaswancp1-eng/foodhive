@@ -120,6 +120,18 @@
     s.source = {}; LINES.forEach(l => { s.source[l.k] = 'mgmt accounts'; });
     s.source.card = 'in bank charges (G&A)';
     s.source.tax = 'estimate (UAE 9% rule)';
+    // Tax is worked out per calendar month and summed (the management table and
+    // the P&L Report do the same), not once on the summed profit.
+    if (Array.isArray(m.monthly) && m.monthly.length && s.lines.depreciation != null) {
+      const tax = r2(m.monthly.reduce((a, x) => {
+        const [y, mo] = x.m.split('-').map(Number);
+        const days = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+        return a + (corporateTax(r2(x.ebitda - (x.depreciation || 0)), days) || 0);
+      }, 0));
+      s.lines.tax = tax;
+      s.lines.netResult = r2(s.lines.ebitda - s.lines.depreciation - tax);
+      s.ratios.netPct = s.lines.net ? s.lines.netResult / s.lines.net : null;
+    }
     // The statements' own EBITDA, to show any line not mapped.
     s.check = { ebitda: r2(m.ebitda), net: r2(m.net), gap: r2(m.ebitda - s.lines.ebitda) };
     return s;

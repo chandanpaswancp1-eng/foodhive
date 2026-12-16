@@ -389,6 +389,7 @@ const salesAgg = (arr, kf) => groupBy(arr, kf).map(g => {
     orders,
     disc,
     receipt,
+    paid: receipt - disc, // amount the customer was charged (receipt less discount)
     aov: orders ? sales / orders : 0,
     discPctGross: receipt ? (disc / receipt) * 100 : 0,
     discPct: receipt ? (disc / receipt) * 100 : 0
@@ -462,7 +463,7 @@ const FILTERS = {
   ebitda: [['dates', 'Received At'], ['channel', 'Channel'], ['brand', 'Brand'], ['location', 'Branch']],
   export: [['dates', 'Received At'], ['brand', 'Brand'], ['location', 'Branch']],
   comparison: [['location', 'Branch']],
-  targets: [['channel', 'Channel'], ['location', 'Branch']],
+  targets: [['channel', 'Channel']], // targets are company-wide: no kitchen targets exist, so no Branch control
   exec: [['location', 'Branch']],
   weekly: [['location', 'Branch']],
   hr: [['location', 'Branch']],
@@ -1044,7 +1045,7 @@ const KPI_CLUSTERS = {
   comparison: [['Sales', ['Net Sales Today', 'Net Sales Yesterday']], ['Change', ['Day-over-Day', 'Week-over-Week']], ['Brands', ['Top Gaining Brand', 'Top Declining Brand']]],
   finance: [['Profit', ['EBITDA', 'EBITDA Margin %', 'Net Sales']], ['Month-end outlook', ['Projected Month-End EBITDA']], ['Margins', ['Gross Profit %', 'Contribution %', 'Prime Cost %']], ['Outlook', ['Net Sales vs Target', 'Break-even Gap']], ['Cash & working capital', ['Cash at Bank', 'Aggregator Receivable', 'Days Sales Outstanding', 'Overdue to Suppliers', 'Stock on Hand']]],
   acctsales: [['Reconciliation', ['Recon Variance', 'Not Declared', 'Cash Short/Excess', 'Till Count Variance', 'Days Reconciled']], ['Receivables', ['Aggregator Outstanding', 'Days Sales Outstanding', 'Collection %', 'Overdue Payouts', 'Next Aggregator Payout']], ['Cash · today', ['Bank Balance', 'Cash']], ['Owed · today', ['A/R Outstanding', 'A/P Outstanding', 'Overdue Invoices', 'Overdue Bills', 'Top Vendor Owed']], ['Balance Sheet · today', ['Total Assets', 'Total Liabilities', 'Total Equity']], ['Result', ['Operating Profit', 'Management Accounts', 'Net Sales']]],
-  expenses: [['Budget', ['Expenses vs Budget', 'Budget Variance', 'Categories Over Budget']], ['Expenses', ['Total Expenses', 'Expense % of Net Sales', 'Payroll', 'Top Expense Category', 'Estimated Costs']]],
+  expenses: [['Budget', ['Expenses vs Budget', 'Budget Variance', 'Categories Over Budget']], ['Expenses', ['Total Expenses', 'Expense % of Net Sales', 'Payroll', 'Staff Provisions', 'Top Expense Category', 'Estimated Costs']]],
   procsales: [['Cost', ['Actual Food Cost %', 'Food Cost vs Target', 'COGS', 'Packaging %']], ['Purchases', ['Purchases % of Sales', 'Total Purchases', 'Purchases / Order']], ['Stock', ['Closing Stock', 'Stock Days on Hand']], ['Suppliers', ['Top Supplier', 'Price Increases']], ['Payables · today', ['Supplier Payables', 'Overdue to Suppliers', 'Over Credit Limit']], ['Price list', ['Paid Above Approved Price', 'Off-list Supplier Buys']]]
 };
 Object.entries(KPI_CLUSTERS).forEach(([pg, groups]) => { KPI_ORDER[pg] = groups.flatMap(([, t]) => t); });
@@ -1066,19 +1067,23 @@ function orderKpis(page, list) {
 // included. Only the date, Branch and Day Name filters apply, so a brand,
 // channel or hour filter still divides by every day the kitchen was open
 // and days it sold none of that brand count as zero.
-const tradingDays = loc => {
+const tradingDayKeys = loc => {
   const kitchen = loc == null ? S.f.location : loc;
-  return new Set(S.orders.filter(o => dateOk(o.receivedAt) && eq(o.location, kitchen) && eq(dowOf(o.receivedAt), S.f.day)).map(o => dkey(o.receivedAt))).size;
+  return new Set(S.orders.filter(o => dateOk(o.receivedAt) && eq(o.location, kitchen) && eq(dowOf(o.receivedAt), S.f.day)).map(o => dkey(o.receivedAt)));
 };
+// Avg Orders / Day counts whole days only. Today is still trading, so while
+// another day is in range its orders and its day are both left out (a lone
+// today still counts, so the tile is not blank). Returns the orders and days kept.
+const avgBasis = (orders, keys) => FHKpi.avgBasis(orders, keys, o => dkey(o.receivedAt), dkey(Date.now()));
 const kAvg = a => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
 const KITCHEN_CALC = {
   sales: loc => {
     const O = base('sales', false, loc).filter(o => !o.cancelled);
     const net = sum(O, o => o.netSales), rec = sum(O, o => o.receiptTotal), disc = sum(O, o => o.discount), n = O.length;
-    const days = tradingDays(loc);
+    const avg = avgBasis(O, tradingDayKeys(loc));
     return {
       'Net Sales': { v: net, f: money, add: true }, 'Gross Sales': { v: rec, f: money, add: true },
-      'Total Orders': { v: n, f: cnt, add: true }, 'Avg Orders / Day': { v: days ? n / days : null, f: x => x.toFixed(1) }, 'AOV': { v: n ? net / n : null, f: x => x.toFixed(2) },
+      'Total Orders': { v: n, f: cnt, add: true }, 'Avg Orders / Day': { v: avg.days ? avg.n / avg.days : null, f: x => x.toFixed(1) }, 'AOV': { v: n ? net / n : null, f: x => x.toFixed(2) },
       'Total Discount': { v: disc, f: money, add: true }, 'Discount %': { v: rec ? disc / rec : null, f: x => pc(x, 1) },
       // Delivery/packaging charges inside Gross and Net Sales. Only Jaddaf
       // (UrbanPiper) reports them; GrubCENTER's figures include them unseen.
@@ -1103,7 +1108,7 @@ const KITCHEN_CALC = {
     if (S.selBrands.size) R = R.filter(o => S.selBrands.has(o.brand));
     if (S.selLocs.size) R = R.filter(o => S.selLocs.has(o.location));
     if (S.f.star && S.f.star !== 'All') R = R.filter(o => Math.round(o.rating) === +S.f.star);
-    const n = R.length, neg = R.filter(o => o.rating <= 3).length, pos = n - neg;
+    const n = R.length, neg = R.filter(o => Math.round(o.rating) <= 3).length, pos = n - neg;
     return {
       'Total Ratings': { v: n, f: cnt, add: true }, 'Positive Ratings': { v: pos, f: cnt, add: true }, 'Negative Ratings': { v: neg, f: cnt, add: true },
       'Negative Ratings %': { v: n ? neg / n : null, f: x => pc(x, 2) }, 'Polarity rate': { v: n ? (pos - neg) / n : null, f: x => pc(x, 2) }
@@ -1132,7 +1137,7 @@ const KITCHEN_CALC = {
     const pcK = platformCosts(A, ...pcRange(), { locs: loc && loc !== 'All' ? [loc] : pcList(S.f.location) });
     const com = pcK.commission, tot = pcK.total;
     return {
-      'Total Platform Cost': { v: tot, f: money, add: true }, 'Net after Per-order Costs': { v: net - tot, f: money, add: true },
+      'Total Platform Cost': { v: tot, f: money, add: true }, 'Net after Per-order Costs': { v: net - pcK.perOrder, f: money, add: true },
       'Commission': { v: com, f: money, add: true }, 'Delivery Subsidies': { v: pcK.subsidy, f: money, add: true }, 'Marketing on Platforms': { v: pcK.marketing, f: money, add: true }, 'Above Contract (bank)': { v: pcK.above, f: money, add: true }, 'Estimated Bank Costs (not yet settled)': { v: pcK.aboveEst, f: money, add: true }, 'Card Fees': { v: pcK.card, f: money, add: true }, 'One-off Deductions': { v: pcK.adjust, f: money, add: true }, 'Fixed Platform Fees': { v: pcK.fixedTotal, f: money, add: true }, 'Blended Cost % of Net Sales': { v: net ? tot / net : null, f: x => pc(x, 1) },
       'Commission % of Gross Sales': { v: gross ? com / (gross / 1.05) : null, f: x => pc(x, 1) }
     };
@@ -1488,7 +1493,8 @@ function renderItemSalesDrillBody() {
 function renderSales() {
   const all = base('sales'); const O = all.filter(o => !o.cancelled);
   const net = sum(O, o => o.netSales), rec = sum(O, o => o.receiptTotal), disc = sum(O, o => o.discount), n = O.length;
-  const days = tradingDays();
+  const avg = avgBasis(O, tradingDayKeys());
+  const days = avg.days;
   // Always the best seller by Net Sales: ranking by the metric toggle named the
   // brand with the most discount, or a one-order brand with a high AOV.
   const top = salesAgg(O, o => o.brand).sort((a, b) => b.sales - a.sales)[0];
@@ -1569,11 +1575,11 @@ function renderSales() {
       renderSales();
     }, m === 'orders', 'Click to view Order Volume counts across all charts'],
 
-    ['Avg Orders / Day', days ? (n / days).toFixed(1) : '0', false, () => {
+    ['Avg Orders / Day', days ? (avg.n / days).toFixed(1) : '0', false, () => {
       S.ui.metric = 'orders';
       buildToggles();
       renderSales();
-    }, false, `${cnt(n)} orders over ${days} trading day${days === 1 ? '' : 's'} (days the kitchen took at least one order). Click to view Order Volume across all charts`],
+    }, false, `${cnt(avg.n)} orders over ${days} whole trading day${days === 1 ? '' : 's'} (days the kitchen took at least one order; today is left out while it is still trading). Click to view Order Volume across all charts`],
 
     ['AOV', n ? (net / n).toFixed(2) : '0', false, () => {
       S.ui.metric = (m === 'aov' ? 'sales' : 'aov');
@@ -1849,8 +1855,10 @@ function cancelFigures(loc) {
 
 function refundChannelAgg() {
   const C = cancelFigures().C.filter(o => o.payment === 'PREPAID' || o.payment === 'CARD');
-  const amt = sum(C, o => o.receiptTotal), n = C.length;
-  const chanAgg = groupBy(C, o => o.channel).map(g => ({ k: g.k, amount: sum(g.rows, o => o.receiptTotal), orders: g.rows.length }));
+  // Refunds are what the customer was charged: receipt less discount.
+  const paid = FHKpi.paidOf;
+  const amt = sum(C, paid), n = C.length;
+  const chanAgg = groupBy(C, o => o.channel).map(g => ({ k: g.k, amount: sum(g.rows, paid), orders: g.rows.length }));
   return { amt, n, chanAgg };
 }
 function openRefundDrillModal() {
@@ -1965,14 +1973,15 @@ function renderAggregatorRevertDrillBody() {
 
 function renderCancel() {
   const { C, dupsExcluded, rateBase } = cancelFigures();
-  const amt = sum(C, o => o.receiptTotal), n = C.length;
+  const paid = FHKpi.paidOf;
+  const amt = sum(C, paid), n = C.length;
   const val = S.ui.cmetric === 'value';
-  const mv = r => (val ? r.receipt : r.orders);
+  const mv = r => (val ? r.paid : r.orders);
   const lbf = val ? money : cnt;
   const refund = refundChannelAgg();
   const reverted = aggregatorRevertChannelAgg();
   kpis('kpi-cancel', [
-    ['Cancelled Orders Amount', money(amt), false, () => { S.ui.cmetric = 'value'; buildToggles(); renderCancel(); }, val, 'Gross value (receipt total, VAT-inclusive) of cancelled orders, duplicated orders excluded. Click to view Cancelled Orders Value in AED across all charts'],
+    ['Cancelled Orders Amount', money(amt), false, () => { S.ui.cmetric = 'value'; buildToggles(); renderCancel(); }, val, 'Amount paid (receipt less discount, VAT-inclusive) on cancelled orders, duplicated orders excluded. Click to view Cancelled Orders Value in AED across all charts'],
     ['Total Cancelled Orders', cnt(n) + (dupsExcluded ? `<div class="muted small">${cnt(dupsExcluded)} duplicate${dupsExcluded === 1 ? '' : 's'} excluded</div>` : ''), false, () => { S.ui.cmetric = 'orders'; buildToggles(); renderCancel(); }, !val, 'Cancelled orders, excluding "Duplicated order" (the same order entered twice and voided, not a lost sale); pick that reason in the Reason filter to see them. Click to view Cancelled Orders Count volume across all charts'],
     ['Cancel Rate %', rateBase ? pc(n / rateBase, 2) : '–', false, null, false, 'Cancelled orders / all orders for the same date, brand, branch and channel (the Reason and Post Cancelled filters narrow the cancellations only, not the order base). Duplicated orders are not counted as orders.'],
     ['Cancelled AOV', n ? (amt / n).toFixed(2) : '0', false, null, false, 'Gross (VAT-inclusive) value per cancelled order: Cancelled Orders Amount / Total Cancelled Orders. Not comparable to the Net Sales AOV on Order Details. Use the "Post Cancelled" filter above to isolate direct kitchen food waste.'],
@@ -1991,7 +2000,7 @@ function renderCancel() {
   kitchenCompareTable('kc-cancel', 'cancel');
   fill('c-cchan', o => o.channel, 8, 'channel');
 
-  const post = groupBy(C, o => (o.postCancelled ? 'Yes' : 'No')).map(g => ({ k: g.k, v: val ? sum(g.rows, o => o.receiptTotal) : g.rows.length }));
+  const post = groupBy(C, o => (o.postCancelled ? 'Yes' : 'No')).map(g => ({ k: g.k, v: val ? sum(g.rows, paid) : g.rows.length }));
   donut('c-cpost', post, { fmt: lbf, legend: 'bottom', colors: ['#555', Y], filterKey: 'post' });
 
   // Headers name what is plotted: the toggle's measure and its share of all cancellations.
@@ -2280,7 +2289,7 @@ function renderRatings() {
   if (S.selBrands.size) R = R.filter(o => S.selBrands.has(o.brand));
   if (S.selLocs.size) R = R.filter(o => S.selLocs.has(o.location));
   if (S.f.star && S.f.star !== 'All') R = R.filter(o => Math.round(o.rating) === +S.f.star);
-  const n = R.length, neg = R.filter(o => o.rating <= 3).length, pos = n - neg;
+  const n = R.length, neg = R.filter(o => Math.round(o.rating) <= 3).length, pos = n - neg;
   const rf = S.f.ratingFilter || 'all';
 
   kpis('kpi-ratings', [
@@ -2294,7 +2303,7 @@ function renderRatings() {
   renderAggRatings();
 
   let chartR = R;
-  if (rf === 'neg') chartR = R.filter(o => o.rating <= 3);
+  if (rf === 'neg') chartR = R.filter(o => Math.round(o.rating) <= 3);
   else if (rf === 'pos') chartR = R.filter(o => o.rating >= 4);
 
   const agg = kf => groupBy(chartR, kf).map(g => ({ k: g.k, n: g.rows.length, a: avg(g.rows.map(o => o.rating)) }));
@@ -2369,8 +2378,15 @@ function loadBrandRatings(force) {
 const aggChName = ch => (ch === 'Keeta 2.0' ? 'Keeta' : ch);
 function aggRowFilter() {
   const loc = S.f.location || 'All';
-  return r => (!S.selBrands.size || S.selBrands.has(r.brand))
-    && eq(r.brand, S.f.brand || 'All')
+  // Brand narrows the ratings only where a Brand control exists (the Ratings
+  // page's own brand selectors). A brand picked on another page is ignored here,
+  // so the Executive Summary and Weekly figures do not change silently.
+  const onRatings = S.page === 'ratings';
+  const brandCtl = (FILTERS[S.page] || []).some(x => x[0] === 'brand');
+  const brand = brandCtl ? (S.f.brand || 'All') : 'All';
+  const picked = onRatings ? S.selBrands : new Set();
+  return r => (!picked.size || picked.has(r.brand))
+    && eq(r.brand, brand)
     && (loc === 'All' || (Array.isArray(loc) ? loc.includes(r.location) : r.location === loc))
     && (!S.selLocs.size || !r.location || S.selLocs.has(r.location));
 }
@@ -3120,10 +3136,15 @@ function renderCommPortal() {
 }
 function renderCommission() {
   const { net, gross, commission, pcs, total, chanAgg } = commissionChannelAgg();
-  const top = chanAgg.slice().sort((a, b) => b.total - a.total)[0];
+  const perOrderCost = pcs.perOrder; // per-order costs only (fixed fees and one-offs are not in it)
+  // Highest-cost = the highest platform cost as a share of that channel's Net
+  // Sales (the definition), not the largest AED: a big channel with a low rate
+  // should not outrank a small one that costs more per dirham.
+  const rated = chanAgg.filter(r => r.netSales > 0);
+  const top = rated.slice().sort((a, b) => b.total / b.netSales - a.total / a.netSales)[0];
   const drill = () => openCommissionDrillModal();
   kpis('kpi-commission', [
-    ['Net after Per-order Costs', money(net - total), false, drill, false, 'Net Sales minus everything the aggregators and the card acquirer keep: what the business keeps before food and operating costs.' + (pcs.bank.on ? ' Motor City orders a bank settlement covers use what the platform actually kept.' : ''), 'drill'],
+    ['Net after Per-order Costs', money(net - perOrderCost), false, drill, false, 'Net Sales minus everything the aggregators and the card acquirer keep: what the business keeps before food and operating costs.' + (pcs.bank.on ? ' Motor City orders a bank settlement covers use what the platform actually kept.' : ''), 'drill'],
     ['Total Platform Cost', money(total), false, drill, false, 'Commission + Keeta delivery subsidy + Careem marketing commitment' + (pcs.cancel ? ` + Noon cancellation fees (2% on orders cancelled after acceptance: ${money(pcs.cancel)})` : '') + (pcs.bank.on ? ' + above contract (bank settlements) + card fees + one-off deductions' : '') + ' + fixed monthly fees, ex-VAT. Click for each channel.', 'drill'],
     ['Blended Cost % of Net Sales', net ? pc(total / net, 1) : '–', false, drill, false, 'Total Platform Cost ÷ Net Sales (ex-VAT).', 'drill'],
     ['Commission', money(commission), false, drill, false, 'Commission and payment / processing fees at the signed contract rates, charged on the VAT-inclusive order value after your discounts (net sales × 1.05): Talabat 24% + 2%, Deliveroo 0/10/28%, Careem 23% + 2%, Noon 19% + 2%, Keeta 25% (AED 6 minimum) + 2% (Keeta’s base keeps packaging fees; others leave out every charge). A month a platform’s tax invoices cover (Talabat Sep–Nov 2026) uses the invoiced commission and payment charges instead.', 'drill'],
@@ -3153,7 +3174,7 @@ function renderCommission() {
       const go = () => { const el = $('#contractsTable'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
       return [['Next Contract Expiry', reg.next ? `${esc(reg.next.platform)} · ${shortDay(reg.next.expiry)} ${reg.next.expiry.slice(0, 4)}` : '–', true, go, false, (reg.next ? `${reg.next.platform} ${reg.next.name} expires ${reg.next.expiry}; give renewal notice by ${reg.next.notice} (30 days before). ` : '') + (reg.missing.length ? `No contract on file for ${reg.missing.map(r => `${r.platform} ${r.name}`).join(', ')}. ` : '') + 'Click for the contracts register.', 'drill']];
     })(),
-    ['Highest-Cost Channel', top && top.total ? `${esc(top.k)} · ${money(top.total)}` : '–', true, () => {
+    ['Highest-Cost Channel', top && top.total ? `${esc(top.k)} · ${pc(top.total / top.netSales, 1)}` : '–', true, () => {
       if (!top) return;
       S.f.channel = S.f.channel === top.k ? 'All' : top.k;
       syncFilterUI();
@@ -4660,7 +4681,7 @@ function renderTargets() {
     ['Gap to Target', gapTxt, false, noop, false, 'Target minus achieved. Negative means the target is already beaten.', ''],
     ['Need / Day vs Current / Day', `${hasTarget && ach.remainingDays ? money(ach.requiredDaily) : '–'} / ${money(ach.currentDaily)}`, true, noop, false, 'Net Sales per day still needed to hit target (from today, today included), against the average of the complete days so far.', ''],
     ['Projected Month-End', money(ach.projected) + (hasTarget ? `<div class="muted small">(${pc(ach.projected / tgt.sales, 0)} of target)</div>` : ''), false, noop, false, 'Same weekday-seasonal projection as Order Details: this month\'s complete days, weekday-adjusted, carried over the rest of today and the remaining days.', ''],
-    ['Orders vs Target', ordAch.target ? `${cnt(live.length)} / ${cnt(ordAch.target)}` : cnt(live.length), false, noop, false, 'Non-cancelled orders this month against the orders target.', ''],
+    ['Orders vs Target', ordAch.paceRatio != null ? `${pc(ordAch.paceRatio, 1)}<div class="muted small">${cnt(live.length)} of ${cnt(Math.round(ordAch.expectedToDate))} expected by now</div>` : cnt(live.length), false, noop, false, 'Non-cancelled orders so far against the orders target pro-rated to the same complete days (100% = on pace).', ''],
     ['Status', ragChip(rag), false, noop, false, 'Pace on complete days: achieved through yesterday against the target pro-rated to yesterday (today counts once it is over). On track at 98% or more, At risk 90% to 98%, Off track below 90%.', '']
   ];
   // kpis() stops propagation on tile clicks, so each tile opens its detail through its own handler.
@@ -5255,13 +5276,20 @@ function exRange(k, latest, days) {
 }
 
 // Every figure the deck uses, from one set of orders.
-function exFig(all) {
+function exFig(all, perOrderCost) {
   const O = all.filter(o => !o.cancelled);
   const C = all.filter(o => o.cancelled && !isDupCancel(o));
   const rateBase = all.length - all.filter(isDupCancel).length;
   const net = sum(O, o => o.netSales), gross = sum(O, o => o.receiptTotal), disc = sum(O, o => o.discount);
-  const comm = sum(O, o => FHCommission.platformCostForOrder(o)); // per-order platform cost (fixed fees are not split by group)
-  const days = new Set(O.map(oDay)).size;
+  // Per-order platform cost (Platform Costs' Net after Per-order Costs). The headline
+  // periods pass the full figure; breakdowns fall back to the contract model per order.
+  const comm = perOrderCost != null ? perOrderCost : sum(O, o => FHCommission.platformCostForOrder(o));
+  const dayKeys = new Set(O.map(oDay));
+  // Whole days only, as Avg Orders / Day: today is left out while it is still trading.
+  const today = dkey(Date.now()), partialToday = dayKeys.size > 1 && dayKeys.has(today);
+  if (partialToday) dayKeys.delete(today);
+  const wholeNet = partialToday ? sum(O.filter(o => oDay(o) !== today), o => o.netSales) : net;
+  const days = dayKeys.size;
   const timed = [];
   O.forEach(o => { const p = prepOf(o); if (p != null) timed.push({ o, p, d: p - (o.estPrep != null ? o.estPrep : EST_DEFAULT) }); });
   const late = timed.filter(x => x.d > DELAY_LIMIT);
@@ -5270,12 +5298,12 @@ function exFig(all) {
   return {
     all, O, C, timed, late, net, gross, disc, comm, orders: O.length, days,
     aov: O.length ? net / O.length : null,
-    daily: days ? net / days : null,
+    daily: days ? wholeNet / days : null,
     discPct: gross ? disc / gross : null,
     commPct: net ? comm / net : null,
     afterComm: net - comm,
     cancels: C.length, cancelRate: rateBase ? C.length / rateBase : null,
-    cancelAmt: sum(C, o => o.receiptTotal),
+    cancelAmt: sum(C, FHKpi.paidOf),
     postCancel: C.filter(o => o.postCancelled).length,
     prep: timed.length ? avg(timed.map(x => x.p)) : null,
     delayedPct: timed.length ? late.length / timed.length : null,
@@ -5315,10 +5343,15 @@ function exContext() {
     return { k, r, f, ev: exEvents(r, loc), label: note ? [monthYY(k), note] : monthYY(k) };
   });
   const noCompare = !months.includes(P) || startsLate(P) || startsLate(M);
-  const curAll = scope(cur), prevAll = noCompare ? [] : scope(prev);
+  // A partial live month is compared with the same elapsed time of the last
+  // month (as the Sales page does), not with that whole day, or every
+  // month-on-month figure is biased down by up to a day of sales.
+  const cutMs = partial ? Date.parse(prev[1] + 'T00:00:00Z') - DUBAI_OFFSET_MS + ((Date.now() + DUBAI_OFFSET_MS) % 86400000) : null;
+  const curAll = scope(cur), prevAll = noCompare ? [] : scope(prev).filter(o => cutMs == null || oDay(o) < prev[1] || o.receivedAt <= cutMs);
   return {
     M, P, loc, latest, months, cur, prev, partial, trend, noCompare, firstDay,
-    c: exFig(curAll), p: exFig(prevAll),
+    c: exFig(curAll, platformCosts(curAll, cur[0], cur[1], {}).perOrder),
+    p: exFig(prevAll, noCompare ? undefined : platformCosts(prevAll, prev[0], prev[1], {}).perOrder),
     ev: exEvents(cur, loc), evP: noCompare ? [] : exEvents(prev, loc),
     mName: monthLabel(M) + fromTxt(M) + (partial ? ` (1–${+cur[1].slice(8)})` : ''),
     pShort: noCompare ? `${shortMonth(P)} (no full month)` : partial ? `${shortMonth(P)} 1–${+prev[1].slice(8)}` : shortMonth(P)
@@ -5499,7 +5532,12 @@ function exSales(X) {
   const br = exGroups(c.all, o => o.brand, p.all);
   const chTop = ch.slice(0, 6);
   const id = exCid(), id2 = exCid();
-  const dowRows = DOW.map(d => { const rows = c.O.filter(o => dowOf(o.receivedAt) === d); const n = new Set(c.all.filter(o => dowOf(o.receivedAt) === d).map(oDay)).size; return { d, v: n ? sum(rows, o => o.netSales) / n : null }; });
+  // Whole days only, as the other daily averages: today's part-day is left out
+  // (orders and day) while another day is in range, and cancelled orders are not counted.
+  const exToday = dkey(Date.now()), exDays = new Set(c.O.map(oDay));
+  const exPartial = exDays.size > 1 && exDays.has(exToday);
+  const exWhole = o => !(exPartial && oDay(o) === exToday);
+  const dowRows = DOW.map(d => { const rows = c.O.filter(o => exWhole(o) && dowOf(o.receivedAt) === d); const n = new Set(rows.map(oDay)).size; return { d, v: n ? sum(rows, o => o.netSales) / n : null }; });
   const charts = [
     exTrendChart(X, 'Net Sales by Month', t => t.f.net, money),
     exTrendChart(X, 'Orders by Month', t => t.f.orders, cnt),
@@ -5538,7 +5576,7 @@ function exCancel(X) {
     { html: exBox(id2, 'Cancellation Rate by Channel', shortMonth(X.M)), draw: () => exChart(id2, 'bar', ch6.map(r => aggChName(r.k)), [{ label: 'Cancel rate', data: ch6.map(r => r.r), color: '#e0896b' }], v => pc(v, 1)) }
   ];
   const hi = [exB('Cancellations', `${exSent('The cancellation rate', c.cancelRate, p.cancelRate, v => pcOr(v, 2), X)} (${cnt(c.cancels)} orders).`)];
-  hi.push(exB('Value Lost', `cancelled orders were worth ${aed(c.cancelAmt)} gross${p.cancelAmt ? ` vs ${aed(p.cancelAmt)}` : ''}.`));
+  hi.push(exB('Value Lost', `cancelled orders were worth ${aed(c.cancelAmt)} paid${p.cancelAmt ? ` vs ${aed(p.cancelAmt)}` : ''}.`));
   if (reasons[0]) hi.push(exB('Top Reason', `“${esc(reasons[0].k)}” — ${reasons[0].n} orders (${pc(reasons[0].n / c.cancels, 0)} of cancellations).`));
   if (chRate[0]) hi.push(exB('Highest-Rate Channel', `${esc(aggChName(chRate[0].k))} cancelled ${pc(chRate[0].r, 1)} of its orders.`));
   if (c.cancels) hi.push(exB('After Acceptance', `${cnt(c.postCancel)} (${pc(c.postCancel / c.cancels, 0)}) were cancelled after the kitchen accepted them.`));
@@ -6156,7 +6194,7 @@ function wkWinners(W) {
 
 function wkFocus(W) {
   const c = W.company;
-  const off = FHOpsReview.MEASURES.filter(m => c.mtd.sc.per[m.key] != null && c.mtd.sc.per[m.key] < 2).map(m => ({ m, v: c.mtd.v[m.key], t: W.T[m.key] })).sort((a, b) => b.v / b.t - a.v / a.t).slice(0, 4);
+  const off = FHOpsReview.MEASURES.filter(m => c.mtd.sc.per[m.key] != null && c.mtd.sc.per[m.key] < 2 && W.T[m.key] > 0).map(m => ({ m, v: c.mtd.v[m.key], t: W.T[m.key] })).sort((a, b) => b.v / b.t - a.v / a.t).slice(0, 4);
   const cards = off.length ? off.map((x, i) => `<div class="wk-focus"><div class="wk-focus-l">${'ABCD'[i]}</div><div><div class="wk-focus-h">${esc(x.m.label)}</div>
       <p>Month to date <b>${wkFmt(x.m, x.v)}</b> against a target of ${wkTgt(x.m, x.t)} (${pc(x.v / x.t - 1, 0)} over).</p><p class="ex-act"><b>Action:</b> ${esc(WK_ACTIONS[x.m.key])}</p></div></div>`).join('')
     : '<div class="wk-focus"><div class="wk-focus-l">✓</div><div><div class="wk-focus-h">All measures on target</div><p>Every measure is within target this month. Keep the routines that got it there.</p></div></div>';
@@ -6824,13 +6862,22 @@ function acctFigures(loc, opts) {
   const enteredExp = sum(typedExp, r => r.amount || 0);
   const zohoExpTotal = sum(zohoExp, r => r.amount || 0);
   const expTotal = enteredExp + zohoExpTotal + payrollTotal;
+  const provisionTotal = sum(payroll.filter(r => r.provision), r => r.amount);
   const byCat = {};
   exp.forEach(r => { byCat[r.category] = (byCat[r.category] || 0) + (r.amount || 0); });
   if (payrollTotal) byCat['Salaries & Staff'] = (byCat['Salaries & Staff'] || 0) + payrollTotal;
   const pays = feRows('acct', 'payouts', { loc: kitchen }).filter(p => p.location !== 'Group' && (!sel.tender || p.channel === sel.tender));
   // Whole history for the kitchen: a payout crossing the range edge is split
   // by its sales on each side (FHEntries.receivables).
-  const recv = FHEntries.receivables(S.orders.filter(o => eq(o.location, kitchen) && (!sel.tender || o.channel === sel.tender)), pays, dkey, feCostFor, from, to, feToday(), FHCommission.payoutDue);
+  const kitchenOrders = S.orders.filter(o => eq(o.location, kitchen) && (!sel.tender || o.channel === sel.tender));
+  const recv = FHEntries.receivables(kitchenOrders, pays, dkey, feCostFor, from, to, feToday(), FHCommission.payoutDue);
+  // Days Sales Outstanding is measured against a fixed trailing window of
+  // expected payouts, not the date filter, so a short range cannot cap it.
+  const trailFrom = dkey(Date.now() - (DSO_WINDOW_DAYS - 1) * 86400000);
+  const recvTrail = FHEntries.receivables(kitchenOrders, pays, dkey, feCostFor, trailFrom, feToday(), feToday(), FHCommission.payoutDue);
+  // Unpaid balance as of today over the whole history, also not the date filter.
+  const firstSale = kitchenOrders.reduce((m, o) => { const d = dkey(o.receivedAt); return !m || d < m ? d : m; }, '') || feToday();
+  const recvAll = FHEntries.receivables(kitchenOrders, pays, dkey, feCostFor, firstSale, feToday(), feToday(), FHCommission.payoutDue);
   const cg = feCogs(from, to, kitchen);
   const traded = new Set(live.map(o => dkey(o.receivedAt) + '|' + o.location));
   const branchDays = traded.size;
@@ -6840,7 +6887,7 @@ function acctFigures(loc, opts) {
   // Profit needs every cost: not shown for one tender or one expense category.
   const partial = !!(sel.tender || sel.category);
   const estExp = sum(zohoExp.filter(r => r.estimated), r => r.amount || 0);
-  return { from, to, sel, net, commission, platform, reconRows, floatRows, recon, exp, typedExp, zohoExp, zohoExpTotal, estExp, payroll, payrollTotal, enteredExp, expTotal, byCat, pays, recv, cg, goods, branchDays, partial, byTender: !!sel.tender, opProfit: partial ? null : net - commission - goods - expTotal, orders: O };
+  return { from, to, sel, net, commission, platform, reconRows, floatRows, recon, exp, typedExp, zohoExp, zohoExpTotal, estExp, payroll, payrollTotal, provisionTotal, enteredExp, expTotal, byCat, pays, recv, recvTrail, recvAll, cg, goods, branchDays, partial, byTender: !!sel.tender, opProfit: partial ? null : net - commission - goods - expTotal, orders: O };
 }
 
 // Figures for Procurement & Sales, following the page's selection
@@ -6882,7 +6929,7 @@ function procFigures(loc, opts) {
   const sold = kitchen === 'All' || !kitchen ? sales.total : (sales.byBranch[kitchen] || { gross: 0, discount: 0, net: 0, orders: 0 });
   return {
     from, to, sel, narrowed, net, gross: sold.gross, discount: sold.discount, orders: live.length, cg, days, suppliers, prices, rises, target,
-    foodPct, packPct: net ? cg.packaging / net : null, purchPct: net ? cg.total / net : null, grossPct: sold.gross && !narrowed ? cg.total / sold.gross : null,
+    foodPct, packPct: net ? cg.packaging / net : null, purchPct: net ? cg.total / net : null, grossPct: sold.gross && !narrowed ? cg.total / (sold.gross / 1.05) : null, // purchases are ex-VAT, so gross is taken ex-VAT too (÷ 1.05)
     // Only an estimate (equals the target by construction), or one category,
     // supplier or item (the target is for all food): no comparison.
     vsTarget: foodPct == null || cg.basis === 'estimate' || narrowed ? null : foodPct - target, gapAed: foodPct == null ? null : cg.foodCogs - target * net,
@@ -6909,7 +6956,8 @@ KITCHEN_CALC.acctsales = loc => {
     'Cash Short/Excess': { v: f.recon.cashVariance, f: money, add: true },
     'Expense % of Net Sales': { v: f.byTender ? null : pct(f.net && f.expTotal ? f.expTotal / f.net : null), f: x => pc(x, 1) },
     'Total Expenses': { v: f.byTender ? null : f.expTotal, f: money, add: true },
-    'Payroll': { v: f.byTender ? null : f.payrollTotal || null, f: money, add: true },
+    'Payroll': { v: f.byTender ? null : (f.payrollTotal - f.provisionTotal) || null, f: money, add: true },
+    'Staff Provisions': { v: f.byTender ? null : f.provisionTotal || null, f: money, add: true },
     'Aggregator Outstanding': { v: f.recv.expected ? f.recv.outstanding : null, f: money, add: true },
     'Next Aggregator Payout': { v: f.recv.nextDue ? f.recv.nextDue.amount : null, f: money },
     'Collection %': { v: f.recv.collection, f: x => pc(x, 1) },
@@ -7246,14 +7294,14 @@ const feKitchens = () => (S.f.location === 'All' ? FHEntries.BRANCHES : FHEntrie
 
 // Days Sales Outstanding for aggregator sales: what is still to come
 // (outstanding + due, not recorded + not yet due) ÷ expected payouts per day.
+const DSO_WINDOW_DAYS = 30;
 function feDso(f) {
-  const r = f.recv || {};
-  const daysN = feDayCount(f.from, f.to);
+  const r = f.recvAll || f.recv || {};
   // Each sale once: outstanding holds the tracked ones (due or not), the
   // other two only sales after the last recorded payout.
   const balance = (r.outstanding || 0) + (r.dueUnrecorded || 0) + (r.notYetDueUntracked || 0);
-  const flow = r.expectedAll || 0;
-  return { days: FHEntries.daysOutstanding(balance, flow, daysN), balance, perDay: flow / daysN, daysN };
+  const flow = (f.recvTrail || {}).expectedAll || 0;
+  return { days: FHEntries.daysOutstanding(balance, flow, DSO_WINDOW_DAYS), balance, perDay: flow / DSO_WINDOW_DAYS, daysN: DSO_WINDOW_DAYS };
 }
 
 // ---------- Finance Overview (#finance) ----------
@@ -7320,13 +7368,13 @@ function renderFinance() {
     ['Gross Profit %', pcv(R.gpPct) + badge, false, () => show('ebitda'), false, FHMetrics.tip('Gross Profit %'), 'nav'],
     ['Contribution %', pcv(R.cmPct) + badge, false, () => show('ebitda'), false, FHMetrics.tip('Contribution %'), 'nav'],
     ['Prime Cost %', pcv(R.primePct) + badge, false, () => show('ebitda'), false, FHMetrics.tip('Prime Cost %'), 'nav'],
-    ['Net Sales vs Target', tgt && groupAll ? pc(st.lines.net / tgt, 1) : '–', false, () => show('targets'), false, tgt && groupAll ? `${money(st.lines.net)} of ${money(tgt)}: the company Net Sales target for these dates (monthly target × days ÷ days in month; Targets & Growth). Click to open Targets.` : 'No company Net Sales target for these months (set it on Targets & Growth), or a Branch filter is set (targets are company-wide).', 'nav'],
+    ['Net Sales vs Target', tgt && groupAll ? pc(L.net / tgt, 1) : '–', false, () => show('targets'), false, tgt && groupAll ? `${money(L.net)} of ${money(tgt)}: the company Net Sales target for these dates (monthly target × days ÷ days in month; Targets & Growth). Click to open Targets.` : 'No company Net Sales target for these months (set it on Targets & Growth), or a Branch filter is set (targets are company-wide).', 'nav'],
     ['Break-even Gap', be == null ? 'not reachable' : money(be - L.net) + badge, false, () => show('ebitda'), false, FHMetrics.tip('Break-even Gap') + (be == null ? ' Contribution is negative, so no sales level covers the fixed costs at this margin.' : ` Break-even ${money(be)} for these dates; ${be > L.net ? 'more' : 'less'} Net Sales than now.`), 'nav'],
     ['Cash at Bank', bank == null ? '–' : money(bank), false, zHas ? () => openAccountingCashDrillModal('bank') : null, false, FHMetrics.tip('Cash at Bank'), 'drill'],
     ['Aggregator Receivable', f.recv.expectedAll ? money(recvBal) : '–', false, () => show('acctsales'), false, FHMetrics.tip('Aggregator Receivable') + ' Click for Cash & Receivables.', 'nav'],
     ['Days Sales Outstanding', d.days == null ? '–' : `${d.days.toFixed(1)} days`, false, () => show('acctsales'), false, FHMetrics.tip('Days Sales Outstanding'), 'nav'],
     ['Overdue to Suppliers', pay ? money(pay.overdue) : '–', false, () => show('payables'), false, FHMetrics.tip('Overdue to Suppliers') + (pay ? ` ${money(pay.open)} open in all.` : ''), 'nav'],
-    ['Stock on Hand', f.cg.closing ? money(f.cg.closing) : '–', false, () => show('inventory'), false, FHMetrics.tip('Stock on Hand') + (f.cg.closing ? '' : ' No month-end count in the dates yet.'), 'nav']
+    ['Stock on Hand', f.cg.closing != null ? money(f.cg.closing) + (f.cg.stockPartial ? '<div class="muted small">not every kitchen counted at both month-ends</div>' : '') : '–', false, () => show('inventory'), false, FHMetrics.tip('Stock on Hand') + (f.cg.closing != null ? '' : ' No month-end count in the dates yet.'), 'nav']
   ]);
 
   // Needs attention: one line each, worst first, each opening its page.
@@ -7410,7 +7458,8 @@ function renderExpenses() {
     ['Categories Over Budget', bva.budget ? `${over.length} / ${bva.rows.filter(r => r.budget != null).length}` : '–', false, feScroll('exBudget'), false, over.length ? 'Over: ' + over.map(r => `${r.category} ${money(r.variance)}`).join(', ') : 'No category is over its budget or baseline.', 'nav'],
     ['Total Expenses', money(f.expTotal) + (f.estExp ? ' <small class="kv-note">est.</small>' : ''), false, () => feDrillProfit(f), false, FHMetrics.tip('Total Expenses') + ` ${money(f.enteredExp)} typed${S.f.location === 'All' ? ' (Group / head-office rows included)' : ''}, ${money(f.zohoExpTotal)} from Zoho, ${money(f.payrollTotal)} payroll.`, 'drill'],
     ['Expense % of Net Sales', f.net ? pc(f.expTotal / f.net, 1) : '–', false, () => feDrillProfit(f), false, FHMetrics.tip('Expense % of Net Sales'), 'drill'],
-    ['Payroll', f.payrollTotal ? money(f.payrollTotal) : '–', false, () => feDrillPayroll(f), false, FHMetrics.tip('Payroll') + ' Click for each month.', 'drill'],
+    ['Payroll', f.payrollTotal ? money(f.payrollTotal - f.provisionTotal) : '–', false, () => feDrillPayroll(f), false, FHMetrics.tip('Payroll') + ' Click for each month.', 'drill'],
+    ['Staff Provisions', f.provisionTotal ? money(f.provisionTotal) : '–', false, () => feDrillPayroll(f), false, FHMetrics.tip('Staff Provisions') + ' Gratuity and leave accrued in the dates, from the HR roster; included in Total Expenses and Operating Profit.', 'drill'],
     ['Top Expense Category', topCat ? `${esc(topCat.category)} · ${money(topCat.actual)}` : '–', true, topCat ? () => { EXP.cat = EXP.cat === topCat.category ? null : topCat.category; render(); } : null, !!(topCat && EXP.cat === topCat.category), 'Click to list only this category below.'],
     ['Estimated Costs', f.estExp ? money(f.estExp) : '–', false, () => { EXP.cat = null; render(); feScroll('fe-sec-acct-expenses')(); }, false, FHMetrics.tip('Estimated Costs'), 'nav']
   ]);
@@ -7874,7 +7923,7 @@ function feProcBoard(f, prev, only) {
     T('Price Inflation (like-for-like)', D.infl && D.infl.pct != null ? (D.infl.pct > 0 ? '+' : '') + pc(D.infl.pct, 1) : '–', { sub: D.infl && D.infl.items ? `${cnt(D.infl.items)} items bought in both periods · AED ${money(D.infl.cost)} on this period's quantities` : pf ? 'no item bought in both periods' : 'loading the previous period', tone: D.infl && D.infl.pct != null ? (D.infl.pct > 0.02 ? 'bad' : D.infl.pct > 0 ? 'warn' : 'ok') : '', go: D.infl && D.infl.items ? () => feDrillInflation(D.infl) : null }),
     T('Purchase Price Variance', noList ? '–' : (pcx.ppv > 0 ? '+' : '') + M(pcx.ppv), { sub: noList ? 'needs the approved price list' : 'Σ (paid − approved) × qty, net of lines bought below the list', tone: noList ? '' : pcx.ppv > 0 ? 'bad' : 'ok', go: noList ? null : () => feDrillPriceCheck('above') }),
     T('Bought from Recommended Supplier', noList || pcx.recPct == null ? '–' : pc(pcx.recPct, 0), { sub: noList ? '' : `of AED ${money(pcx.withRec)} spent on items with a recommended supplier`, tone: noList || pcx.recPct == null ? '' : pcx.recPct < 0.7 ? 'warn' : 'ok', go: noList ? null : () => feDrillPriceCheck('off') }),
-    T('Price-list Coverage', noList || !D.pcBase ? '–' : pc(pcx.checked / D.pcBase, 0), { sub: noList ? '' : `AED ${money(pcx.checked)} of AED ${money(D.pcBase)} food & packaging spend is on approved-list items`, tone: noList ? '' : pcx.checked / (D.pcBase || 1) < 0.5 ? 'warn' : '' })
+    T('Price-list Coverage', noList || !D.pcBase ? '–' : pc(pcx.covered / D.pcBase, 0), { sub: noList ? '' : `AED ${money(pcx.covered)} of AED ${money(D.pcBase)} food & packaging spend is on approved-list items`, tone: noList ? '' : pcx.covered / (D.pcBase || 1) < 0.5 ? 'warn' : '' })
   ] });
   const lateAed = D.late.reduce((a, p) => a + p.undelivered, 0), drafts = D.pos.filter(p => p.draft);
   const rnb = D.live.reduce((a, p) => a + (p.recvNotBilled || 0), 0);
@@ -9932,7 +9981,11 @@ function hrNetByMonth() {
   const out = {};
   let first = '9999';
   S.orders.forEach(o => { if (o.cancelled || !eq(o.location, S.f.location)) return; const d = dkey(o.receivedAt); if (d < first) first = d; const m = d.slice(0, 7); out[m] = (out[m] || 0) + (o.netSales || 0); });
+  // A part month is left out, the first (history starts mid-month) and the month
+  // still in progress: their sales are not the whole month the pay covers.
   if (first.slice(8) > '02' && out[first.slice(0, 7)] != null) delete out[first.slice(0, 7)];
+  const thisMonth = dkey(Date.now()).slice(0, 7);
+  if (out[thisMonth] != null) delete out[thisMonth];
   return out;
 }
 const hrDoc = f => (f && f.onFile ? `<span class="fe-ok" title="On file">✓</span> <span class="muted small">••${esc(f.last4)}</span>` : '<span class="fe-bad">✗ missing</span>');
