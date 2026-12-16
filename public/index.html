@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FOOD HIVE · Operations &amp; Sales Dashboard</title>
 <link rel="icon" href="assets/favicon.png">
-<link rel="stylesheet" href="style.css?v=4.08">
+<link rel="stylesheet" href="style.css?v=4.10">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 <!-- xlsx-js-style: a drop-in SheetJS fork (same XLSX.* API used for CSV/XLSX import)
@@ -110,6 +110,7 @@
       <div class="nav-sec" data-sec="data"><button type="button" class="nav-sec-h">Data</button>
       <a data-page="sources" href="#sources"><svg class="ni" aria-hidden="true"><use href="#i-database"/></svg><span>Data Sources</span></a>
       <a data-page="export" href="#export"><svg class="ni" aria-hidden="true"><use href="#i-download"/></svg><span>Data Export</span></a>
+      <a data-page="team" href="#team"><svg class="ni" aria-hidden="true"><use href="#i-users"/></svg><span>Team &amp; Access</span></a>
       <a data-page="defs" href="#defs"><svg class="ni" aria-hidden="true"><use href="#i-book"/></svg><span>Definitions</span></a>
       </div>
       <a href="#" id="navLock" class="nav-lock" hidden title="Lock Finance, HR, Reports and Data again on this browser">🔒 Lock</a>
@@ -361,6 +362,13 @@
       <div class="kpis" id="kpi-brandstatus"></div>
       <div class="row" style="gap:6px;margin:8px 0"><button class="btn-yellow" id="bsUpdate" style="padding:4px 12px;font-size:12px">Update status</button></div>
       <div id="bs-main"></div>
+    </section>
+    <section class="page" id="page-team">
+      <div class="pg-head">
+        <h2 class="pg-title">Team &amp; Access</h2>
+        <p class="pg-sub">Each person signs in with their own PIN and sees only the pages of their role. Admins manage the team; the dashboard PIN stays the owner's key.</p>
+      </div>
+      <div id="tm-main"></div>
     </section>
     <section class="page" id="page-itemcost">
       <div class="pg-head">
@@ -961,6 +969,6 @@
 <script src="hr-deck.js?v=1.2"></script>
 <script src="hr-ocr.js?v=1.0"></script>
 <script src="hr-crop.js?v=1.2"></script>
-<script src="app.js?v=5.44"></script>
+<script src="app.js?v=5.45"></script>
 </body>
 </html>

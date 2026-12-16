@@ -1,3 +1,5 @@
+const { guardPages } = require('./_lib/team-guard.js');
+const { ENDPOINT_PAGES } = require('./_lib/team.js');
 const FHEntries = require('../public/finance-entries.js');
 const FHBooks = require('../public/fin-workbooks.js');
 const FHPnlReport = require('../public/pnl-report.js');
@@ -276,7 +278,7 @@ async function readJsonBody(req) {
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   // Finance pages are behind the dashboard PIN (api/_lib/pin.js).
-  if (!require('./_lib/pin').guard(req, res)) return;
+  if (!(await guardPages(req, res, ENDPOINT_PAGES.entries))) return;
   const store = require('./_lib/store');
   const io = {
     read: (book, month) => store.readEntries(book, month),

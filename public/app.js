@@ -4114,7 +4114,7 @@ function fbGroupOk(opts = {}) {
 function fbStatements() {
   const d = fbDoc('statements');
   if (!d || !d.months) return d;
-  if (!HR.roster && !HR.loading && hrPin() && !FIN.hrTried) (FIN.hrTried = true, hrLoad()).then(() => render());
+  if (!HR.roster && !HR.loading && accessNow() && !FIN.hrTried) (FIN.hrTried = true, hrLoad()).then(() => render());
   const months = {};
   Object.keys(d.months).forEach(m => { months[m] = FHBooks.withProvision(d.months[m], prProvision(m)); });
   return Object.assign({}, d, { months });
@@ -6776,7 +6776,7 @@ function fePayroll(from, to, kitchen) {
 // Needs the HR roster: loaded once when the PIN is in memory.
 function feProvisions(from, to, kitchen) {
   if (!HR.roster || !HR.roster.staff) {
-    if (!FE.hrTried && hrPin() && !HR.loading) { FE.hrTried = true; hrLoad().then(() => { FE.ver++; render(); }); }
+    if (!FE.hrTried && accessNow() && !HR.loading) { FE.hrTried = true; hrLoad().then(() => { FE.ver++; render(); }); }
     return [];
   }
   const end = to < feToday() ? to : feToday();
@@ -9947,66 +9947,218 @@ const hrSetPin = p => { hrPinMem = p ? String(p) : ''; };
 // /api/ops-review, /api/hr) check it too (api/_lib/pin.js), so the lock is
 // not only on screen.
 const PIN_PAGES = new Set(['finance', 'commission', 'ebitda', 'acctsales', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs']);
-const pinLocked = page => PIN_PAGES.has(page) && !hrPin();
-// fetch with the PIN header. No PIN: rejects without a request. A 401 means
-// the stored PIN is wrong (changed on the server): it is forgotten and the
-// page locks.
+// ---------- Team access (per-person sign-in; the owner PIN still works) ----------
+// accessNow(): the owner PIN (full access) or a signed-in person's access. Memory
+// only, like the PIN: a reload asks again.
+let teamTok = '';
+const accessNow = () => (hrPin() ? { owner: true, admin: true, pages: null, name: 'Owner' } : (teamTok && S.access) || null);
+const pinLocked = page => {
+  const a = accessNow();
+  if (page === 'team') return !(a && a.admin);
+  if (!PIN_PAGES.has(page)) return false;
+  if (!a) return true;
+  return !(a.admin || (a.pages || []).includes(page));
+};
+// Headers for locked requests: the owner PIN and/or a person's token.
+const pinHeaders = () => {
+  const h = {};
+  if (hrPin()) h['X-HR-Pin'] = hrPin();
+  if (teamTok) h['X-Team-Token'] = teamTok;
+  return h;
+};
+// fetch with the sign-in headers. Nothing signed in: rejects without a request.
+// A 401 means the sign-in is no longer valid: it is forgotten and the page locks.
+// A 403 means the role does not include this page: the caller shows it.
 function pinFetch(url, opts = {}) {
-  const pin = hrPin();
-  if (!pin) return Promise.reject(new Error('Locked: enter the PIN'));
-  return fetch(url, Object.assign({}, opts, { headers: Object.assign({}, opts.headers || {}, { 'X-HR-Pin': pin }) })).then(r => {
-    if (r.status === 401) { pinLock(); throw new Error('Wrong PIN'); }
+  if (!accessNow()) return Promise.reject(new Error('Locked: sign in'));
+  return fetch(url, Object.assign({}, opts, { headers: Object.assign({}, opts.headers || {}, pinHeaders()) })).then(r => {
+    if (r.status === 401) { pinLock(); throw new Error('Wrong PIN or sign-in expired'); }
     return r;
   });
 }
+// The menu shows only the pages a person may open (the owner sees all).
 function pinUi() {
-  const locked = !hrPin();
-  document.body.classList.toggle('pin-locked', locked);
+  const a = accessNow();
+  document.body.classList.toggle('pin-locked', !a);
   const b = $('#navLock');
-  if (b) b.hidden = locked;
+  if (b) b.hidden = !a;
+  $$('#nav a[data-page]').forEach(l => {
+    const p = l.dataset.page;
+    const hide = p === 'team' ? !(a && a.admin) : !!a && !a.admin && PIN_PAGES.has(p) && !(a.pages || []).includes(p);
+    l.hidden = hide;
+  });
 }
 function pinLock() {
   hrSetPin('');
+  teamTok = ''; S.access = null; S.team = null;
   HR.roster = null; HR.state = 'locked'; HR.error = '';
   S.zoho = null;
   pinUi();
-  if (PIN_PAGES.has(S.page) || S.page === 'hrattend') show(S.page);
+  if (PIN_PAGES.has(S.page) || S.page === 'hrattend' || S.page === 'team') show(S.page);
 }
-// After an unlock: drop anything a locked request cached as empty and load
-// the Zoho figures the pages need.
+// After an unlock: go to the person's first allowed page when the current one is
+// not theirs, drop anything a locked request cached as empty, and load the Zoho
+// figures the pages need.
 function pinUnlocked() {
   feSettingsReq = null; feIndexReq = null; S.opsReview = null; wkLoading = null;
   if (FE.zoho.pos && FE.zoho.pos.error) FE.zoho.pos = null;
-  pinFetch('/api/accounting').then(r => r.json()).then(z => { S.zoho = z; FE.ver++; if (PIN_PAGES.has(S.page)) render(); }).catch(() => {});
+  const a = accessNow();
+  if (a && !a.admin && pinLocked(S.page)) {
+    const first = [...PIN_PAGES].find(p => (a.pages || []).includes(p));
+    if (first) S.page = first;
+  }
+  if (accessNow()) pinFetch('/api/accounting').then(r => r.json()).then(z => { S.zoho = z; FE.ver++; if (PIN_PAGES.has(S.page)) render(); }).catch(() => {});
   pinUi();
   show(S.page);
 }
-const PIN_TITLES = { finance: 'Finance Overview', commission: 'Platform Costs', ebitda: 'Profit & Loss', acctsales: 'Cash & Receivables', expenses: 'Expenses & Budget', procsales: 'Purchasing', procpos: 'POs & Invoices', payables: 'Payables & Terms', inventory: 'Inventory & COGS', hr: 'Staff & Payroll', hrdocs: 'Staff Documents', exec: 'Executive Summary', weekly: 'Weekly Ops Metrics', hrdeck: 'HR Review', sources: 'Data Sources', export: 'Data Export', defs: 'Definitions' };
+
+const PIN_TITLES = { team: 'Team & Access', finance: 'Finance Overview', commission: 'Platform Costs', ebitda: 'Profit & Loss', acctsales: 'Cash & Receivables', expenses: 'Expenses & Budget', procsales: 'Purchasing', procpos: 'POs & Invoices', payables: 'Payables & Terms', inventory: 'Inventory & COGS', hr: 'Staff & Payroll', hrdocs: 'Staff Documents', exec: 'Executive Summary', weekly: 'Weekly Ops Metrics', hrdeck: 'HR Review', sources: 'Data Sources', export: 'Data Export', defs: 'Definitions' };
 function renderPinGate() {
   const g = $('#pin-gate');
   if (!g) return;
   g.innerHTML = `<div class="pin-card"><div class="pin-ico" aria-hidden="true">🔒</div><h3>${esc(PIN_TITLES[S.page] || 'This page')} is locked</h3>
-    <p class="muted small">Finance, HR, Reports and Data pages need the dashboard PIN. It is asked again after every refresh; <b>Lock</b> in the menu locks at once. Attendance &amp; Salary stays open.</p>
-    <form class="hr-pin" id="pinForm"><input type="password" inputmode="numeric" autocomplete="off" placeholder="PIN" aria-label="PIN" required minlength="6"><button type="submit" class="btn-yellow">Unlock</button></form>
+    <p class="muted small">Sign in with your name and personal PIN. The dashboard PIN (leave the name empty) opens every page. Sign-in is asked again after every refresh; <b>Lock</b> in the menu locks at once.</p>
+    <form class="hr-pin" id="pinForm"><input type="text" autocomplete="username" placeholder="Name (team member)" aria-label="Name" maxlength="60" style="min-width:160px"><input type="password" inputmode="numeric" autocomplete="off" placeholder="PIN" aria-label="PIN" required minlength="6"><button type="submit" class="btn-yellow">Unlock</button></form>
     <p class="small" id="pinMsg"></p></div>`;
   const f = $('#pinForm'), msg = $('#pinMsg');
-  f.querySelector('input').focus();
+  const nameIn = f.querySelector('input[type=text]'), pinIn = f.querySelector('input[type=password]');
+  nameIn.focus();
   f.onsubmit = async e => {
     e.preventDefault();
-    const pin = f.querySelector('input').value.trim(), btn = f.querySelector('button');
+    const name = nameIn.value.trim(), pin = pinIn.value.trim(), btn = f.querySelector('button');
     btn.disabled = true; msg.textContent = 'Checking…'; msg.className = 'small muted';
     try {
-      const r = await fetch('/api/hr?ping=1', { cache: 'no-store', headers: { 'X-HR-Pin': pin } });
-      const j = await r.json().catch(() => ({}));
-      if (r.ok) { hrSetPin(pin); pinUnlocked(); return; }
-      msg.textContent = r.status === 401 ? 'Wrong PIN' : (j.error || 'Could not check the PIN (HTTP ' + r.status + ')');
+      if (name) {
+        const r = await fetch('/api/team', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ signin: { name, pin } }) });
+        const j = await r.json().catch(() => ({}));
+        if (r.ok && j.token) { teamTok = j.token; S.access = j.who; S.team = null; pinUnlocked(); return; }
+        msg.textContent = j.error || (r.status === 429 ? 'Too many wrong PINs. Try again later.' : 'Could not sign in (HTTP ' + r.status + ')');
+      } else {
+        const r = await fetch('/api/hr?ping=1', { cache: 'no-store', headers: { 'X-HR-Pin': pin } });
+        const j = await r.json().catch(() => ({}));
+        if (r.ok) { hrSetPin(pin); pinUnlocked(); return; }
+        msg.textContent = r.status === 401 ? 'Wrong PIN' : (j.error || 'Could not check the PIN (HTTP ' + r.status + ')');
+      }
     } catch (_) { msg.textContent = 'Could not reach the server'; }
-    msg.className = 'small fe-bad'; btn.disabled = false; f.querySelector('input').select();
+    msg.className = 'small fe-bad'; btn.disabled = false; pinIn.select();
+  };
+}
+
+// ---------- Team & Access (#team, admins only) ----------
+S.team = null;
+let tmMsg = '';
+const TM_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
+const tmGenPin = () => Array.from(crypto.getRandomValues(new Uint32Array(10)), x => TM_CHARS[x % TM_CHARS.length]).join('');
+async function loadTeam() {
+  try {
+    const r = await pinFetch('/api/team');
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error(j.error || 'HTTP ' + r.status);
+    S.team = j;
+  } catch (e) { S.team = { error: e.message }; }
+  if (S.page === 'team') render();
+}
+async function tmSend(change, okMsg) {
+  try {
+    const r = await pinFetch('/api/team', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ change }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error(j.error || 'HTTP ' + r.status);
+    S.team = Object.assign({}, S.team || {}, { people: j.people, roles: j.roles });
+    tmMsg = typeof okMsg === 'function' ? okMsg(change) : (okMsg || 'Saved.');
+    await loadTeam();
+  } catch (e) { tmMsg = e.message; }
+  render();
+}
+function renderTeam() {
+  const main = $('#tm-main');
+  if (!main) return;
+  const a = accessNow();
+  if (!a || !a.admin) { main.innerHTML = '<p class="muted">Only admins can manage the team.</p>'; return; }
+  if (!S.team) { main.innerHTML = '<p class="muted">Loading…</p>'; loadTeam(); return; }
+  if (S.team.error) { main.innerHTML = `<p class="fe-bad">${esc(S.team.error)}</p>`; return; }
+  const t = S.team, roles = t.roles || {}, people = t.people || [], pages = t.pages || [];
+  const roleOpts = sel => '<option value="">– none –</option>' + Object.keys(roles).map(r => `<option${r === sel ? ' selected' : ''}>${esc(r)}</option>`).join('');
+  const pageBoxes = (checked, name) => pages.map(p => `<label class="tm-chk"><input type="checkbox" name="${name}" value="${p}"${checked.includes(p) ? ' checked' : ''}> ${esc(PIN_TITLES[p] || p)}</label>`).join('');
+  const rows = people.map(p => `<tr data-id="${esc(p.id)}">
+      <td><b>${esc(p.name)}</b>${p.disabled ? ' <span class="fe-bad">disabled</span>' : ''}</td>
+      <td><select data-tm="role">${roleOpts(p.role)}</select></td>
+      <td><label><input type="checkbox" data-tm="admin"${p.admin ? ' checked' : ''}> Admin</label></td>
+      <td class="muted small">${p.pinSetAt ? 'PIN set ' + new Date(p.pinSetAt).toLocaleDateString('en-GB') : ''}</td>
+      <td class="tm-acts"><button class="btn-dark" data-act="disable">${p.disabled ? 'Enable' : 'Disable'}</button>
+        <input type="text" placeholder="New PIN" data-tm="pin" minlength="6" maxlength="64" style="width:110px"><button class="btn-dark" data-act="reset">Set PIN</button>
+        <button class="btn-dark" data-act="remove">Remove</button></td></tr>`).join('');
+  const roleRows = Object.keys(roles).map(r => `<div class="tm-role" data-role="${esc(r)}"><b>${esc(r)}</b>
+      <div class="tm-pages">${pageBoxes(roles[r].pages || [], 'rp')}</div>
+      <button class="btn-dark" data-act="saveRole">Save pages</button> <button class="btn-dark" data-act="deleteRole">Delete role</button></div>`).join('');
+  const logRows = (t.log || []).map(l => `<tr><td class="muted small">${new Date(l.at).toLocaleString('en-GB', { timeZone: 'Asia/Dubai' })}</td><td>${esc(l.who || '')}</td><td>${esc(l.what || '')}</td><td>${esc(l.target || '')}</td></tr>`).join('');
+  main.innerHTML = `<p class="fe-ok small" id="tmMsg">${esc(tmMsg)}</p>
+    <h3>People</h3>
+    <table class="kc-table"><thead><tr><th class="ex-tl">Name</th><th>Role</th><th>Admin</th><th>PIN</th><th>Actions</th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="muted">No one added yet. The dashboard PIN is still the owner\'s.</td></tr>'}</tbody></table>
+    <h3>Add a person</h3>
+    <form class="tm-form" id="tmAdd"><input type="text" name="name" placeholder="Name" maxlength="60" required>
+      <select name="role">${roleOpts('')}</select>
+      <label><input type="checkbox" name="admin"> Admin</label>
+      <input type="text" name="pin" placeholder="PIN (6+ characters)" minlength="6" maxlength="64" required>
+      <button type="button" class="btn-dark" data-act="genAdd">Generate PIN</button>
+      <button type="submit" class="btn-yellow">Add</button></form>
+    <h3>Roles</h3>
+    <p class="muted small">A role is the set of locked pages a person may open. Their page access is re-read on every request.</p>
+    ${roleRows || '<p class="muted small">No roles yet.</p>'}
+    <form class="tm-form" id="tmRole"><input type="text" name="name" placeholder="New role name" maxlength="40" required>
+      <div class="tm-pages">${pageBoxes([], 'np')}</div>
+      <button type="submit" class="btn-yellow">Add role</button></form>
+    <h3>Recent activity</h3>
+    <table class="kc-table"><thead><tr><th class="ex-tl">When (Dubai)</th><th>Who</th><th>What</th><th>Target</th></tr></thead><tbody>${logRows || '<tr><td colspan="4" class="muted">Nothing yet.</td></tr>'}</tbody></table>`;
+  const cur = () => main;
+  $('#tmAdd').onsubmit = e => {
+    e.preventDefault();
+    const f = e.target;
+    const pin = f.pin.value.trim();
+    tmSend({ op: 'addPerson', name: f.name.value.trim(), role: f.role.value || null, admin: f.admin.checked, pin }, () => `Added ${f.name.value.trim()}. PIN ${pin} is shown once: give it to them now.`);
+  };
+  $('#tmRole').onsubmit = e => {
+    e.preventDefault();
+    const f = e.target;
+    const pages = [...f.querySelectorAll('input[name=np]:checked')].map(x => x.value);
+    tmSend({ op: 'addRole', name: f.name.value.trim(), pages }, 'Role added.');
+  };
+  cur().onclick = e => {
+    const b = e.target.closest('button[data-act]');
+    if (!b) return;
+    const act = b.dataset.act;
+    if (act === 'genAdd') { const pin = tmGenPin(); $('#tmAdd').pin.value = pin; tmMsg = 'Generated PIN ' + pin + '. It is shown once when you add the person.'; render(); return; }
+    if (act === 'saveRole') {
+      const role = b.closest('.tm-role').dataset.role;
+      const pages = [...b.closest('.tm-role').querySelectorAll('input[name=rp]:checked')].map(x => x.value);
+      tmSend({ op: 'setRolePages', name: role, pages }, 'Pages saved for ' + role + '.'); return;
+    }
+    if (act === 'deleteRole') { tmSend({ op: 'deleteRole', name: b.closest('.tm-role').dataset.role }, 'Role deleted.'); return; }
+    const row = b.closest('tr[data-id]');
+    if (!row) return;
+    const id = row.dataset.id;
+    const name = (row.querySelector('b') || {}).textContent || '';
+    if (act === 'disable') { const p = people.find(x => x.id === id); tmSend({ op: 'setDisabled', id, disabled: !p.disabled }, p.disabled ? name + ' enabled.' : name + ' disabled.'); return; }
+    if (act === 'reset') {
+      const pin = row.querySelector('input[data-tm=pin]').value.trim();
+      if (!pin) { tmMsg = 'Type the new PIN first (6+ characters).'; render(); return; }
+      tmSend({ op: 'resetPin', id, pin }, 'PIN reset for ' + name + '. Give them the new PIN now; it is not shown again.'); return;
+    }
+    if (act === 'remove') {
+      if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Confirm remove'; return; }
+      tmSend({ op: 'remove', id }, name + ' removed.');
+    }
+  };
+  cur().onchange = e => {
+    const row = e.target.closest('tr[data-id]');
+    if (!row) return;
+    const id = row.dataset.id;
+    if (e.target.dataset.tm === 'role') tmSend({ op: 'setRole', id, role: e.target.value || null }, 'Role changed.');
+    if (e.target.dataset.tm === 'admin') tmSend({ op: 'setAdmin', id, admin: e.target.checked }, 'Admin changed.');
   };
 }
 
 async function hrFetch(method, body) {
-  const r = await fetch('/api/hr', { method, cache: 'no-store', headers: Object.assign({ 'X-HR-Pin': hrPin() }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch('/api/hr', { method, cache: 'no-store', headers: Object.assign(pinHeaders(), body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
   return { status: r.status, j };
 }
@@ -10295,7 +10447,7 @@ const HX = { docs: null, loading: false, error: '', view: 'person', status: null
 const HX_TONE = { bad: '#d32f2f', warn: '#f59e0b', ok: '#2e7d32', miss: '#9e9e9e', na: '#cfd8dc' };
 const hxToday = () => dkey(Date.now());
 async function hxApi(method, qs, body) {
-  const r = await fetch('/api/hr' + (qs || ''), { method, cache: 'no-store', headers: Object.assign({ 'X-HR-Pin': hrPin() }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch('/api/hr' + (qs || ''), { method, cache: 'no-store', headers: Object.assign(pinHeaders(), body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
   if (r.status === 401) { HR.state = 'locked'; hrSetPin(''); }
   return { status: r.status, j };
@@ -10317,7 +10469,7 @@ function hxUrl(id, original) {
   const key = original ? id + ':orig' : id;
   if (HX.urls.has(key)) return Promise.resolve(HX.urls.get(key));
   if (HX.pending.has(key)) return HX.pending.get(key);
-  const job = fetch('/api/hr?docs=file&id=' + encodeURIComponent(id) + (original ? '&original=1' : ''), { cache: 'no-store', headers: { 'X-HR-Pin': hrPin() } })
+  const job = fetch('/api/hr?docs=file&id=' + encodeURIComponent(id) + (original ? '&original=1' : ''), { cache: 'no-store', headers: pinHeaders() })
     .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
     .then(b => { const u = URL.createObjectURL(b); HX.urls.set(key, u); HX.pending.delete(key); return u; })
     .catch(e => { HX.pending.delete(key); throw e; });
@@ -10899,7 +11051,7 @@ async function hxReadAgain(d) {
 }
 // The HR PIN panel, shared by #hr and #hrdeck (one PIN per browser tab).
 function hrLockInto(lock) {
-  if (hrPin() && HR.state === 'locked' && !HR.loading && !HR.error) { hrLoad(); }
+  if (accessNow() && HR.state === 'locked' && !HR.loading && !HR.error) { hrLoad(); }
   lock.hidden = false;
   lock.innerHTML = HR.state === 'unset'
     ? `<h3>HR</h3><p>The HR PIN is not set on the server yet. In Vercel → Project → Settings → Environment Variables, add <b>HR_PIN</b> (at least 6 characters) and redeploy.</p>`
@@ -11178,7 +11330,7 @@ function renderHrAttend() {
   const lock = $('#ha-lock'), body = $('#ha-body');
   if (!lock || !body) return;
   body.hidden = false;
-  if (hrPin() && HR.state === 'locked' && !HR.loading && !HR.error) hrLoad(); // a remembered PIN brings the pay figures
+  if (accessNow() && HR.state === 'locked' && !HR.loading && !HR.error) hrLoad(); // a remembered PIN brings the pay figures
   if (HA.unlock && !haPay()) hrLockInto(lock); else { lock.hidden = true; HA.unlock = false; }
   if (!HA.doc) { $('#ha-bar').innerHTML = ''; $('#kpi-hrattend').innerHTML = ''; $('#ha-log').innerHTML = ''; $('#ha-grid').innerHTML = `<div class="panel hx-empty"><p>${HA.error ? `<span class="fe-bad">${esc(HA.error)}</span>` : 'Loading attendance…'}</p></div>`; haLoad(); return; }
   if (!HA.staff.length) { $('#ha-bar').innerHTML = ''; $('#kpi-hrattend').innerHTML = ''; $('#ha-log').innerHTML = ''; $('#ha-grid').innerHTML = `<div class="panel hx-empty"><p>No staff roster yet. HR uploads the salary sheet on <a href="#hr">HR → Staff &amp; Payroll</a> first.</p></div>`; return; }
@@ -11698,7 +11850,7 @@ function renderPnlReport() {
   const lbl = FHPnlReport.monLabel;
   const isFlash = m => !!(flash && m === flash.month);
   const branch = PR.branch;
-  if (!HR.roster && !HR.loading && hrPin() && !PR.hrTried) (PR.hrTried = true, hrLoad()).then(() => { if (S.page === 'pnlreport') render(); });
+  if (!HR.roster && !HR.loading && accessNow() && !PR.hrTried) (PR.hrTried = true, hrLoad()).then(() => { if (S.page === 'pnlreport') render(); });
   const before = opts[opts.indexOf(picked[0]) - 1];
   const need = picked.concat(picked.length === 1 && before ? [before] : []);
   // Branch view: each month of the accounts split by the dashboard's own per-branch figures.
@@ -12846,7 +12998,7 @@ async function bsSave() {
   }
 }
 
-const RENDER = { brandstatus: renderBrandStatus,  competitors: renderCompetitors, itemcost: renderItemCost, hr: renderHr, hrdocs: renderHrDocs, hrattend: renderHrAttend, hrdeck: renderHrDeck, sources: renderSources, sales: renderSales, comparison: renderComparison, cancel: renderCancel, prep: renderPrep, ratings: renderRatings, items: renderItemsPage, delayed: renderDelayed, commission: renderCommission, ebitda: renderEbitda, targets: renderTargets, finance: renderFinance, expenses: renderExpenses, procpos: renderProcPos, payables: renderPayablesPage, inventory: renderInventoryPage, acctsales: renderAcctSales, procsales: renderProcSales, export: renderExport, exec: renderExec, weekly: renderWeekly, pnlreport: renderPnlReport, defs: renderDefs };
+const RENDER = { team: renderTeam,  brandstatus: renderBrandStatus,  competitors: renderCompetitors, itemcost: renderItemCost, hr: renderHr, hrdocs: renderHrDocs, hrattend: renderHrAttend, hrdeck: renderHrDeck, sources: renderSources, sales: renderSales, comparison: renderComparison, cancel: renderCancel, prep: renderPrep, ratings: renderRatings, items: renderItemsPage, delayed: renderDelayed, commission: renderCommission, ebitda: renderEbitda, targets: renderTargets, finance: renderFinance, expenses: renderExpenses, procpos: renderProcPos, payables: renderPayablesPage, inventory: renderInventoryPage, acctsales: renderAcctSales, procsales: renderProcSales, export: renderExport, exec: renderExec, weekly: renderWeekly, pnlreport: renderPnlReport, defs: renderDefs };
 // Public names in the address bar (#pnl) for pages whose internal id kept
 // its old name; old links (#ebitda) still open them.
 const HASH_OF = { ebitda: 'pnl', acctsales: 'cash', procsales: 'purchasing', brandstatus: 'brands' };

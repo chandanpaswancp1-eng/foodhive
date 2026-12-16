@@ -16,13 +16,15 @@ const Attendance = require('./_lib/attendance');
 // The browser parses the salary sheet and sends only the cleaned roster;
 // cleanRoster/validateRoster here drop or refuse anything else. Wrong PINs
 // are throttled per address. server.js reuses handle() with its data/ files.
-const { checkPin } = require('./_lib/pin');
+const { checkRequest } = require('./_lib/team-guard.js');
+const { ENDPOINT_PAGES } = require('./_lib/team.js');
 
 async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, env = process.env) {
-  const no = checkPin(headers, ip, env);
+  // The unlock check (?ping=1) only proves a sign-in: any role, or the owner PIN.
+  const pinging = method === 'GET' && query.ping;
+  const no = await checkRequest(headers, ip, pinging ? undefined : ENDPOINT_PAGES.hr, env);
   if (no) return no;
-  // Checks the PIN only (the lock on the finance, report and data pages).
-  if (method === 'GET' && query.ping) return { status: 200, json: { ok: true } };
+  if (pinging) return { status: 200, json: { ok: true } };
   if ((method === 'GET' && query.docs) || (method === 'POST' && body && body.docs)) return HRDocs.handleDocs({ method, query, body }, io);
   // Attendance: the same code as the open /api/attendance (api/_lib/attendance.js).
   if (method === 'GET' && query.absence) return { status: 200, json: { ok: true, months: await Attendance.readMonths(io) } };

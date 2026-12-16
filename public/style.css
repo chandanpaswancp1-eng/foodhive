@@ -3398,3 +3398,16 @@ body.pin-locked #nav a.pin-page::after { left: auto; right: 8px; top: 50%; margi
 .bs-stale-txt { color: #9a6700; font-weight: 600; }
 .bs-up { color: #137a3a; }
 .bs-down { color: #b3261e; }
+
+/* Team & Access page (#team): compact controls, scrolls sideways rather than cut off. */
+#tm-main { overflow-x: auto; }
+#tm-main button { width: auto; padding: 5px 12px; font-size: 12px; }
+#tm-main .tm-acts { white-space: nowrap; }
+#tm-main .tm-acts input { margin: 0 6px; width: 110px; }
+#tm-main .kc-table { width: auto; min-width: 60%; }
+.tm-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 16px; }
+.tm-form input[type=text], .tm-form input:not([type]) { width: 200px; }
+.tm-form button { width: auto; }
+.tm-chk { display: inline-flex; gap: 4px; margin: 4px 10px 4px 0; font-size: 12px; white-space: nowrap; }
+.tm-role { border: 1px solid #d9dfe1; border-radius: 8px; padding: 10px 12px; margin: 8px 0; background: #fff; }
+.tm-role .tm-pages { margin: 6px 0; }

@@ -22,7 +22,10 @@ const FHEntries = require('./public/finance-entries.js');
 const FHBooks = require('./public/fin-workbooks.js');
 const FHGrpo = require('./public/grpo.js');
 const { handle: handleEntries } = require('./api/entries.js');
-const { checkPin } = require('./api/_lib/pin.js');
+const { checkRequest } = require('./api/_lib/team-guard.js');
+const TeamGuard = require('./api/_lib/team-guard.js');
+const { ENDPOINT_PAGES } = require('./api/_lib/team.js');
+const { handle: handleTeam } = require('./api/team.js');
 const { handle: handleHr } = require('./api/hr.js');
 const ZohoFinance = require('./api/_lib/zoho-finance.js');
 const { importCapture: importAtlasCapture } = require('./api/up-import.js');
@@ -1062,6 +1065,13 @@ const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
 // Request body as text, capped at 2 MB (ratings captures are a few KB).
 // Local store for the HR page (api/hr.js handle()): data/hr/ (gitignored).
 const HR_DIR = path.join(__dirname, 'data', 'hr');
+// Team access (api/team.js, api/_lib/team-guard.js): team.json and team_log.json in data/ (gitignored).
+const teamFileIo = {
+  readDoc: async k => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'data', path.basename(k)), 'utf8')); } catch (_) { return null; } },
+  writeDoc: async (k, d) => { fs.mkdirSync(path.join(__dirname, 'data'), { recursive: true }); fs.writeFileSync(path.join(__dirname, 'data', path.basename(k)), JSON.stringify(d)); },
+  withLock: (_name, fn) => fn(),
+};
+TeamGuard.useTeamIo(teamFileIo);
 const hrFileIo = {
   readDoc: async k => { try { return JSON.parse(fs.readFileSync(path.join(HR_DIR, path.basename(k)), 'utf8')); } catch (_) { return null; } },
   writeDoc: async (k, d) => { fs.mkdirSync(HR_DIR, { recursive: true }); fs.writeFileSync(path.join(HR_DIR, path.basename(k)), JSON.stringify(d)); },
@@ -1217,7 +1227,7 @@ http.createServer(async (req, res) => {
     if (u.pathname === '/api/competitors') {
       if (req.method === 'GET') return sendGzip(req, res, 200, STORE.competitors || FHCompetitors.empty());
       if (req.method !== 'POST') return sendGzip(req, res, 405, { ok: false, error: 'Method not allowed' });
-      { const no = checkPin(req.headers, String(req.socket && req.socket.remoteAddress || '')); if (no) return sendGzip(req, res, no.status, no.json); }
+      { const no = await checkRequest(req.headers, String(req.socket && req.socket.remoteAddress || ''), ENDPOINT_PAGES.data); if (no) return sendGzip(req, res, no.status, no.json); }
       let body;
       try { body = JSON.parse(await readRequestBody(req) || '{}'); } catch (_) { return sendGzip(req, res, 400, { ok: false, error: 'Body is not valid JSON' }); }
       if (body && body.confirm) {
@@ -1236,7 +1246,7 @@ http.createServer(async (req, res) => {
     if (u.pathname === '/api/brand-status') {
       if (req.method === 'GET') return sendGzip(req, res, 200, STORE.brandStatus || FHBrandStatus.empty());
       if (req.method !== 'POST') return sendGzip(req, res, 405, { ok: false, error: 'Method not allowed' });
-      { const no = checkPin(req.headers, String(req.socket && req.socket.remoteAddress || '')); if (no) return sendGzip(req, res, no.status, no.json); }
+      { const no = await checkRequest(req.headers, String(req.socket && req.socket.remoteAddress || ''), ENDPOINT_PAGES.data); if (no) return sendGzip(req, res, no.status, no.json); }
       let body;
       try { body = JSON.parse(await readRequestBody(req) || '{}'); } catch (_) { return sendGzip(req, res, 400, { ok: false, error: 'Body is not valid JSON' }); }
       const err = FHBrandStatus.validate(body);
@@ -1249,7 +1259,7 @@ http.createServer(async (req, res) => {
     if (u.pathname === '/api/brand-ratings') {
       if (req.method === 'GET') return sendGzip(req, res, 200, STORE.brandRatings || FHRatings.empty());
       if (req.method !== 'POST') return sendGzip(req, res, 405, { ok: false, error: 'Method not allowed' });
-      { const no = checkPin(req.headers, String(req.socket && req.socket.remoteAddress || '')); if (no) return sendGzip(req, res, no.status, no.json); }
+      { const no = await checkRequest(req.headers, String(req.socket && req.socket.remoteAddress || ''), ENDPOINT_PAGES.data); if (no) return sendGzip(req, res, no.status, no.json); }
       let body;
       try { body = JSON.parse(await readRequestBody(req) || '{}'); } catch (_) { return sendGzip(req, res, 400, { ok: false, error: 'Body is not valid JSON' }); }
       const err = FHRatings.validate(body);
@@ -1260,9 +1270,18 @@ http.createServer(async (req, res) => {
     }
 
     // Finance, report and data endpoints need the dashboard PIN (api/_lib/pin.js).
-    if (['/api/ops-review', '/api/entries', '/api/accounting', '/api/accounting/refresh', '/api/up-import'].includes(u.pathname)) {
-      const no = checkPin(req.headers, String(req.socket && req.socket.remoteAddress || ''));
+    const PATH_PAGES = { '/api/ops-review': 'ops-review', '/api/entries': 'entries', '/api/accounting': 'accounting', '/api/accounting/refresh': 'accounting-refresh', '/api/up-import': 'data' };
+    if (PATH_PAGES[u.pathname]) {
+      const no = await checkRequest(req.headers, String(req.socket && req.socket.remoteAddress || ''), ENDPOINT_PAGES[PATH_PAGES[u.pathname]]);
       if (no) return sendGzip(req, res, no.status, no.json);
+    }
+    if (u.pathname === '/api/team') {
+      let body = null;
+      if (req.method === 'POST') { try { body = JSON.parse(await readRequestBody(req, 1024 * 1024) || '{}'); } catch (_) { return sendGzip(req, res, 400, { ok: false, error: 'Body is not valid JSON' }); } }
+      try {
+        const out = await handleTeam({ method: req.method, headers: req.headers, body, query: Object.fromEntries(u.searchParams), ip: String(req.socket && req.socket.remoteAddress || '') }, teamFileIo);
+        return sendGzip(req, res, out.status, out.json);
+      } catch (e) { return sendGzip(req, res, 500, { ok: false, error: e.message }); }
     }
     if (u.pathname === '/api/ops-review') {
       if (req.method === 'GET') return sendGzip(req, res, 200, STORE.opsReview || FHOpsReview.empty());
@@ -1382,7 +1401,7 @@ http.createServer(async (req, res) => {
 
     if (u.pathname === '/api/refresh') {
       // A full 45-day re-sync needs the PIN, like the Vercel handler (api/refresh.js).
-      if (u.searchParams.get('full') === '1') { const no = checkPin(req.headers, String(req.socket && req.socket.remoteAddress || '')); if (no) return sendGzip(req, res, no.status, no.json); }
+      if (u.searchParams.get('full') === '1') { const no = await checkRequest(req.headers, String(req.socket && req.socket.remoteAddress || ''), ENDPOINT_PAGES.data); if (no) return sendGzip(req, res, no.status, no.json); }
       // Sync Now pulls both kitchens at once. Atlas (Jaddaf) finishes inside
       // this request and its exact result goes back in `atlas`; GrubCENTER
       // (Motor City) runs on and the client polls lastSync.
