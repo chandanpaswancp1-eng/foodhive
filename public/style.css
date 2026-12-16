@@ -3377,3 +3377,7 @@ nav a .ni {
 
 /* PIN-lock badge sits at the row's right edge, clear of the smaller icons */
 body.pin-locked #nav a.pin-page::after { left: auto; right: 8px; top: 50%; margin-top: -7px; font-size: 11px; }
+
+/* Channel filter on Aggregator Receivables (Cash & Receivables). */
+.fe-ch-filter { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; font-weight: 500; }
+.fe-ch-filter select { font: inherit; padding: 2px 6px; border: 1px solid #d9dfe1; border-radius: 6px; background: #fff; }

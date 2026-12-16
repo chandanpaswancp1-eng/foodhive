@@ -7178,25 +7178,102 @@ function feRenderSettlements(f) {
   if (cl) cl.innerHTML = claims.length ? `<div class="fe-claims"><b>Claims to raise</b> <span class="muted small">(commission and fees charged on cancelled orders, listed in the workbook as owed back)</span>: ${cn.claimTotal != null && !sel.tender ? `${feAmt(cn.claimTotal)} in all; ` : ''}${feAmt(sum(claims, c => c.claim))} itemised on ${cnt(claims.length)} order${claims.length === 1 ? '' : 's'}${cn.claimTotal != null && !sel.tender && cn.claimTotal - sum(claims, c => c.claim) > 0.5 ? ', the rest on later register lines in the workbook' : ''}
     <table class="fe-table"><thead><tr><th>Platform</th><th>Brand</th><th>Order</th><th>Date</th><th>Type</th><th>Cancelled by</th><th class="num">Order value</th><th class="num">Claim</th><th>Status</th></tr></thead><tbody>${claims.map(c => `<tr><td>${esc(c.platform)}</td><td>${esc(c.brand)}</td><td>${esc(c.order)}</td><td>${d(c.date)}</td><td>${esc(c.type)}</td><td>${esc(c.fault)}</td><td class="num">${feAmt(c.value)}</td><td class="num">${feAmt(c.claim)}</td><td class="small">${esc(c.status)}</td></tr>`).join('')}</tbody></table></div>` : '';
 }
-function feDrillReceivables(f, onlyOverdue) {
-  const covered = (o, d) => f.pays.some(p => p.channel === o.channel && p.location === o.location && d >= p.periodFrom && d <= p.periodTo);
+// The channel picked in Aggregator Receivables: its payouts received (Payouts
+// tab) and its orders with the payout each is expected to bring (Orders tab),
+// for the page's date range and branch. Totals match the table above it.
+const FE_SRC_LABEL = { bank: 'Bank settlement', portal: 'Partner portal', email: 'Email', zoho: 'Zoho', typed: 'Typed' };
+function feChannelTx(f, ch, expectedFor, periods, c) {
+  const host = $('#fe-chan-tx');
+  if (!host) return;
+  if (!ch) { host.style.display = 'none'; host.innerHTML = ''; return; }
+  host.style.display = '';
+  const tab = FE.chanTab === 'orders' ? 'orders' : 'payouts';
+  const tabs = [['payouts', 'Payouts received'], ['orders', 'Orders & expected payouts']]
+    .map(([k, l]) => `<button type="button" class="fe-subtab${tab === k ? ' on' : ''}" role="tab" aria-selected="${tab === k}" data-t="${k}">${esc(l)}</button>`).join('');
+  let body, foot = '', csv = null;
+  if (tab === 'payouts') {
+    const P = f.pays.filter(p => p.periodTo >= f.from && p.periodTo <= f.to)
+      .sort((a, b) => String(b.receivedOn || b.periodTo).localeCompare(String(a.receivedOn || a.periodTo)));
+    const statusOf = p => { const q = periods.find(x => x.channel === ch && x.location === p.location && x.from === p.periodFrom && x.to === p.periodTo); return q ? q.status : ''; };
+    body = feTable([
+      { label: 'Paid on', val: p => shortDay(p.receivedOn || p.periodTo) },
+      { label: 'Period', val: p => `${shortDay(p.periodFrom)} – ${shortDay(p.periodTo)}` },
+      { label: 'Branch', val: p => p.location },
+      { label: 'Source', val: p => FE_SRC_LABEL[p.source] || 'Typed' },
+      { label: 'Expected for period', num: true, val: p => feAmt(expectedFor(p)) },
+      { label: 'Received', num: true, val: p => feAmt(p.received || 0) },
+      { label: 'Difference', num: true, html: p => feVar(p.received - expectedFor(p)) },
+      { label: 'Status', val: statusOf }
+    ], P);
+    const rec = sum(P, p => p.received || 0), exp = sum(P, p => expectedFor(p));
+    foot = `Received ${feAmt(rec)} · expected for these periods ${feAmt(exp)} · difference ${feAmt(exp - rec)}. Payouts whose period ends in the range are listed.`;
+    csv = () => feCsvDownload(`FoodHive-${ch.replace(/\W+/g, '-')}-payouts.csv`, ['Paid on', 'Period from', 'Period to', 'Branch', 'Source', 'Expected for period', 'Received', 'Status'],
+      P.map(p => [p.receivedOn || p.periodTo, p.periodFrom, p.periodTo, p.location, FE_SRC_LABEL[p.source] || 'Typed', expectedFor(p).toFixed(2), (p.received || 0).toFixed(2), statusOf(p)]));
+  } else {
+    const ctx = fePayoutCtx(f);
+    const O = feOrders().filter(o => !o.cancelled && o.channel === ch).sort((a, b) => a.receivedAt - b.receivedAt);
+    const exp = o => FHEntries.expectedPayout(o, feCostFor);
+    const stat = o => { const r = feOrderPayout(o, f, ctx); return r ? r.status : ''; };
+    body = feTable([
+      { label: 'Date', val: o => shortDay(dkey(o.receivedAt)) },
+      { label: 'Time', val: o => fmtDubaiTs(o.receivedAt).slice(11, 16) },
+      { label: 'Order', val: o => o.id || '' },
+      { label: 'Brand', val: o => o.brand || '' },
+      { label: 'Branch', val: o => o.location || '' },
+      { label: 'Receipt (incl. VAT)', num: true, val: o => feAmt(o.receiptTotal) },
+      { label: 'Discount', num: true, val: o => feAmt(o.discount) },
+      { label: 'Platform cost', num: true, val: o => feAmt(feCostFor(o)) },
+      { label: 'Expected payout', num: true, val: o => feAmt(exp(o)) },
+      { label: 'Payout status', val: stat }
+    ], O.slice(0, 500));
+    const total = sum(O, exp);
+    const gap = c && c.expectedAll != null ? total - c.expectedAll : 0;
+    foot = `${O.length} orders · expected payout ${feAmt(total)}` + (O.length > 500 ? ` · first 500 shown, the CSV has all ${O.length}` : '')
+      + (Math.abs(gap) > 0.5 ? ` <span class="fe-warn">Differs from the table's Expected Amount ${feAmt(c.expectedAll)} by ${feAmt(gap)}.</span>` : ' · equals the table\'s Expected Amount.');
+    csv = () => feCsvDownload(`FoodHive-${ch.replace(/\W+/g, '-')}-orders.csv`, ['Date', 'Time', 'Order', 'Brand', 'Branch', 'Receipt (incl. VAT)', 'Discount', 'Platform cost', 'Expected payout', 'Payout status'],
+      O.map(o => [shortDay(dkey(o.receivedAt)), fmtDubaiTs(o.receivedAt).slice(11, 16), o.id || '', o.brand || '', o.location || '', (o.receiptTotal || 0).toFixed(2), (o.discount || 0).toFixed(2), feCostFor(o).toFixed(2), exp(o).toFixed(2), stat(o)]));
+  }
+  host.innerHTML = `<div class="ph">${esc(ch)} transactions <span class="muted small">(${hrDate(f.from)} – ${hrDate(f.to)}, the branch and filters on this page)</span></div>`
+    + `<div class="pb"><div class="fe-subtabs" role="tablist">${tabs}<button type="button" class="fe-subtab" id="fe-chan-csv">⤓ CSV</button></div>`
+    + `<div class="tbl-wrap">${body}</div><div class="small muted fe-recv-note">${foot}</div></div>`;
+  $$('.fe-subtab[data-t]', host).forEach(b => { b.onclick = () => { FE.chanTab = b.dataset.t; render(); }; });
+  const btn = $('#fe-chan-csv', host);
+  if (btn && csv) btn.onclick = csv;
+}
+
+// Payout status of one aggregator order (the rule the drill-down, the periods
+// table and the channel's Orders tab all use). ctx comes from fePayoutCtx(f).
+// Returns null for a channel with no payout schedule.
+function fePayoutCtx(f) {
   const known = new Map();
   f.pays.forEach(p => { const k = p.channel + '|' + p.location, d = String(p.receivedOn || p.periodTo || ''); if (d > (known.get(k) || '')) known.set(k, d); });
-  const today = feToday();
+  return { known, today: feToday() };
+}
+function feOrderPayout(o, f, ctx) {
+  const d = dkey(o.receivedAt);
+  const due = FHCommission.payoutDue(o.channel, d);
+  if (!due) return null;
+  const kn = ctx.known.get(o.channel + '|' + o.location) || '';
+  const today = ctx.today;
+  const covered = f.pays.some(p => p.channel === o.channel && p.location === o.location && d >= p.periodFrom && d <= p.periodTo);
+  const paid = covered || (kn && d <= kn && f.pays.some(p => p.fifo && p.channel === o.channel && p.location === o.location && String(p.periodTo) >= d));
+  let status;
+  if (paid) status = 'Payout recorded';
+  else if (due.contracted === false) status = 'Expected';
+  else if (due.dueOn > today) status = 'Not yet due';
+  else if (!kn || d > kn) status = 'Due, not recorded';
+  else status = addDays(due.dueOn, FHEntries.PAYOUT_GRACE_DAYS) < (kn < today ? kn : today) ? 'Overdue' : 'Due';
+  return { d, due, status };
+}
+function feDrillReceivables(f, onlyOverdue) {
+  const ctx = fePayoutCtx(f);
   const by = new Map();
   f.orders.filter(o => !o.cancelled && FHEntries.AGGREGATORS.includes(o.channel)).forEach(o => {
     const d = dkey(o.receivedAt);
     if ((f.from && d < f.from) || (f.to && d > f.to)) return;
-    const due = FHCommission.payoutDue(o.channel, d);
-    if (!due) return;
-    const kn = known.get(o.channel + '|' + o.location) || '';
-    const paid = covered(o, d) || (kn && d <= kn && f.pays.some(p => p.fifo && p.channel === o.channel && p.location === o.location && String(p.periodTo) >= d));
-    let status;
-    if (paid) status = 'Payout recorded';
-    else if (due.contracted === false) status = 'Expected';
-    else if (due.dueOn > today) status = 'Not yet due';
-    else if (!kn || d > kn) status = 'Due, not recorded';
-    else status = addDays(due.dueOn, FHEntries.PAYOUT_GRACE_DAYS) < (kn < today ? kn : today) ? 'Overdue' : 'Due';
+    const r = feOrderPayout(o, f, ctx);
+    if (!r) return;
+    const { due, status } = r;
     if (onlyOverdue && status !== 'Overdue') return;
     const k = [o.channel, o.location, due.periodFrom].join('|');
     const g = by.get(k) || { channel: o.channel, location: o.location, from: due.periodFrom, to: due.periodEnd, dueOn: due.dueOn, orders: 0, expected: 0, statuses: new Map() };
@@ -7630,7 +7707,10 @@ function renderAcctSales() {
       const expected = c.expectedAll || 0, received = c.received || 0;
       return { name, gross, disc, net: gross - disc, commission, cycle: T[name] ? T[name].label : '–', expected, received, diff: expected - received, payout: expected };
     });
-    const sumOf = k => cols.reduce((a, c) => a + (c[k] || 0), 0);
+    // The channel picked on this table (header click or the select) narrows it to one column.
+    const chPick = AG.includes(sel.tender) ? sel.tender : null;
+    const shown = chPick ? cols.filter(c => c.name === chPick) : cols;
+    const sumOf = k => shown.reduce((a, c) => a + (c[k] || 0), 0);
     const money = v => (Math.abs(v) > 0.005 ? feAmt(v) : '–');
     const rowDef = [
       ['Gross Sales', 'gross', 'Receipt (VAT-inclusive) of non-cancelled orders ÷ 1.05'],
@@ -7644,15 +7724,20 @@ function renderAcctSales() {
       ['Total Payout', 'payout', 'Expected Amount: what the aggregator owes for these sales, after commission and VAT on fees'],
     ];
     const cellOf = (c, k) => (k === 'cycle' ? `<td class="small">${esc(c.cycle)}</td>` : `<td class="num">${money(c[k])}</td>`);
-    const headCells = cols.map(c => `<th class="num fe-click${sel.tender === c.name ? ' fe-on' : ''}" data-k="${esc(c.name)}" title="Show only ${esc(c.name)} in the tables below">${esc(c.name)}</th>`).join('');
+    const headCells = shown.map(c => `<th class="num fe-click${sel.tender === c.name ? ' fe-on' : ''}" data-k="${esc(c.name)}" title="Show only ${esc(c.name)} in the tables below">${esc(c.name)}</th>`).join('');
     const bodyRows = rowDef.map(([label, k, tip]) => {
       const totalCell = k === 'cycle' ? '<td></td>' : `<td class="num"><b>${money(sumOf(k))}</b></td>`;
-      return `<tr><td title="${esc(tip)}">${esc(label)}</td>${cols.map(c => cellOf(c, k)).join('')}${totalCell}</tr>`;
+      return `<tr><td title="${esc(tip)}">${esc(label)}</td>${shown.map(c => cellOf(c, k)).join('')}${totalCell}</tr>`;
     }).join('');
     const totalCheck = Math.abs(sumOf('payout') - (fAll.recv.expectedAll || 0)) <= 0.01 ? '' : ' <span class="fe-warn">Total Payout does not equal the Expected total on the channel figures.</span>';
     rt.innerHTML = `${recvCaption}<thead><tr><th>Aggregator</th>${headCells}<th class="num">Total</th></tr></thead><tbody>${bodyRows}`
-      + `<tr><td colspan="7" class="small muted fe-recv-note">Payout dates follow the contracts: Deliveroo weekly (Mon–Sun), paid within 2 business days; Careem weekly; Noon fortnightly; Keeta for 1–7, 8–14, 15–21 and 22–month end, paid within 4 business days (General Terms). Talabat (not in its LOA) pays twice a week, Sat–Mon and Tue–Fri runs about 3 days later, as its payment emails show. Received counts payouts recorded in Zoho or typed under Entries → Aggregator payouts${ut ? `; Zoho's bookkeeping of aggregator transfers stopped on 7 Oct and Jaddaf's payouts were never booked, so later sales past their payout date show as "Due, not recorded" until the payouts are booked or typed` : ''}. Expected payouts are estimates: statements also carry refunds and adjustments.${totalCheck}</td></tr></tbody>`;
+      + `<tr><td colspan="${shown.length + 2}" class="small muted fe-recv-note">Payout dates follow the contracts: Deliveroo weekly (Mon–Sun), paid within 2 business days; Careem weekly; Noon fortnightly; Keeta for 1–7, 8–14, 15–21 and 22–month end, paid within 4 business days (General Terms). Talabat (not in its LOA) pays twice a week, Sat–Mon and Tue–Fri runs about 3 days later, as its payment emails show. Received counts payouts recorded in Zoho or typed under Entries → Aggregator payouts${ut ? `; Zoho's bookkeeping of aggregator transfers stopped on 7 Oct and Jaddaf's payouts were never booked, so later sales past their payout date show as "Due, not recorded" until the payouts are booked or typed` : ''}. Expected payouts are estimates: statements also carry refunds and adjustments.${totalCheck}</td></tr></tbody>`;
     $$('th.fe-click', rt).forEach(th => { th.onclick = () => feSelect('acctsales', 'tender', th.dataset.k); });
+    const pick = $('#fe-recv-ch');
+    if (pick) {
+      pick.innerHTML = '<option value="">All aggregators</option>' + AG.map(n => `<option value="${esc(n)}"${chPick === n ? ' selected' : ''}>${esc(n)}</option>`).join('');
+      pick.onchange = () => feSelect('acctsales', 'tender', pick.value || null);
+    }
   }
 
   // Each contract payout period: what was received against its sales and what
@@ -7693,6 +7778,9 @@ function renderAcctSales() {
   feRenderRefunds(fAll.recon.cancelled, fAll.recon.cancelledTotal);
   const payRows = feRows('acct', 'payouts', { loc: S.f.location }).filter(p => p.periodTo >= fAll.from && p.periodTo <= fAll.to && (!sel.tender || p.channel === sel.tender) && (!sel.day || (sel.day >= p.periodFrom && sel.day <= p.periodTo)));
   const expectedFor = p => sum(S.orders.filter(o => !o.cancelled && o.channel === p.channel && o.location === p.location && dkey(o.receivedAt) >= p.periodFrom && dkey(o.receivedAt) <= p.periodTo), o => FHEntries.expectedPayout(o, feCostFor));
+  // The channel picked in Aggregator Receivables: its transactions under the table.
+  const chanPick = FHEntries.AGGREGATORS.includes(sel.tender) ? sel.tender : null;
+  feChannelTx(fAll, chanPick, expectedFor, fAll.recv.periods || [], chanPick ? (fAll.recv.channels || []).find(x => x.channel === chanPick) || {} : null);
   // One tab per aggregator inside Aggregator payouts (user, 5 Dec 2026):
   // All, then each channel with its payouts in the range, plus that
   // channel's receivables (contract payout terms) above its table.
