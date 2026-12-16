@@ -1,6 +1,7 @@
 const { configured, readMeta, readItemsMeta, readLiMeta } = require('./_lib/grubcenter');
 const FHBooks = require('../public/fin-workbooks.js');
 const FHGrpo = require('../public/grpo.js');
+const gmail = require('./_lib/gmail');
 const { readUpMeta, readUpOrders, readUpConn, readZoho, readBrandRatings, readCompetitors, readEntriesIndex, readDoc, storeStatus } = require('./_lib/store');
 const { upFacts } = require('./_lib/atlas-sync');
 const FHRatings = require('../public/ratings.js');
@@ -57,6 +58,19 @@ function hrDocsFacts(ix) {
   return { configured: true, lastSync: (ix && ix.updatedAt) || 0, records: n || null, note: n ? null : 'No documents uploaded yet' };
 }
 
+// The 4-hourly mailbox report sync (api/sync-mail.js, state in mail_sync.json).
+// Judged by its last run, not its last change: a report that has not changed is still healthy.
+function mailSyncFacts(st, gmailOn) {
+  if (st && st.__error) return { configured: true, error: st.__error };
+  if (!gmailOn) return { configured: false };
+  if (!st) return { configured: true, note: 'Not run yet' };
+  if (st.error) return { configured: true, error: st.error, lastSync: st.errorAt || null };
+  const grand = Object.values(st.totals || {}).reduce((a, t) => a + t.amount, 0);
+  const day = st.receivedAt ? new Date(st.receivedAt + 4 * 3600000).toISOString().slice(0, 10) : '–';
+  const warn = (st.warnings || []).length ? ` · ${st.warnings.length} difference(s) vs bank settlements` : '';
+  return { configured: true, lastSync: st.lastRunAt, records: st.rows || null, note: `Report of ${day} · ${st.rows || 0} rows · AED ${grand.toFixed(2)}${warn}`.slice(0, 200) };
+}
+
 function ratingsFacts(doc) {
   if (doc && doc.__error) return { configured: true, error: doc.__error };
   return { configured: true, lastSync: FHRatings.lastCapture(doc), records: doc ? FHRatings.cellCount(doc) : null, note: doc ? null : 'No ratings imported yet' };
@@ -64,8 +78,8 @@ function ratingsFacts(doc) {
 
 module.exports = async (req, res) => {
   const safe = p => p.catch(e => ({ __error: e.message }));
-  const [meta, itemsMeta, upMeta, upOrders, upConn, zoho, ratings, entries, billState, hrDocs, posDoc, refIndex, liMeta, competitors] = await Promise.all([
-    safe(readMeta()), safe(readItemsMeta()), safe(readUpMeta()), safe(readUpOrders()), safe(readUpConn()), safe(readZoho()), safe(readBrandRatings()), safe(readEntriesIndex()), safe(readDoc('zoho_bills_state.json', null)), safe(readDoc('hr_docs.json', null)), safe(readDoc('zoho_pos.json', null)), safe(readDoc('ref_index.json', null)), safe(readLiMeta()), safe(readCompetitors())
+  const [meta, itemsMeta, upMeta, upOrders, upConn, zoho, ratings, entries, billState, hrDocs, posDoc, refIndex, liMeta, competitors, mailState] = await Promise.all([
+    safe(readMeta()), safe(readItemsMeta()), safe(readUpMeta()), safe(readUpOrders()), safe(readUpConn()), safe(readZoho()), safe(readBrandRatings()), safe(readEntriesIndex()), safe(readDoc('zoho_bills_state.json', null)), safe(readDoc('hr_docs.json', null)), safe(readDoc('zoho_pos.json', null)), safe(readDoc('ref_index.json', null)), safe(readLiMeta()), safe(readCompetitors()), safe(readDoc('mail_sync.json', null))
   ]);
   const zohoConfigured = !!(process.env.ZOHO_CLIENT_ID && process.env.ZOHO_CLIENT_SECRET && process.env.ZOHO_REFRESH_TOKEN && process.env.ZOHO_ORG_ID);
   const facts = {
@@ -77,6 +91,7 @@ module.exports = async (req, res) => {
     acctEntries: entriesFacts(entries, 'acct'),
     procEntries: entriesFacts(entries, 'proc'),
     hrDocs: hrDocsFacts(hrDocs),
+    mailSync: mailSyncFacts(mailState, gmail.configured()),
     ...FHBooks.sourceFacts(refIndex),
     ...FHGrpo.sourceFacts(refIndex),
     zohoBills: zohoBillsFacts(billState, zohoConfigured, posDoc),
