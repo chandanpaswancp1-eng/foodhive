@@ -1,5 +1,6 @@
 const { readBrandRatings, writeBrandRatings } = require('./_lib/store');
 const FHRatings = require('../public/ratings.js');
+const { guard } = require('./_lib/pin.js');
 
 // Aggregator store ratings per brand. GET returns the saved document; POST
 // saves one channel's capture (from the portal bookmarklet or manual entry),
@@ -24,6 +25,7 @@ module.exports = async (req, res) => {
       res.status(405).json({ ok: false, error: 'Method not allowed' });
       return;
     }
+    if (!guard(req, res)) return;
     let body;
     try { body = await readJsonBody(req); } catch (_) {
       res.status(400).json({ ok: false, error: 'Body is not valid JSON' });

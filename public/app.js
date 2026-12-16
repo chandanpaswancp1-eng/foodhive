@@ -2574,7 +2574,7 @@ async function saveAggForm() {
   if (err) return renderAggUpdateBody({ err: true, text: err });
   $('#aggSave').disabled = true;
   try {
-    const res = await fetch('/api/brand-ratings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const res = await pinFetch('/api/brand-ratings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const j = await res.json().catch(() => ({}));
     if (!res.ok || !j.ok) throw new Error(j.error || `HTTP ${res.status}`);
     S.brandRatings = j.doc;
@@ -5224,7 +5224,7 @@ function openAtlasModal(msg) {
     $('#atlasSave').disabled = true;
     say('Saving…');
     try {
-      const r = await fetch('/api/up-import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) });
+      const r = await pinFetch('/api/up-import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) throw new Error(j.error || 'HTTP ' + r.status);
       $('#atlasPaste').value = '';
@@ -12021,7 +12021,7 @@ function competitorOurItems() {
     .map(r => ({ item: r.item, units: r.units, unitPrice: r.revenue / r.units * FHCompetitors.VAT }));
 }
 async function cpPost(body) {
-  const res = await fetch('/api/competitors', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const res = await pinFetch('/api/competitors', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await res.json().catch(() => ({}));
   if (!res.ok || !j.ok) throw new Error(j.error || `HTTP ${res.status}`);
   return j.doc;
