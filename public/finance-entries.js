@@ -1244,7 +1244,7 @@
   function priceCheck(purchases, list) {
     const ix = list && list.rows ? priceIndex(list) : list;
     const lines = [];
-    let above = 0, offList = 0, checked = 0, ppv = 0, withRec = 0, onRec = 0;
+    let above = 0, offList = 0, checked = 0, covered = 0, ppv = 0, withRec = 0, onRec = 0;
     (purchases || []).forEach(p => {
       if (!(p.qty > 0) || !(p.unitCost > 0) || isGenericLine(p)) return;
       const a = approvedFor(p.item, ix);
@@ -1266,6 +1266,9 @@
       const extra = !pack && ratio > 1 + ABOVE_TOL ? round2((p.unitCost - ref) * p.qty) : 0;
       const off = !!a.recommended && !sameParty(p.supplier, a.recommended);
       checked += spend;
+      // Coverage's denominator (Price-list Coverage) leaves cleaning out, so the
+      // numerator must too, or coverage can exceed 100%.
+      if (!/clean/i.test(p.category || '')) covered += spend;
       above += extra;
       if (off) offList += spend;
       // Purchase price variance: (paid − approved) × qty, signed; pack-size mismatches left out.
@@ -1273,7 +1276,7 @@
       if (a.recommended) { withRec += spend; if (!off) onRec += spend; }
       lines.push({ p, approved: a, ref, refFrom: own ? 'supplier' : recQ ? 'recommended' : 'lowest', ratio, spend, pack, extra, off });
     });
-    return { lines, above: round2(above), offList: round2(offList), checked: round2(checked), ppv: round2(ppv), withRec: round2(withRec), onRec: round2(onRec), recPct: withRec > 0 ? onRec / withRec : null, aboveLines: lines.filter(l => l.extra > 0), offLines: lines.filter(l => l.off), packLines: lines.filter(l => l.pack) };
+    return { lines, above: round2(above), offList: round2(offList), checked: round2(checked), covered: round2(covered), ppv: round2(ppv), withRec: round2(withRec), onRec: round2(onRec), recPct: withRec > 0 ? onRec / withRec : null, aboveLines: lines.filter(l => l.extra > 0), offLines: lines.filter(l => l.off), packLines: lines.filter(l => l.pack) };
   }
 
   // Every item bought, with all-time figures and those for [from, to].
@@ -2348,6 +2351,7 @@
   // median of the last whole months' actuals, prorated the same way), actual,
   // variance (actual − budget; positive = over) and variance %.
   // actual: { cat: amount }; history: [{ cat: amount }, …] for the months before.
+  const sum0 = a => a.reduce((x, y) => x + y, 0);
   function budgetVsActual(actual, settingsBudget, history, from, to) {
     const cats = Array.from(new Set(EXPENSE_CATS.concat(Object.keys(actual || {})))).filter(c => (actual && actual[c]) || (settingsBudget && settingsBudget[c] != null) || (history || []).some(h => h[c]));
     const rows = cats.map(c => {
@@ -2358,8 +2362,12 @@
       const variance = budget == null ? null : round2(act - budget);
       return { category: c, monthly: base == null ? null : round2(base), basis: set ? 'budget' : base == null ? 'none' : 'baseline', budget, actual: act, variance, variancePct: budget ? variance / budget : null, over: variance != null && variance > 0.5 };
     }).sort((a, b) => b.actual - a.actual);
-    const t = rows.reduce((s, r) => ({ budget: s.budget + (r.budget || 0), actual: s.actual + r.actual }), { budget: 0, actual: 0 });
-    return { rows, budget: round2(t.budget), actual: round2(t.actual), variance: round2(t.actual - t.budget), variancePct: t.budget ? (t.actual - t.budget) / t.budget : null, anyBudget: rows.some(r => r.basis === 'budget') };
+    // A category with no budget and no baseline (no history yet) is left out of
+    // the totals, so budget and actual cover the same categories; it is counted apart.
+    const budgeted = rows.filter(r => r.budget != null);
+    const t = budgeted.reduce((s, r) => ({ budget: s.budget + r.budget, actual: s.actual + r.actual }), { budget: 0, actual: 0 });
+    const unb = rows.filter(r => r.budget == null);
+    return { rows, budget: round2(t.budget), actual: round2(t.actual), unbudgeted: { count: unb.length, actual: round2(sum0(unb.map(r => r.actual))) }, variance: round2(t.actual - t.budget), variancePct: t.budget ? (t.actual - t.budget) / t.budget : null, anyBudget: rows.some(r => r.basis === 'budget') };
   }
   // Monthly payroll in force for a month (0 before the first row). A month
   // the HR salary sheet covers uses what was actually paid

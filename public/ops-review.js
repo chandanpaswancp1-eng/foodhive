@@ -69,7 +69,7 @@
     if ('targets' in b) {
       const t = b.targets;
       if (!t || typeof t !== 'object' || !onlyKeys(t, KEYS)) return 'Unknown measure in targets';
-      for (const k of Object.keys(t)) if (t[k] !== null && !(typeof t[k] === 'number' && isFinite(t[k]) && t[k] >= 0 && t[k] < 1e4)) return `Target for ${k} must be a number`;
+      for (const k of Object.keys(t)) if (t[k] !== null && !(typeof t[k] === 'number' && isFinite(t[k]) && t[k] > 0 && t[k] < 1e4)) return `Target for ${k} must be a number`;
     }
     if ('presenter' in b && !isText(b.presenter)) return 'Presenter must be text';
     if ('quote' in b && !isText(b.quote)) return 'Quote must be text';

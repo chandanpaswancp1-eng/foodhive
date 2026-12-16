@@ -768,6 +768,7 @@
       z.revenue = add(z.revenue, x.revenue); z.cogs = add(z.cogs, x.cogs); z.opex = add(z.opex, x.opex);
     });
     z.months = months.slice();
+    z.monthly = months.map(m => ({ m, ebitda: stm.months[m].ebitda, depreciation: stm.months[m].depreciation || 0 }));
     return z;
   }
   // Line by line, the dashboard's build-up (orders, platform costs, Zoho bills

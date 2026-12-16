@@ -148,6 +148,14 @@ t('ingredient cost: quantity used per kitchen, missing price and no-recipe lines
   const garlic = rows.find(r => r.ingredient === 'Garlic sauce');
   close(garlic.qtyUsed, 0.12, 1e-9); // 4 dips x 30 ml, in litres
   assert.strictEqual(garlic.status, 'missing price');
+
+  // Free units (revenue 0) are not costed, so they match Menu Food Cost %.
+  const comped = F.ingredientCosts([
+    { item: 'Chicken Wrap', location: 'Motor City', qty: 2, revenue: 30 },
+    { item: 'Chicken Wrap', location: 'Motor City', qty: 1, revenue: 0 }
+  ], recipes, priceOf);
+  const cmc = comped.rows.find(r => r.ingredient === 'Chicken thigh');
+  close(cmc.qtyUsed, 0.5, 1e-9); // only the 2 paid wraps x 250 g
   assert.strictEqual(garlic.cost, null, 'a missing price is not counted as zero');
   assert.strictEqual(rows[rows.length - 1].ingredient, 'Garlic sauce', 'unpriced ingredients sort last');
   close(total, 15 + 5 + 4.5 + 1.5, 1e-9, );

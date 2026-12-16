@@ -401,7 +401,7 @@
       basicShare: pk ? active.reduce((s, p) => s + p.basic, 0) / pk : null, avgTenureMonths: Math.round(tenure * 10) / 10,
       gratuity: round2(active.reduce((s, p) => s + gratuity(p, at), 0)), leaveValue: round2(active.reduce((s, p) => s + leaveValue(p, at), 0)),
       noIban: count(p => !p.docs.iban.onFile), noEid: count(p => !p.docs.eid.onFile), noMol: count(p => !p.docs.mol.onFile),
-      visaPending: count(p => p.visaStatus && !/^done$/i.test(p.visaStatus)),
+      visaPending: count(p => !/^done$/i.test(String(p.visaStatus || '').trim())), // a blank status is not Done, so it is pending
       probationSoon: count(p => { const pe = probationEnd(p); return pe && pe >= at && dayDiff(at, pe) <= 30; }),
       inProbation: count(p => { const pe = probationEnd(p); return !!p.joiningDate && p.joiningDate <= at && pe && pe > at; })
     };

@@ -252,6 +252,10 @@
     (lines || []).forEach(l => {
       const q = num(l.qty) || 0;
       if (!(q > 0) || !l.item) return;
+      // Free units are left out here too, as in dishCosts, so the ingredient
+      // total and Menu Food Cost % share one base. Lines without a revenue field
+      // (older callers) are costed as before.
+      if (l.revenue != null && !((num(l.revenue) || 0) > 0)) return;
       const rec = index.get(ingKey(l.item));
       if (!rec) { unmatchedUnits += q; return; }
       rec.forEach(r => {
