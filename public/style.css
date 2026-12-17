@@ -1022,7 +1022,7 @@ tbody tr[onclick]:hover, tr.daily-row:hover { filter: brightness(0.95); }
 .tgt-csv { margin-left: 10px; }
 .tgt-summary { padding: 10px 12px 0; font-size: 13px; }
 #tgtChannelTable, #tgtSetupTable { width: 100%; border-collapse: collapse; font-size: 12px; }
-#tgtChannelTable th, #tgtSetupTable th { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); background: var(--y); color: var(--k); font-weight: 700; position: sticky; top: 0; }
+#tgtChannelTable th, #tgtSetupTable th, #tgtReqTable th { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); background: var(--y); color: var(--k); font-weight: 700; position: sticky; top: 0; }
 #tgtChannelTable td, #tgtSetupTable td { padding: 6px 10px; border-bottom: 1px solid #eef1f2; vertical-align: middle; }
 #tgtChannelTable .num, #tgtSetupTable .num { text-align: right; font-variant-numeric: tabular-nums; }
 #tgtChannelTable .tgt-row { cursor: pointer; }
@@ -1103,7 +1103,6 @@ tbody tr[onclick]:hover, tr.daily-row:hover { filter: brightness(0.95); }
 /* Channel requirements and recommended campaign. */
 .a-reqs { grid-column: span 12; }
 #tgtReqTable { width: 100%; border-collapse: collapse; font-size: 12px; }
-#tgtReqTable th { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); background: var(--y); color: var(--k); font-weight: 700; position: sticky; top: 0; }
 #tgtReqTable td { padding: 6px 10px; border-bottom: 1px solid #eef1f2; vertical-align: middle; }
 #tgtReqTable .num { text-align: right; font-variant-numeric: tabular-nums; }
 .tgt-row-req { cursor: pointer; }

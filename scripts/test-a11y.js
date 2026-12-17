@@ -27,4 +27,10 @@ t('icon-only buttons have accessible names', () => {
 t('small row icons are finger-sized on touch screens', () => {
   assert.ok(/@media \(pointer: coarse\)[^}]*\.fe-ico[^}]*min-height:\s*28px/.test(css));
 });
+t('PIN errors are announced', () => {
+  assert.ok(app.includes('id="pinMsg" role="alert"'));
+});
+t('one number locale, used everywhere', () => {
+  assert.strictEqual((app.match(/'en-US'/g) || []).length, 1, 'only the LOCALE constant names en-US');
+});
 console.log(`\n${passed} passed`);

@@ -56,7 +56,9 @@ const maxOf = a => { let m = -Infinity; for (const v of a) if (v > m) m = v; ret
 const isNum = n => n != null && n !== '' && typeof n !== 'boolean' && isFinite(+n);
 const money = n => { if (!isNum(n)) return '–'; n = +n; const s = n < 0 ? '-' : '', a = Math.abs(n); return s + (a >= 1e6 ? (a / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (a / 1e3).toFixed(2) + 'K' : a.toFixed(2)); };
 // Counts: 8,964 (thousands separator up to 9,999), then 12.5K, 1.20M.
-const cnt = n => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K' : Math.round(n).toLocaleString('en-US');
+// One number format for every figure: AED amounts and counts read the same on each page.
+const LOCALE = 'en-US';
+const cnt = n => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K' : Math.round(n).toLocaleString(LOCALE);
 const pc = (n, d = 1) => (isNum(n) ? (+n * 100).toFixed(d) + '%' : '–');
 const trunc = (s, n = 15) => (s && s.length > n ? s.slice(0, n - 1) + '…' : s || '');
 const DOW = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -1513,7 +1515,7 @@ function renderSales() {
   // rounding. This is the *effective* blended rate implied by the
   // weekday-seasonal projection (value ÷ days in month), for display only --
   // it is not itself an input to the projection math.
-  const effAvgDailyStr = stats && stats.projection.daysInMonth ? (stats.projection.value / stats.projection.daysInMonth).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
+  const effAvgDailyStr = stats && stats.projection.daysInMonth ? (stats.projection.value / stats.projection.daysInMonth).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
   // Extra tooltip-only context: cross-month breakdown + all-time average +
   // same-period MoM growth (when available). Does not affect the headline
   // number or the tile's visible subtitle.
@@ -2396,7 +2398,7 @@ function aggRowFilter() {
     && (!S.selLocs.size || !r.location || S.selLocs.has(r.location));
 }
 function aggMatrix() { return FHRatings.matrix(S.brandRatings, aggRowFilter()); }
-const fmtDay = ms => (ms ? new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Dubai' }) : '');
+const fmtDay = ms => (ms ? new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Dubai' }) : '–');
 
 function renderAggRatings() {
   const el = $('#agg-ratings');
@@ -4204,7 +4206,7 @@ function fbFlashWhy(hl) {
 // Management accounts panel (P&L by month, reconciliation, break-even, balance sheet, cash flow) on Profit & Loss.
 function renderAcctMgmt(months, pf, off, hostSel = '#plMgmt', hl = null) {
   // Whole AED with thousands separators (no K), so the month columns line up.
-  const mny = v => (isNum(v) ? (v < 0 ? '-' : '') + Math.round(Math.abs(+v)).toLocaleString('en-US') : '–');
+  const mny = v => (isNum(v) ? (v < 0 ? '-' : '') + Math.round(Math.abs(+v)).toLocaleString(LOCALE) : '–');
   const el = $(hostSel);
   if (!el) return;
   const stm0 = fbStatements();
@@ -5861,7 +5863,7 @@ function deckCountUp(el) {
   if (!m) return;
   const target = parseFloat(m[0].replace(/,/g, '')), dp = m[1] ? m[1].length - 1 : 0, comma = m[0].includes(',');
   const t0 = performance.now(), dur = 750;
-  const fmt = v => { const s = v.toFixed(dp); return comma ? Number(s).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp }) : s; };
+  const fmt = v => { const s = v.toFixed(dp); return comma ? Number(s).toLocaleString(LOCALE, { minimumFractionDigits: dp, maximumFractionDigits: dp }) : s; };
   const step = now => {
     if (!node.isConnected) return;
     const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
@@ -6404,7 +6406,7 @@ const PROC_PAGES = ['procsales', 'procpos', 'payables', 'inventory'];
 const FE_PAGES = ['acctsales', 'ebitda', 'finance', 'expenses'].concat(PROC_PAGES);
 const feToday = () => dkey(Date.now());
 const feMonthNow = () => feToday().slice(0, 7);
-const feAmt = n => (n == null || !isFinite(n) ? '' : Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const feAmt = n => (n == null || !isFinite(n) ? '–' : Number(n).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 const feDayCount = (from, to) => Math.max(1, Math.round((Date.parse((to < feToday() ? to : feToday()) + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000) + 1);
 
 // The days the date filter covers; open ends fall back to the loaded orders.
@@ -9469,7 +9471,7 @@ function feItemCatalog() {
   feItemsCat.months = feAllProcMonths();
   return feItemsCat;
 }
-const feQty = n => (n == null ? '' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 3 }));
+const feQty = n => (n == null ? '' : Number(n).toLocaleString(LOCALE, { maximumFractionDigits: 3 }));
 // Unit prices under AED 1 (cups, lids) keep 3 decimals so small changes show.
 const fePrice = n => (n == null || !isFinite(n) ? '–' : n < 1 ? n.toFixed(3) : feAmt(n));
 const feQtyUnits = (units, k) => units.filter(u => u[k] > 0).map(u => `${feQty(u[k])} ${esc(u.unit)}`).join(' · ') || '–';
@@ -10042,7 +10044,7 @@ function renderPinGate() {
   g.innerHTML = `<div class="pin-card"><div class="pin-ico" aria-hidden="true">🔒</div><h3>${esc(PIN_TITLES[S.page] || 'This page')} is locked</h3>
     <p class="muted small">Sign in with your name and personal PIN. The dashboard PIN (leave the name empty) opens every page. Sign-in is asked again after every refresh; <b>Lock</b> in the menu locks at once.</p>
     <form class="hr-pin" id="pinForm"><input type="text" autocomplete="username" placeholder="Name (team member)" aria-label="Name" maxlength="60" style="min-width:160px"><input type="password" inputmode="numeric" autocomplete="off" placeholder="PIN" aria-label="PIN" required minlength="6"><button type="submit" class="btn-yellow">Unlock</button></form>
-    <p class="small" id="pinMsg"></p></div>`;
+    <p class="small" id="pinMsg" role="alert"></p></div>`;
   const f = $('#pinForm'), msg = $('#pinMsg');
   const nameIn = f.querySelector('input[type=text]'), pinIn = f.querySelector('input[type=password]');
   nameIn.focus();
