@@ -167,6 +167,9 @@ function mk(id, cfg) {
   // filter leaves a chart empty, e.g. the Jaddaf kitchen before go-live.
   if (charts[id]) { charts[id].destroy(); delete charts[id]; }
   const el = document.getElementById(id); if (!el) return;
+  // A chart is an image to a screen reader: it is named after its panel title.
+  const panelTitle = el.closest('.panel'), head = panelTitle && panelTitle.querySelector('.ph');
+  el.setAttribute('role', 'img'); el.setAttribute('aria-label', head ? head.textContent.trim() : 'Chart');
   const p = el.parentElement; $$('.empty', p).forEach(e => e.remove());
   if (cfg.__empty) {
     const e = document.createElement('div'); e.className = 'empty'; e.textContent = cfg.__emptyText || emptyText(); p.appendChild(e);
@@ -1195,7 +1198,7 @@ function kitchenCompareTable(tableId, page) {
   // Head office column when group costs make a total differ from its kitchens.
   const hoOf = t => (HO_PAGES.has(page) ? hoPart(grp, KITCHENS.map(k => per[k]), t) : null);
   const hasHo = titles.some(t => hoOf(t) != null);
-  el.innerHTML = `<thead><tr><th>KPI</th>${KITCHENS.map(k => `<th class="num kc-h${cur === k ? ' on' : ''}" data-k="${esc(k)}" title="Show ${esc(k)} only">${esc(k)}</th>`).join('')}${hasHo ? '<th class="num" title="Costs booked to the group (Branch &quot;Group&quot;), in the total but in neither kitchen">Head office</th>' : ''}<th class="num kc-h${cur === 'All' ? ' on' : ''}" data-k="All" title="Show both kitchens">Group</th><th class="num">MC share</th></tr></thead><tbody>${
+  el.innerHTML = `<thead><tr><th scope="col">KPI</th>${KITCHENS.map(k => `<th scope="col" class="num kc-h${cur === k ? ' on' : ''}" data-k="${esc(k)}" title="Show ${esc(k)} only">${esc(k)}</th>`).join('')}${hasHo ? '<th scope="col" class="num" title="Costs booked to the group (Branch &quot;Group&quot;), in the total but in neither kitchen">Head office</th>' : ''}<th scope="col" class="num kc-h${cur === 'All' ? ' on' : ''}" data-k="All" title="Show both kitchens">Group</th><th scope="col" class="num">MC share</th></tr></thead><tbody>${
     titles.map(t => {
       const g = grp[t], mc = per['Motor City'][t];
       // A share only means something when both figures are positive and the
@@ -1392,7 +1395,7 @@ function renderCommissionDrillBody() {
   body.innerHTML = `
     <div class="a-ratecard">
       <table>
-        <thead><tr><th>Channel</th><th style="text-align:right">Orders</th><th style="text-align:right">Net Sales</th><th style="text-align:right">Commission</th><th style="text-align:right">Eff. Rate</th><th style="text-align:center">Cross-Filter</th></tr></thead>
+        <thead><tr><th scope="col">Channel</th><th scope="col" style="text-align:right">Orders</th><th scope="col" style="text-align:right">Net Sales</th><th scope="col" style="text-align:right">Commission</th><th scope="col" style="text-align:right">Eff. Rate</th><th scope="col" style="text-align:center">Cross-Filter</th></tr></thead>
         <tbody>
           <tr style="background:#1d1d1d;color:#FCD258;font-weight:700">
             <td>TOTAL</td><td style="text-align:right">${cnt(totOrders)}</td><td style="text-align:right">${money(net)}</td><td style="text-align:right">${money(commission)}</td><td style="text-align:right">${net ? pc(commission / net, 1) : '–'}</td><td style="text-align:center">–</td>
@@ -1433,7 +1436,7 @@ function renderEbitdaDrillBody() {
   body.innerHTML = `
     <div class="a-plwaterfall">
       <table>
-        <thead><tr><th>Line</th><th>AED</th><th>% of Net Sales</th></tr></thead>
+        <thead><tr><th scope="col">Line</th><th scope="col">AED</th><th scope="col">% of Net Sales</th></tr></thead>
         <tbody>
           ${lastPL.rows.map(r => `<tr class="${r.cls}"><td>${esc(r.label)}</td><td class="cost-amt">${money(r.amount)}</td><td class="cost-amt">${net ? pc(r.amount / net, 1) : '–'}</td></tr>`).join('')}
         </tbody>
@@ -1463,7 +1466,7 @@ function renderItemSalesDrillBody() {
   body.innerHTML = `
     <div class="tbl-wrap">
       <table style="width:100%;border-collapse:collapse;font-size:12px;">
-        <thead><tr><th>Date</th><th style="text-align:right">Items Sold</th><th style="text-align:right">Items Net Sales</th><th style="text-align:right">Orders</th><th style="text-align:right">Avg Items/Order</th><th style="text-align:center">Cross-Filter</th></tr></thead>
+        <thead><tr><th scope="col">Date</th><th scope="col" style="text-align:right">Items Sold</th><th scope="col" style="text-align:right">Items Net Sales</th><th scope="col" style="text-align:right">Orders</th><th scope="col" style="text-align:right">Avg Items/Order</th><th scope="col" style="text-align:center">Cross-Filter</th></tr></thead>
         <tbody>
           <tr style="background:#1d1d1d;color:#FCD258;font-weight:700">
             <td>TOTAL (${byDay.length} Days)</td><td style="text-align:right">${cnt(totQty)}</td><td style="text-align:right">${money(totRevenue)}</td><td style="text-align:right">${cnt(totOrders)}</td><td style="text-align:right">${totOrders ? (totQty / totOrders).toFixed(2) : '0'}</td><td style="text-align:center">–</td>
@@ -1876,7 +1879,7 @@ function renderRefundDrillBody() {
   body.innerHTML = `
     <div class="a-ratecard">
       <table>
-        <thead><tr><th>Channel</th><th style="text-align:right">Orders</th><th style="text-align:right">Refund Amount</th><th style="text-align:center">Cross-Filter</th></tr></thead>
+        <thead><tr><th scope="col">Channel</th><th scope="col" style="text-align:right">Orders</th><th scope="col" style="text-align:right">Refund Amount</th><th scope="col" style="text-align:center">Cross-Filter</th></tr></thead>
         <tbody>
           <tr style="background:#1d1d1d;color:#FCD258;font-weight:700">
             <td>TOTAL</td><td style="text-align:right">${cnt(totOrders)}</td><td style="text-align:right">${money(amt)}</td><td style="text-align:center">–</td>
@@ -1945,7 +1948,7 @@ function renderAggregatorRevertDrillBody() {
   body.innerHTML = `
     <div class="a-ratecard">
       <table>
-        <thead><tr><th>Channel</th><th style="text-align:right">Orders</th><th style="text-align:right">Reverted Amount</th><th style="text-align:center">Cross-Filter</th></tr></thead>
+        <thead><tr><th scope="col">Channel</th><th scope="col" style="text-align:right">Orders</th><th scope="col" style="text-align:right">Reverted Amount</th><th scope="col" style="text-align:center">Cross-Filter</th></tr></thead>
         <tbody>
           <tr style="background:#1d1d1d;color:#FCD258;font-weight:700">
             <td>TOTAL</td><td style="text-align:right">${cnt(totOrders)}</td><td style="text-align:right">${money(amt)}</td><td style="text-align:center">–</td>
@@ -2271,7 +2274,7 @@ function renderPrep() {
       return (a.k < b.k ? -1 : 1);
     });
     const rowFilterKey = g === 'brand' ? 'brand' : 'cuisine';
-    t.innerHTML = `<thead><tr><th>${esc(gname)}</th>${STAGES.map(s => `<th style="${S.ui.activeStage === s[0] ? 'background:#FCD258;color:#000;font-weight:700' : ''}">${s[1].replace(' → ', ' →<br>')}</th>`).join('')}</tr></thead><tbody>${sortedGrp.map(gr => {
+    t.innerHTML = `<thead><tr><th scope="col">${esc(gname)}</th>${STAGES.map(s => `<th scope="col" style="${S.ui.activeStage === s[0] ? 'background:#FCD258;color:#000;font-weight:700' : ''}">${s[1].replace(' → ', ' →<br>')}</th>`).join('')}</tr></thead><tbody>${sortedGrp.map(gr => {
       const isRowActive = S.f[rowFilterKey] === gr.k;
       return `<tr data-key="${esc(gr.k)}" style="cursor:pointer;background:${isRowActive ? '#FFFDF2' : ''};outline:${isRowActive ? '2px solid #b38600' : ''}"><td><b>${esc(gr.k)}</b></td>${STAGES.map(([k]) => { const v = avgOf(gr.rows, k); return `<td style="${S.ui.activeStage === k ? 'background:rgba(253,203,60,0.2);font-weight:700' : ''}">${v ? v.toFixed(2) : ''}</td>`; }).join('')}</tr>`;
     }).join('')}</tbody>`;
@@ -2410,7 +2413,7 @@ function renderAggRatings() {
   const cell = (x, brand, ch) => x
     ? `<td class="agg-cell ${FHRatings.band(x.rating)}" data-b="${esc(brand)}" data-c="${esc(ch)}" title="${esc(brand)} on ${esc(aggChName(ch))}: click for details"><span class="r">${x.rating.toFixed(2)}★</span><span class="c">${x.count ? cnt(x.count) + ' ratings' : '&nbsp;'}</span></td>`
     : '<td>–</td>';
-  el.innerHTML = `<thead><tr><th>Brand</th>${chs.map(c => `<th>${esc(aggChName(c))}</th>`).join('')}<th>All aggregators</th></tr></thead>
+  el.innerHTML = `<thead><tr><th scope="col">Brand</th>${chs.map(c => `<th scope="col">${esc(aggChName(c))}</th>`).join('')}<th scope="col">All aggregators</th></tr></thead>
     <tbody>${rows.map(r => `<tr><td>${esc(r.brand)}</td>${chs.map(c => cell(r.per[c], r.brand, c)).join('')}${r.overall ? `<td class="${FHRatings.band(r.overall.rating)}"><span class="r">${r.overall.rating.toFixed(2)}★</span><span class="c">${r.overall.count ? cnt(r.overall.count) + ' ratings' : '&nbsp;'}</span></td>` : '<td>–</td>'}</tr>`).join('')}</tbody>
     <tfoot><tr><td>Average · captured</td>${chs.map(c => { const t = totals[c]; return t.avg ? `<td>${t.avg.rating.toFixed(2)}★<span class="c${t.stale ? ' stale' : ''}">${fmtDay(t.capturedAt)}${t.stale ? ' · stale' : ''}</span></td>` : '<td>–</td>'; }).join('')}<td></td></tr></tfoot>`;
   $$('td.agg-cell', el).forEach(td => { td.onclick = () => openAggCellModal(td.dataset.b, td.dataset.c); });
@@ -2446,7 +2449,7 @@ function openAggCellModal(brand, ch) {
   const starTot = stars.reduce((a, b) => a + b.n, 0);
   const hist = (S.brandRatings.history || []).filter(h => h.brand === brand && h.channel === ch).slice(-12);
   $('#kpiModalBody').innerHTML = `<div class="a-ratecard"><table>
-      <thead><tr><th>Store (portal name)</th><th>Branch</th><th style="text-align:right">Rating</th><th style="text-align:right">Ratings</th></tr></thead>
+      <thead><tr><th scope="col">Store (portal name)</th><th scope="col">Branch</th><th scope="col" style="text-align:right">Rating</th><th scope="col" style="text-align:right">Ratings</th></tr></thead>
       <tbody>${x.rows.map(row => `<tr><td>${esc(row.store || row.brand)}</td><td>${esc(row.location || '–')}</td><td style="text-align:right">${row.rating.toFixed(2)}★</td><td style="text-align:right">${row.count == null ? '–' : cnt(row.count)}</td></tr>`).join('')}</tbody>
     </table></div>
     ${starTot ? `<h4 style="margin:14px 0 6px">Star breakdown</h4><div class="a-ratecard"><table><tbody>${stars.map(t => `<tr><td>${t.s}★</td><td style="text-align:right">${cnt(t.n)}</td><td style="text-align:right">${pc(t.n / starTot, 1)}</td></tr>`).join('')}</tbody></table></div>` : ''}
@@ -2523,14 +2526,14 @@ function renderAggUpdateBody(msg) {
     <div>3. Check the rows, then save. <label>Aggregator <select id="aggCh">${FHRatings.CHANNELS.map(c => `<option${c === aggForm.channel ? ' selected' : ''} value="${esc(c)}">${esc(aggChName(c))}</option>`).join('')}</select></label>
       <span class="muted small">Saving replaces this aggregator's saved rows.</span></div>
     ${msg ? `<div class="${msg.err ? 'agg-err' : ''}">${esc(msg.text)}</div>` : ''}
-    <table><thead><tr><th>Portal store name</th><th>Brand</th><th>Branch</th><th>Rating</th><th>Ratings</th><th></th></tr></thead><tbody>
+    <table><thead><tr><th scope="col">Portal store name</th><th scope="col">Brand</th><th scope="col">Branch</th><th scope="col">Rating</th><th scope="col">Ratings</th><th scope="col"></th></tr></thead><tbody>
       ${aggForm.rows.map((r, i) => `<tr class="${r.brand ? '' : 'unmatched'}" data-i="${i}">
         <td><input data-f="store" value="${esc(r.store || '')}" style="width:150px"></td>
         <td><select data-f="brand"><option value="">Pick brand…</option>${brands.map(b => `<option${b === r.brand ? ' selected' : ''}>${esc(b)}</option>`).join('')}</select></td>
         <td><select data-f="location"><option value="">–</option>${FHRatings.LOCATIONS.map(l => `<option${l === r.location ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></td>
         <td><input data-f="rating" type="number" min="1" max="5" step="0.01" value="${r.rating == null || isNaN(r.rating) ? '' : r.rating}"></td>
         <td><input data-f="count" type="number" min="0" step="1" value="${r.count == null ? '' : r.count}"></td>
-        <td><button class="btn-dark" data-del="${i}" style="padding:2px 6px;font-size:10px" title="Remove row">✕</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">No rows yet for this aggregator.</td></tr>'}
+        <td><button class="btn-dark" data-del="${i}" style="padding:2px 6px;font-size:10px" title="Remove row" aria-label="Remove row">✕</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">No rows yet for this aggregator.</td></tr>'}
     </tbody></table>
     <div class="row" style="gap:6px"><button class="btn-dark" id="aggAddRow" style="padding:4px 10px;font-size:11px">+ Add row</button>
       <button class="btn-yellow" id="aggSave" style="padding:4px 14px;font-size:12px">Save ${esc(aggChName(aggForm.channel))} ratings</button></div>
@@ -2625,7 +2628,7 @@ function openItemsNowModal() {
   const dur = ms => { const h = Math.floor(ms / 3600e3); return h >= 48 ? `${Math.floor(h / 24)} days` : h >= 1 ? `${h} h` : `${Math.max(1, Math.round(ms / 60e3))} min`; };
   const when = t => new Date(t + 4 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
   const body = $('#kpiModalBody');
-  if (body) body.innerHTML = L.length ? `<div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Item</th><th>Brand</th><th>Kitchen</th><th>Off since</th><th class="num">Off for</th></tr></thead><tbody>${
+  if (body) body.innerHTML = L.length ? `<div class="tbl-wrap"><table class="fe-table"><thead><tr><th scope="col">Item</th><th scope="col">Brand</th><th scope="col">Kitchen</th><th scope="col">Off since</th><th scope="col" class="num">Off for</th></tr></thead><tbody>${
     L.map(x => `<tr><td><b>${esc(x.item)}</b>${x.type === 'Modifier' ? ' <span class="muted small">modifier</span>' : ''}</td><td>${esc(x.brand)}</td><td>${esc(x.location)}</td><td style="white-space:nowrap">${when(x.since)}${x.source === 'Atlas' ? ' <span class="muted small">(first seen)</span>' : ''}</td><td class="num" style="white-space:nowrap">${dur(now - x.since)}</td></tr>`).join('')
   }</tbody></table></div>` : '<p class="muted">Nothing is switched off right now for these brands and kitchens.</p>';
   openKpiModal("Currently 86'd", 'Items switched off right now (Motor City: last GrubCENTER snapshot; Jaddaf: last Atlas catalogue capture). The date filter does not apply.');
@@ -2958,7 +2961,7 @@ function renderDelayed() {
   const thPrefix = isOnlyDelayed ? '🚨 Delayed Outlets (>10m)' : (S.ui.dgroup === 'brand' ? 'Brand' : 'Cuisine');
   const curTargetKey = S.f[S.ui.dgroup === 'brand' ? 'brand' : 'cuisine'];
   const filterField = S.ui.dgroup === 'brand' ? 'brand' : 'cuisine';
-  $('#delayTable').innerHTML = `<thead><tr><th style="text-align:left">${thPrefix}</th><th>Orders</th><th>Delayed</th><th>Avg Delay (min)</th></tr></thead><tbody>${rk.map((r, i) => {
+  $('#delayTable').innerHTML = `<thead><tr><th scope="col" style="text-align:left">${thPrefix}</th><th scope="col">Orders</th><th scope="col">Delayed</th><th scope="col">Avg Delay (min)</th></tr></thead><tbody>${rk.map((r, i) => {
     const t = r.d <= 0 ? 0 : Math.min(1, r.d / maxPositive);
     const heat = r.d <= 0 ? '#eef7ee' : `hsl(4,85%,${Math.max(40, 94 - t * 40)}%)`;
     const isRowActive = curTargetKey === r.targetKey;
@@ -3083,7 +3086,7 @@ function renderCommInvoices(pcs) {
   });
   const pair = (i, c) => `<td class="num">${money(i)}</td><td class="num muted">${money(c)}</td>`;
   const flag = (i, c) => { const g = c ? (i - c) / c : null; return g == null ? '<span class="muted">–</span>' : Math.abs(g) > 0.05 ? `<span class="fe-badge ${g > 0 ? 'bad' : 'ok'}">${g > 0 ? '+' : ''}${pc(g, 1)}</span>` : '<span class="fe-badge ok">within 5%</span>'; };
-  el.innerHTML = `<thead><tr><th>Month</th><th>Channel</th><th class="num">Orders</th><th class="num">Net Sales</th><th class="num" title="Commission + card, cash-handling and credit charges, as invoiced">Commission &amp; payment</th><th class="num muted">contract</th><th class="num">Delivery</th><th class="num muted">contract</th><th class="num" title="Premium placement, Super Saver, sponsored deals, banners (Careem's 4% under contract)">Marketing</th><th class="num muted">contract</th><th class="num">Subscription</th><th class="num muted">contract</th><th class="num" title="Registration, customer compensation and any other invoice">One-off</th><th class="num">Total invoiced</th><th class="num muted">contract</th><th class="num">% of Net Sales</th><th>Invoiced vs contract</th></tr></thead><tbody>` +
+  el.innerHTML = `<thead><tr><th scope="col">Month</th><th scope="col">Channel</th><th scope="col" class="num">Orders</th><th scope="col" class="num">Net Sales</th><th scope="col" class="num" title="Commission + card, cash-handling and credit charges, as invoiced">Commission &amp; payment</th><th scope="col" class="num muted">contract</th><th scope="col" class="num">Delivery</th><th scope="col" class="num muted">contract</th><th scope="col" class="num" title="Premium placement, Super Saver, sponsored deals, banners (Careem's 4% under contract)">Marketing</th><th scope="col" class="num muted">contract</th><th scope="col" class="num">Subscription</th><th scope="col" class="num muted">contract</th><th scope="col" class="num" title="Registration, customer compensation and any other invoice">One-off</th><th scope="col" class="num">Total invoiced</th><th scope="col" class="num muted">contract</th><th scope="col" class="num">% of Net Sales</th><th scope="col">Invoiced vs contract</th></tr></thead><tbody>` +
     rows.map(r => `<tr><td>${esc(r.m.month)}</td><td><b>${esc(r.m.channel)}</b></td><td class="num">${cnt(r.n)}</td><td class="num">${money(r.net)}</td>${pair(r.inv.commission, r.c.commission)}${pair(r.inv.delivery, r.c.delivery)}${pair(r.inv.marketing, r.c.marketing)}${pair(r.inv.subscription, r.c.subscription)}<td class="num">${money(r.inv.oneoff)}</td><td class="num"><b>${money(r.ti)}</b></td><td class="num muted">${money(r.tc)}</td><td class="num">${r.net ? pc(r.ti / r.net, 1) : '–'}</td><td>${flag(r.ti, r.tc)} <span class="muted small">commission ${flag(r.inv.commission, r.c.commission)}</span></td></tr>`).join('') +
     `</tbody><tfoot><tr><td colspan="17" class="muted small">Invoices are spread over each month's orders by amount paid; on this page the dates, Branch and other filters take their share. VAT on the invoices (5%) is recoverable and left out. Source: ${esc(FHBooks.LABELS.mail)}.</td></tr></tfoot>`;
 }
@@ -3102,7 +3105,7 @@ function renderCommBank(chanAgg, pcs) {
     return `<tr><td><b>${esc(r.k)}</b></td><td class="num">${cnt(r.nActual)}</td><td class="num">${money(r.salesActual)}</td><td class="num">${money(r.bankActual)}</td><td class="num">${r.salesActual ? pc(r.bankActual / r.salesActual, 1) : '–'}</td><td class="num">${money(r.contractActual)}</td><td class="num">${money(gap)}</td><td>${flag}</td><td class="num">${cnt(r.nEst)}</td><td class="num">${r.nEst ? money(r.bankEst) : '–'}</td><td>${d(cov[p])}</td></tr>`;
   }).join('');
   const T = k => sum(rows, r => r[k]);
-  el.innerHTML = rows.length ? `<thead><tr><th>Channel</th><th class="num">Orders settled</th><th class="num">Customer paid</th><th class="num">Kept by platform</th><th class="num" title="Kept by the platform ÷ what customers paid (receipt − discount, incl. VAT); VAT on Careem, Deliveroo and Noon fees is taken out of the kept figure">% of paid</th><th class="num">Contract figure</th><th class="num">Above contract</th><th>Bank vs contract</th><th class="num" title="After the last settlement: estimated at the last three runs' rate">Orders after</th><th class="num">Estimated</th><th>Settled to</th></tr></thead><tbody>${body}<tr class="fe-total"><td>Total</td><td class="num">${cnt(T('nActual'))}</td><td class="num">${money(T('salesActual'))}</td><td class="num">${money(T('bankActual'))}</td><td class="num">${T('salesActual') ? pc(T('bankActual') / T('salesActual'), 1) : '–'}</td><td class="num">${money(T('contractActual'))}</td><td class="num">${money(T('bankActual') - T('contractActual'))}</td><td></td><td class="num">${cnt(T('nEst'))}</td><td class="num">${money(T('bankEst'))}</td><td></td></tr></tbody>`
+  el.innerHTML = rows.length ? `<thead><tr><th scope="col">Channel</th><th scope="col" class="num">Orders settled</th><th scope="col" class="num">Customer paid</th><th scope="col" class="num">Kept by platform</th><th scope="col" class="num" title="Kept by the platform ÷ what customers paid (receipt − discount, incl. VAT); VAT on Careem, Deliveroo and Noon fees is taken out of the kept figure">% of paid</th><th scope="col" class="num">Contract figure</th><th scope="col" class="num">Above contract</th><th scope="col">Bank vs contract</th><th scope="col" class="num" title="After the last settlement: estimated at the last three runs' rate">Orders after</th><th scope="col" class="num">Estimated</th><th scope="col">Settled to</th></tr></thead><tbody>${body}<tr class="fe-total"><td>Total</td><td class="num">${cnt(T('nActual'))}</td><td class="num">${money(T('salesActual'))}</td><td class="num">${money(T('bankActual'))}</td><td class="num">${T('salesActual') ? pc(T('bankActual') / T('salesActual'), 1) : '–'}</td><td class="num">${money(T('contractActual'))}</td><td class="num">${money(T('bankActual') - T('contractActual'))}</td><td></td><td class="num">${cnt(T('nEst'))}</td><td class="num">${money(T('bankEst'))}</td><td></td></tr></tbody>`
     : '<tbody><tr><td class="muted">No Motor City aggregator orders in these dates fall in or after a bank settlement.</td></tr></tbody>';
 }
 // Portal vs contract, per aggregator with portal payouts (fin workbooks'
@@ -3132,7 +3135,7 @@ function renderCommPortal() {
   const tot = k => sum(rows, r => r[k]);
   const cell = (v, fmt) => (v == null || !isFinite(v) ? '–' : fmt(v));
   const diffCell = r => (r.contract ? `${money(r.diff)} <span class="fe-badge ${r.diff > 0 ? 'bad' : 'ok'}">${r.diff > 0 ? '+' : ''}${pc(r.diff / r.contract, 1)}</span>` : money(r.diff));
-  el.innerHTML = `<thead><tr><th>Channel</th><th>Portal period</th><th class="num">Orders</th><th class="num">Customer paid</th><th class="num">Paid out</th><th class="num" title="Customer paid less paid out: what the platform kept">Portal deduction</th><th class="num" title="Contract platform cost on the same orders, incl. 5% VAT">Contract (incl. VAT)</th><th class="num">Portal − Contract</th></tr></thead>` +
+  el.innerHTML = `<thead><tr><th scope="col">Channel</th><th scope="col">Portal period</th><th scope="col" class="num">Orders</th><th scope="col" class="num">Customer paid</th><th scope="col" class="num">Paid out</th><th scope="col" class="num" title="Customer paid less paid out: what the platform kept">Portal deduction</th><th scope="col" class="num" title="Contract platform cost on the same orders, incl. 5% VAT">Contract (incl. VAT)</th><th scope="col" class="num">Portal − Contract</th></tr></thead>` +
     `<tbody>${rows.map(r => `<tr><td><b>${esc(r.ch)}</b></td><td>${d(r.from)} – ${d(r.to)}</td><td class="num">${cnt(r.n)}</td><td class="num">${money(r.cust)}</td><td class="num">${money(r.paid)}</td><td class="num"><b>${money(r.deduction)}</b></td><td class="num">${money(r.contract)}</td><td class="num">${diffCell(r)}</td></tr>`).join('')}</tbody>` +
     `<tfoot><tr><td colspan="2"><b>Total</b></td><td class="num">${cnt(tot('n'))}</td><td class="num">${money(tot('cust'))}</td><td class="num">${money(tot('paid'))}</td><td class="num"><b>${money(tot('deduction'))}</b></td><td class="num">${money(tot('contract'))}</td><td class="num">${money(tot('diff'))}</td></tr></tfoot>`;
 }
@@ -3225,7 +3228,7 @@ function renderCommission() {
     };
     const ownLabel = ownRows.length ? { k: 'Own channels (' + ownRows.map(r => r.k).join(', ') + ')', orders: ownSum.orders, netSales: ownSum.netSales, total: ownSum.total, effRate: ownSum.netSales ? ownSum.total / ownSum.netSales : 0, commission: 0, subsidy: 0, marketing: 0, above: 0, aboveEst: 0, card: 0, adjust: 0, fixed: 0, cancel: 0 } : null;
     const ownFam = ownRows.length ? { commission: ownSum.commission, marketing: ownSum.marketing, fees: ownSum.fees } : null;
-    ct.innerHTML = `<thead><tr><th>Channel</th><th class="num">Orders</th><th class="num">Net Sales</th><th class="num">Platform cost</th><th>% of Net Sales</th><th>Largest cost</th><th class="num">Commission</th>${show.marketing ? '<th class="num">Marketing</th>' : ''}${show.fees ? '<th class="num">Fees</th>' : ''}</tr></thead><tbody>${
+    ct.innerHTML = `<thead><tr><th scope="col">Channel</th><th scope="col" class="num">Orders</th><th scope="col" class="num">Net Sales</th><th scope="col" class="num">Platform cost</th><th scope="col">% of Net Sales</th><th scope="col">Largest cost</th><th scope="col" class="num">Commission</th>${show.marketing ? '<th scope="col" class="num">Marketing</th>' : ''}${show.fees ? '<th scope="col" class="num">Fees</th>' : ''}</tr></thead><tbody>${
       aggRows.map(r => rowHtml(r, famOf(r), false)).join('')
     }${ownLabel ? rowHtml(Object.assign(ownLabel, { commission: ownFam.commission, marketing: ownFam.marketing, fees: ownFam.fees }), ownFam, true) : ''
     }<tr class="fe-total"><td>Total</td><td class="num">${cnt(allTot.orders)}</td><td class="num">${money(allTot.netSales)}</td><td class="num">${money(allTot.total)}</td><td class="num">${allTot.netSales ? pc(allTot.total / allTot.netSales, 1) : '–'}</td><td>${largest({ commission: allTot.commission, marketing: allTot.marketing, fees: allTot.fees })}</td><td class="num">${money(allTot.commission)}</td>${show.marketing ? `<td class="num">${money(allTot.marketing)}</td>` : ''}${show.fees ? `<td class="num">${money(allTot.fees)}</td>` : ''}</tr></tbody>`;
@@ -3247,14 +3250,14 @@ function renderCommission() {
   if (cpanel) cpanel.hidden = !reg;
   if (reg) {
     const d = x => (x ? `${shortDay(x)} ${x.slice(0, 4)}` : '–');
-    $('#contractsTable').innerHTML = `<thead><tr><th>Platform</th><th>Contract</th><th>Number</th><th>Signed</th><th>Starts</th><th>Term</th><th>Expires</th><th>Renewal notice by</th><th>Status</th></tr></thead><tbody>${
+    $('#contractsTable').innerHTML = `<thead><tr><th scope="col">Platform</th><th scope="col">Contract</th><th scope="col">Number</th><th scope="col">Signed</th><th scope="col">Starts</th><th scope="col">Term</th><th scope="col">Expires</th><th scope="col">Renewal notice by</th><th scope="col">Status</th></tr></thead><tbody>${
       reg.rows.map(r => `<tr><td><b>${esc(r.platform)}</b></td><td>${esc(r.name)}</td><td>${esc(r.ref || '–')}</td><td>${d(r.signed)}</td><td>${d(r.start)}</td><td>${esc(r.term || '–')}</td><td>${d(r.expiry)}</td><td>${d(r.notice)}</td><td><span class="fe-badge ${r.tone}">${esc(r.status)}</span></td></tr>`).join('')
     }</tbody>`;
   }
 
   const rc = $('#rateCardTable');
   if (rc) {
-    rc.innerHTML = `<thead><tr><th>Portal</th><th>Contract terms (applied)</th><th>In the contract, not applied</th><th>Source</th></tr></thead><tbody>${
+    rc.innerHTML = `<thead><tr><th scope="col">Portal</th><th scope="col">Contract terms (applied)</th><th scope="col">In the contract, not applied</th><th scope="col">Source</th></tr></thead><tbody>${
       FHCommission.RATE_CARD.map(r => `<tr><td><b>${esc(r.channel)}</b></td><td>${esc(r.structure)}</td><td class="rc-note">${esc(r.note)}</td><td class="rc-note">${esc(r.verified || '')}</td></tr>`).join('')
     }</tbody>`;
   }
@@ -3353,13 +3356,13 @@ function renderCostsBuilder(commission) {
         : '';
       return `<div class="cost-cat" data-cat="${c.key}">
         <table>
-          <thead><tr><th>${esc(c.label)}</th><th>Amount (AED)</th><th></th></tr></thead>
+          <thead><tr><th scope="col">${esc(c.label)}</th><th scope="col">Amount (AED)</th><th scope="col"></th></tr></thead>
           <tbody>
             ${commRow}
             ${rows.map((r, i) => `<tr>
               <td><input type="text" data-cat="${c.key}" data-idx="${i}" data-f="label" value="${esc(r.label)}" placeholder="e.g. ${esc(c.defaults ? c.defaults[0] : 'Item')}"></td>
               <td class="cost-amt"><input type="number" step="0.01" min="0" data-cat="${c.key}" data-idx="${i}" data-f="amount" value="${r.amount}"></td>
-              <td class="cost-del"><button type="button" class="btn-del-cost" data-cat="${c.key}" data-idx="${i}" title="Remove this cost row">✕</button></td>
+              <td class="cost-del"><button type="button" class="btn-del-cost" data-cat="${c.key}" data-idx="${i}" title="Remove this cost row" aria-label="Remove this cost row">✕</button></td>
             </tr>`).join('')}
             <tr class="cost-sub"><td colspan="2">Subtotal — ${esc(c.label)}</td><td class="cost-amt">${money(sub)}</td></tr>
           </tbody>
@@ -3563,7 +3566,7 @@ function renderZohoCostBreakdownBody() {
   const section = (title, data) => `
     <div class="a-ratecard" style="margin-bottom:14px">
       <table>
-        <thead><tr><th>${esc(title)}</th><th style="text-align:right">Amount</th></tr></thead>
+        <thead><tr><th scope="col">${esc(title)}</th><th scope="col" style="text-align:right">Amount</th></tr></thead>
         <tbody>
           ${data.items.length ? data.items.map(i => `<tr><td>${esc(i.name)}</td><td style="text-align:right">${money(i.amount)}</td></tr>`).join('') : '<tr><td colspan="2" class="rc-note">No accounts booked this month.</td></tr>'}
           <tr style="background:#1d1d1d;color:#FCD258;font-weight:700"><td>Total</td><td style="text-align:right">${money(data.total)}</td></tr>
@@ -3686,7 +3689,7 @@ function renderEbitda() {
   const cls = r => (r.kind === 'sub' ? 'pl-sub' : r.kind === 'total' ? 'pl-total' : '');
   const pl = $('#plTable');
   if (pl) {
-    pl.innerHTML = `<thead><tr><th>Line</th>${cols.map(c => `<th class="cost-amt">${esc(c.h)}</th>`).join('')}<th class="cost-amt">${cols.length ? 'Total' : 'AED'}${off ? ' (dashboard)' : ''}</th><th class="cost-amt">% of Net Sales</th>${off ? `<th class="cost-amt" title="${hl && hl.flash ? esc(fbFlashWhy(hl).trim()) : 'Official management accounts'}">${hl && hl.flash ? 'Mgmt accounts / flash est.' : 'Mgmt accounts'}</th><th class="cost-amt">%</th>` : ''}<th>Source</th></tr></thead><tbody>
+    pl.innerHTML = `<thead><tr><th scope="col">Line</th>${cols.map(c => `<th scope="col" class="cost-amt">${esc(c.h)}</th>`).join('')}<th scope="col" class="cost-amt">${cols.length ? 'Total' : 'AED'}${off ? ' (dashboard)' : ''}</th><th scope="col" class="cost-amt">% of Net Sales</th>${off ? `<th scope="col" class="cost-amt" title="${hl && hl.flash ? esc(fbFlashWhy(hl).trim()) : 'Official management accounts'}">${hl && hl.flash ? 'Mgmt accounts / flash est.' : 'Mgmt accounts'}</th><th scope="col" class="cost-amt">%</th>` : ''}<th scope="col">Source</th></tr></thead><tbody>
       ${rowsT.map((r, i) => `<tr class="${cls(r)}" title="${esc(r.note + plLineParts(st, r.k))}"><td>${sign(r)}${esc(r.label)}</td>${cols.map(c => `<td class="cost-amt">${fmtV(c.s.lines[r.k], r.k)}</td>`).join('')}<td class="cost-amt">${fmtV(r.value, r.k)}</td><td class="cost-amt">${r.pct == null ? '–' : pc(r.pct, 1)}</td>${off ? `<td class="cost-amt">${fmtV(offRows[i].value, r.k)}</td><td class="cost-amt">${offRows[i].pct == null ? '–' : pc(offRows[i].pct, 1)}</td>` : ''}<td class="muted small">${esc(r.source || '')}</td></tr>`).join('')}
     </tbody>`;
   }
@@ -3751,7 +3754,7 @@ function renderAccountingTrendDrillBody() {
   body.innerHTML = `
     <div class="a-ratecard">
       <table>
-        <thead><tr><th>Month</th><th style="text-align:right">Income</th><th style="text-align:right">Expenses</th><th style="text-align:right">Net Profit</th><th style="text-align:right">Net Margin</th></tr></thead>
+        <thead><tr><th scope="col">Month</th><th scope="col" style="text-align:right">Income</th><th scope="col" style="text-align:right">Expenses</th><th scope="col" style="text-align:right">Net Profit</th><th scope="col" style="text-align:right">Net Margin</th></tr></thead>
         <tbody>
           ${rows.map(r => {
             const noData = !coverageStart || r.key < coverageStart;
@@ -3784,7 +3787,7 @@ function renderAccountingCashDrillBody(kind) {
   body.innerHTML = `
     <div class="a-ratecard">
       <table>
-        <thead><tr><th>Account</th><th>Type</th><th style="text-align:right">Balance</th></tr></thead>
+        <thead><tr><th scope="col">Account</th><th scope="col">Type</th><th scope="col" style="text-align:right">Balance</th></tr></thead>
         <tbody>
           ${rows.length ? rows.map(a => `<tr>
             <td style="font-weight:600">${esc(a.name)}</td>
@@ -3812,7 +3815,7 @@ function renderAccountingAgingDrillBody(kind) {
   body.innerHTML = `
     <div class="a-ratecard">
       <table>
-        <thead><tr><th>Aging Bucket</th><th style="text-align:right">Amount</th></tr></thead>
+        <thead><tr><th scope="col">Aging Bucket</th><th scope="col" style="text-align:right">Amount</th></tr></thead>
         <tbody>
           ${buckets.length ? buckets.map(b => `<tr><td>${esc(b.label)}</td><td style="text-align:right">${money(b.amount)}</td></tr>`).join('') : '<tr><td colspan="2" class="rc-note">No aging data.</td></tr>'}
         </tbody>
@@ -3820,7 +3823,7 @@ function renderAccountingAgingDrillBody(kind) {
     </div>
     <div class="a-ratecard" style="margin-top:14px">
       <table>
-        <thead><tr><th>${numberLabel}</th><th>${who}</th><th>Due Date</th><th style="text-align:right">Balance</th></tr></thead>
+        <thead><tr><th scope="col">${numberLabel}</th><th scope="col">${who}</th><th scope="col">Due Date</th><th scope="col" style="text-align:right">Balance</th></tr></thead>
         <tbody>
           ${outstanding.length ? outstanding.map(x => `<tr>
             <td>${esc(kind === 'ar' ? x.invoice_number : x.bill_number)}</td>
@@ -3855,7 +3858,7 @@ function renderAccountingOverdueDrillBody(kind) {
   body.innerHTML = `
     <div class="a-ratecard">
       <table>
-        <thead><tr><th>${numberLabel}</th><th>${who}</th><th>Due Date</th><th style="text-align:right">Balance</th></tr></thead>
+        <thead><tr><th scope="col">${numberLabel}</th><th scope="col">${who}</th><th scope="col">Due Date</th><th scope="col" style="text-align:right">Balance</th></tr></thead>
         <tbody>
           ${records.length ? records.map(x => `<tr>
             <td>${esc(kind === 'invoices' ? x.invoice_number : x.bill_number)}</td>
@@ -3933,7 +3936,7 @@ function renderZohoOpenTable(el, all, kind, today, zohoTotal) {
   const pendNote = pend.length ? ` · ${pend.length} pending approval, not in the tiles: ${feAmt(pend.reduce((s, x) => s + (+x.balance || 0), 0))}` : '';
   const caption = `<caption class="fe-cap small muted">${open.length} open as of ${shortDay(today)} · ${buckets.map(b => `${esc(b.label)} ${feAmt(b.amount)}`).join(' · ')}${agree}${pendNote}</caption>`;
   el.innerHTML = `${caption}
-    <thead><tr><th>${name} #</th><th>${party}</th><th>${name} date</th><th>Due date</th><th class="num">Days overdue</th><th>Aging</th><th>Status</th><th class="num">Total</th><th class="num">Balance</th></tr></thead>
+    <thead><tr><th scope="col">${name} #</th><th scope="col">${party}</th><th scope="col">${name} date</th><th scope="col">Due date</th><th scope="col" class="num">Days overdue</th><th scope="col">Aging</th><th scope="col">Status</th><th scope="col" class="num">Total</th><th scope="col" class="num">Balance</th></tr></thead>
     <tbody>
       ${open.map((x, i) => `<tr data-idx="${i}">
         <td>${esc(x[numKey] || '')}</td>
@@ -4049,7 +4052,7 @@ function renderBalanceSheetDrillBody() {
     ${bs.balanced === false ? `<div class="costs-range-banner">⚠ Zoho's reported Total Assets (${money(bs.totalAssets)}) don't equal Total Liabilities + Total Equity (${money(bs.totalLiabilities + bs.totalEquity)}). Check the source report in Zoho Books.</div>` : ''}
     <div class="a-ratecard">
       <table>
-        <thead><tr><th>Account</th><th style="text-align:right">Amount</th></tr></thead>
+        <thead><tr><th scope="col">Account</th><th scope="col" style="text-align:right">Amount</th></tr></thead>
         <tbody>${renderReportTreeRows(bs.tree)}</tbody>
       </table>
     </div>`;
@@ -4221,7 +4224,7 @@ function renderAcctMgmt(months, pf, off, hostSel = '#plMgmt', hl = null) {
   const pcv = (v, base) => (base ? pc(v / base, 1) : '–');
   const neg = v => (Math.abs(v) < 0.005 ? '<span class="muted">–</span>' : `<span class="${v < 0 ? 'kv-neg' : ''}">${mny(v)}</span>`);
   const one = sel.length === 1;
-  const col = m => `<th class="num${sel.includes(m) ? ' mg-sel' : ''}${mon[m].estimate ? ' mg-est' : ''}"${mon[m].estimate ? ` title="${esc(fbFlashWhy(hl).trim())}"` : ''}>${esc(lab(m))}</th>`;
+  const col = m => `<th scope="col" class="num${sel.includes(m) ? ' mg-sel' : ''}${mon[m].estimate ? ' mg-est' : ''}"${mon[m].estimate ? ` title="${esc(fbFlashWhy(hl).trim())}"` : ''}>${esc(lab(m))}</th>`;
   // Corporate income tax estimate: the P&L statement's rule (FHPnl.corporateTax) per month; the Total column sums the selected months.
   const taxOf = m => (m ? FHPnl.corporateTax(mon[m].ebitda - mon[m].depreciation, FHEntries.daysInMonth(m.slice(0, 7))) || 0 : sel.reduce((a, s) => a + taxOf(s), 0));
   const L = [
@@ -4251,7 +4254,7 @@ function renderAcctMgmt(months, pf, off, hostSel = '#plMgmt', hl = null) {
     rec = `<h4 class="mg-t">Dashboard build-up vs management accounts${fm ? ' (flash estimate)' : ''} · ${esc(selLabel)}</h4>
       ${fm ? `<p class="small muted">${esc(feMonthName(fm))} is not in the statements yet, so its column is the flash estimate built on their basis; the differences below are what the estimate adds to the dashboard's build-up (accruals for utilities, IT and professional fees, visa and labour, depreciation).</p>` : ''}
       <p class="small muted">The dashboard's own figure is built from orders, bank settlements, Zoho bills and entries; the management accounts are the accountant's accrual figures and are the official ones for these months. Difference = effect on profit (negative: the statements carry the higher cost or the lower revenue).</p>
-      <table class="fe-table mg-tbl"><thead><tr><th>Line</th><th class="num">Dashboard</th><th class="num">Management accounts</th><th class="num">Effect on profit</th><th>Why they differ</th></tr></thead><tbody>${
+      <table class="fe-table mg-tbl"><thead><tr><th scope="col">Line</th><th scope="col" class="num">Dashboard</th><th scope="col" class="num">Management accounts</th><th scope="col" class="num">Effect on profit</th><th scope="col">Why they differ</th></tr></thead><tbody>${
         r.lines.map(l => `<tr><td>${esc(l.k)}</td><td class="num">${mny(l.dash)}</td><td class="num">${mny(l.stmt)}</td><td class="num">${neg(l.diff)}</td><td class="small muted">${esc(l.why)}</td></tr>`).join('')
       }<tr class="fe-total"><td>Profit before depreciation (EBITDA)</td><td class="num">${neg(r.dashProfit)}</td><td class="num">${neg(r.ebitda)}</td><td class="num">${neg(r.ebitda - r.dashProfit)}</td><td class="small muted">${Math.abs(r.unexplained) >= 1 ? `${mny(r.unexplained)} in statement lines not listed above` : 'Every statement line is listed above'}</td></tr>
       <tr><td>Depreciation</td><td class="num muted">not in the dashboard</td><td class="num">${neg(-r.depreciation)}</td><td></td><td class="small muted">Fit-out and equipment, written off over their life</td></tr>
@@ -4273,11 +4276,11 @@ function renderAcctMgmt(months, pf, off, hostSel = '#plMgmt', hl = null) {
       <p class="small muted">Break-even = fixed costs ÷ contribution margin. A higher margin (lower platform cost or food cost) lowers it faster than more volume does.</p>`;
   }
   const bs = stm.balance || { dates: [], lines: [] };
-  const bsT = bs.dates.length ? `<h4 class="mg-t">Balance sheet</h4><div class="tbl-wrap"><table class="fe-table mg-tbl"><thead><tr><th>Line</th>${bs.dates.map(d => `<th class="num">${esc(shortDay(d))} ${d.slice(2, 4)}</th>`).join('')}</tr></thead><tbody>${
+  const bsT = bs.dates.length ? `<h4 class="mg-t">Balance sheet</h4><div class="tbl-wrap"><table class="fe-table mg-tbl"><thead><tr><th scope="col">Line</th>${bs.dates.map(d => `<th scope="col" class="num">${esc(shortDay(d))} ${d.slice(2, 4)}</th>`).join('')}</tr></thead><tbody>${
     bs.lines.map(l => `<tr class="${l.total ? 'fe-total' : ''}"><td>${l.total ? '' : '&nbsp;&nbsp;'}${esc(l.label)}</td>${l.values.map(v => `<td class="num">${v == null ? '' : neg(v)}</td>`).join('')}</tr>`).join('')
   }</tbody></table></div>` : '';
   const cf = stm.cashflow || { periods: [], lines: [] };
-  const cfT = cf.periods.length ? `<h4 class="mg-t">Cash flow</h4><div class="tbl-wrap"><table class="fe-table mg-tbl"><thead><tr><th>Line</th>${cf.periods.map(p => `<th class="num">${esc(p)}</th>`).join('')}</tr></thead><tbody>${
+  const cfT = cf.periods.length ? `<h4 class="mg-t">Cash flow</h4><div class="tbl-wrap"><table class="fe-table mg-tbl"><thead><tr><th scope="col">Line</th>${cf.periods.map(p => `<th scope="col" class="num">${esc(p)}</th>`).join('')}</tr></thead><tbody>${
     cf.lines.map(l => { const t = /^net |^cash and cash/i.test(l.label); return `<tr class="${t ? 'fe-total' : ''}"><td>${t ? '' : '&nbsp;&nbsp;'}${esc(l.label)}</td>${cf.periods.map(p => `<td class="num">${l.values[p] == null ? '' : neg(l.values[p])}</td>`).join('')}</tr>`; }).join('')
   }</tbody></table></div>` : '';
   el.innerHTML = `<div class="ph">Management Accounts <span class="muted small">(accrual basis, ${esc(fbMonthsLabel(Object.keys(stm0.months).sort()))}${fm ? ` + ${esc(feMonthName(fm))} flash estimate` : ''}; as of ${esc(FHBooks.asOfOf('statements', stm0))}; ${esc((FB.docs.statements && FB.docs.statements.fileName) || '')})</span></div>
@@ -4285,7 +4288,7 @@ function renderAcctMgmt(months, pf, off, hostSel = '#plMgmt', hl = null) {
       ${fm ? `<p class="small muted"><b>${esc(feMonthName(fm))} (est.)</b> is a flash estimate on the statements' basis until they cover it:${esc(fbFlashWhy(hl).replace(/^ Flash estimate for [^:]*:/, ''))}</p>` : ''}
       ${off ? '' : `<p class="small muted">${sel.length ? 'Part of the selected months is not in the statements, so the tiles above use the dashboard\'s own build-up.' : 'The selected months are not in the statements yet, so the tiles above use the dashboard\'s own build-up.'}</p>`}
       <h4 class="mg-t">Profit &amp; loss by month</h4>
-      <div class="tbl-wrap"><table class="fe-table mg-tbl"><thead><tr><th>AED</th>${all.map(col).join('')}${one ? '' : `<th class="num mg-sel">${sel.length ? esc(selLabel) : 'Selected'}</th>`}<th class="num">% of revenue${one ? ` · ${esc(selLabel)}` : ''}</th></tr></thead><tbody>${plRows}</tbody></table></div>
+      <div class="tbl-wrap"><table class="fe-table mg-tbl"><thead><tr><th scope="col">AED</th>${all.map(col).join('')}${one ? '' : `<th scope="col" class="num mg-sel">${sel.length ? esc(selLabel) : 'Selected'}</th>`}<th scope="col" class="num">% of revenue${one ? ` · ${esc(selLabel)}` : ''}</th></tr></thead><tbody>${plRows}</tbody></table></div>
       ${rec}${cs}${bsT}${cfT}
     </div>`;
 }
@@ -4361,7 +4364,7 @@ function openTgtDetail(key) {
   openKpiModal(d.title, d.subtitle);
   $('#kpiModalBody').innerHTML = d.html || '';
 }
-const detTable = rows => `<table class="det-table"><tbody>${rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(String(v))}</td></tr>`).join('')}</tbody></table>`;
+const detTable = rows => `<table class="det-table"><tbody>${rows.map(([k, v]) => `<tr><th scope="col">${esc(k)}</th><td>${esc(String(v))}</td></tr>`).join('')}</tbody></table>`;
 function saveTargets() {
   try { localStorage.setItem(TARGETS_KEY, JSON.stringify(allTargets)); } catch (_) {}
 }
@@ -4464,7 +4467,7 @@ function renderTargetSetup(mKey, mt) {
     : Math.abs(diff) < 5 ? `Channels add up to the company target.`
     : diff > 0 ? `Channels total AED ${money(sumCh)}: AED ${money(diff)} of the company target is unallocated.`
     : `Channels total AED ${money(sumCh)}: over-allocated by AED ${money(-diff)} against the company target.`;
-  $('#tgtSetupTable').innerHTML = `<thead><tr><th>Scope</th><th class="num">Net Sales target (AED)</th><th class="num">Orders target</th><th class="num">Implied AOV</th><th class="num">Marketing budget (AED)</th><th>Split basis</th><th>Mode</th></tr></thead><tbody>${
+  $('#tgtSetupTable').innerHTML = `<thead><tr><th scope="col">Scope</th><th scope="col" class="num">Net Sales target (AED)</th><th scope="col" class="num">Orders target</th><th scope="col" class="num">Implied AOV</th><th scope="col" class="num">Marketing budget (AED)</th><th scope="col">Split basis</th><th scope="col">Mode</th></tr></thead><tbody>${
     row('Company', 'company', '', mt.company, '<td></td><td></td><td></td>')
   }${chRows}</tbody>`;
   $('#tgtSetupNote').textContent = footNote + (latest ? '' : ' No order data loaded yet.');
@@ -4494,7 +4497,7 @@ function channelAchievementTable(valueByCh, mt, elapsed, totalDays, commissionRa
   rows.sort((x, y) => ((x.a.pct ?? Infinity) - (y.a.pct ?? Infinity)) || (y.achieved - x.achieved));
   if (!rows.length) return '<tbody><tr><td class="muted small">No channel sales or targets for this month yet.</td></tr></tbody>';
   const head = planning ? 'Projected' : 'Achieved';
-  return `<thead><tr><th>Channel</th><th class="num">Target</th><th class="num">${head}</th><th class="num">%</th><th class="num">Gap</th><th class="num">Need / day</th><th class="num">Commission</th><th>Status</th></tr></thead><tbody>${
+  return `<thead><tr><th scope="col">Channel</th><th scope="col" class="num">Target</th><th scope="col" class="num">${head}</th><th scope="col" class="num">%</th><th scope="col" class="num">Gap</th><th scope="col" class="num">Need / day</th><th scope="col" class="num">Commission</th><th scope="col">Status</th></tr></thead><tbody>${
     rows.map(r => `<tr class="tgt-row${r.isActive ? ' on' : ''}" data-key="${esc(r.k)}">
       <td><b>${esc(r.k)}</b></td>
       <td class="num">${r.t.sales ? money(r.t.sales) : '–'}</td>
@@ -4558,7 +4561,7 @@ function planCard(p, remaining) {
 
 function calendarHtml(cal) {
   if (!cal.weeks.length) return '<div class="muted small">No days left in this month.</div>';
-  const head = `<tr><th>Channel</th>${cal.weeks.map(w => `<th>${esc(w)}</th>`).join('')}<th class="num">Budget</th></tr>`;
+  const head = `<tr><th scope="col">Channel</th>${cal.weeks.map(w => `<th scope="col">${esc(w)}</th>`).join('')}<th scope="col" class="num">Budget</th></tr>`;
   const body = cal.rows.filter(r => r.budget > 0).map(r => `<tr>
       <td><b>${esc(r.channel)}</b><div class="muted small">${esc(r.stance)}</div></td>
       ${r.cells.map((c, wi) => `<td>${c.map((x, ci) => {
@@ -4822,7 +4825,7 @@ function renderRequirements(reqs) {
   const t = $('#tgtReqTable');
   if (!t) return;
   const peak = r => (r.peakHours.length ? r.peakHours.map(h => pad(h) + ':00').join(', ') : '–');
-  t.innerHTML = `<thead><tr><th>Channel</th><th class="num">Commission</th><th class="num">Floor</th><th class="num">Orders below floor</th><th class="num">Discount</th><th class="num">AOV (AED)</th><th class="num">p75 basket (AED)</th><th class="num">Brands</th><th>Peak hours</th><th>Weakest day</th><th class="num">Share of orders</th></tr></thead><tbody>${
+  t.innerHTML = `<thead><tr><th scope="col">Channel</th><th scope="col" class="num">Commission</th><th scope="col" class="num">Floor</th><th scope="col" class="num">Orders below floor</th><th scope="col" class="num">Discount</th><th scope="col" class="num">AOV (AED)</th><th scope="col" class="num">p75 basket (AED)</th><th scope="col" class="num">Brands</th><th scope="col">Peak hours</th><th scope="col">Weakest day</th><th scope="col" class="num">Share of orders</th></tr></thead><tbody>${
     reqs.map(r => {
       const key = 'req:' + r.channel;
       tgtDetail[key] = {
@@ -5635,7 +5638,7 @@ function exChannels(X) {
   if (canc && canc.f.cancelRate) notes.push(exB('Most Cancellations', `${esc(aggChName(canc.k))} at ${pc(canc.f.cancelRate, 2)} of orders.`));
   return {
     title: 'Aggregator Scorecard',
-    body: `<div class="ex-tablewrap"><table class="ex-table"><thead><tr><th class="ex-tl">Channel</th><th>Net Sales</th><th>Share</th><th>vs ${esc(X.pShort)}</th><th>Net after Comm.</th><th>Orders</th><th>AOV</th><th>Cancel %</th><th>Delayed</th><th>Avg Prep</th><th>Discount</th><th>Commission</th></tr></thead><tbody>${rows}${tot}</tbody></table></div>
+    body: `<div class="ex-tablewrap"><table class="ex-table"><thead><tr><th scope="col" class="ex-tl">Channel</th><th scope="col">Net Sales</th><th scope="col">Share</th><th scope="col">vs ${esc(X.pShort)}</th><th scope="col">Net after Comm.</th><th scope="col">Orders</th><th scope="col">AOV</th><th scope="col">Cancel %</th><th scope="col">Delayed</th><th scope="col">Avg Prep</th><th scope="col">Discount</th><th scope="col">Commission</th></tr></thead><tbody>${rows}${tot}</tbody></table></div>
       <div class="ex-notes">${notes.map(n => `<div>${n}</div>`).join('')}</div>
       <div class="ex-fine">Commission is estimated from each aggregator's contract terms (Commission page). Discount is a share of gross; cancel rate leaves out duplicated orders.</div>`,
     focus: canc && canc.f.cancelRate > 0.05 ? [exB(`Cancellations on ${aggChName(canc.k)}`, `${pc(canc.f.cancelRate, 1)} of its orders cancelled; take it up with the account manager.`)] : []
@@ -5683,7 +5686,7 @@ function exBrands(X) {
   const share3 = sum(br.slice(0, 3), r => r.f.net) / (c.net || 1);
   return {
     title: 'Brand Performance',
-    body: `<div class="ex-brands"><div class="ex-tablewrap"><table class="ex-table"><thead><tr><th>#</th><th class="ex-tl">Brand</th><th>Net Sales</th><th>vs ${esc(X.pShort)}</th><th>Orders</th><th>AOV</th><th>Cancel %</th><th>Delayed</th><th>Avg Prep</th></tr></thead><tbody>${rows}</tbody></table></div>
+    body: `<div class="ex-brands"><div class="ex-tablewrap"><table class="ex-table"><thead><tr><th scope="col">#</th><th scope="col" class="ex-tl">Brand</th><th scope="col">Net Sales</th><th scope="col">vs ${esc(X.pShort)}</th><th scope="col">Orders</th><th scope="col">AOV</th><th scope="col">Cancel %</th><th scope="col">Delayed</th><th scope="col">Avg Prep</th></tr></thead><tbody>${rows}</tbody></table></div>
       <div class="ex-side">${list('Biggest Gains', gain, 'up')}${list('Biggest Drops', drop, 'down')}
       <div class="ex-mv"><div class="ex-hf-h">Concentration</div><p>The top 3 brands make ${pc(share3, 0)} of net sales; ${br.length} brands sold this month.</p></div></div></div>`,
     focus: drop[0] ? [exB(`Recover ${drop[0].k}`, `down ${aed(-drop[0].d)} on ${esc(X.pShort)}; check availability, ratings and promotions.`)] : []
@@ -5703,7 +5706,7 @@ function exKitchens(X) {
   const tr = X.trend.map(t => ({ label: t.label, mc: exFig(t.f.all.filter(o => o.location === 'Motor City')), jd: exFig(t.f.all.filter(o => o.location === 'Jaddaf')) }));
   return {
     title: 'Kitchens — Motor City vs Jaddaf',
-    body: `<div class="ex-kit"><div class="ex-tablewrap"><table class="ex-table"><thead><tr><th class="ex-tl">${esc(shortMonth(X.M))}</th>${kc.map(x => `<th>${x.k}</th><th>vs ${esc(X.pShort)}</th>`).join('')}</tr></thead><tbody>
+    body: `<div class="ex-kit"><div class="ex-tablewrap"><table class="ex-table"><thead><tr><th scope="col" class="ex-tl">${esc(shortMonth(X.M))}</th>${kc.map(x => `<th scope="col">${x.k}</th><th scope="col">vs ${esc(X.pShort)}</th>`).join('')}</tr></thead><tbody>
       ${metrics.map(([n, g, fmt, o]) => `<tr><td class="ex-tl">${n}</td>${kc.map(x => `<td><b>${fmt(g(x.c))}</b></td><td>${exChip(g(x.c), g(x.p), o) || '–'}</td>`).join('')}</tr>`).join('')}
       </tbody></table></div>
       <div class="ex-grid2">${exBox(id, 'Net Sales by Month')}${exBox(id2, 'Delayed Orders % by Month')}</div></div>
@@ -5759,7 +5762,7 @@ function exRatings(X) {
       <div class="ex-rate-cards">${chs.map(ch => `<div class="ex-kc ${band(totals[ch].avg.rating)}"><div class="ex-kl">${esc(aggChName(ch))}</div><div class="ex-kv">${totals[ch].avg.rating.toFixed(2)}★</div><div class="ex-kn">captured ${esc(fmtDay(totals[ch].capturedAt))}${totals[ch].stale ? ' · stale' : ''}</div></div>`).join('')}</div>
       <div class="ex-grid2">
         <div class="ex-cbox"><div class="ex-ch">Lowest-Rated Listings<span>${below.length} of ${cells.length} below 4.0★</span></div>
-          <table class="ex-table ex-compact"><thead><tr><th class="ex-tl">Brand</th><th class="ex-tl">Aggregator</th><th>Rating</th><th>Ratings</th></tr></thead><tbody>${low.map(x => `<tr><td class="ex-tl">${esc(x.brand)}${x.location ? ` <span class="muted">(${esc(x.location)})</span>` : ''}</td><td class="ex-tl">${esc(aggChName(x.ch))}</td><td class="${band(x.rating)}"><b>${x.rating.toFixed(2)}★</b></td><td>${x.count ? cnt(x.count) : '–'}</td></tr>`).join('')}</tbody></table></div>
+          <table class="ex-table ex-compact"><thead><tr><th scope="col" class="ex-tl">Brand</th><th scope="col" class="ex-tl">Aggregator</th><th scope="col">Rating</th><th scope="col">Ratings</th></tr></thead><tbody>${low.map(x => `<tr><td class="ex-tl">${esc(x.brand)}${x.location ? ` <span class="muted">(${esc(x.location)})</span>` : ''}</td><td class="ex-tl">${esc(aggChName(x.ch))}</td><td class="${band(x.rating)}"><b>${x.rating.toFixed(2)}★</b></td><td>${x.count ? cnt(x.count) : '–'}</td></tr>`).join('')}</tbody></table></div>
         ${exBox(id, 'Order Experience Score by Month', 'ops estimate from prep time, 1–5')}
       </div>
       <div class="ex-fine">Store ratings are lifetime figures from the partner portals, not this month's. The experience score is the dashboard's prep-time estimate (Ratings page), not a customer rating.</div>
@@ -5937,7 +5940,7 @@ function renderExec() {
     <label class="ex-sel">Month <select id="exMonth">${X.months.slice().reverse().map(m => `<option value="${m}"${m === X.M ? ' selected' : ''}>${esc(monthLabel(m))}${m === X.latest.slice(0, 7) ? ' (to date)' : ''}</option>`).join('')}</select></label>
     <span class="muted small">vs ${esc(X.partial ? X.pShort : monthLabel(X.P))}${X.loc === 'All' ? '' : ' · ' + esc(Array.isArray(X.loc) ? X.loc.join(', ') : X.loc)}</span>
     <span class="ex-sp"></span>
-    <button class="btn-dark" id="exPrevBtn" title="Previous slide">‹</button><span id="exCount" class="ex-count"></span><button class="btn-dark" id="exNextBtn" title="Next slide">›</button>
+    <button class="btn-dark" id="exPrevBtn" title="Previous slide" aria-label="Previous slide">‹</button><span id="exCount" class="ex-count"></span><button class="btn-dark" id="exNextBtn" title="Next slide" aria-label="Next slide">›</button>
     <button class="btn-yellow" id="exPresent" title="Full screen, one slide at a time (arrow keys to move, Esc to leave)">▶ Present</button>
     <button class="btn-dark" id="exPdf" title="Print or save as PDF, one slide per page">⤓ Save as PDF</button>`;
   deck.innerHTML = slides.map((s, i) => `<div class="ex-wrap"><article class="ex-slide ${s.cls || ''}">
@@ -6114,7 +6117,7 @@ function wkNotes(c) {
   return out.join(' ');
 }
 function wkTable(W, c) {
-  const head = `<tr><th class="ex-tl">Parameters</th><th>Target</th>${W.weeks.map(w => `<th>${w.label}${w.partial ? '<i>to date</i>' : `<i>${esc(w.sub)}</i>`}</th>`).join('')}<th class="wk-mtd">Average MTD</th></tr>`;
+  const head = `<tr><th scope="col" class="ex-tl">Parameters</th><th scope="col">Target</th>${W.weeks.map(w => `<th scope="col">${w.label}${w.partial ? '<i>to date</i>' : `<i>${esc(w.sub)}</i>`}</th>`).join('')}<th scope="col" class="wk-mtd">Average MTD</th></tr>`;
   const cell = (x, m, extra = '') => { const dag = m.key === 'delivery' && x.thin && x.v.delivery != null; return `<td class="${extra}${dag ? 'wk-dim' : wkCls(x.sc.per[m.key])}">${wkFmt(m, x.v[m.key])}${dag ? '†' : ''}</td>`; };
   const rows = FHOpsReview.MEASURES.map(m => `<tr><td class="ex-tl">${esc(m.label)}</td><td class="wk-t">${wkTgt(m, W.T[m.key])}</td>${c.wk.map(x => cell(x, m)).join('')}${cell(c.mtd, m, 'wk-mtd ')}</tr>`).join('');
   const pill = v => `<span class="wk-pill ${wkBadgeCls(v)}">${wkScoreTxt(v)}</span>`;
@@ -6131,7 +6134,7 @@ function wkBadgeCls(s) { return s == null ? '' : s >= 12 ? 'wk-ok' : s >= 9 ? 'w
 // The branch scorecard layout of the ops deck.
 function wkScorecard(W, c, title) {
   const id = exCid();
-  const remarks = `<table class="wk-rem"><thead><tr>${W.weeks.map(w => `<th>${w.label}</th>`).join('')}<th>Overall Month</th></tr></thead><tbody><tr>${c.remarks.map(r => `<td>${esc(r)}</td>`).join('')}</tr></tbody></table>`;
+  const remarks = `<table class="wk-rem"><thead><tr>${W.weeks.map(w => `<th scope="col">${w.label}</th>`).join('')}<th scope="col">Overall Month</th></tr></thead><tbody><tr>${c.remarks.map(r => `<td>${esc(r)}</td>`).join('')}</tr></tbody></table>`;
   return {
     title,
     body: `<div class="wk-card">
@@ -6153,7 +6156,7 @@ function wkCompare(W) {
   return {
     title: 'Kitchen Comparison',
     body: `<div class="wk-cmp"><div>
-      <table class="ex-table wk-table"><thead><tr><th class="ex-tl">Parameters</th><th>Target</th>${cols.map(c => `<th${c.kind === 'company' ? ' class="wk-mtd"' : ''}>${esc(c.kind === 'company' ? 'Average MTD' : c.name)}</th>`).join('')}</tr></thead><tbody>
+      <table class="ex-table wk-table"><thead><tr><th scope="col" class="ex-tl">Parameters</th><th scope="col">Target</th>${cols.map(c => `<th${c.kind === 'company' ? ' class="wk-mtd"' : ''}>${esc(c.kind === 'company' ? 'Average MTD' : c.name)}</th>`).join('')}</tr></thead><tbody>
       ${FHOpsReview.MEASURES.map(m => `<tr><td class="ex-tl">${esc(m.label)}</td><td class="wk-t">${wkTgt(m, W.T[m.key])}</td>${cols.map(c => { const dag = m.key === 'delivery' && c.mtd.thin && c.mtd.v.delivery != null; return `<td class="${c.kind === 'company' ? 'wk-mtd ' : ''}${dag ? 'wk-dim' : wkCls(c.mtd.sc.per[m.key])}">${wkFmt(m, c.mtd.v[m.key])}${dag ? '†' : ''}</td>`; }).join('')}</tr>`).join('')}
       <tr class="wk-score"><td class="ex-tl">Average score</td><td class="wk-t">${FHOpsReview.MAX}</td>${cols.map(c => `<td${c.kind === 'company' ? ' class="wk-mtd"' : ''}>${wkScoreTxt(c.mtd.sc.score14)}</td>`).join('')}</tr>
       </tbody></table>
@@ -6177,7 +6180,7 @@ function wkWeekWinners(W) {
     const k = two ? wkBest(W.kCards, pick) : null, b = wkBest(W.bCards, pick);
     return `<tr><td class="ex-tl">${esc(w.label)} <span>${+w.from.slice(8)}–${+w.to.slice(8)}</span></td>${two ? `<td>${cell(k && { name: k.name, sc: k.wk[i].sc.score14 })}</td>` : ''}<td>${cell(b && { name: b.name, sc: b.wk[i].sc.score14 })}</td></tr>`;
   }).join('');
-  return `<table class="ex-table wk-wkwin-t"><thead><tr><th class="ex-tl">Week</th>${two ? '<th>Kitchen</th>' : ''}<th>Brand</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return `<table class="ex-table wk-wkwin-t"><thead><tr><th scope="col" class="ex-tl">Week</th>${two ? '<th scope="col">Kitchen</th>' : ''}<th scope="col">Brand</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function wkWinners(W) {
@@ -6286,7 +6289,7 @@ function renderWeekly() {
     <label class="ex-sel">Month <select id="wkMonth">${W.months.slice().reverse().map(m => `<option value="${m}"${m === W.M ? ' selected' : ''}>${esc(monthLabel(m))}${m === W.today.slice(0, 7) ? ' (to date)' : ''}</option>`).join('')}</select></label>
     <button class="btn-dark" id="wkEdit" title="Targets, presenter, quote, and remarks or notes on any scorecard; saved for everyone">✎ Edit remarks &amp; targets</button>
     <span class="ex-sp"></span>
-    <button class="btn-dark" id="wkPrevBtn" title="Previous slide">‹</button><span id="wkCount" class="ex-count"></span><button class="btn-dark" id="wkNextBtn" title="Next slide">›</button>
+    <button class="btn-dark" id="wkPrevBtn" title="Previous slide" aria-label="Previous slide">‹</button><span id="wkCount" class="ex-count"></span><button class="btn-dark" id="wkNextBtn" title="Next slide" aria-label="Next slide">›</button>
     <button class="btn-yellow" id="wkPresent" title="Full screen, one slide at a time (arrow keys or click to move, Esc to leave)">▶ Present</button>
     <button class="btn-dark" id="wkPdf" title="Print or save as PDF, one slide per page">⤓ Save as PDF</button>`;
   deck.innerHTML = slides.map((s, i) => `<div class="ex-wrap"><article class="ex-slide ${s.cls || ''}">
@@ -7121,7 +7124,7 @@ function feRenderRefunds(list, total) {
   if (!list.length) { el.hidden = true; el.innerHTML = ''; return; }
   el.hidden = false;
   el.innerHTML = `<div class="fe-refunds-head"><b>Cancelled after payment</b> <span class="muted">${list.reduce((s, c) => s + c.n, 0)} orders, ${money(total)} paid on orders now cancelled. Check each one was refunded.</span></div>`
-    + `<div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Date</th><th>Branch</th><th>Tender</th><th class="num">Orders</th><th class="num">Paid (AED)</th></tr></thead><tbody>`
+    + `<div class="tbl-wrap"><table class="fe-table"><thead><tr><th scope="col">Date</th><th scope="col">Branch</th><th scope="col">Tender</th><th scope="col" class="num">Orders</th><th scope="col" class="num">Paid (AED)</th></tr></thead><tbody>`
     + list.map(c => `<tr><td>${esc(shortDay(c.date))}</td><td>${esc(c.location)}</td><td>${esc(c.tender)}</td><td class="num">${c.n}</td><td class="num">${feAmt(c.amount)}</td></tr>`).join('')
     + `</tbody></table></div>`;
 }
@@ -7169,7 +7172,7 @@ function feRenderSettlements(f) {
   };
   const T = k => sum(rows, x => x.r[k]);
   const accr = FHBooks.PLATFORMS.filter(p => !sel.tender || sel.tender === FHBooks.CHANNEL[p]).map(p => ({ p, a: st.platforms[p] && st.platforms[p].accrued })).filter(x => x.a && x.a.sales);
-  el.innerHTML = `<thead><tr><th>Platform</th><th>Period</th><th>Credited</th><th class="num">Orders</th><th class="num" title="Receipt − discount, incl. VAT (equals the dashboard's Motor City orders for the period)">Sales</th><th class="num" title="The workbook's expected net payout under the contract rates">Expected (contract)</th><th class="num">Received in EIB</th><th class="num">Difference</th><th>Check</th></tr></thead><tbody>${
+  el.innerHTML = `<thead><tr><th scope="col">Platform</th><th scope="col">Period</th><th scope="col">Credited</th><th scope="col" class="num">Orders</th><th scope="col" class="num" title="Receipt − discount, incl. VAT (equals the dashboard's Motor City orders for the period)">Sales</th><th scope="col" class="num" title="The workbook's expected net payout under the contract rates">Expected (contract)</th><th scope="col" class="num">Received in EIB</th><th scope="col" class="num">Difference</th><th scope="col">Check</th></tr></thead><tbody>${
     rows.length ? rows.map(({ p, r }) => `<tr><td><b>${esc(p)}</b></td><td>${esc(r.label)}</td><td>${d(r.credit)}</td><td class="num">${cnt(r.orders)}</td><td class="num">${feAmt(r.sales)}</td><td class="num">${feAmt(r.expected)}</td><td class="num">${feAmt(r.received)}</td><td class="num">${feVar(r.received - r.expected)}</td><td>${flag(r.expected, r.received)}</td></tr>`).join('')
       + `<tr class="fe-total"><td>Total</td><td></td><td></td><td class="num">${cnt(T('orders'))}</td><td class="num">${feAmt(T('sales'))}</td><td class="num">${feAmt(T('expected'))}</td><td class="num">${feAmt(T('received'))}</td><td class="num">${feVar(T('received') - T('expected'))}</td><td></td></tr>`
       : `<tr><td colspan="9" class="fe-empty">No settlement covers these dates (settled to ${Object.values(FHBooks.coveredTo(st)).sort().slice(-1)[0] || '–'}).</td></tr>`
@@ -7179,7 +7182,7 @@ function feRenderSettlements(f) {
   const cn = st.cancels || {};
   const claims = (cn.claims || []).filter(c => c.claim > 0 && (!sel.tender || sel.tender === FHBooks.CHANNEL[c.platform]));
   if (cl) cl.innerHTML = claims.length ? `<div class="fe-claims"><b>Claims to raise</b> <span class="muted small">(commission and fees charged on cancelled orders, listed in the workbook as owed back)</span>: ${cn.claimTotal != null && !sel.tender ? `${feAmt(cn.claimTotal)} in all; ` : ''}${feAmt(sum(claims, c => c.claim))} itemised on ${cnt(claims.length)} order${claims.length === 1 ? '' : 's'}${cn.claimTotal != null && !sel.tender && cn.claimTotal - sum(claims, c => c.claim) > 0.5 ? ', the rest on later register lines in the workbook' : ''}
-    <table class="fe-table"><thead><tr><th>Platform</th><th>Brand</th><th>Order</th><th>Date</th><th>Type</th><th>Cancelled by</th><th class="num">Order value</th><th class="num">Claim</th><th>Status</th></tr></thead><tbody>${claims.map(c => `<tr><td>${esc(c.platform)}</td><td>${esc(c.brand)}</td><td>${esc(c.order)}</td><td>${d(c.date)}</td><td>${esc(c.type)}</td><td>${esc(c.fault)}</td><td class="num">${feAmt(c.value)}</td><td class="num">${feAmt(c.claim)}</td><td class="small">${esc(c.status)}</td></tr>`).join('')}</tbody></table></div>` : '';
+    <table class="fe-table"><thead><tr><th scope="col">Platform</th><th scope="col">Brand</th><th scope="col">Order</th><th scope="col">Date</th><th scope="col">Type</th><th scope="col">Cancelled by</th><th scope="col" class="num">Order value</th><th scope="col" class="num">Claim</th><th scope="col">Status</th></tr></thead><tbody>${claims.map(c => `<tr><td>${esc(c.platform)}</td><td>${esc(c.brand)}</td><td>${esc(c.order)}</td><td>${d(c.date)}</td><td>${esc(c.type)}</td><td>${esc(c.fault)}</td><td class="num">${feAmt(c.value)}</td><td class="num">${feAmt(c.claim)}</td><td class="small">${esc(c.status)}</td></tr>`).join('')}</tbody></table></div>` : '';
 }
 // The channel picked in Aggregator Receivables: its payouts received (Payouts
 // tab) and its orders with the payout each is expected to bring (Orders tab),
@@ -7490,7 +7493,7 @@ function renderFinance() {
   if (ct) {
     const cur = FHPnl.rows(H), prev = FHPnl.rows(lc);
     const sign = r => (r.kind === 'cost' ? '(−) ' : r.kind === 'sub' || r.kind === 'total' ? '= ' : '');
-    ct.innerHTML = `<thead><tr><th>Line</th><th class="num">${esc(shortDay(from))} – ${esc(shortDay(to))}</th><th class="num">%</th><th class="num">${esc(feMonthName(lastClosed))}${lc.official ? ' ' + fbBadge : lc.flash ? ' ' + fbFlashBadge : ''}</th><th class="num">%</th><th class="num" title="Change in share of Net Sales, percentage points">Δ % pts</th></tr></thead><tbody>${
+    ct.innerHTML = `<thead><tr><th scope="col">Line</th><th scope="col" class="num">${esc(shortDay(from))} – ${esc(shortDay(to))}</th><th scope="col" class="num">%</th><th scope="col" class="num">${esc(feMonthName(lastClosed))}${lc.official ? ' ' + fbBadge : lc.flash ? ' ' + fbFlashBadge : ''}</th><th scope="col" class="num">%</th><th scope="col" class="num" title="Change in share of Net Sales, percentage points">Δ % pts</th></tr></thead><tbody>${
       cur.filter(r => r.value != null || prev.find(p => p.k === r.k).value != null).map(r => { const p = prev.find(x => x.k === r.k); const dp = r.pct != null && p.pct != null && r.k !== 'net' ? (r.pct - p.pct) * 100 : null; const good = dp == null ? '' : (r.kind === 'cost' ? dp <= 0 : dp >= 0) ? 'fe-ok' : 'fe-bad'; return `<tr class="${r.kind === 'sub' || r.kind === 'total' ? 'fe-total' : ''}"><td>${sign(r)}${esc(r.label)}</td><td class="num">${r.value == null ? '–' : money(r.value)}</td><td class="num muted">${r.pct == null ? '' : pc(r.pct, 1)}</td><td class="num">${p.value == null ? '–' : money(p.value)}</td><td class="num muted">${p.pct == null ? '' : pc(p.pct, 1)}</td><td class="num ${Math.abs(dp || 0) >= 0.05 ? good : ''}">${dp == null ? '' : (dp > 0 ? '+' : '') + dp.toFixed(1)}</td></tr>`; }).join('')
     }</tbody>`;
   }
@@ -7552,7 +7555,7 @@ function renderExpenses() {
     // what is in it): the Zoho accounts and typed vendors behind it, biggest first.
     const inCat = expCategoryParts(f);
     const partsCell = c => { const ps = inCat[c] || []; if (!ps.length) return '<td class="small muted">–</td>'; const all = ps.map(p => `${p.name}: ${feAmt(p.amt)}`).join('\n'); return `<td class="small" title="${esc(all)}">${ps.slice(0, 3).map(p => esc(p.name)).join(' · ')}${ps.length > 3 ? ` <span class="muted">+${ps.length - 3} more</span>` : ''}</td>`; };
-    bt.innerHTML = `<thead><tr><th>Category</th><th>What's in it</th><th>P&amp;L line</th><th class="num">Monthly</th><th class="num">Budget (dates)</th><th class="num">Actual</th><th class="num">Variance</th><th class="num">Var %</th><th style="width:22%">Actual vs budget</th></tr></thead><tbody>${
+    bt.innerHTML = `<thead><tr><th scope="col">Category</th><th scope="col">What's in it</th><th scope="col">P&amp;L line</th><th scope="col" class="num">Monthly</th><th scope="col" class="num">Budget (dates)</th><th scope="col" class="num">Actual</th><th scope="col" class="num">Variance</th><th scope="col" class="num">Var %</th><th scope="col" style="width:22%">Actual vs budget</th></tr></thead><tbody>${
       bva.rows.map(r => `<tr class="fe-click${EXP.cat === r.category ? ' fe-on' : ''}" data-k="${esc(r.category)}"><td>${esc(r.category)}</td>${partsCell(r.category)}<td class="small muted">${esc(lineName(r.category))}</td><td class="num">${r.monthly == null ? '–' : feAmt(r.monthly)} <small class="muted">${r.basis === 'budget' ? 'budget' : r.basis === 'baseline' ? 'baseline' : ''}</small></td><td class="num">${r.budget == null ? '–' : feAmt(r.budget)}</td><td class="num">${feAmt(r.actual)}</td><td class="num ${r.over ? 'fe-bad' : r.variance != null && r.variance < -0.5 ? 'fe-ok' : ''}">${r.variance == null ? '–' : (r.variance > 0 ? '+' : '') + feAmt(r.variance)}</td><td class="num">${r.variancePct == null ? '–' : (r.variancePct > 0 ? '+' : '') + pc(r.variancePct, 1)}</td><td><div class="ex-bar-t"><span class="ex-bar-a${r.over ? ' over' : ''}" style="width:${(r.actual / maxV * 100).toFixed(1)}%"></span>${r.budget != null ? `<span class="ex-bar-b" style="left:${(r.budget / maxV * 100).toFixed(1)}%"></span>` : ''}</div></td></tr>`).join('')
     }<tr class="fe-total"><td>Total</td><td></td><td></td><td></td><td class="num">${feAmt(bva.budget)}</td><td class="num">${feAmt(bva.actual)}</td><td class="num ${bva.variance > 0.5 ? 'fe-bad' : ''}">${(bva.variance > 0 ? '+' : '') + feAmt(bva.variance)}</td><td class="num">${bva.variancePct == null ? '–' : pc(bva.variancePct, 1)}</td><td class="small muted">${esc(basisNote)}${h.byCat ? '' : ' Loading earlier months…'}</td></tr></tbody>`;
     $$('tr.fe-click', bt).forEach(tr => { tr.onclick = () => { EXP.cat = EXP.cat === tr.dataset.k ? null : tr.dataset.k; render(); }; });
@@ -7600,7 +7603,7 @@ function expOpenBudget(bva) {
   const body = $('#kpiModalBody');
   const cur = (FE.settings && FE.settings.budget) || {};
   const base = Object.fromEntries(bva.rows.map(r => [r.category, r.basis === 'baseline' ? r.monthly : null]));
-  body.innerHTML = `<form class="fe-form" id="exBudForm" novalidate><table class="fe-table"><thead><tr><th>Category</th><th class="num">Monthly budget (AED, ex-VAT)</th><th class="num muted">Baseline</th></tr></thead><tbody>${
+  body.innerHTML = `<form class="fe-form" id="exBudForm" novalidate><table class="fe-table"><thead><tr><th scope="col">Category</th><th scope="col" class="num">Monthly budget (AED, ex-VAT)</th><th scope="col" class="num muted">Baseline</th></tr></thead><tbody>${
     FHEntries.EXPENSE_CATS.map(c => `<tr><td>${esc(c)}</td><td class="num"><input type="number" min="0" step="1" name="${esc(c)}" value="${cur[c] != null ? cur[c] : ''}" placeholder="${base[c] != null ? Math.round(base[c]) : ''}" style="width:130px;text-align:right"></td><td class="num muted">${base[c] != null ? feAmt(base[c]) : '–'}</td></tr>`).join('')
   }</tbody></table><div class="fe-form-actions"><button type="submit" class="btn-yellow" id="exBudSave">Save budget</button> <span class="fe-msg" id="exBudMsg"></span></div></form>`;
   $('#exBudForm', body).onsubmit = async e => {
@@ -7734,14 +7737,14 @@ function renderAcctSales() {
     };
     const nextDates = shown.map(c => c.next && c.next.date).filter(Boolean).sort();
     const earliestNext = nextDates[0] || null;
-    const headCells = shown.map(c => `<th class="num fe-click${sel.tender === c.name ? ' fe-on' : ''}" data-k="${esc(c.name)}" title="Show only ${esc(c.name)} in the tables below">${esc(c.name)}</th>`).join('');
+    const headCells = shown.map(c => `<th scope="col" class="num fe-click${sel.tender === c.name ? ' fe-on' : ''}" data-k="${esc(c.name)}" title="Show only ${esc(c.name)} in the tables below">${esc(c.name)}</th>`).join('');
     const bodyRows = rowDef.map(([label, k, tip]) => {
       const totalCell = k === 'cycle' ? '<td></td>' : k === 'next' ? `<td class="num"><b>${earliestNext ? shortDay(earliestNext) : '–'}</b></td>` : `<td class="num"><b>${money(sumOf(k))}</b></td>`;
       return `<tr><td title="${esc(tip)}">${esc(label)}</td>${shown.map(c => cellOf(c, k)).join('')}${totalCell}</tr>`;
     }).join('');
     // Still to receive must equal the Outstanding tile (checked on the whole table only, not one aggregator).
     const totalCheck = chPick || Math.abs(sumOf('still') - (fAll.recv.outstanding || 0)) <= 0.01 ? '' : ' <span class="fe-warn">Still to receive does not equal the Outstanding tile.</span>';
-    rt.innerHTML = `${recvCaption}<thead><tr><th>Aggregator</th>${headCells}<th class="num">Total</th></tr></thead><tbody>${bodyRows}`
+    rt.innerHTML = `${recvCaption}<thead><tr><th scope="col">Aggregator</th>${headCells}<th scope="col" class="num">Total</th></tr></thead><tbody>${bodyRows}`
       + `<tr><td colspan="${shown.length + 2}" class="small muted fe-recv-note">Payout dates follow the contracts: Deliveroo weekly (Mon–Sun), paid within 2 business days; Careem weekly; Noon fortnightly; Keeta for 1–7, 8–14, 15–21 and 22–month end, paid within 4 business days (General Terms). Talabat (not in its LOA) pays twice a week, Sat–Mon and Tue–Fri runs about 3 days later, as its payment emails show. Received counts payouts recorded in Zoho or typed under Entries → Aggregator payouts${ut ? `; Zoho's bookkeeping of aggregator transfers stopped on 7 Oct and Jaddaf's payouts were never booked, so later sales past their payout date show as "Due, not recorded" until the payouts are booked or typed` : ''}. Expected payouts are estimates: statements also carry refunds and adjustments.${totalCheck}</td></tr></tbody>`;
     $$('th.fe-click', rt).forEach(th => { th.onclick = () => feSelect('acctsales', 'tender', th.dataset.k); });
     const pick = $('#fe-recv-ch');
@@ -7764,7 +7767,7 @@ function renderAcctSales() {
     const total = P.length ? `<tr class="fe-total"><td colspan="5"><b>Total</b></td><td class="num">${tot('orders')}</td><td class="num">${fa(tot('expected'))}</td><td class="num">${fa(tot('received'))}</td><td class="num">${fa(tot('remaining'))}</td><td class="num">${fa(tot('untracked'))}</td><td></td></tr>` : '';
     const pChk = FHEntries.receivableCheck(fAll.recv);
     const pCaption = `<caption class="fe-cap small muted">One row per contract payout period. Expected here plus Not tracked equals the channel table's Expected payout, and Received equals its Received. ${pChk.ok ? 'They agree.' : `<span class="fe-warn">They do not agree (expected differs by ${feAmt(pChk.diffExpected)}, received by ${feAmt(pChk.diffReceived)}).</span>`}</caption>`;
-    pt.innerHTML = `${pCaption}<thead><tr><th>Aggregator</th><th>Branch</th><th>Sales period</th><th>Payout cycle</th><th>Payout due</th><th class="num">Orders</th><th class="num">Expected</th><th class="num">Received</th><th class="num">Still to come</th><th class="num">Not tracked</th><th>Status</th></tr></thead><tbody>${rows || '<tr><td colspan="11" class="muted small">No aggregator sales in the range.</td></tr>'}${total}</tbody>`;
+    pt.innerHTML = `${pCaption}<thead><tr><th scope="col">Aggregator</th><th scope="col">Branch</th><th scope="col">Sales period</th><th scope="col">Payout cycle</th><th scope="col">Payout due</th><th scope="col" class="num">Orders</th><th scope="col" class="num">Expected</th><th scope="col" class="num">Received</th><th scope="col" class="num">Still to come</th><th scope="col" class="num">Not tracked</th><th scope="col">Status</th></tr></thead><tbody>${rows || '<tr><td colspan="11" class="muted small">No aggregator sales in the range.</td></tr>'}${total}</tbody>`;
   }
   feRenderSettlements(fAll);
   kitchenCompareTable('kc-acctsales', 'acctsales');
@@ -8143,7 +8146,7 @@ function renderProcPos() {
     if (!pm) t.innerHTML = `<tbody><tr><td class="fe-empty">${FE.zoho.pos && FE.zoho.pos.error ? esc(String(FE.zoho.pos.error)) : FE.zoho.pos && !FE.zoho.pos.history ? 'The PO history arrives with the next hourly Zoho PO sync.' : 'Loading Zoho bills and purchase orders…'}</td></tr></tbody>`;
     else {
       const rows = pm.bySupplier;
-      t.innerHTML = `<thead><tr><th>Supplier</th><th class="num">Bills</th><th class="num">Billed (incl. VAT)</th><th class="num">Matched to a PO</th><th class="num">Match %</th><th class="num">Without a PO</th></tr></thead><tbody>${
+      t.innerHTML = `<thead><tr><th scope="col">Supplier</th><th scope="col" class="num">Bills</th><th scope="col" class="num">Billed (incl. VAT)</th><th scope="col" class="num">Matched to a PO</th><th scope="col" class="num">Match %</th><th scope="col" class="num">Without a PO</th></tr></thead><tbody>${
         rows.length ? rows.map((r, i) => `<tr class="fe-click" data-i="${i}" title="List this supplier's bills"><td>${esc(r.vendor)}</td><td class="num">${cnt(r.bills)}</td><td class="num">${feAmt(r.value)}</td><td class="num">${feAmt(r.matchedValue)}</td><td class="num ${r.pct != null && r.pct < 0.5 ? 'fe-bad' : ''}">${r.pct == null ? '–' : pc(r.pct, 0)}</td><td class="num">${feAmt(r.value - r.matchedValue)}</td></tr>`).join('')
           : '<tr><td colspan="6" class="fe-empty">No Zoho bills dated in the range.</td></tr>'
       }${rows.length ? `<tr class="fe-total"><td>Total</td><td class="num">${cnt(pm.bills)}</td><td class="num">${feAmt(pm.value)}</td><td class="num">${feAmt(pm.matchedValue)}</td><td class="num">${pm.pct == null ? '–' : pc(pm.pct, 0)}</td><td class="num">${feAmt(pm.value - pm.matchedValue)}</td></tr>` : ''}</tbody>`;
@@ -8174,7 +8177,7 @@ function renderInventoryPage() {
     const rows = (f.cg.detail || []).filter(r => r.category !== 'Cleaning & Disposables' && (r.bought || r.counted || r.basis === 'estimate')).sort((a, b) => a.location.localeCompare(b.location) || String(a.category).localeCompare(String(b.category)));
     const sumK = k => rows.reduce((a, r) => a + (+r[k] || 0), 0);
     const B = { stock: 'counts', purchases: 'purchases', mixed: 'counts + purchases', estimate: 'estimate at target' };
-    t.innerHTML = `<thead><tr><th>Branch</th><th>Category</th><th class="num">Opening</th><th class="num">+ Purchases</th><th class="num">− Closing</th><th class="num">= Cost of goods</th><th>Basis</th></tr></thead><tbody>${
+    t.innerHTML = `<thead><tr><th scope="col">Branch</th><th scope="col">Category</th><th scope="col" class="num">Opening</th><th scope="col" class="num">+ Purchases</th><th scope="col" class="num">− Closing</th><th scope="col" class="num">= Cost of goods</th><th scope="col">Basis</th></tr></thead><tbody>${
       rows.length ? rows.map(r => `<tr><td>${esc(r.location)}</td><td>${esc(r.category)}</td><td class="num">${r.counted ? feAmt(r.open) : '–'}</td><td class="num">${feAmt(r.bought)}</td><td class="num">${r.counted ? feAmt(r.close) : '–'}</td><td class="num"><b>${feAmt(r.used)}</b></td><td class="small muted">${esc(B[r.basis] || r.basis || '')}</td></tr>`).join('') + `<tr class="fe-total"><td>Total</td><td></td><td class="num">${feAmt(sumK('open'))}</td><td class="num">${feAmt(sumK('bought'))}</td><td class="num">${feAmt(sumK('close'))}</td><td class="num">${feAmt(sumK('used'))}</td><td></td></tr>`
         : '<tr><td colspan="7" class="fe-empty">No purchases or counts for these dates.</td></tr>'
     }</tbody>`;
@@ -8295,7 +8298,7 @@ function renderProcSales() {
   const pt = $('#fe-prices');
   if (pt) {
     const list = fAll.prices.filter(p => Math.abs(p.change) >= 0.005).slice(0, 60);
-    pt.innerHTML = `<thead><tr><th>Item</th><th>Supplier</th><th class="num">Before</th><th class="num">Latest</th><th class="num">Change</th></tr></thead><tbody>${
+    pt.innerHTML = `<thead><tr><th scope="col">Item</th><th scope="col">Supplier</th><th scope="col" class="num">Before</th><th scope="col" class="num">Latest</th><th scope="col" class="num">Change</th></tr></thead><tbody>${
       list.length ? list.map(p => `<tr class="proc-click${sel.item === p.item ? ' fe-on' : ''}" data-k="${esc(p.item)}" title="Open ${esc(p.item)}: every supplier, quantity and price"><td>${esc(p.item)} <span class="muted small">/${esc(p.unit)}</span></td><td>${esc(p.supplier)}</td><td class="num" title="${esc(p.prevDate)}">${feAmt(p.prevCost)}</td><td class="num" title="${esc(p.lastDate)}">${feAmt(p.lastCost)}</td><td class="num ${p.change > 1 ? 'fe-warn' : p.change > FHEntries.PRICE_RISE ? 'fe-bad' : p.change < 0 ? 'fe-ok' : ''}">${(p.change > 0 ? '+' : '') + pc(p.change, 1)}%</td></tr>`).join('')
         : '<tr><td colspan="5" class="fe-empty">No price changes: needs the same item bought at least twice.</td></tr>'
     }</tbody>`;
@@ -8354,7 +8357,7 @@ function feRenderSuppliers() {
   }).join('');
   const tot = `<tr class="fe-total"><td>Total · ${cnt(m.suppliers.length)} supplier${m.suppliers.length === 1 ? '' : 's'}</td>${ks.map(k => `<td class="num">${feAmt(m.byKitchen[k])}<div class="small muted">${m.total ? pc(m.byKitchen[k] / m.total, 0) : ''}</div></td>`).join('')}${ks.length > 1 ? `<td class="num">${feAmt(m.total)}</td>` : ''}<td class="num">100%</td><td></td><td></td></tr>`;
   el.innerHTML = `<div class="fe-sec-head"><p class="muted small">Every supplier's purchases ${hrDate(m.from)} – ${hrDate(m.to)} by kitchen, ex-VAT (Zoho bills and typed purchases). Under each figure: its share of that kitchen's purchases and the bills.${hasPo ? ' <span class="fe-po-n">PO</span> = open purchase orders in Zoho.' : ''} <b>Click a supplier</b> for its items by kitchen, or a figure for its bill lines.</p><button type="button" class="fe-btn ghost" id="feSupCsv">⤓ CSV</button></div>
-    <div class="tbl-wrap"><table class="fe-table fe-sup" id="feSupT"><thead><tr><th>Supplier</th>${ks.map(k => `<th class="num">${esc(k)}</th>`).join('')}${ks.length > 1 ? '<th class="num">Total</th>' : ''}<th class="num">% of purchases</th><th class="num">Items</th><th>Last purchase</th></tr></thead><tbody>${rowsHtml}${tot}</tbody></table></div>`;
+    <div class="tbl-wrap"><table class="fe-table fe-sup" id="feSupT"><thead><tr><th scope="col">Supplier</th>${ks.map(k => `<th scope="col" class="num">${esc(k)}</th>`).join('')}${ks.length > 1 ? '<th scope="col" class="num">Total</th>' : ''}<th scope="col" class="num">% of purchases</th><th scope="col" class="num">Items</th><th scope="col">Last purchase</th></tr></thead><tbody>${rowsHtml}${tot}</tbody></table></div>`;
   $('#feSupCsv').onclick = () => feSuppliersCsv(m);
   $('#feSupT').addEventListener('click', e => {
     const it = e.target.closest('[data-item]');
@@ -8371,7 +8374,7 @@ function feRenderSuppliers() {
 }
 // One supplier's items, a column group per kitchen.
 function feSupplierItems(s, ks) {
-  const head = `<tr><th>Item</th><th>Unit</th>${ks.map(k => `<th class="num">${esc(k)} qty</th><th class="num">Avg price</th><th class="num">Latest</th>`).join('')}<th class="num">Spend</th></tr>`;
+  const head = `<tr><th scope="col">Item</th><th scope="col">Unit</th>${ks.map(k => `<th scope="col" class="num">${esc(k)} qty</th><th scope="col" class="num">Avg price</th><th scope="col" class="num">Latest</th>`).join('')}<th scope="col" class="num">Spend</th></tr>`;
   const body = s.items.map(it => `<tr><td>${it.generic ? `<button type="button" class="fe-link muted" data-generic="${esc(s.key)}" title="Zoho bills that give a total without listing items. Click for each line, its bill and the food group it was counted under.">${esc(it.name)}</button>` : `<button type="button" class="fe-link" data-item="${esc(it.name)}" title="Every supplier and price for this item">${esc(it.name)}</button>`}</td><td class="small">${esc(it.unit)}</td>${ks.map(k => { const c = it.cells[k]; return c ? `<td class="num">${it.generic ? '' : esc(String(c.qty))}</td><td class="num">${it.generic ? '' : fePrice(c.avg)}</td><td class="num" title="${esc(hrDate(c.latestDate))}">${it.generic ? '' : fePrice(c.latest)}</td>` : '<td class="num muted">–</td><td></td><td></td>'; }).join('')}<td class="num">${feAmt(it.total)}</td></tr>`).join('');
   return `<div class="fe-sup-box"><div class="fe-sup-bar"><span class="small muted">${cnt(s.itemCount)} items from ${esc(s.name)}; prices ex-VAT per unit.</span><button type="button" class="fe-btn ghost hx-mini" data-only="${esc(s.key)}">Show only this supplier</button></div><div class="tbl-wrap"><table class="fe-table">${head}${body}</table></div></div>`;
 }
@@ -8381,7 +8384,7 @@ function feSupplierCell(m, key, k) {
   if (!s) return;
   const rows = m.rows.filter(p => p.location === k && FHEntries.supplierKey(p.supplier) === key).sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const tot = rows.reduce((a, p) => a + (p.qty || 0) * (p.unitCost || 0), 0);
-  feModal(`${s.name} · ${k}`, `${rows.length} lines · ${hrDate(m.from)} – ${hrDate(m.to)} · AED ${feAmt(tot)}`, `<div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Date</th><th>Invoice</th><th>Item</th><th class="num">Qty</th><th>Unit</th><th class="num">Unit price</th><th class="num">Total</th><th></th></tr></thead><tbody>${
+  feModal(`${s.name} · ${k}`, `${rows.length} lines · ${hrDate(m.from)} – ${hrDate(m.to)} · AED ${feAmt(tot)}`, `<div class="tbl-wrap"><table class="fe-table"><thead><tr><th scope="col">Date</th><th scope="col">Invoice</th><th scope="col">Item</th><th scope="col" class="num">Qty</th><th scope="col">Unit</th><th scope="col" class="num">Unit price</th><th scope="col" class="num">Total</th><th scope="col"></th></tr></thead><tbody>${
     rows.map(p => `<tr><td>${hrDate(p.date)}</td><td>${esc(p.invoiceNo || '')}</td><td>${esc(p.item)}</td><td class="num">${esc(String(p.qty))}</td><td>${esc(p.unit || '')}</td><td class="num">${fePrice(p.unitCost)}</td><td class="num">${feAmt((p.qty || 0) * (p.unitCost || 0))}</td><td>${p.source === 'zoho' ? '<span class="fe-ro fe-ro-z">Zoho</span>' : p.source === 'grpo' ? '<span class="fe-ro fe-ro-z" title="From the team\u2019s PO &amp; invoice tracker">GRPO</span>' : '<span class="fe-ro">Typed</span>'}</td></tr>`).join('')
   }<tr class="fe-total"><td colspan="6">Total</td><td class="num">${feAmt(tot)}</td><td></td></tr></tbody></table></div>`);
   $('#kpiModal').classList.add('fe-wide');
@@ -8429,8 +8432,8 @@ function feRenderPos() {
   const tile = (label, val, sub) => `<div class="fe-po-tile"><span>${label}</span><b>${val}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
   const head = `<div class="fe-po-tiles">${ks.map(k => tile(`Open POs · ${esc(k)}`, `${cnt(byK[k].length)} · AED ${feAmt(amt(byK[k]))}`, 'not yet invoiced')).join('')}${tile('Oldest open PO', oldest ? hrDate(oldest.date) : '–', oldest ? `${esc(oldest.vendor)} · ${esc(oldest.number)}` : '')}${tile('Past expected delivery', cnt(lateN.length), lateN.length ? 'AED ' + feAmt(lateN.reduce((a, p) => a + p.undelivered, 0)) + ' not received or billed' : '')}${tile('Draft POs', cnt(drafts.length), drafts.length ? 'AED ' + feAmt(drafts.reduce((a, p) => a + p.total, 0)) + ' · not sent' : '')}</div>`;
   const st = p => `${esc(p.draft ? 'Draft · not sent' : p.status.replace(/_/g, ' '))}${p.received ? ` <span class="muted small">· ${esc(p.received.replace(/_/g, ' '))}</span>` : ''}`;
-  const rowsOf = list => list.map(p => `<tr class="fe-click" data-po="${esc(p.id)}"><td><b>${esc(p.vendor)}</b></td><td>${esc(p.number)}</td><td>${hrDate(p.date)}</td><td class="${late(p) ? 'fe-bad' : ''}">${p.deliveryDate ? hrDate(p.deliveryDate) : '–'}${late(p) ? ' · late' : ''}</td><td>${st(p)}</td><td class="num">${feAmt(p.total)}</td><td class="num">${p.draft ? '–' : feAmt(p.unbilled)}</td></tr>${FE.poOpen === p.id ? `<tr class="fe-sup-items"><td colspan="7">${p.lines ? `<table class="fe-table"><thead><tr><th>Item</th><th class="num">Qty</th><th>Unit</th><th class="num">Rate</th><th class="num">Total</th><th class="num">Received</th><th class="num">Invoiced</th></tr></thead><tbody>${p.lines.map(l => `<tr><td>${esc(l.item)}</td><td class="num">${esc(String(l.qty))}</td><td>${esc(l.unit)}</td><td class="num">${fePrice(l.rate)}</td><td class="num">${feAmt(l.total)}</td><td class="num">${l.received == null ? '' : esc(String(l.received))}</td><td class="num">${l.billed == null ? '' : esc(String(l.billed))}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">Lines are read on the next Zoho sync.</p>'}</td></tr>` : ''}`).join('');
-  const thead = '<thead><tr><th>Supplier</th><th>PO</th><th>Date</th><th>Expected</th><th>Status</th><th class="num">PO value</th><th class="num">Not yet invoiced</th></tr></thead>';
+  const rowsOf = list => list.map(p => `<tr class="fe-click" data-po="${esc(p.id)}"><td><b>${esc(p.vendor)}</b></td><td>${esc(p.number)}</td><td>${hrDate(p.date)}</td><td class="${late(p) ? 'fe-bad' : ''}">${p.deliveryDate ? hrDate(p.deliveryDate) : '–'}${late(p) ? ' · late' : ''}</td><td>${st(p)}</td><td class="num">${feAmt(p.total)}</td><td class="num">${p.draft ? '–' : feAmt(p.unbilled)}</td></tr>${FE.poOpen === p.id ? `<tr class="fe-sup-items"><td colspan="7">${p.lines ? `<table class="fe-table"><thead><tr><th scope="col">Item</th><th scope="col" class="num">Qty</th><th scope="col">Unit</th><th scope="col" class="num">Rate</th><th scope="col" class="num">Total</th><th scope="col" class="num">Received</th><th scope="col" class="num">Invoiced</th></tr></thead><tbody>${p.lines.map(l => `<tr><td>${esc(l.item)}</td><td class="num">${esc(String(l.qty))}</td><td>${esc(l.unit)}</td><td class="num">${fePrice(l.rate)}</td><td class="num">${feAmt(l.total)}</td><td class="num">${l.received == null ? '' : esc(String(l.received))}</td><td class="num">${l.billed == null ? '' : esc(String(l.billed))}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">Lines are read on the next Zoho sync.</p>'}</td></tr>` : ''}`).join('');
+  const thead = '<thead><tr><th scope="col">Supplier</th><th scope="col">PO</th><th scope="col">Date</th><th scope="col">Expected</th><th scope="col">Status</th><th scope="col" class="num">PO value</th><th scope="col" class="num">Not yet invoiced</th></tr></thead>';
   const sort = L => L.slice().sort((a, b) => a.vendor.localeCompare(b.vendor) || String(a.date).localeCompare(String(b.date)));
   const table = ks.map(k => {
     const list = sort(byK[k]);
@@ -8512,7 +8515,7 @@ function feRenderPayables() {
   const body = pay.rows.map((r, i) => `<tr class="fe-click" data-i="${i}" title="Open bills from ${esc(r.name)}"><td><b>${esc(r.name)}</b>${r.term && r.term.supplier !== r.name ? `<div class="small muted">Terms sheet: ${esc(r.term.supplier)}</div>` : ''}</td><td>${r.term ? esc(feTermsText(r.term)) : '<span class="muted">not on the sheet</span>'}</td><td class="num">${r.term && r.term.creditLimit ? feAmt(r.term.creditLimit) : '–'}</td><td class="num"><b>${feAmt(r.open)}</b><div class="small muted">${cnt(r.bills.length)} bill${r.bills.length === 1 ? '' : 's'}</div></td><td class="num${r.overdue ? ' fe-bad' : ''}">${r.overdue ? feAmt(r.overdue) : '–'}</td><td class="num">${r.dueSoon ? feAmt(r.dueSoon) : '–'}</td><td class="num">${used(r)}</td><td>${r.oldestDue ? hrDate(r.oldestDue) : ''}</td><td class="num">${r.term && r.term.security ? feAmt(r.term.security) : ''}</td></tr>`).join('');
   const tot = `<tr class="fe-total"><td>Total · ${cnt(pay.rows.length)} supplier${pay.rows.length === 1 ? '' : 's'}</td><td></td><td></td><td class="num">${feAmt(pay.open)}</td><td class="num">${feAmt(pay.overdue)}</td><td class="num">${feAmt(pay.dueSoon)}</td><td></td><td></td><td></td></tr>`;
   const unused = pay.unused.length ? `<p class="muted small">On the terms sheet with nothing open: ${pay.unused.map(t => `${esc(t.supplier)}${t.creditLimit ? ` (limit ${feAmt(t.creditLimit)})` : ''}`).join(' · ')}.</p>` : '';
-  el.innerHTML = head + `<div class="tbl-wrap"><table class="fe-table fe-pay" id="fePayT"><thead><tr><th>Supplier</th><th>Terms</th><th class="num">Credit limit</th><th class="num">Open balance</th><th class="num">Overdue</th><th class="num">Due ≤ 7 days</th><th class="num">Credit used</th><th>Oldest due</th><th class="num">Security cheque</th></tr></thead><tbody>${pay.rows.length ? body + tot : '<tr><td colspan="9" class="fe-empty">No open bills in Zoho for this Branch.</td></tr>'}</tbody></table></div>${unused}`;
+  el.innerHTML = head + `<div class="tbl-wrap"><table class="fe-table fe-pay" id="fePayT"><thead><tr><th scope="col">Supplier</th><th scope="col">Terms</th><th scope="col" class="num">Credit limit</th><th scope="col" class="num">Open balance</th><th scope="col" class="num">Overdue</th><th scope="col" class="num">Due ≤ 7 days</th><th scope="col" class="num">Credit used</th><th scope="col">Oldest due</th><th scope="col" class="num">Security cheque</th></tr></thead><tbody>${pay.rows.length ? body + tot : '<tr><td colspan="9" class="fe-empty">No open bills in Zoho for this Branch.</td></tr>'}</tbody></table></div>${unused}`;
   $$('#fePayT tr.fe-click').forEach(tr => { tr.onclick = () => feDrillSupplierBills(pay.rows[+tr.dataset.i]); });
   feWireRefUpload(el);
 }
@@ -8690,7 +8693,7 @@ function feRenderProcConsolidated() {
 
   const poTable = poErr === 'not-authorised' ? '<div class="fe-cons-empty"><p>Zoho has not authorised reading purchase orders (scope <code>ZohoBooks.purchaseorders.READ</code>).</p></div>'
     : pos.length ? `<div class="tbl-wrap"><table class="fe-cons-table">
-      <thead><tr><th>PO Number</th><th>Supplier</th><th>PO Date</th><th>Expected Delivery</th><th>Branch</th><th class="num">PO Value (AED)</th><th class="num">Not Yet Invoiced (AED)</th><th>Status</th></tr></thead>
+      <thead><tr><th scope="col">PO Number</th><th scope="col">Supplier</th><th scope="col">PO Date</th><th scope="col">Expected Delivery</th><th scope="col">Branch</th><th scope="col" class="num">PO Value (AED)</th><th scope="col" class="num">Not Yet Invoiced (AED)</th><th scope="col">Status</th></tr></thead>
       <tbody>${pos.map(d => `<tr class="fe-click" tabindex="0" data-id="${esc(d.id)}" title="View the PO's lines">
         <td><b>${esc(d.ref || '(no number)')}</b></td><td>${esc(d.supplier)}</td><td>${hrDate(d.date)}</td>
         <td>${d.due ? hrDate(d.due) : '–'}${d.late ? ' <span class="fe-bad">late</span>' : ''}</td><td>${esc(d.branch)}</td>
@@ -8699,7 +8702,7 @@ function feRenderProcConsolidated() {
     </table></div>` : '<div class="fe-cons-empty"><p>No open purchase orders for this branch.</p></div>';
 
   const invTable = invs.length ? `<div class="tbl-wrap"><table class="fe-cons-table">
-      <thead><tr><th>Invoice Number</th><th>Supplier</th><th>Invoice Date</th><th>Due Date</th><th>Branch</th><th class="num">Amount (AED)</th><th class="num">Balance Due (AED)</th><th>Status</th></tr></thead>
+      <thead><tr><th scope="col">Invoice Number</th><th scope="col">Supplier</th><th scope="col">Invoice Date</th><th scope="col">Due Date</th><th scope="col">Branch</th><th scope="col" class="num">Amount (AED)</th><th scope="col" class="num">Balance Due (AED)</th><th scope="col">Status</th></tr></thead>
       <tbody>${invs.map(d => `<tr class="fe-click" tabindex="0" data-id="${esc(d.id)}" title="View the invoice's lines">
         <td><b>${esc(d.ref || '(no number)')}</b></td><td>${esc(d.supplier)}</td><td>${hrDate(d.date)}</td>
         <td>${d.due ? hrDate(d.due) : '–'}${d.late ? ' <span class="fe-bad">overdue</span>' : ''}</td><td>${esc(d.branch)}</td>
@@ -8735,7 +8738,7 @@ function feRenderProcConsolidated() {
   el.innerHTML = inv ? invHtml() : poHtml();
 
   const lineTable = (lines, po) => `<div class="tbl-wrap"><table class="fe-cons-detail-table">
-    <thead><tr><th>Item</th><th class="num">Qty</th><th>Unit</th><th class="num">Rate</th><th class="num">Line total (AED, ex-VAT)</th>${po ? '<th class="num">Received</th><th class="num">Invoiced</th>' : ''}</tr></thead>
+    <thead><tr><th scope="col">Item</th><th scope="col" class="num">Qty</th><th scope="col">Unit</th><th scope="col" class="num">Rate</th><th scope="col" class="num">Line total (AED, ex-VAT)</th>${po ? '<th scope="col" class="num">Received</th><th scope="col" class="num">Invoiced</th>' : ''}</tr></thead>
     <tbody>${lines.map(l => `<tr><td>${esc(l.name || '')}</td><td class="num">${esc(String(l.qty ?? ''))}</td><td>${esc(l.unit || '')}</td><td class="num">${fePrice(l.rate)}</td><td class="num">${feAmt(l.total)}</td>${po ? `<td class="num">${esc(String(l.received ?? ''))}</td><td class="num">${esc(String(l.billed ?? ''))}</td>` : ''}</tr>`).join('')}</tbody>
     <tr class="fe-total"><td colspan="4">Total of lines (ex-VAT; the document total includes VAT)</td><td class="num">${feAmt(sum(lines, l => +l.total || 0))}</td>${po ? '<td></td><td></td>' : ''}</tr>
   </table></div>`;
@@ -8909,7 +8912,7 @@ function feRenderGrpo(inv) {
         { k: 'Invoiced above PO Price', v: 'AED ' + money(v.above), sub: `${cnt(v.aboveLines)} lines · AED ${money(-v.below)} below on ${cnt(v.belowLines)}`, badge: v.above > 0 ? 'Recover or approve' : 'At PO price', tone: v.above > 0 ? 'bad' : 'ok' },
         { k: 'Qty Short / Over', v: `${cnt(v.short)} / ${cnt(v.over)}`, sub: `AED ${money(v.shortValue)} ordered and not invoiced`, badge: v.short ? 'Check deliveries' : '', tone: v.short ? 'warn' : 'ok' }
       ]),
-      table: sup.length ? `<div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Supplier</th><th class="num">Lines</th><th class="num">Above PO (AED)</th><th class="num">Below PO (AED)</th><th class="num">Short</th><th class="num">Over</th><th class="num">Short value (AED)</th></tr></thead><tbody>${sup.map((r, i) => `<tr class="fe-click" data-gi="${i}" title="List this supplier's lines"><td>${esc(r.supplier)}</td><td class="num">${cnt(r.lines)}</td><td class="num ${r.above > 0 ? 'fe-bad' : ''}">${feAmt(r.above)}</td><td class="num">${feAmt(r.below)}</td><td class="num">${cnt(r.short)}</td><td class="num">${cnt(r.over)}</td><td class="num">${feAmt(r.shortValue)}</td></tr>`).join('')}</tbody><tr class="fe-total"><td>Total</td><td class="num">${cnt(v.compared)}</td><td class="num">${feAmt(v.above)}</td><td class="num">${feAmt(v.below)}</td><td class="num">${cnt(v.short)}</td><td class="num">${cnt(v.over)}</td><td class="num">${feAmt(v.shortValue)}</td></tr></table></div>`
+      table: sup.length ? `<div class="tbl-wrap"><table class="fe-table"><thead><tr><th scope="col">Supplier</th><th scope="col" class="num">Lines</th><th scope="col" class="num">Above PO (AED)</th><th scope="col" class="num">Below PO (AED)</th><th scope="col" class="num">Short</th><th scope="col" class="num">Over</th><th scope="col" class="num">Short value (AED)</th></tr></thead><tbody>${sup.map((r, i) => `<tr class="fe-click" data-gi="${i}" title="List this supplier's lines"><td>${esc(r.supplier)}</td><td class="num">${cnt(r.lines)}</td><td class="num ${r.above > 0 ? 'fe-bad' : ''}">${feAmt(r.above)}</td><td class="num">${feAmt(r.below)}</td><td class="num">${cnt(r.short)}</td><td class="num">${cnt(r.over)}</td><td class="num">${feAmt(r.shortValue)}</td></tr>`).join('')}</tbody><tr class="fe-total"><td>Total</td><td class="num">${cnt(v.compared)}</td><td class="num">${feAmt(v.above)}</td><td class="num">${feAmt(v.below)}</td><td class="num">${cnt(v.short)}</td><td class="num">${cnt(v.over)}</td><td class="num">${feAmt(v.shortValue)}</td></tr></table></div>`
         : '<div class="fe-cons-empty"><p>No tracker lines with both a PO and an invoice in these dates.</p></div>'
     });
     el.innerHTML = head + body;
@@ -8934,7 +8937,7 @@ function feRenderGrpo(inv) {
         { k: 'PO Value', v: 'AED ' + money(sumOf(p => p.poNet)), sub: 'ex-VAT' },
         { k: 'Invoiced against POs', v: 'AED ' + money(sumOf(p => p.invNet)), sub: `AED ${money(sumOf(p => p.open))} ordered, not invoiced` }
       ]),
-      table: pos.length ? `<div class="tbl-wrap"><table class="fe-table"><thead><tr><th>PO</th><th>Date</th><th>Supplier</th><th>Branch</th><th>Status</th><th class="num">Lines</th><th class="num">PO value (AED)</th><th class="num">Invoiced (AED)</th><th class="num">Not invoiced (AED)</th><th>Invoices</th></tr></thead><tbody>${pos.slice(0, 1000).map((p, i) => `<tr class="fe-click" data-pi="${i}" title="Show this PO's lines"><td>${esc(p.number)}${p.inZoho ? ' <span class="fe-ro fe-ro-z" title="Also in Zoho">Zoho</span>' : ''}</td><td>${p.date ? hrDate(p.date) : '–'}</td><td>${esc(p.supplier)}</td><td>${esc(p.branch)}</td><td>${esc(p.status || (p.zoho && p.zoho.status) || '')}</td><td class="num">${cnt(p.lines.length)}</td><td class="num">${feAmt(p.poNet)}</td><td class="num">${feAmt(p.invNet)}</td><td class="num">${p.open > 0.5 ? feAmt(p.open) : '–'}</td><td>${esc(p.invoices.slice(0, 3).join(', '))}${p.invoices.length > 3 ? '…' : ''}</td></tr>`).join('')}</tbody><tr class="fe-total"><td colspan="6">Total · ${cnt(pos.length)} POs</td><td class="num">${feAmt(sumOf(p => p.poNet))}</td><td class="num">${feAmt(sumOf(p => p.invNet))}</td><td class="num">${feAmt(sumOf(p => p.open))}</td><td></td></tr></table></div>`
+      table: pos.length ? `<div class="tbl-wrap"><table class="fe-table"><thead><tr><th scope="col">PO</th><th scope="col">Date</th><th scope="col">Supplier</th><th scope="col">Branch</th><th scope="col">Status</th><th scope="col" class="num">Lines</th><th scope="col" class="num">PO value (AED)</th><th scope="col" class="num">Invoiced (AED)</th><th scope="col" class="num">Not invoiced (AED)</th><th scope="col">Invoices</th></tr></thead><tbody>${pos.slice(0, 1000).map((p, i) => `<tr class="fe-click" data-pi="${i}" title="Show this PO's lines"><td>${esc(p.number)}${p.inZoho ? ' <span class="fe-ro fe-ro-z" title="Also in Zoho">Zoho</span>' : ''}</td><td>${p.date ? hrDate(p.date) : '–'}</td><td>${esc(p.supplier)}</td><td>${esc(p.branch)}</td><td>${esc(p.status || (p.zoho && p.zoho.status) || '')}</td><td class="num">${cnt(p.lines.length)}</td><td class="num">${feAmt(p.poNet)}</td><td class="num">${feAmt(p.invNet)}</td><td class="num">${p.open > 0.5 ? feAmt(p.open) : '–'}</td><td>${esc(p.invoices.slice(0, 3).join(', '))}${p.invoices.length > 3 ? '…' : ''}</td></tr>`).join('')}</tbody><tr class="fe-total"><td colspan="6">Total · ${cnt(pos.length)} POs</td><td class="num">${feAmt(sumOf(p => p.poNet))}</td><td class="num">${feAmt(sumOf(p => p.invNet))}</td><td class="num">${feAmt(sumOf(p => p.open))}</td><td></td></tr></table></div>`
         : '<div class="fe-cons-empty"><p>No tracker POs dated in these dates for this branch.</p></div>'
     });
     el.innerHTML = head + body;
@@ -9086,7 +9089,7 @@ function feRenderInvValuation(host) {
       <label><span class="fe-inv-bar-label">Search</span><input type="search" id="iv-q" value="${esc(IV.q)}" placeholder="Item, SKU or supplier"></label>
       <div class="fe-subtabs" style="margin:0">${[['all', 'All', S2.items], ['review', 'Needs review', S2.review], ['team', 'Corrected by team', S2.team], ['above', 'Above approved', S2.aboveApproved]].map(([k, l, n]) => `<button type="button" class="fe-subtab${IV.view === k ? ' on' : ''}" data-iv="${k}">${l} <span class="fe-tab-n">${cnt(n)}</span></button>`).join('')}</div>
     </div>
-    <div class="tbl-wrap iv-tbl"><table class="fe-table"><thead><tr><th>SKU</th><th>Item</th><th>Category</th><th>Bought as</th><th>Count unit</th><th class="num">Qty / pack</th><th class="num">Last price / pack</th><th class="num">Cost / count unit</th><th>Last bought</th><th>Supplier</th>${brs.map(b => `<th class="num">${esc(b)} last count</th>`).join('')}<th>Flags</th></tr></thead><tbody>${
+    <div class="tbl-wrap iv-tbl"><table class="fe-table"><thead><tr><th scope="col">SKU</th><th scope="col">Item</th><th scope="col">Category</th><th scope="col">Bought as</th><th scope="col">Count unit</th><th scope="col" class="num">Qty / pack</th><th scope="col" class="num">Last price / pack</th><th scope="col" class="num">Cost / count unit</th><th scope="col">Last bought</th><th scope="col">Supplier</th>${brs.map(b => `<th scope="col" class="num">${esc(b)} last count</th>`).join('')}<th scope="col">Flags</th></tr></thead><tbody>${
       list.slice(0, IV.limit).map((r, i) => `<tr class="fe-click${r.review ? ' iv-review' : ''}" data-ivi="${i}"><td class="small">${esc(r.sku)}</td><td><b>${esc(r.item)}</b></td><td class="small">${esc(r.cat)}</td><td class="small">${esc(r.purchaseUom || '')}${r.purchasePack ? ' · ' + esc(r.purchasePack) : ''}</td><td><b>${esc(r.countUnit)}</b></td><td class="num">${r.qtyPerPack != null ? feQty(r.qtyPerPack) : '–'}</td><td class="num">${r.pricePerPack != null ? fePrice(r.pricePerPack) : '–'}</td><td class="num">${r.pricePerCount != null ? fePrice(r.pricePerCount) : '–'}</td><td class="small">${r.lastPurchase ? hrDate(r.lastPurchase) : ''}</td><td class="small">${esc(r.supplier || '')}</td>${brs.map(b => `<td class="num small">${cnt1(r, b)}</td>`).join('')}<td class="small iv-flags" title="${esc(r.flags)}">${r.overrides.length ? '<span class="fe-ok">team</span> ' : ''}${esc(r.flags)}</td></tr>`).join('') || `<tr><td colspan="${11 + brs.length}" class="fe-empty-cell">No items match.</td></tr>`
     }</tbody></table></div>
     ${list.length > IV.limit ? `<p class="small muted">Showing ${cnt(IV.limit)} of ${cnt(list.length)}. <a href="#" id="iv-more">Show all</a> · the download has every item.</p>` : ''}
@@ -9160,7 +9163,7 @@ function feLiveStockHtml() {
     const sizeless = rows.filter(r => r.status !== 'ok').length;
     const un = [...unmatched.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
     out += `<p class="small" style="margin:8px 0 4px"><b>${esc(loc)}</b> · last count ${esc(hrDate(last.countedOn))}${prev ? ` · variance against the count before (${esc(hrDate(prev.countedOn))})` : ' · first count, no variance yet'}${sizeless ? ` · ${cnt(sizeless)} counted in box, pack or unknown units (not depleted)` : ''}</p>`;
-    out += `<div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Item</th><th class="num">Counted</th><th class="num">Used since</th><th class="num">Estimate now</th><th class="num">Variance at last count</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r.item)}</td><td class="num">${f(r.counted)}</td><td class="num">${f(r.used)}</td><td class="num">${f(r.estimate)}</td><td class="num${r.variance < 0 ? ' fe-bad' : ''}">${f(r.variance)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No counted items.</td></tr>'}</tbody></table></div>`;
+    out += `<div class="tbl-wrap"><table class="fe-table"><thead><tr><th scope="col">Item</th><th scope="col" class="num">Counted</th><th scope="col" class="num">Used since</th><th scope="col" class="num">Estimate now</th><th scope="col" class="num">Variance at last count</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r.item)}</td><td class="num">${f(r.counted)}</td><td class="num">${f(r.used)}</td><td class="num">${f(r.estimate)}</td><td class="num${r.variance < 0 ? ' fe-bad' : ''}">${f(r.variance)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No counted items.</td></tr>'}</tbody></table></div>`;
     if (un.length) out += `<p class="small muted">Sold with no recipe, not depleted: ${un.map(([k, q]) => `${esc(k)} (${f(q)})`).join(', ')}</p>`;
   });
   return out + '</div>';
@@ -9229,7 +9232,7 @@ function feRenderInventory() {
       <div class="tbl-wrap">
         <table class="fe-table">
           <thead>
-            <tr><th>Category</th><th>Item</th><th class="num">Opening</th><th class="num">Received</th><th>UOM</th><th>Pack</th></tr>
+            <tr><th scope="col">Category</th><th scope="col">Item</th><th scope="col" class="num">Opening</th><th scope="col" class="num">Received</th><th scope="col">UOM</th><th scope="col">Pack</th></tr>
           </thead>
           <tbody>
             ${plan.categories.map(cat => {
@@ -9248,7 +9251,7 @@ function feRenderInventory() {
     <div class="iv-wrap" id="fe-iv"></div>
 
     <!-- Saved counts -->
-    ${saved.length ? `<div class="hr-h">Saved counts</div><div class="tbl-wrap"><table class="fe-table" id="fe-inv-saved"><thead><tr><th>Month</th><th>Location</th><th>Counted on</th><th class="num">Items</th><th class="num">Closing value (AED)</th><th>Saved</th><th></th></tr></thead><tbody>${saved.map((x, i) => `<tr class="fe-click${x.month === I.month && x.loc === I.loc ? ' fe-on' : ''}" data-i="${i}"><td>${esc(feMonthName(x.month))}</td><td>${esc(x.loc)}</td><td>${x.countedOn ? hrDate(x.countedOn) : ''}</td><td class="num">${cnt(x.items || 0)}</td><td class="num">${feAmt(x.value || 0)}</td><td>${x.savedAt ? new Date(x.savedAt).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</td><td class="fe-act"><button type="button" class="fe-ico" data-del="${i}" title="Delete this count">🗑</button></td></tr>`).join('')}</tbody></table></div>` : `<div class="fe-empty-box"><p><b>No inventory count uploaded yet${I.index ? '' : ' (loading…)'}.</b> Download the inventory sheet for a location, count it, and upload it here.</p></div>`}
+    ${saved.length ? `<div class="hr-h">Saved counts</div><div class="tbl-wrap"><table class="fe-table" id="fe-inv-saved"><thead><tr><th scope="col">Month</th><th scope="col">Location</th><th scope="col">Counted on</th><th scope="col" class="num">Items</th><th scope="col" class="num">Closing value (AED)</th><th scope="col">Saved</th><th scope="col"></th></tr></thead><tbody>${saved.map((x, i) => `<tr class="fe-click${x.month === I.month && x.loc === I.loc ? ' fe-on' : ''}" data-i="${i}"><td>${esc(feMonthName(x.month))}</td><td>${esc(x.loc)}</td><td>${x.countedOn ? hrDate(x.countedOn) : ''}</td><td class="num">${cnt(x.items || 0)}</td><td class="num">${feAmt(x.value || 0)}</td><td>${x.savedAt ? new Date(x.savedAt).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</td><td class="fe-act"><button type="button" class="fe-ico" data-del="${i}" title="Delete this count">🗑</button></td></tr>`).join('')}</tbody></table></div>` : `<div class="fe-empty-box"><p><b>No inventory count uploaded yet${I.index ? '' : ' (loading…)'}.</b> Download the inventory sheet for a location, count it, and upload it here.</p></div>`}
 
     <!-- Current count detail -->
     ${cur ? `<div class="hr-h">${locLabel} · ${monLabel} · counted ${hrDate(cur.countedOn)} · ${esc(cur.fileName || '')}</div>
@@ -9259,7 +9262,7 @@ function feRenderInventory() {
       </div>
       <div class="fe-subtabs">${[['all', 'All', sm.items], ['valued', 'Valued', sm.valued], ['need', 'Needs a price', sm.items - sm.valued]].map(([k, l, n]) => `<button type="button" class="fe-subtab${I.view === k ? ' on' : ''}" data-v="${k}">${l} <span class="fe-tab-n">${cnt(n)}</span></button>`).join('')}</div>
       ${sm.items - sm.valued ? `<p class="muted small">To price the rest: download the inventory sheet (it carries this count), fill <b>Unit cost (AED)</b> per counted unit, and upload it again.</p>` : ''}
-      <div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Item</th><th>Sheet</th><th>Stock category</th><th class="num">Count</th><th>Unit</th><th>Matched purchase</th><th class="num">Price</th><th>Price per</th><th>Priced from</th><th class="num">Value (AED)</th></tr></thead><tbody>${rows.slice(0, 1500).map(r => `<tr><td><b>${esc(r.item)}</b></td><td class="muted small">${esc(r.sheet || '')}</td><td>${esc(r.stockCategory)}</td><td class="num">${feQty(r.qty)}</td><td>${esc(r.uom || '')}</td><td>${esc(r.matched || '')}</td><td class="num">${r.price != null ? fePrice(r.price) : ''}</td><td>${esc(r.priceUnit || '')}</td><td class="small">${feInvBasis(r)}${feInvStatus(r)}</td><td class="num">${r.value != null ? feAmt(r.value) : '–'}</td></tr>`).join('')}</tbody></table></div>` : (I.index ? `<p class="muted small">No count saved for ${locLabel} in ${monLabel}.</p>` : '')}
+      <div class="tbl-wrap"><table class="fe-table"><thead><tr><th scope="col">Item</th><th scope="col">Sheet</th><th scope="col">Stock category</th><th scope="col" class="num">Count</th><th scope="col">Unit</th><th scope="col">Matched purchase</th><th scope="col" class="num">Price</th><th scope="col">Price per</th><th scope="col">Priced from</th><th scope="col" class="num">Value (AED)</th></tr></thead><tbody>${rows.slice(0, 1500).map(r => `<tr><td><b>${esc(r.item)}</b></td><td class="muted small">${esc(r.sheet || '')}</td><td>${esc(r.stockCategory)}</td><td class="num">${feQty(r.qty)}</td><td>${esc(r.uom || '')}</td><td>${esc(r.matched || '')}</td><td class="num">${r.price != null ? fePrice(r.price) : ''}</td><td>${esc(r.priceUnit || '')}</td><td class="small">${feInvBasis(r)}${feInvStatus(r)}</td><td class="num">${r.value != null ? feAmt(r.value) : '–'}</td></tr>`).join('')}</tbody></table></div>` : (I.index ? `<p class="muted small">No count saved for ${locLabel} in ${monLabel}.</p>` : '')}
   </div>`;
   $('#fe-inv-loc', el).onchange = e => { I.loc = e.target.value; feRenderInventory(); };
   $('#fe-inv-month', el).onchange = e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { I.month = e.target.value; I.monthPicked = true; feRenderInventory(); } };
@@ -9316,7 +9319,7 @@ function feInvPreview(parsed, fileName) {
       </div>
       ${st.loc ? `<div class="fe-po-tiles"><div class="fe-po-tile"><span>Closing stock value</span><b>AED ${feAmt(v.reduce((a, r) => a + r.value, 0))}</b><small>${cnt(v.length)} of ${cnt(valued.length)} items valued</small></div>${Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([c, x]) => `<div class="fe-po-tile"><span>${esc(c)}</span><b>AED ${feAmt(x)}</b></div>`).join('')}</div>
         <p class="small muted">${cnt(valued.filter(r => r.basis === 'last').length)} at the last price paid · ${cnt(valued.filter(r => r.basis === 'approved').length)} at the approved list price · ${cnt(valued.filter(r => r.basis === 'sheet').length)} at the sheet's unit cost · ${cnt(valued.filter(r => r.status === 'unit').length)} counted in another unit than bought · ${cnt(valued.filter(r => r.status === 'no-match').length)} not bought on the dashboard (no value until priced).</p>
-        <div class="tbl-wrap" style="max-height:300px"><table class="fe-table"><thead><tr><th>Item</th><th class="num">Count</th><th>Unit</th><th>Matched purchase</th><th class="num">Price</th><th>Price per</th><th class="num">Value</th></tr></thead><tbody>${valued.slice().sort((a, b) => (b.value || 0) - (a.value || 0)).slice(0, 60).map(r => `<tr><td>${esc(r.item)}</td><td class="num">${feQty(r.qty)}</td><td>${esc(r.uom || '')}</td><td>${esc(r.matched || '')}${feInvStatus(r) ? ' ' + feInvStatus(r) : ''}</td><td class="num">${r.price != null ? fePrice(r.price) : ''}</td><td>${esc(r.priceUnit || '')}</td><td class="num">${r.value != null ? feAmt(r.value) : '–'}</td></tr>`).join('')}</tbody></table></div>` : ''}
+        <div class="tbl-wrap" style="max-height:300px"><table class="fe-table"><thead><tr><th scope="col">Item</th><th scope="col" class="num">Count</th><th scope="col">Unit</th><th scope="col">Matched purchase</th><th scope="col" class="num">Price</th><th scope="col">Price per</th><th scope="col" class="num">Value</th></tr></thead><tbody>${valued.slice().sort((a, b) => (b.value || 0) - (a.value || 0)).slice(0, 60).map(r => `<tr><td>${esc(r.item)}</td><td class="num">${feQty(r.qty)}</td><td>${esc(r.uom || '')}</td><td>${esc(r.matched || '')}${feInvStatus(r) ? ' ' + feInvStatus(r) : ''}</td><td class="num">${r.price != null ? fePrice(r.price) : ''}</td><td>${esc(r.priceUnit || '')}</td><td class="num">${r.value != null ? feAmt(r.value) : '–'}</td></tr>`).join('')}</tbody></table></div>` : ''}
       ${exists ? `<p class="fe-warn small">A count for ${esc(st.loc)} · ${esc(feMonthName(st.month))} is already saved: saving replaces it.</p>` : ''}
       <div class="fe-inv-bar"><button type="button" class="btn-yellow" id="fe-invp-save"${st.loc ? '' : ' disabled'}>Save count for ${esc(st.loc || '…')} · ${esc(feMonthName(st.month))}</button><span id="fe-invp-msg" class="small"></span></div>
     </div>`;
@@ -9490,7 +9493,7 @@ function feLinesModal(title, sub, rows) {
   const list = rows.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)) || lt(b) - lt(a));
   const tot = list.reduce((a, p) => a + lt(p), 0);
   const how = p => (p.category === 'Other Food' ? `Other Food · ${FHEntries.otherFoodReason(p)}` : `${p.category}${p.catBy === 'supplier' ? ' (by supplier)' : ''}`);
-  feModal(title, `${cnt(list.length)} lines · AED ${feAmt(tot)} ex-VAT${sub ? ' · ' + sub : ''}`, `<div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Date</th><th>Supplier</th><th>Invoice</th><th>Kitchen</th><th>Line on the bill</th><th class="num">Amount</th><th>Counted as</th></tr></thead><tbody>${
+  feModal(title, `${cnt(list.length)} lines · AED ${feAmt(tot)} ex-VAT${sub ? ' · ' + sub : ''}`, `<div class="tbl-wrap"><table class="fe-table"><thead><tr><th scope="col">Date</th><th scope="col">Supplier</th><th scope="col">Invoice</th><th scope="col">Kitchen</th><th scope="col">Line on the bill</th><th scope="col" class="num">Amount</th><th scope="col">Counted as</th></tr></thead><tbody>${
     list.map(p => `<tr><td>${hrDate(p.date)}</td><td>${esc(p.supplier || '')}</td><td>${esc(p.invoiceNo || '')}</td><td>${esc(p.location || '')}</td><td>${esc(p.item || '')}</td><td class="num">${feAmt(lt(p))}</td><td class="small">${esc(how(p))}</td></tr>`).join('')
   }<tr class="fe-total"><td colspan="5">Total</td><td class="num">${feAmt(tot)}</td><td></td></tr></tbody></table></div>`);
   $('#kpiModal').classList.add('fe-wide');
@@ -9517,7 +9520,7 @@ function feRenderOtherFood(cg) {
     const sup = {}; rs.forEach(p => { sup[p.supplier || '(no supplier)'] = (sup[p.supplier || '(no supplier)'] || 0) + lt(p); });
     return { r, rs, amt: rs.reduce((a, p) => a + lt(p), 0), top: Object.entries(sup).sort((a, b) => b[1] - a[1]).slice(0, 3) };
   }).filter(g => g.rs.length);
-  tb.innerHTML = `<thead><tr><th>Why it is in Other Food</th><th class="num">Amount</th><th class="num">Share</th><th class="num">Lines</th><th>Biggest suppliers</th><th>What it means</th></tr></thead><tbody>${
+  tb.innerHTML = `<thead><tr><th scope="col">Why it is in Other Food</th><th scope="col" class="num">Amount</th><th scope="col" class="num">Share</th><th scope="col" class="num">Lines</th><th scope="col">Biggest suppliers</th><th scope="col">What it means</th></tr></thead><tbody>${
     groups.map((g, i) => `<tr data-key="${i}" class="fe-click" title="Click for its bill lines"><td>${esc(g.r)}</td><td class="num">${feAmt(g.amt)}</td><td class="num">${pc(g.amt / all, 1)}</td><td class="num">${cnt(g.rs.length)}</td><td class="small">${g.top.map(([k, v]) => `${esc(k)} ${feAmt(v)}`).join(' · ')}</td><td class="small muted">${esc(WHY[g.r] || '')}</td></tr>`).join('')
   }<tr class="fe-total"><td>Other Food</td><td class="num">${feAmt(all)}</td><td class="num">${pc(1, 0)}</td><td class="num">${cnt(rows.length)}</td><td colspan="2"></td></tr></tbody>`;
   tb.onclick = e => { const tr = e.target.closest('tr[data-key]'); if (!tr) return; const g = groups[+tr.dataset.key]; feLinesModal(`Other Food · ${g.r}`, WHY[g.r], g.rs); };
@@ -9549,10 +9552,10 @@ function feRenderItems() {
   note.innerHTML = `${cnt(cat.items.length)} items bought since ${feMonthLabel(m0)}${q ? `, ${cnt(list.length)} matching` : ''}. <b>Click an item</b> for every supplier, the quantity bought and each price change. "Selected dates" is ${shortDay(from)} – ${shortDay(to)}; "all time" is every purchase since ${feMonthLabel(m0)}. The same item from different suppliers is matched by name (pack sizes, case and plurals ignored); quantities and prices are kept per unit and never mixed. Prices are per unit, ex-VAT.${cat.generic.lines ? ` ${cnt(cat.generic.lines)} bill lines with no item name ("COGS", "Foodstuff supply, see invoice"), ${money(cat.generic.spendAll)} all time, are in the totals but not listed: <button type="button" class="fe-link" id="fe-items-generic">show them for the selected dates</button>.` : ''}`;
   const gb = $('#fe-items-generic');
   if (gb) gb.onclick = () => feLinesModal('Bill lines with no item name', `${shortDay(from)} – ${shortDay(to)} · Zoho bills that give a total without listing items; each is counted under the supplier's usual food group, or Other Food when the supplier has no itemised bills`, feRows('proc', 'purchases', { from, to, loc: S.f.location }).filter(p => FHEntries.isGenericLine(p)));
-  const th = (key, label, num) => `<th class="fe-sort${num ? ' num' : ''}${k === key ? ' fe-sorted' : ''}" data-s="${key}" title="Sort">${label}${k === key ? (dir < 0 ? ' ▾' : ' ▴') : ''}</th>`;
+  const th = (key, label, num) => `<th scope="col" class="fe-sort${num ? ' num' : ''}${k === key ? ' fe-sorted' : ''}" data-s="${key}" title="Sort">${label}${k === key ? (dir < 0 ? ' ▾' : ' ▴') : ''}</th>`;
   const shown = list.slice(0, 1000);
   const pix = fePriceIx();
-  tb.innerHTML = `<thead><tr>${th('name', 'Item')}${th('category', 'Category')}${th('supplierCount', 'Suppliers', 1)}${th('qtyRange', 'Qty · selected dates', 1)}${th('qtyAll', 'Qty · all time', 1)}${th('spendAll', 'Spend · all time', 1)}${th('latest', 'Latest price', 1)}${th('change', 'First → latest', 1)}<th>Cheapest now</th>${pix ? '<th class="num" title="Lowest price on the approved price list, and its recommended supplier">Approved price</th>' : ''}</tr></thead><tbody>${
+  tb.innerHTML = `<thead><tr>${th('name', 'Item')}${th('category', 'Category')}${th('supplierCount', 'Suppliers', 1)}${th('qtyRange', 'Qty · selected dates', 1)}${th('qtyAll', 'Qty · all time', 1)}${th('spendAll', 'Spend · all time', 1)}${th('latest', 'Latest price', 1)}${th('change', 'First → latest', 1)}<th scope="col">Cheapest now</th>${pix ? '<th scope="col" class="num" title="Lowest price on the approved price list, and its recommended supplier">Approved price</th>' : ''}</tr></thead><tbody>${
     shown.length ? shown.map(it => {
       const u = main(it);
       const multiUnit = it.units.length > 1 ? ` <span class="muted small" title="Bought in ${it.units.length} units or pack sizes, priced separately; this column shows ${esc(u.unit)}. Click for all of them.">+${it.units.length - 1} more</span>` : '';
@@ -9602,9 +9605,9 @@ function feDrillItem(keyOrName) {
     ${unitBlocks}
     ${(() => { const ap = feApprovedOf(it, fePriceIx()); if (!ap) return ''; const lu = it.units[0].latest; return `<h4 class="fe-it-h">Approved price list</h4><p class="small"><b>${esc(ap.item)}</b>${ap.pack ? ` · ${esc(ap.pack)}` : ''}${ap.code ? ` · <span class="muted">${esc(ap.code)}</span>` : ''}: lowest <b>${fePrice(ap.lowest)}</b> from ${esc(ap.recommended)} (recommended)${ap.quotes.length > 1 ? `; quotes ${ap.quotes.map(q => `${esc(q.supplier)} ${fePrice(q.price)}`).join(' · ')}` : ''}${ap.status && !/^ok$/i.test(ap.status) ? ` · <span class="fe-warn">${esc(ap.status)}</span>` : ''}. Latest paid ${fePrice(lu.price)} (${esc(lu.supplier)}) ${feVsApproved(lu.price, ap)}. <span class="muted">Matched by name; check the pack size on the list.</span></p>`; })()}
     <h4 class="fe-it-h">Suppliers</h4>
-    <div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Supplier</th><th>Unit</th><th class="num">Buys</th><th class="num">Qty · dates</th><th class="num">Qty · all time</th><th class="num">Spend · all time</th><th class="num">Avg price</th><th class="num">Lowest</th><th class="num">Highest</th><th class="num">First price</th><th class="num">Latest price</th><th class="num">Change</th></tr></thead><tbody>${supRows}</tbody></table></div>
+    <div class="tbl-wrap"><table class="fe-table"><thead><tr><th scope="col">Supplier</th><th scope="col">Unit</th><th scope="col" class="num">Buys</th><th scope="col" class="num">Qty · dates</th><th scope="col" class="num">Qty · all time</th><th scope="col" class="num">Spend · all time</th><th scope="col" class="num">Avg price</th><th scope="col" class="num">Lowest</th><th scope="col" class="num">Highest</th><th scope="col" class="num">First price</th><th scope="col" class="num">Latest price</th><th scope="col" class="num">Change</th></tr></thead><tbody>${supRows}</tbody></table></div>
     <h4 class="fe-it-h">Price history <span class="muted small">(newest first; each change is against the same supplier's previous buy in the same unit; greyed rows are outside the selected dates)</span></h4>
-    <div class="tbl-wrap fe-it-hist"><table class="fe-table"><thead><tr><th>Date</th><th>Supplier</th><th>Invoice</th><th>Name on bill</th><th class="num">Qty</th><th class="num">Unit price</th><th class="num">Line total</th><th class="num">Before → after</th><th class="num">Change</th><th>Branch</th></tr></thead><tbody>${histRows}</tbody></table></div>
+    <div class="tbl-wrap fe-it-hist"><table class="fe-table"><thead><tr><th scope="col">Date</th><th scope="col">Supplier</th><th scope="col">Invoice</th><th scope="col">Name on bill</th><th scope="col" class="num">Qty</th><th scope="col" class="num">Unit price</th><th scope="col" class="num">Line total</th><th scope="col" class="num">Before → after</th><th scope="col" class="num">Change</th><th scope="col">Branch</th></tr></thead><tbody>${histRows}</tbody></table></div>
     <h4 class="fe-it-h">Names matched as this item</h4>
     <ul class="fe-it-names">${names}</ul>
   </div>`;
@@ -9637,7 +9640,7 @@ function feSection(book, section, rows, extra = [], { onRow, rowTitle, cells = {
       </span></div>
     <p class="fe-help muted small">${esc(spec.help)}${onRow && rows.length ? ' ' + esc(rowTitle || '') + '.' : ''}</p>
     <div class="tbl-wrap fe-tw"><table class="fe-table">
-      <thead><tr>${spec.fields.map(fd => `<th${fd.type === 'num' ? ' class="num"' : ''}>${esc(head(fd.label))}</th>`).join('')}${extra.map(x => `<th class="num">${esc(x.label)}</th>`).join('')}<th class="fe-act"></th></tr></thead>
+      <thead><tr>${spec.fields.map(fd => `<th${fd.type === 'num' ? ' class="num"' : ''}>${esc(head(fd.label))}</th>`).join('')}${extra.map(x => `<th scope="col" class="num">${esc(x.label)}</th>`).join('')}<th scope="col" class="fe-act"></th></tr></thead>
       <tbody>${shown.length ? shown.map(r => `<tr data-id="${esc(r.id)}"${onRow ? ` class="fe-click" title="${esc(rowTitle || '')}"` : ''}>${spec.fields.map(fd => cell(fd, r)).join('')}${extra.map(x => `<td class="num">${x.val(r)}</td>`).join('')}<td class="fe-act">${r.readOnly ? (r.source === 'grpo' ? `<span class="fe-ro fe-ro-z" title="${esc('From the team\u2019s PO & invoice tracker (not booked in Zoho)' + (r.invoiceNo ? ': invoice ' + r.invoiceNo : ''))}">GRPO</span>` : r.source === 'zoho' ? `<span class="fe-ro fe-ro-z" title="${esc('From Zoho Books' + (r.invoiceNo ? ': bill ' + r.invoiceNo : r.account ? ': ' + r.account : ''))}">Zoho</span>` : r.source === 'inventory' ? `<span class="fe-ro" title="${esc('From the inventory count' + (r.fileName ? ' ' + r.fileName : '') + ' (Inventory tab)')}">count</span>` : r.source === 'email' ? `<span class="fe-ro fe-ro-z" title="${esc('From the platform\u2019s payment email (company mailbox)' + (r.ref ? ': ' + r.ref : ''))}">Email</span>` : r.source === 'portal' ? `<span class="fe-ro fe-ro-z" title="${esc('From the platform\u2019s partner portal' + (r.ref ? ': ' + r.ref : ''))}">Portal</span>` : r.source === 'bank' ? `<span class="fe-ro fe-ro-z" title="${esc('Bank (EIB) credit in the settlements workbook' + (r.ref ? ': ' + r.ref : ''))}">Bank</span>` : '<span class="fe-ro" title="Set under ⚙ Targets &amp; payroll">auto</span>') : '<button type="button" class="fe-ico" data-act="edit" title="Edit" aria-label="Edit">✎</button><button type="button" class="fe-ico" data-act="del" title="Delete" aria-label="Delete">✕</button>'}</td></tr>`).join('')
         + (rows.length > 1 && total.length ? `<tr class="fe-total">${spec.fields.map((fd, i) => (total.includes(fd) ? `<td class="num">${feAmt(sum(rows, x => x[fd.key] || 0))}</td>` : `<td>${i === 0 ? 'Total' : ''}</td>`)).join('')}${extra.map(x => (x.sum ? `<td class="num">${feAmt(sum(rows, x.sum))}</td>` : '<td></td>')).join('')}<td></td></tr>` : '')
         : `<tr><td colspan="${spec.fields.length + extra.length + 1}" class="fe-empty">${narrowed ? 'Nothing matches the selection. Clear it above the tiles.' : 'Nothing entered for this range yet. Use + Add, or Upload / paste from Excel.'}</td></tr>`}</tbody>
@@ -9802,7 +9805,7 @@ function feOpenSettings() {
         <label class="fe-field"><span>Food cost target (% of Net Sales) <b>*</b></span><input type="number" name="target" min="1" max="99" step="0.1" value="${esc((st.foodCostTarget * 100).toFixed(1))}" required></label>
       </div>
       <h4 class="fe-set-h">Monthly payroll (company total, AED)</h4>
-      <table class="fe-table fe-pay"><thead><tr><th>From month</th><th class="num">Monthly payroll</th><th></th></tr></thead><tbody>
+      <table class="fe-table fe-pay"><thead><tr><th scope="col">From month</th><th scope="col" class="num">Monthly payroll</th><th scope="col"></th></tr></thead><tbody>
         ${st.payroll.map((r, i) => `<tr><td><input type="month" data-i="${i}" data-f="from" value="${esc(r.from)}" required></td><td class="num"><input type="number" data-i="${i}" data-f="monthly" min="0" step="0.01" value="${esc(r.monthly)}" required></td><td class="fe-act"><button type="button" class="fe-ico" data-rm="${i}" title="Remove this row" aria-label="Remove">✕</button></td></tr>`).join('')}
       </tbody></table>
       <button type="button" class="fe-btn ghost" id="feAddPay">+ Pay change from a month</button>
@@ -9898,7 +9901,7 @@ async function fePreview(book, section, table) {
   const show = res.items.slice(0, 200);
   out.innerHTML = `<p class="fe-up-sum"><b>${ok.length}</b> ready · <b>${dups.length}</b> duplicate${dups.length === 1 ? '' : 's'} · <b class="${bad.length ? 'fe-bad' : ''}">${bad.length}</b> with errors</p>
     ${dups.length ? '<label class="fe-keep"><input type="checkbox" id="feDupAlso"> Save duplicates too</label>' : ''}
-    <div class="tbl-wrap fe-up-tw"><table class="fe-table"><thead><tr><th>Line</th><th>Check</th>${spec.fields.map(fd => `<th>${esc(fd.label.replace(/ \(AED\)/, ''))}</th>`).join('')}</tr></thead><tbody>${
+    <div class="tbl-wrap fe-up-tw"><table class="fe-table"><thead><tr><th scope="col">Line</th><th scope="col">Check</th>${spec.fields.map(fd => `<th scope="col">${esc(fd.label.replace(/ \(AED\)/, ''))}</th>`).join('')}</tr></thead><tbody>${
       show.map(i => `<tr class="${i.error ? 'fe-row-bad' : i.dup ? 'fe-row-dup' : ''}"><td>${i.line}</td><td class="fe-chk">${i.error ? `<span class="fe-bad">${esc(i.error)}</span>` : i.dup ? `<span class="fe-warn">${esc(i.dup)}</span>` : `<span class="fe-ok">OK${i.note ? ' · ' + esc(i.note) : ''}</span>`}</td>${spec.fields.map(fd => `<td>${esc(i.raw[fd.key] == null ? '' : i.raw[fd.key])}</td>`).join('')}</tr>`).join('')
     }</tbody></table></div>
     ${res.items.length > 200 ? `<p class="muted small">Showing the first 200 of ${res.items.length} rows.</p>` : ''}
@@ -10113,7 +10116,7 @@ function renderTeam() {
   const logRows = (t.log || []).map(l => `<tr><td class="muted small">${new Date(l.at).toLocaleString('en-GB', { timeZone: 'Asia/Dubai' })}</td><td>${esc(l.who || '')}</td><td>${esc(l.what || '')}</td><td>${esc(l.target || '')}</td></tr>`).join('');
   main.innerHTML = `<p class="fe-ok small" id="tmMsg">${esc(tmMsg)}</p>
     <h3>People</h3>
-    <table class="kc-table"><thead><tr><th class="ex-tl">Name</th><th>Role</th><th>Admin</th><th>PIN</th><th>Actions</th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="muted">No one added yet. The dashboard PIN is still the owner\'s.</td></tr>'}</tbody></table>
+    <table class="kc-table"><thead><tr><th scope="col" class="ex-tl">Name</th><th scope="col">Role</th><th scope="col">Admin</th><th scope="col">PIN</th><th scope="col">Actions</th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="muted">No one added yet. The dashboard PIN is still the owner\'s.</td></tr>'}</tbody></table>
     <h3>Add a person</h3>
     <form class="tm-form" id="tmAdd"><input type="text" name="name" placeholder="Name" maxlength="60" required>
       <select name="role">${roleOpts('')}</select>
@@ -10131,7 +10134,7 @@ function renderTeam() {
     <p class="muted small">${a.owner ? 'Removes every person and custom role, signs everyone out, and brings back the four default roles.' : 'Removes everyone except you, and every custom role, then brings back the four default roles. You stay signed in.'} Recorded in the activity list.</p>
     <button class="btn-dark" data-act="resetTeam">Reset team</button>` : ''}
     <h3>Recent activity</h3>
-    <table class="kc-table"><thead><tr><th class="ex-tl">When (Dubai)</th><th>Who</th><th>What</th><th>Target</th></tr></thead><tbody>${logRows || '<tr><td colspan="4" class="muted">Nothing yet.</td></tr>'}</tbody></table>`;
+    <table class="kc-table"><thead><tr><th scope="col" class="ex-tl">When (Dubai)</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Target</th></tr></thead><tbody>${logRows || '<tr><td colspan="4" class="muted">Nothing yet.</td></tr>'}</tbody></table>`;
   const cur = () => main;
   $('#tmAdd').onsubmit = e => {
     e.preventDefault();
@@ -10231,7 +10234,7 @@ const hrLocOptions = cur => `<option value=""${cur ? '' : ' selected'}>${HR_NOLO
 function hrAssignLocations(onlyMissing = true) {
   const list = HR.roster.staff.filter(p => !onlyMissing || !p.location).sort((a, b) => FHHR.fullName(a).localeCompare(FHHR.fullName(b)));
   feModal('Assign location', `Where each person works. Saved for everyone; a new salary sheet keeps it.${onlyMissing ? ' Showing the staff with no location.' : ''}`, `<form class="hx-form hr-locform" id="hrLocForm">
-    <table class="fe-table"><thead><tr><th>Employee</th><th>Team sheet</th><th>Location</th></tr></thead><tbody>${list.map(p => `<tr><td>${esc(FHHR.fullName(p))} <span class="muted small">${esc(p.id)}</span></td><td class="muted">${esc([p.team, p.station].filter(Boolean).join(' · ') || '–')}</td><td><select name="${esc(p.id)}">${hrLocOptions(p.location)}</select></td></tr>`).join('') || '<tr><td colspan="3" class="fe-empty">Everyone has a location.</td></tr>'}</tbody></table>
+    <table class="fe-table"><thead><tr><th scope="col">Employee</th><th scope="col">Team sheet</th><th scope="col">Location</th></tr></thead><tbody>${list.map(p => `<tr><td>${esc(FHHR.fullName(p))} <span class="muted small">${esc(p.id)}</span></td><td class="muted">${esc([p.team, p.station].filter(Boolean).join(' · ') || '–')}</td><td><select name="${esc(p.id)}">${hrLocOptions(p.location)}</select></td></tr>`).join('') || '<tr><td colspan="3" class="fe-empty">Everyone has a location.</td></tr>'}</tbody></table>
     <div class="hx-row"><button type="submit" class="btn-yellow">Save</button>${onlyMissing ? '<button type="button" class="fe-link" id="hrLocAll">Show everyone</button>' : ''}<span class="small" id="hrLocMsg"></span></div></form>`);
   const all = $('#hrLocAll'); if (all) all.onclick = () => hrAssignLocations(false);
   $('#hrLocForm').onsubmit = async e => {
@@ -10349,7 +10352,7 @@ function hrChartClick(id, kind, rows, palette) {
 }
 // A people table in the modal; rows open the employee profile.
 function hrPeopleModal(title, sub, people, cols, foot, open) {
-  const html = `<div class="tbl-wrap hr-mw"><table class="fe-table"><thead><tr><th>Employee</th>${cols.map(c => `<th${c.num ? ' class="num"' : ''}>${c.label}</th>`).join('')}</tr></thead><tbody>${
+  const html = `<div class="tbl-wrap hr-mw"><table class="fe-table"><thead><tr><th scope="col">Employee</th>${cols.map(c => `<th${c.num ? ' class="num"' : ''}>${c.label}</th>`).join('')}</tr></thead><tbody>${
     people.length ? people.map((p, i) => `<tr class="fe-click" data-i="${i}" title="Open ${esc(FHHR.fullName(p))}"><td><b>${esc(FHHR.fullName(p))}</b> <span class="muted small">${esc(p.id)}</span></td>${cols.map(c => `<td${c.num ? ' class="num"' : ''}>${c.val(p)}</td>`).join('')}</tr>`).join('')
       : `<tr><td colspan="${cols.length + 1}" class="fe-empty">Nobody.</td></tr>`}${foot ? `<tr class="fe-total"><td>Total</td>${cols.map(c => `<td${c.num ? ' class="num"' : ''}>${c.total ? c.total(people) : ''}</td>`).join('')}</tr>` : ''}</tbody></table></div>
     <p class="muted small">Click a person for ${open ? 'their month' : 'their profile'}.</p>`;
@@ -10372,7 +10375,7 @@ function hrDrill(kind, ctx) {
     package: () => hrPeopleModal('Monthly package', `Staff on board at the end of ${ml}, highest first`, active.slice().sort((a, b) => b.total - a.total), [{ label: 'Basic', num: true, val: p => feAmt(p.basic), total: L => feAmt(sum(L, p => p.basic)) }, { label: 'Housing', num: true, val: p => feAmt(p.housing), total: L => feAmt(sum(L, p => p.housing)) }, { label: 'Travel', num: true, val: p => feAmt(p.travel), total: L => feAmt(sum(L, p => p.travel)) }, { label: 'Other', num: true, val: p => feAmt(p.other), total: L => feAmt(sum(L, p => p.other)) }, { label: 'Package', num: true, val: p => `<b>${feAmt(p.total)}</b>`, total: L => feAmt(sum(L, p => p.total)) }], true),
     pct: () => {
       const months = ctx.months;
-      feModal('Payroll % of Net Sales', 'Pay recorded on the salary sheet against Net Sales of the same kitchens; click a month to show it', `<table class="fe-table"><thead><tr><th>Month</th><th class="num">Staff</th><th class="num">Paid</th><th class="num">Net Sales</th><th class="num">Payroll %</th></tr></thead><tbody>${months.map((mm, i) => `<tr class="fe-click" data-i="${i}"><td>${FHHR.monthLabel(mm)}${mm === m ? ' <span class="muted small">(shown)</span>' : ''}</td><td class="num">${staff.filter(p => FHHR.activeIn(p, mm)).length}</td><td class="num">${feAmt(totals[mm])}</td><td class="num">${net[mm] ? feAmt(net[mm]) : '–'}</td><td class="num">${net[mm] ? `<b class="${totals[mm] / net[mm] > 0.3 ? 'fe-bad' : ''}">${pc(totals[mm] / net[mm], 1)}</b>` : '<span class="muted">part month</span>'}</td></tr>`).join('')}</tbody></table><p class="muted small">Order history starts 17 Aug 2026, so a month it covers only in part has no %. Delivery kitchens usually run staff cost at 20–30% of net sales.</p>`, mm => { HR.month = mm; $('#kpiModal').hidden = true; render(); }, months);
+      feModal('Payroll % of Net Sales', 'Pay recorded on the salary sheet against Net Sales of the same kitchens; click a month to show it', `<table class="fe-table"><thead><tr><th scope="col">Month</th><th scope="col" class="num">Staff</th><th scope="col" class="num">Paid</th><th scope="col" class="num">Net Sales</th><th scope="col" class="num">Payroll %</th></tr></thead><tbody>${months.map((mm, i) => `<tr class="fe-click" data-i="${i}"><td>${FHHR.monthLabel(mm)}${mm === m ? ' <span class="muted small">(shown)</span>' : ''}</td><td class="num">${staff.filter(p => FHHR.activeIn(p, mm)).length}</td><td class="num">${feAmt(totals[mm])}</td><td class="num">${net[mm] ? feAmt(net[mm]) : '–'}</td><td class="num">${net[mm] ? `<b class="${totals[mm] / net[mm] > 0.3 ? 'fe-bad' : ''}">${pc(totals[mm] / net[mm], 1)}</b>` : '<span class="muted">part month</span>'}</td></tr>`).join('')}</tbody></table><p class="muted small">Order history starts 17 Aug 2026, so a month it covers only in part has no %. Delivery kitchens usually run staff cost at 20–30% of net sales.</p>`, mm => { HR.month = mm; $('#kpiModal').hidden = true; render(); }, months);
     },
     iban: () => hrPeopleModal('Missing IBAN (WPS)', 'Salary cannot be paid through WPS without a bank IBAN', staff.filter(p => !p.docs.iban.onFile), [{ label: 'Joined', val: p => hrDate(p.joiningDate) }, { label: 'IBAN', val: doc('iban') }, { label: 'Visa', val: p => esc(p.visaStatus || '–') }]),
     visa: () => hrPeopleModal('Visa pending', 'Visa status other than "Done"', staff.filter(p => p.visaStatus && !/^done$/i.test(p.visaStatus)), [{ label: 'Joined', val: p => hrDate(p.joiningDate) }, { label: 'Visa', val: p => `<span class="fe-warn">${esc(p.visaStatus)}</span>` }, { label: 'Emirates ID', val: doc('eid') }, { label: 'MOL', val: doc('mol') }]),
@@ -10420,7 +10423,7 @@ function hrPerson(id) {
         <table class="fe-table"><tbody><tr><td>Gratuity accrued</td><td class="num">${feAmt(FHHR.gratuity(p, today))}</td></tr><tr><td>Leave accrued</td><td class="num">${FHHR.leaveDays(p, today).toFixed(1)} days · ${feAmt(FHHR.leaveValue(p, today))}</td></tr><tr><td>Paid to date</td><td class="num"><b>${feAmt(months.reduce((a, mm) => a + (+p.paid[mm] || 0), 0))}</b></td></tr></tbody></table></div>
     </div>
     <div class="hr-h">Pay by month</div>
-    <table class="fe-table"><thead><tr><th>Month</th><th class="num">Expected</th><th class="num">Paid</th><th class="num">Difference</th><th></th></tr></thead><tbody>${months.map(mm => {
+    <table class="fe-table"><thead><tr><th scope="col">Month</th><th scope="col" class="num">Expected</th><th scope="col" class="num">Paid</th><th scope="col" class="num">Difference</th><th scope="col"></th></tr></thead><tbody>${months.map(mm => {
       const v = p.paid[mm], e = FHHR.expectedPay(p, mm);
       const ok = e.kind === 'before' ? !(v > 0) : v != null && e.amounts.some(a => Math.abs(a - v) <= 1);
       const diff = v == null ? null : v - (e.kind === 'before' ? 0 : e.amounts.reduce((b, a) => (Math.abs(a - v) < Math.abs(b - v) ? a : b), e.amounts[0]));
@@ -10611,7 +10614,7 @@ function hxDrawView(sm) {
     const list = all.filter(e => (!HX.type || e.t.key === HX.type) && (!HX.status || e.st === HX.status) && (!HX.month || (e.d.expiry && (HX.month === 'expired' ? e.st === 'expired' : e.d.expiry.slice(0, 7) === HX.month && e.st !== 'expired'))))
       .sort((a, b) => String(a.d.expiry || '9999').localeCompare(String(b.d.expiry || '9999')));
     box.innerHTML = `<div class="panel fe-chart hx-tl"><div class="ph">Expiries by month <span class="muted small">(current copy of each document; click a bar to list it)</span></div><div class="pb"><canvas id="c-hx-exp"></canvas></div></div>
-      <div class="panel fe-tblp"><div class="ph">Every file <span class="muted small">(${list.length}; click a row to open it)</span></div><div class="tbl-wrap hr-tw"><table class="fe-table" id="hx-list"><thead><tr><th></th><th>Employee</th><th>Type</th><th>Label</th><th>Issued</th><th>Expiry</th><th>Status</th><th class="num">Size</th><th>Uploaded</th></tr></thead><tbody>${
+      <div class="panel fe-tblp"><div class="ph">Every file <span class="muted small">(${list.length}; click a row to open it)</span></div><div class="tbl-wrap hr-tw"><table class="fe-table" id="hx-list"><thead><tr><th scope="col"></th><th scope="col">Employee</th><th scope="col">Type</th><th scope="col">Label</th><th scope="col">Issued</th><th scope="col">Expiry</th><th scope="col">Status</th><th scope="col" class="num">Size</th><th scope="col">Uploaded</th></tr></thead><tbody>${
         list.length ? list.map(e => `<tr class="fe-click" data-doc="${esc(e.d.id)}"><td>${hxIsPdf(e.d) ? '<span class="hx-av hx-av-sm hx-pdf">PDF</span>' : `<img class="hx-av hx-av-sm" data-hx="${esc(e.d.id)}" alt="">`}</td><td><b>${esc(FHHR.fullName(e.x.p))}</b> <span class="muted small">${esc(e.x.p.id)}</span></td><td>${esc(e.t.label)}${e.best ? '' : ' <span class="muted small">(older copy)</span>'}</td><td>${esc(e.d.label || '')}</td><td>${e.d.issued ? hrDate(e.d.issued) : '–'}</td><td>${e.d.expiry ? hrDate(e.d.expiry) : '–'}</td><td>${hxChip(e.st)}${e.d.expiry ? ` <span class="muted small">${hxLeft({ left: FHHR.daysLeft(e.d, today) })}</span>` : ''}</td><td class="num">${(e.d.size / 1024).toFixed(0)} KB</td><td>${hrDate(dkey(e.d.uploadedAt))}</td></tr>`).join('')
           : '<tr><td colspan="9" class="fe-empty">No files match. Use “+ Add documents” to upload.</td></tr>'}</tbody></table></div></div>`;
     const stacks = FHHR.DOC_TYPES.filter(t => t.expiry).map((t, i) => ({
@@ -10874,7 +10877,7 @@ function hxUpload({ staffId = '', type = '' }) {
   feModal('Add documents', 'Each picture is auto-cropped (straightened, colours as taken) and read on this device as soon as it is added: type, dates and the person fill in for you to check. The crop is kept with the original as taken, privately, opened only with the HR PIN.', `<div class="hx-up">
     <label>Employee <select id="hxUpWho"><option value="">Pick a person, or add a file to recognise them…</option>${staff.map(p => `<option value="${esc(p.id)}"${p.id === staffId ? ' selected' : ''}>${esc(FHHR.fullName(p))} (${esc(p.id)})</option>`).join('')}</select></label>
     <label class="hx-drop" id="hxDrop" tabindex="0"><input type="file" id="hxUpFile" accept="image/*,application/pdf" multiple hidden><b>Drop files here</b> or click to choose (on a phone you can take a photo)</label>
-    <table class="fe-table hx-up-t" id="hxUpList"><thead><tr><th>File</th><th>Type</th><th>Issued</th><th>Expiry</th><th>Label</th><th></th></tr></thead><tbody></tbody></table>
+    <table class="fe-table hx-up-t" id="hxUpList"><thead><tr><th scope="col">File</th><th scope="col">Type</th><th scope="col">Issued</th><th scope="col">Expiry</th><th scope="col">Label</th><th scope="col"></th></tr></thead><tbody></tbody></table>
     <div class="hx-row"><button type="button" class="btn-yellow" id="hxUpGo" disabled>Save</button><span class="small" id="hxUpMsg"></span></div>
   </div>`);
   const list = $('#hxUpList tbody'), go = $('#hxUpGo'), msg = $('#hxUpMsg'), whoSel = $('#hxUpWho');
@@ -11171,7 +11174,7 @@ function renderHr() {
   // Checks.
   const ch = FHHR.checks(rs, { asOf: today, docs: HX.docs, absence: HA.doc, absenceMonths: haMarkedMonths() });
   const sev = { error: ['fe-bad', 'Fix'], warn: ['fe-warn', 'Follow up'], info: ['muted', 'Note'] };
-  $('#hr-checks').innerHTML = `<thead><tr><th>Priority</th><th>Area</th><th>Employee</th><th>Issue</th><th>Action</th></tr></thead><tbody>${
+  $('#hr-checks').innerHTML = `<thead><tr><th scope="col">Priority</th><th scope="col">Area</th><th scope="col">Employee</th><th scope="col">Issue</th><th scope="col">Action</th></tr></thead><tbody>${
     ch.length ? ch.map(c => `<tr${c.id ? ` class="fe-click" data-key="${esc(c.id)}" title="Open ${esc(c.who)}"` : ''}><td><span class="hr-sev hr-sev-${c.severity}">${sev[c.severity][1]}</span></td><td>${esc(c.area)}</td><td>${esc(c.who || '–')}${c.id ? ` <span class="muted small">${esc(c.id)}</span>` : ''}</td><td class="hr-wrap">${esc(c.issue)}</td><td class="hr-wrap muted">${esc(c.action)}${c.teamName ? ` <button type="button" class="fe-btn ghost hr-rm" data-name="${esc(c.teamName)}" title="Take ${esc(c.teamName)} off this list; stays off when the sheet is uploaded again">Remove</button>` : ''}</td></tr>`).join('')
       : '<tr><td colspan="5" class="fe-empty">Nothing to fix.</td></tr>'}</tbody>`;
   $('#hr-checks-count').textContent = `${ch.filter(c => c.severity === 'error').length} to fix · ${ch.filter(c => c.severity === 'warn').length} to follow up · ${ch.filter(c => c.severity === 'info').length} notes`;
@@ -11180,12 +11183,12 @@ function renderHr() {
   const staff = rs.staff.slice().sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
   const rosterRow = p => { const sd = FHHR.serviceDays(p, today), pe = FHHR.probationEnd(p); return `<tr data-key="${esc(p.id)}" class="fe-click${FHHR.activeIn(p, m) ? '' : ' fe-it-out'}" title="${FHHR.activeIn(p, m) ? 'Open ' + esc(FHHR.fullName(p)) : 'Joined after this month'}"><td>${esc(p.id)}</td><td class="hx-namecell">${hxAvatar(p, hxBest(p.id, 'photo'), 'hx-av-xs')}${esc(FHHR.fullName(p))}</td><td>${hrPickHtml(p, 'role')}</td><td><select class="hr-locsel" data-loc="${esc(p.id)}" aria-label="Location of ${esc(FHHR.fullName(p))}" title="${p.locationSet ? 'Picked on the dashboard' : p.location ? 'From the team sheet' : 'Not set: shows only under Branch All'}">${hrLocOptions(p.location)}</select></td><td>${hrPickHtml(p, 'station')}</td><td>${hrDate(p.joiningDate)}</td><td class="num">${sd ? (sd / 30.4375).toFixed(1) + ' mo' : '–'}</td><td>${esc(p.nationality)}</td><td class="num">${feAmt(p.basic)}</td><td class="num">${feAmt(p.housing)}</td><td class="num">${feAmt(p.travel)}</td><td class="num">${feAmt(p.other)}</td><td class="num"><b>${feAmt(p.total)}</b></td><td>${/^done$/i.test(p.visaStatus) ? '<span class="fe-ok">Done</span>' : `<span class="fe-warn">${esc(p.visaStatus || '–')}</span>`}</td><td>${hrDoc(p.docs.iban)}</td><td>${hrDoc(p.docs.eid)}</td><td>${hrDoc(p.docs.mol)}</td><td>${hrDoc(p.docs.passport)}</td><td${pe && pe > today ? '' : ' class="muted"'}>${pe ? hrDate(pe) + (pe <= today ? ' (passed)' : '') : '–'}</td><td class="num">${feAmt(FHHR.gratuity(p, today))}</td></tr>`; };
   const grpHead = g => { const act = g.items.filter(p => FHHR.activeIn(p, m)); const paid = act.reduce((a, p) => a + (+p.paid[m] || 0), 0); return `<tr class="hr-grp${g.loc ? '' : ' hr-grp-none'}"><td colspan="20"><b>${esc(g.label)}</b> <span class="muted small">${act.length} staff in ${FHHR.monthLabel(m)} · package AED ${feAmt(act.reduce((a, p) => a + p.total, 0))} a month · paid AED ${feAmt(paid)}${g.loc ? '' : ' · shows only under Branch: All'}</span>${g.loc ? '' : ' <button type="button" class="fe-link" data-assign="1">Assign</button>'}</td></tr>`; };
-  $('#hr-roster').innerHTML = `<thead><tr><th>ID</th><th>Name</th><th>Role</th><th>Location</th><th>Station</th><th>Joined</th><th class="num">Service</th><th>Nationality</th><th class="num">Basic</th><th class="num">Housing</th><th class="num">Travel</th><th class="num">Other</th><th class="num">Package</th><th>Visa</th><th>IBAN</th><th>Emirates ID</th><th>MOL</th><th>Passport</th><th>Probation ends</th><th class="num">Gratuity est.</th></tr></thead><tbody>${
+  $('#hr-roster').innerHTML = `<thead><tr><th scope="col">ID</th><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Location</th><th scope="col">Station</th><th scope="col">Joined</th><th scope="col" class="num">Service</th><th scope="col">Nationality</th><th scope="col" class="num">Basic</th><th scope="col" class="num">Housing</th><th scope="col" class="num">Travel</th><th scope="col" class="num">Other</th><th scope="col" class="num">Package</th><th scope="col">Visa</th><th scope="col">IBAN</th><th scope="col">Emirates ID</th><th scope="col">MOL</th><th scope="col">Passport</th><th scope="col">Probation ends</th><th scope="col" class="num">Gratuity est.</th></tr></thead><tbody>${
     hrByLocation(staff).map(g => grpHead(g) + g.items.map(rosterRow).join('')).join('')
   }<tr class="fe-total"><td></td><td>Total (${staff.length})</td><td colspan="6"></td><td class="num">${feAmt(sum(staff, p => p.basic))}</td><td class="num">${feAmt(sum(staff, p => p.housing))}</td><td class="num">${feAmt(sum(staff, p => p.travel))}</td><td class="num">${feAmt(sum(staff, p => p.other))}</td><td class="num">${feAmt(sum(staff, p => p.total))}</td><td colspan="6"></td><td class="num">${feAmt(sum(staff, p => FHHR.gratuity(p, today)))}</td></tr></tbody>`;
 
   // Pay by month against what was expected.
-  $('#hr-pay').innerHTML = `<thead><tr><th>ID</th><th>Name</th><th>Joined</th><th class="num">Package</th>${months.map(mm => `<th class="num${mm === m ? ' fe-sorted' : ''}">${FHHR.monthLabel(mm)}</th>`).join('')}<th class="num">Total paid</th></tr></thead><tbody>${
+  $('#hr-pay').innerHTML = `<thead><tr><th scope="col">ID</th><th scope="col">Name</th><th scope="col">Joined</th><th scope="col" class="num">Package</th>${months.map(mm => `<th scope="col" class="num${mm === m ? ' fe-sorted' : ''}">${FHHR.monthLabel(mm)}</th>`).join('')}<th scope="col" class="num">Total paid</th></tr></thead><tbody>${
     hrByLocation(staff).map(g => `<tr class="hr-grp${g.loc ? '' : ' hr-grp-none'}"><td colspan="${months.length + 5}"><b>${esc(g.label)}</b> <span class="muted small">${g.items.length} staff · paid AED ${feAmt(g.items.reduce((a, p) => a + months.reduce((b, mm) => b + (+p.paid[mm] || 0), 0), 0))} over ${months.length} month${months.length === 1 ? '' : 's'}</span></td></tr>` + g.items.map(p => `<tr class="fe-click" data-key="${esc(p.id)}"><td>${esc(p.id)}</td><td>${esc(FHHR.fullName(p))}</td><td>${hrDate(p.joiningDate)}</td><td class="num">${feAmt(p.total)}</td>${months.map(mm => {
       const v = p.paid[mm], e = FHHR.expectedPay(p, mm);
       const ok = e.kind === 'before' ? !(v > 0) : v != null && e.amounts.some(a => Math.abs(a - v) <= 1);
@@ -11250,7 +11253,7 @@ function hrPreview(doc, warnings) {
   const prev = HR.roster;
   feModal('Upload salary sheet', doc.fileName, `<div class="hr-prev">
     <p><b>${doc.staff.length}</b> staff · package ${feAmt(pk)}${st && st.package != null ? ` (sheet total ${feAmt(st.package)} ${Math.abs(st.package - pk) <= 1 ? '<span class="fe-ok">matches</span>' : '<span class="fe-bad">differs</span>'})` : ''} · ${doc.unmatched.length} name${doc.unmatched.length === 1 ? '' : 's'} on the team sheet not on payroll.</p>
-    <table class="fe-table"><thead><tr><th>Month</th><th class="num">Rows add up to</th><th class="num">Sheet total</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+    <table class="fe-table"><thead><tr><th scope="col">Month</th><th scope="col" class="num">Rows add up to</th><th scope="col" class="num">Sheet total</th><th scope="col"></th></tr></thead><tbody>${rows}</tbody></table>
     <p class="small"><b>Stored:</b> employee ID, name, role, team and station, joining date, nationality, salary breakdown, visa status and pay by month.<br><b>Not stored:</b> bank IBAN, passport, Emirates ID, MOL and mobile numbers. Only whether each is on file and its last 4 characters are kept.</p>
     <p class="small muted">Monthly pay totals (no names) become the payroll on Accounts & Sales, EBITDA and Accounting for ${doc.months.map(FHHR.monthLabel).join(', ')}.${prev && prev.staff ? ' This replaces the sheet uploaded before.' : ''}</p>
     ${warnings.length ? `<p class="fe-warn small">${warnings.map(esc).join('<br>')}</p>` : ''}
@@ -11405,8 +11408,8 @@ function renderHrAttend() {
   // The grid.
   const days = FHHR.monthDays(m);
   const wd = d => new Date(d + 'T00:00:00Z').getUTCDay();
-  $('#ha-grid').innerHTML = staff.length ? `<div class="tbl-wrap ha-wrap"><table class="ha-grid" id="haGrid"><thead><tr><th class="ha-name">Employee</th>${days.map(d => `<th class="${wd(d) === 5 ? 'ha-fri' : ''}${d === today ? ' ha-today' : ''}" title="${hrDate(d)}"><span>${'SMTWTFS'[wd(d)]}</span>${+d.slice(8)}</th>`).join('')}<th class="num">A</th><th class="num">H</th><th class="num">U</th><th class="num">L</th><th class="num">S</th></tr></thead><tbody>${
-    hrByLocation(res, x => x.p.location).map(g => `<tr class="ha-grp"><th class="ha-name" colspan="${days.length + 6}"><b>${esc(g.label)}</b> <span class="muted small">${g.items.length} ${g.items.length === 1 ? 'person' : 'people'}</span></th></tr>` + g.items.map(({ p, r: x }) => { const dd = haDays(p.id); const st = HA.state[p.id] || ''; return `<tr data-staff="${esc(p.id)}"><th class="ha-name" data-person="${esc(p.id)}" title="Open ${pay ? 'the salary breakdown' : 'the month'}">${hxAvatar(p, pay ? hxBest(p.id, 'photo') : null, 'hx-av-xs')}<span>${esc(FHHR.fullName(p))}</span>${st.startsWith('error') ? ' <span class="fe-bad" title="Not saved">!</span>' : st === 'saving' ? ' <span class="muted">…</span>' : ''}</th>${days.map(d => d < p.joiningDate ? '<td class="ha-pre" title="Before joining"></td>' : `<td data-d="${d}" class="${wd(d) === 5 ? 'ha-fri' : ''}${d === today ? ' ha-today' : ''}">${haCell(dd[d])}</td>`).join('')}<td class="num">${x.days.A || ''}</td><td class="num">${x.days.H || ''}</td><td class="num">${x.days.U || ''}</td><td class="num">${x.days.L || ''}</td><td class="num">${x.days.S || ''}</td></tr>`; }).join('')).join('')
+  $('#ha-grid').innerHTML = staff.length ? `<div class="tbl-wrap ha-wrap"><table class="ha-grid" id="haGrid"><thead><tr><th scope="col" class="ha-name">Employee</th>${days.map(d => `<th scope="col" class="${wd(d) === 5 ? 'ha-fri' : ''}${d === today ? ' ha-today' : ''}" title="${hrDate(d)}"><span>${'SMTWTFS'[wd(d)]}</span>${+d.slice(8)}</th>`).join('')}<th scope="col" class="num">A</th><th scope="col" class="num">H</th><th scope="col" class="num">U</th><th scope="col" class="num">L</th><th scope="col" class="num">S</th></tr></thead><tbody>${
+    hrByLocation(res, x => x.p.location).map(g => `<tr class="ha-grp"><th scope="col" class="ha-name" colspan="${days.length + 6}"><b>${esc(g.label)}</b> <span class="muted small">${g.items.length} ${g.items.length === 1 ? 'person' : 'people'}</span></th></tr>` + g.items.map(({ p, r: x }) => { const dd = haDays(p.id); const st = HA.state[p.id] || ''; return `<tr data-staff="${esc(p.id)}"><th scope="col" class="ha-name" data-person="${esc(p.id)}" title="Open ${pay ? 'the salary breakdown' : 'the month'}">${hxAvatar(p, pay ? hxBest(p.id, 'photo') : null, 'hx-av-xs')}<span>${esc(FHHR.fullName(p))}</span>${st.startsWith('error') ? ' <span class="fe-bad" title="Not saved">!</span>' : st === 'saving' ? ' <span class="muted">…</span>' : ''}</th>${days.map(d => d < p.joiningDate ? '<td class="ha-pre" title="Before joining"></td>' : `<td data-d="${d}" class="${wd(d) === 5 ? 'ha-fri' : ''}${d === today ? ' ha-today' : ''}">${haCell(dd[d])}</td>`).join('')}<td class="num">${x.days.A || ''}</td><td class="num">${x.days.H || ''}</td><td class="num">${x.days.U || ''}</td><td class="num">${x.days.L || ''}</td><td class="num">${x.days.S || ''}</td></tr>`; }).join('')).join('')
   }</tbody></table></div><p class="muted small">Pick a code above, then click a day or drag across days to mark them; ✕ clears. Fridays are shaded. Saved automatically.</p>` : '<div class="panel hx-empty"><p>Nobody on the roster for this month and branch.</p></div>';
   haWireGrid();
   if (pay) hxWireThumbs($('#ha-grid'));
@@ -11426,7 +11429,7 @@ function haRenderLog() {
     return e.changes.map(c => `${hrDate(c.date)} ${code(c.from)} → ${code(c.to)}`).join(' · ');
   };
   const when = t => new Date(t).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  box.innerHTML = `<div class="panel ha-logp"><div class="hr-h">Recent changes</div>${HA.log.length ? `<div class="tbl-wrap"><table class="fe-table ha-logt" id="haLogT"><thead><tr><th>When</th><th>Employee</th><th>Change</th><th>Device</th><th></th></tr></thead><tbody>${
+  box.innerHTML = `<div class="panel ha-logp"><div class="hr-h">Recent changes</div>${HA.log.length ? `<div class="tbl-wrap"><table class="fe-table ha-logt" id="haLogT"><thead><tr><th scope="col">When</th><th scope="col">Employee</th><th scope="col">Change</th><th scope="col">Device</th><th scope="col"></th></tr></thead><tbody>${
     HA.log.slice(0, 50).map(e => `<tr><td class="nowrap">${when(e.at)}</td><td>${esc(name(e.staffId))}</td><td>${e.undoOf ? '<span class="muted small">Undo:</span> ' : ''}${what(e)}${e.note ? ' <span class="muted small">+ note</span>' : ''}</td><td class="small muted">${esc(e.device || '')}</td><td>${e.changes.length && !e.undoOf && !undone.has(e.id) ? `<button type="button" class="fe-btn ghost hx-mini" data-undo="${esc(e.id)}">Undo</button>` : undone.has(e.id) ? '<span class="muted small">undone</span>' : ''}</td></tr>`).join('')
   }</tbody></table></div>` : '<p class="muted small">No changes yet.</p>'}<p class="muted small">Anyone with the link can mark days, so every change is kept here with its time and device (browser and a short code; no address is stored).</p><p class="small" id="haLogMsg"></p></div>`;
   const t = $('#haLogT');
@@ -11566,7 +11569,7 @@ function renderHrSalary(rs) {
     .map(p => ({ p, r: FHHR.monthSalary(p, m, haDays(p.id)) }));
   const sum = f => res.reduce((a, x) => a + (f(x) || 0), 0);
   const d = (v, k) => (v ? (Number.isInteger(v) ? v : v.toFixed(1)) : '');
-  t.innerHTML = res.length ? `<thead><tr><th>Employee</th><th class="num">Package</th><th class="num">Days</th><th class="num">Absent</th><th class="num">Half day</th><th class="num">Unpaid leave</th><th class="num">Annual leave</th><th class="num">Sick F/H/U</th><th class="num">Unpaid days</th><th class="num">Daily rate</th><th class="num">Absent amount</th><th class="num">Salary payable</th><th class="num">Paid on sheet</th><th class="num">Difference</th></tr></thead><tbody>${
+  t.innerHTML = res.length ? `<thead><tr><th scope="col">Employee</th><th scope="col" class="num">Package</th><th scope="col" class="num">Days</th><th scope="col" class="num">Absent</th><th scope="col" class="num">Half day</th><th scope="col" class="num">Unpaid leave</th><th scope="col" class="num">Annual leave</th><th scope="col" class="num">Sick F/H/U</th><th scope="col" class="num">Unpaid days</th><th scope="col" class="num">Daily rate</th><th scope="col" class="num">Absent amount</th><th scope="col" class="num">Salary payable</th><th scope="col" class="num">Paid on sheet</th><th scope="col" class="num">Difference</th></tr></thead><tbody>${
     res.map(({ p, r: x }) => `<tr class="fe-click" data-key="${esc(p.id)}"><td><b>${esc(FHHR.fullName(p))}</b> <span class="muted small">${esc(p.id)}</span></td><td class="num">${feAmt(p.total)}</td><td class="num">${x.onRoll < x.dim ? `${x.onRoll}/${x.dim}` : x.dim}</td><td class="num">${d(x.days.A)}</td><td class="num">${d(x.days.H)}</td><td class="num">${d(x.days.U)}</td><td class="num">${d(x.days.L)}</td><td class="num">${x.days.S ? `${x.days.sickFull}/${x.days.sickHalf}/${x.days.sickUnpaid}` : ''}</td><td class="num">${d(x.unpaid)}</td><td class="num">${feAmt(x.daily)}</td><td class="num">${x.deduction ? `<b class="fe-bad">−${feAmt(x.deduction)}</b>` : ''}</td><td class="num"><b>${feAmt(x.salary)}</b></td><td class="num">${x.paidOnSheet == null ? '<span class="muted">–</span>' : feAmt(x.paidOnSheet)}</td><td class="num">${x.diff == null || Math.abs(x.diff) <= 1 ? '' : `<span class="fe-bad">${x.diff > 0 ? '+' : ''}${feAmt(x.diff)}</span>`}</td></tr>`).join('')
   }<tr class="fe-total"><td>Total (${res.length})</td><td class="num">${feAmt(sum(x => x.p.total))}</td><td></td><td class="num">${d(sum(x => x.r.days.A))}</td><td class="num">${d(sum(x => x.r.days.H))}</td><td class="num">${d(sum(x => x.r.days.U))}</td><td class="num">${d(sum(x => x.r.days.L))}</td><td></td><td class="num">${d(sum(x => x.r.unpaid))}</td><td></td><td class="num">${sum(x => x.r.deduction) ? `−${feAmt(sum(x => x.r.deduction))}` : '0.00'}</td><td class="num">${feAmt(sum(x => x.r.salary))}</td><td class="num">${feAmt(sum(x => x.r.paidOnSheet))}</td><td></td></tr></tbody>`
     : '<tbody><tr><td class="fe-empty">Nobody on the roster for this month.</td></tr></tbody>';
@@ -11724,7 +11727,7 @@ function renderHrDeck() {
   bar.innerHTML = `
     <label class="ex-sel">Month <select id="hdMonth">${c.months.slice().reverse().map(m => `<option value="${m}"${m === c.M ? ' selected' : ''}>${esc(FHHR.monthLabel(m))}</option>`).join('')}</select></label>
     <span class="ex-sp"></span>
-    <button class="btn-dark" id="hdPrevBtn" title="Previous slide">‹</button><span id="hdCount" class="ex-count"></span><button class="btn-dark" id="hdNextBtn" title="Next slide">›</button>
+    <button class="btn-dark" id="hdPrevBtn" title="Previous slide" aria-label="Previous slide">‹</button><span id="hdCount" class="ex-count"></span><button class="btn-dark" id="hdNextBtn" title="Next slide" aria-label="Next slide">›</button>
     <button class="btn-yellow" id="hdPresent" title="Full screen, one slide at a time (arrow keys or click to move, Esc to leave)">▶ Present</button>
     <button class="btn-dark" id="hdPdf" title="Print or save as PDF, one slide per page">⤓ Save as PDF</button>
     <button class="btn-dark" id="hdPptx" title="Download as an editable PowerPoint file (made in this browser; nothing is uploaded)">⤓ PowerPoint</button>`;
@@ -11961,7 +11964,7 @@ function renderPnlReport() {
   const lastM = picked[picked.length - 1];
   const repRem = (doc.remarks[FHPnlReport.bookKey(lastM, branch)] || {})._report || '';
   const log = (doc.log || []).slice().reverse();
-  const logHtml = !PR.showLog ? '' : `<div class="pr-log"><div class="pr-log-h">Changes (newest first; saved for everyone)</div>${log.length ? `<table class="pr-logt"><thead><tr><th>When</th><th>Device</th><th>Change</th><th>Month</th><th>Before</th><th>After</th><th></th></tr></thead><tbody>${log.map(x => {
+  const logHtml = !PR.showLog ? '' : `<div class="pr-log"><div class="pr-log-h">Changes (newest first; saved for everyone)</div>${log.length ? `<table class="pr-logt"><thead><tr><th scope="col">When</th><th scope="col">Device</th><th scope="col">Change</th><th scope="col">Month</th><th scope="col">Before</th><th scope="col">After</th><th scope="col"></th></tr></thead><tbody>${log.map(x => {
     const v = y => (y == null ? '–' : typeof y === 'number' ? FHPnlReport.fmt(y) : typeof y === 'object' ? (x.op === 'resetMonth' ? Object.keys(y).length + ' typed' : '') : typeof y === 'boolean' ? (y ? 'hidden' : 'shown') : esc(String(y)).slice(0, 60));
     const what = { value: 'Amount', budget: 'Budget', remark: 'Remark', rename: 'Rename', add: 'Add line', remove: 'Remove line', hide: 'Hide/show', move: 'Move', resetMonth: 'Reset month' }[x.op] || x.op;
     const canUndo = !x.undone && !x.undoOf && ['value', 'budget', 'remark', 'rename', 'hide', 'move', 'resetMonth'].includes(x.op);
@@ -12056,12 +12059,12 @@ function renderDefs() {
     <div class="pb">
       <input type="search" id="defsQ" class="df-q" placeholder="Search a figure, formula or source…" value="${esc(DEFS.q)}">
       ${q ? '' : `<h4 class="mg-t">Profit &amp; loss statement (every finance page, deck and export)</h4>
-      <div class="a-plwaterfall"><table><thead><tr><th>Line</th><th>How it is worked out</th></tr></thead><tbody>${plRows}</tbody></table></div>
+      <div class="a-plwaterfall"><table><thead><tr><th scope="col">Line</th><th scope="col">How it is worked out</th></tr></thead><tbody>${plRows}</tbody></table></div>
       <p class="small muted">Expense categories: ${lineOf}. For whole months the management accounts cover (both kitchens, no brand or channel filter) their figures are official; otherwise the dashboard builds the statement from orders, bank settlements, Zoho bills and expenses and payroll.</p>
       <h4 class="mg-t">Words used the same way everywhere</h4>
       <dl class="df-gl">${FHMetrics.GLOSSARY.map(([t, d]) => `<dt>${esc(t)}</dt><dd>${esc(d)}</dd>`).join('')}</dl>`}
       ${groups.map(g => `<h4 class="mg-t">${esc(g.area)} <span class="muted small">(${g.items.length})</span></h4>
-        <div class="tbl-wrap"><table class="fe-table df-tbl"><thead><tr><th>Figure</th><th>Formula</th><th>Unit</th><th>Better</th><th>Source</th><th>Page</th></tr></thead><tbody>${
+        <div class="tbl-wrap"><table class="fe-table df-tbl"><thead><tr><th scope="col">Figure</th><th scope="col">Formula</th><th scope="col">Unit</th><th scope="col">Better</th><th scope="col">Source</th><th scope="col">Page</th></tr></thead><tbody>${
           g.items.map(m => `<tr><td><b>${esc(m.label)}</b></td><td>${esc(m.formula)}</td><td class="muted">${esc(m.unit)}</td><td>${better(m.better)}</td><td class="small muted">${esc(m.source)}</td><td class="small">${m.pages.map(p => `<a href="#${HASH_OF[p] || p}" class="df-pg">${esc(pageName(p))}</a>`).join(', ')}</td></tr>`).join('')
         }</tbody></table></div>`).join('') || '<p class="muted">No figure matches.</p>'}
     </div></div>`;
@@ -12151,7 +12154,7 @@ function renderItemCost() {
     if (!dishes.length) dtbl.innerHTML = '<p class="muted pad">No menu items sold in these dates.</p>';
     else {
       const list = xs => esc(xs.join(', '));
-      dtbl.innerHTML = `<table class="fe-table"><thead><tr class="ic-sort"><th>Dish</th><th>Brand</th><th>Kitchen</th><th class="num">Units</th><th class="num">Sales (ex-VAT)</th><th class="num">Cost / unit</th><th class="num">Sale / unit</th><th class="num">Food cost %</th><th class="num">Margin / unit</th><th>Action</th></tr></thead><tbody>${dishes.map(r => `<tr>
+      dtbl.innerHTML = `<table class="fe-table"><thead><tr class="ic-sort"><th scope="col">Dish</th><th scope="col">Brand</th><th scope="col">Kitchen</th><th scope="col" class="num">Units</th><th scope="col" class="num">Sales (ex-VAT)</th><th scope="col" class="num">Cost / unit</th><th scope="col" class="num">Sale / unit</th><th scope="col" class="num">Food cost %</th><th scope="col" class="num">Margin / unit</th><th scope="col">Action</th></tr></thead><tbody>${dishes.map(r => `<tr>
     <td>${esc(r.item)}</td><td>${esc(r.brand)}</td><td>${esc(r.kitchen)}</td>
     <td class="num" data-v="${r.units}">${cnt(r.units)}</td><td class="num" data-v="${r.sales}">${money(r.sales)}</td>
     <td class="num" data-v="${r.costPerUnit == null ? '' : r.costPerUnit}">${r.costPerUnit == null ? '–' : money(r.costPerUnit)}</td>
@@ -12165,7 +12168,7 @@ function renderItemCost() {
     if (!ing.rows.length) tbl.innerHTML = '<p class="muted pad">No recipe ingredients sold in these dates.</p>';
     else {
       const qty = r => `${+r.qtyUsed.toFixed(3)} ${r.unit}`;
-      tbl.innerHTML = `<table class="fe-table"><thead><tr class="ic-sort"><th>Ingredient</th><th>Kitchen</th><th>Unit</th><th class="num">Last price / unit</th><th class="num">Quantity used</th><th class="num">Cost in dates</th><th class="num">Share</th><th class="num">Dishes using it</th><th>Status</th></tr></thead><tbody>${ing.rows.map(r => `<tr>
+      tbl.innerHTML = `<table class="fe-table"><thead><tr class="ic-sort"><th scope="col">Ingredient</th><th scope="col">Kitchen</th><th scope="col">Unit</th><th scope="col" class="num">Last price / unit</th><th scope="col" class="num">Quantity used</th><th scope="col" class="num">Cost in dates</th><th scope="col" class="num">Share</th><th scope="col" class="num">Dishes using it</th><th scope="col">Status</th></tr></thead><tbody>${ing.rows.map(r => `<tr>
     <td>${esc(r.ingredient)}</td><td>${esc(r.kitchen)}</td><td>${r.unit}</td>
     <td class="num" data-v="${r.price == null ? '' : r.price}">${r.price == null ? '–' : money(r.price)}</td>
     <td class="num" data-v="${r.qtyUsed}">${qty(r)}</td>
@@ -12260,7 +12263,7 @@ function renderCompetitors() {
     <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px">${chips}
       <button class="btn-yellow" id="cpUpdate" style="padding:4px 12px;font-size:12px">Update menu</button></div>
     <div class="panel"><div class="ph">${esc(cp)} menu · matched to ours</div>
-      <div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Their dish</th><th>Their category</th><th class="num">Their price (incl. VAT)</th><th>Our dish</th><th class="num">Our price (incl. VAT)</th><th class="num">Gap</th><th>Match</th><th></th></tr></thead><tbody>
+      <div class="tbl-wrap"><table class="fe-table"><thead><tr><th scope="col">Their dish</th><th scope="col">Their category</th><th scope="col" class="num">Their price (incl. VAT)</th><th scope="col">Our dish</th><th scope="col" class="num">Our price (incl. VAT)</th><th scope="col" class="num">Gap</th><th scope="col">Match</th><th scope="col"></th></tr></thead><tbody>
       ${matched.map(m => { const p = priceOf.get(m.item); const ourRow = ours.find(o => o.item === m.ours); return `<tr>
         <td>${esc(m.item)}</td><td>${esc(comp.items.find(i => i.item === m.item).category || '')}</td>
         <td class="num">${money(m.price)}</td>
@@ -12270,18 +12273,18 @@ function renderCompetitors() {
         <td>${statusText[m.status]}</td><td>${act(m)}</td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">No dishes in this menu.</td></tr>'}
       </tbody></table></div></div>
     <div class="panel"><div class="ph">Price positioning by category · average ex-VAT</div>
-      <div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Category</th><th class="num">Ours</th>${names.map(n => `<th class="num">${esc(n)}</th>`).join('')}<th>Our position</th></tr></thead><tbody>
+      <div class="tbl-wrap"><table class="fe-table"><thead><tr><th scope="col">Category</th><th scope="col" class="num">Ours</th>${names.map(n => `<th scope="col" class="num">${esc(n)}</th>`).join('')}<th scope="col">Our position</th></tr></thead><tbody>
       ${pos.map(r => `<tr><td>${esc(r.category)}</td><td class="num">${money(r.ourAvg)}</td>${names.map(n => { const x = r.rivals.find(v => v.who === n); return `<td class="num">${x ? money(x.avg) : '–'}</td>`; }).join('')}<td>${r.position === 'cheapest' ? 'Cheapest' : r.position === 'dearest' ? 'Dearest' : 'Middle'}</td></tr>`).join('') || `<tr><td colspan="${names.length + 3}" class="muted">Needs our sales and a competitor menu in the same categories.</td></tr>`}
       </tbody></table></div></div>
     <div class="panel"><div class="ph">Menu coverage · dishes per category</div>
-      <div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Category</th><th class="num">Ours</th>${names.map(n => `<th class="num">${esc(n)}</th>`).join('')}</tr></thead><tbody>
+      <div class="tbl-wrap"><table class="fe-table"><thead><tr><th scope="col">Category</th><th scope="col" class="num">Ours</th>${names.map(n => `<th scope="col" class="num">${esc(n)}</th>`).join('')}</tr></thead><tbody>
       ${cov.map(r => `<tr><td>${esc(r.category)}</td><td class="num">${cnt(r.us)}</td>${names.map(n => `<td class="num">${cnt(r.rivals[n] || 0)}</td>`).join('')}</tr>`).join('')}
       </tbody></table></div></div>
     <div class="panel"><div class="ph">Gaps · ${esc(cp)}</div>
-      <div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Dishes ${esc(cp)} sells that we do not</th><th>Category</th><th class="num">Their price</th></tr></thead><tbody>
+      <div class="tbl-wrap"><table class="fe-table"><thead><tr><th scope="col">Dishes ${esc(cp)} sells that we do not</th><th scope="col">Category</th><th scope="col" class="num">Their price</th></tr></thead><tbody>
       ${g.theirOnly.map(x => `<tr><td>${esc(x.item)}</td><td>${esc(FHCompetitors.categoryOf(x.item))}</td><td class="num">${money(x.price)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">None: every dish they list has a match with ours.</td></tr>'}
       </tbody></table></div>
-      <div class="tbl-wrap"><table class="fe-table"><thead><tr><th>Our top sellers ${esc(cp)} does not list</th><th>Category</th><th class="num">Units sold</th></tr></thead><tbody>
+      <div class="tbl-wrap"><table class="fe-table"><thead><tr><th scope="col">Our top sellers ${esc(cp)} does not list</th><th scope="col">Category</th><th scope="col" class="num">Units sold</th></tr></thead><tbody>
       ${g.weDoNot.map(x => `<tr><td>${esc(x.item)}</td><td>${esc(x.category)}</td><td class="num">${cnt(x.units)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">None in these dates.</td></tr>'}
       </tbody></table></div></div>`;
   $('#cpUpdate').onclick = openCompetitorModal;
@@ -12908,7 +12911,7 @@ function renderBrandStatus() {
   if (!S.brandRatings) { loadBrandRatings().then(() => { if (S.page === 'brandstatus') render(); }); }
   const ratingRows = FHRatings.matrix(S.brandRatings || FHRatings.empty()).rows;
   const ratingOf = b => { const r = ratingRows.find(x => x.brand === b); return r && r.overall ? r.overall.rating : null; };
-  const heads = m.channels.map(c => `<th>${esc(c.channel)}<div class="bs-sub">${c.captured ? (c.stale ? 'stale · ' : '') + bsAgo(c.capturedAt) : 'not captured'}</div></th>`).join('');
+  const heads = m.channels.map(c => `<th scope="col">${esc(c.channel)}<div class="bs-sub">${c.captured ? (c.stale ? 'stale · ' : '') + bsAgo(c.capturedAt) : 'not captured'}</div></th>`).join('');
   const body = m.rows.map(r => {
     const h = bsHealth(byPair.get(r.brand + '|' + r.location) || [], now, ratingOf(r.brand));
     const cells = FHBrandStatus.CHANNELS.map(ch => {
@@ -12922,8 +12925,8 @@ function renderBrandStatus() {
       + `<td>${h.delayed == null ? '–' : pc(h.delayed, 1)}</td><td>${h.rating == null ? '–' : h.rating.toFixed(2) + '★'}</td>`
       + `<td>${h.last ? bsAgo(h.last) : '–'}</td></tr>`;
   }).join('');
-  main.innerHTML = `<div class="bs-wrap"><table class="bs-table kc-table"><thead><tr><th class="ex-tl">Brand</th><th>Kitchen</th>${heads}`
-    + `<th>Net Sales 7 d</th><th>vs prior 7 d</th><th>Cancel 7 d</th><th>Delayed 7 d</th><th>Rating</th><th>Last order</th></tr></thead><tbody>${body}</tbody></table></div>`
+  main.innerHTML = `<div class="bs-wrap"><table class="bs-table kc-table"><thead><tr><th scope="col" class="ex-tl">Brand</th><th scope="col">Kitchen</th>${heads}`
+    + `<th scope="col">Net Sales 7 d</th><th scope="col">vs prior 7 d</th><th scope="col">Cancel 7 d</th><th scope="col">Delayed 7 d</th><th scope="col">Rating</th><th scope="col">Last order</th></tr></thead><tbody>${body}</tbody></table></div>`
     + `<p class="muted small">Health figures use the dashboard's own orders (last 7 days, cancelled orders excluded from sales). Rating is the brand's average across the aggregators. Click a row for its stores and the pages for that brand.</p>`;
   main.onclick = e => {
     const tr = e.target.closest('tr[data-key]');
@@ -12938,7 +12941,7 @@ function openBrandPanel(brand, location, doc, now) {
     return `<tr><td>${esc(ch)}</td><td class="${cls}">${txt}${c.stale ? ' · stale' : ''}</td><td class="muted small">${c.store ? esc(c.store) : ''}</td><td class="muted small">${c.capturedAt ? 'captured ' + bsAgo(c.capturedAt) : 'no capture'}</td></tr>`;
   }).join('');
   const go = [['sales', 'Order Details'], ['cancel', 'Cancellations'], ['prep', 'Prep Time'], ['delayed', 'Delayed Orders'], ['items', 'Items Detail'], ['ratings', 'Ratings']];
-  $('#kpiModalBody').innerHTML = `<table class="kc-table"><thead><tr><th class="ex-tl">Aggregator</th><th>State</th><th>Store</th><th>Capture</th></tr></thead><tbody>${rows}</tbody></table>`
+  $('#kpiModalBody').innerHTML = `<table class="kc-table"><thead><tr><th scope="col" class="ex-tl">Aggregator</th><th scope="col">State</th><th scope="col">Store</th><th scope="col">Capture</th></tr></thead><tbody>${rows}</tbody></table>`
     + `<div class="row" style="gap:6px;margin-top:12px;flex-wrap:wrap">${go.map(([p, l]) => `<button class="btn-dark" data-bs-go="${p}" style="padding:4px 10px;font-size:11px">${l}</button>`).join('')}</div>`;
   $('#kpiModalBody').onclick = e => {
     const b = e.target.closest('[data-bs-go]');
@@ -12987,7 +12990,7 @@ function bsReadPaste() {
     return { store: r.store, stateWord: r.state, state: FHBrandStatus.stateOf(r.state), brand: m.brand, location: FHBrandStatus.kitchenOf(channel, r.store, m.brand, m.location), auto: m.brand };
   }) };
   const brandOpts = b => `<option value=""${b ? '' : ' selected'}>– pick –</option>` + brands.map(x => `<option${x === b ? ' selected' : ''}>${esc(x)}</option>`).join('');
-  $('#bsPreview').innerHTML = `<table class="kc-table"><thead><tr><th class="ex-tl">Store</th><th>State</th><th>Brand</th><th>Kitchen</th></tr></thead><tbody>${bsDraft.rows.map((r, i) => `<tr><td class="ex-tl">${esc(r.store)}</td><td class="${r.state ? '' : 'bs-na'}">${r.state || 'unknown: ' + esc(r.stateWord)}</td><td><select data-bs-brand="${i}">${brandOpts(r.brand)}</select></td><td><select data-bs-loc="${i}"><option value="">– choose –</option><option value="Motor City"${r.location === 'Motor City' ? ' selected' : ''}>Motor City</option><option value="Jaddaf"${r.location === 'Jaddaf' ? ' selected' : ''}>Jaddaf</option><option value="both">Both kitchens</option></select></td></tr>`).join('')}</tbody></table>
+  $('#bsPreview').innerHTML = `<table class="kc-table"><thead><tr><th scope="col" class="ex-tl">Store</th><th scope="col">State</th><th scope="col">Brand</th><th scope="col">Kitchen</th></tr></thead><tbody>${bsDraft.rows.map((r, i) => `<tr><td class="ex-tl">${esc(r.store)}</td><td class="${r.state ? '' : 'bs-na'}">${r.state || 'unknown: ' + esc(r.stateWord)}</td><td><select data-bs-brand="${i}">${brandOpts(r.brand)}</select></td><td><select data-bs-loc="${i}"><option value="">– choose –</option><option value="Motor City"${r.location === 'Motor City' ? ' selected' : ''}>Motor City</option><option value="Jaddaf"${r.location === 'Jaddaf' ? ' selected' : ''}>Jaddaf</option><option value="both">Both kitchens</option></select></td></tr>`).join('')}</tbody></table>
     <div class="row" style="gap:6px;margin-top:8px"><button class="btn-yellow" id="bsSave" style="padding:4px 12px;font-size:12px">Save status</button></div>`;
   $('#bsSave').onclick = () => bsSave();
   msg.textContent = `${bsDraft.rows.length} stores read. Check the brand and kitchen of each, then save.`;
