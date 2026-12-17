@@ -230,13 +230,27 @@
 
   // Apply a validated body to a month document. Stock counts are one per
   // branch and category: saving one replaces the earlier count.
+  const HISTORY_MAX = 20;
+  // Fields whose value differs, as { key: [before, after] }; missing counts as null.
+  function changedFields(spec, before, after) {
+    const out = {};
+    for (const f of spec.fields) {
+      const a = before[f.key] == null ? null : before[f.key], b = after[f.key] == null ? null : after[f.key];
+      if (JSON.stringify(a) !== JSON.stringify(b)) out[f.key] = [a, b];
+    }
+    return out;
+  }
   function merge(doc, body, now, newId) {
     const d = doc && typeof doc === 'object' ? structuredClone(doc) : emptyDoc(body.book, body.month);
     Object.keys(SECTIONS[body.book]).forEach(s => { if (!Array.isArray(d[s])) d[s] = []; });
     d.month = body.month;
     const list = d[body.section];
+    const spec = SECTIONS[body.book][body.section];
     if (body.op === 'delete') {
       const ids = new Set(body.ids);
+      // Audit: deleted rows stay in the month's log (capped), so a removal can be traced.
+      const gone = list.filter(r => ids.has(r.id)).map(r => ({ at: now, section: body.section, row: Object.assign({}, r, { history: undefined }) }));
+      d.deleted = ((d.deleted || []).concat(gone)).slice(-HISTORY_MAX);
       d[body.section] = list.filter(r => !ids.has(r.id));
     } else {
       for (const raw of body.rows) {
@@ -244,7 +258,10 @@
         let i = row.id ? list.findIndex(r => r.id === row.id) : -1;
         if (i < 0 && body.section === 'stock') i = list.findIndex(r => r.location === row.location && r.category === row.category);
         if (i >= 0) {
-          list[i] = Object.assign({}, row, { id: list[i].id, createdAt: list[i].createdAt || now, updatedAt: now });
+          // Audit: each edit adds the fields it changed (before and after) to the row's history.
+          const old = list[i], changed = changedFields(spec, old, row);
+          const history = (old.history || []).concat(Object.keys(changed).length ? [{ at: now, changed }] : []).slice(-HISTORY_MAX);
+          list[i] = Object.assign({}, row, { id: old.id, createdAt: old.createdAt || now, updatedAt: now }, history.length ? { history } : {});
         } else {
           list.push(Object.assign({}, row, { id: newId(), createdAt: now, updatedAt: now }));
         }
@@ -2598,7 +2615,7 @@
     BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, OTHER_FOOD_REASONS, otherFoodReason, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,
     PAYOUT_DUE_DAYS, PAYOUT_GRACE_DAYS, PRICE_RISE, MAX_POST_ROWS, INDEX_KEY,
     isMonth, isDate, docKey, monthOf, addMonths, monthsBetween, daysInMonth,
-    emptyDoc, emptyIndex, cleanRow, validate, merge, touchIndex, rowCount, newId,
+    emptyDoc, emptyIndex, cleanRow, validate, merge, changedFields, touchIndex, rowCount, newId,
     parseTable, parseDate, parseNum, matchOption, mapHeaders, rowsFromTable, templateCsv, dupKey,
     daysPayable, tenderOf, paidOf, systemByTender, reconcile, cancelledPaid, expectedPayout, VAT_ON_FEES, receivables, cogs, priceChanges, itemKey, isGenericLine, itemCatalog, packOf, supplierMatrix, supplierKey, recurringEstimates, isRecurringAccount, CONTRACT_COSTS,
     REF_KEYS, REF_INDEX_KEY, partyKey, sameParty, parseSupplierTerms, parsePriceList, validateRef, cleanRef, payables, liveBill, billLate, priceIndex, approvedFor, priceCheck, ABOVE_TOL,
