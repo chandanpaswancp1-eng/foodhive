@@ -73,6 +73,20 @@ const all = a.lines.concat(s.lines, n.lines);
 const inv = G.invoices(all);
 eq(inv.length, 6, 'six invoices (two Aug lines are one invoice)');
 const d = G.dedupe(inv, bills);
+// Audit: invoiced above the PO quantity is valued at the invoice price.
+{
+  const v = G.variance([{ supplier: 'Test Supplier', item: 'Beef', uom: 'kg', poNo: 'PO-1', poPrice: 20, poQty: 10, invNo: 'INV-9', invPrice: 20, invQty: 12, invDate: '2026-11-10', branch: 'Motor City' }]);
+  const row = v.rows ? v.rows[0] : v.lines ? v.lines[0] : null;
+  eq(row && row.overValue, 40, 'two extra kg at AED 20 is AED 40 over-billed');
+}
+// Audit: a void bill cannot stand for an invoice; the number match needs AED 1.
+{
+  const one = [{ invNo: 'INV-777', supplier: 'Test Supplier', date: '2026-11-10', gross: 500, net: 476.19, draft: false }];
+  const voided = G.dedupe(one, [{ bill_id: 'v1', vendor_name: 'Test Supplier', bill_number: 'INV-777', date: '2026-11-10', total: 500, status: 'void' }]);
+  eq(voided.invoices[0].bill, null, 'a void bill does not count as in Zoho');
+  const loose = G.dedupe(one, [{ bill_id: 'v2', vendor_name: 'Other Name', bill_number: 'INV-777', date: '2026-11-10', total: 525, status: 'open' }]);
+  eq(loose.invoices[0].bill, null, 'same number but AED 25 apart is not the same invoice');
+}
 const byNo = no => d.invoices.find(x => x.invNo === no);
 eq([byNo('INV-013289').bill && byNo('INV-013289').bill.id, byNo('INV-013289').how], ['b1', 'number'], 'Aug invoice matched by its digits');
 eq(byNo('261010160593').bill && byNo('261010160593').bill.id, 'b2', 'SAFCO matched by the identical number and amount, whatever the supplier is called');
