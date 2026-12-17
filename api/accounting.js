@@ -1,5 +1,5 @@
 const { guardPages } = require('./_lib/team-guard.js');
-const { ENDPOINT_PAGES } = require('./_lib/team.js');
+const { ENDPOINT_PAGES, zohoView } = require('./_lib/team.js');
 const { waitUntil } = require('@vercel/functions');
 const { configured, syncOnce, readZoho } = require('./_lib/zoho');
 
@@ -15,5 +15,6 @@ module.exports = async (req, res) => {
   }
 
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-  res.status(200).json(zoho || { configured: configured(), lastSync: 0 });
+  // Finance pages get the whole document; procurement pages only the bills.
+  res.status(200).json(zohoView(req.teamAccess, zoho, configured()));
 };

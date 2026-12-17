@@ -21,24 +21,31 @@ function secret(env = process.env) {
 // The check itself, for handlers that answer with { status, json } (hr.js, the
 // local server): null when the request may go on, else the refusal.
 // need: array of pages, null = admins only, undefined = any signed-in person.
-async function checkRequest(headers, ip, need, env = process.env, team) {
+// { refusal, access }: refusal is null when the request may go on; access is who
+// is calling (the owner counts as an admin with every page).
+async function checkAccess(headers, ip, need, env = process.env, team) {
   const sec = secret(env);
-  if (!sec) return { status: 503, json: { ok: false, error: 'The PIN is not set on the server (env HR_PIN, at least 6 characters).' } };
+  if (!sec) return { refusal: { status: 503, json: { ok: false, error: 'The PIN is not set on the server (env HR_PIN, at least 6 characters).' } }, access: null };
   // The team is read only for a person's token: the owner PIN needs no storage.
   const hasToken = !!(headers && headers['x-team-token']);
   const t = team || (hasToken && (await active().readDoc('team.json'))) || T.freshTeam();
   const r = T.authorize({ headers: headers || {}, ip, need, team: t, secret: sec, env, now: Date.now() });
-  return r.ok ? null : { status: r.status, json: { ok: false, error: r.error } };
+  if (r.ok) return { refusal: null, access: r.access };
+  return { refusal: { status: r.status, json: { ok: false, error: r.error } }, access: null };
 }
 
-// Vercel handlers: true when the request may go on; otherwise the refusal is
-// sent and false is returned.
+async function checkRequest(headers, ip, need, env = process.env, team) {
+  return (await checkAccess(headers, ip, need, env, team)).refusal;
+}
+
+// Vercel handlers: true when the request may go on (req.teamAccess is set);
+// otherwise the refusal is sent and false is returned.
 async function guardPages(req, res, need) {
-  const no = await checkRequest(req.headers, T.ipOf(req), need);
-  if (!no) return true;
+  const r = await checkAccess(req.headers, T.ipOf(req), need);
+  if (!r.refusal) { req.teamAccess = r.access; return true; }
   res.setHeader('Cache-Control', 'no-store');
-  res.status(no.status).json(no.json);
+  res.status(r.refusal.status).json(r.refusal.json);
   return false;
 }
 
-module.exports = { guardPages, checkRequest, secret, useTeamIo, active, storeIo };
+module.exports = { guardPages, checkRequest, checkAccess, secret, useTeamIo, active, storeIo };

@@ -24,7 +24,8 @@ const FHGrpo = require('./public/grpo.js');
 const { handle: handleEntries } = require('./api/entries.js');
 const { checkRequest } = require('./api/_lib/team-guard.js');
 const TeamGuard = require('./api/_lib/team-guard.js');
-const { ENDPOINT_PAGES } = require('./api/_lib/team.js');
+const TeamAccess = require('./api/_lib/team.js');
+const { ENDPOINT_PAGES } = TeamAccess;
 const { handle: handleTeam } = require('./api/team.js');
 const { handle: handleHr } = require('./api/hr.js');
 const ZohoFinance = require('./api/_lib/zoho-finance.js');
@@ -1337,7 +1338,10 @@ http.createServer(async (req, res) => {
         try { body = JSON.parse(await readRequestBody(req) || '{}'); } catch (_) { return sendGzip(req, res, 400, { ok: false, error: 'Body is not valid JSON' }); }
       }
       try {
-        const out = await handleEntries({ method: req.method, query: Object.fromEntries(u.searchParams), body, meta: { ip: req.socket && req.socket.remoteAddress || '', ua: req.headers['user-agent'] || '' } }, entriesFileIo);
+        const query = Object.fromEntries(u.searchParams);
+        const no = await checkRequest(req.headers, String(req.socket && req.socket.remoteAddress || ''), TeamAccess.entriesNeed(req.method, query, body));
+        if (no) return sendGzip(req, res, no.status, no.json);
+        const out = await handleEntries({ method: req.method, query, body, meta: { ip: req.socket && req.socket.remoteAddress || '', ua: req.headers['user-agent'] || '' } }, entriesFileIo);
         return sendGzip(req, res, out.status, out.json);
       } catch (e) {
         return sendGzip(req, res, 500, { ok: false, error: e.message });
@@ -1515,7 +1519,8 @@ http.createServer(async (req, res) => {
 
     if (u.pathname === '/api/accounting') {
       const configured = !!(CFG.zohoClientId && CFG.zohoClientSecret && CFG.zohoRefreshToken && CFG.zohoOrgId);
-      return sendGzip(req, res, 200, STORE.zoho || { configured, lastSync: 0 });
+      const who = await TeamGuard.checkAccess(req.headers, String(req.socket && req.socket.remoteAddress || ''), ENDPOINT_PAGES.accounting);
+      return sendGzip(req, res, 200, TeamAccess.zohoView(who.access, STORE.zoho, configured));
     }
 
     if (u.pathname === '/api/accounting/refresh') {

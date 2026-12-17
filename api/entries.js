@@ -1,5 +1,5 @@
 const { guardPages } = require('./_lib/team-guard.js');
-const { ENDPOINT_PAGES } = require('./_lib/team.js');
+const { ENDPOINT_PAGES, entriesNeed } = require('./_lib/team.js');
 const FHEntries = require('../public/finance-entries.js');
 const FHBooks = require('../public/fin-workbooks.js');
 const FHPnlReport = require('../public/pnl-report.js');
@@ -299,6 +299,8 @@ module.exports = async (req, res) => {
       try { body = await readJsonBody(req); } catch (_) { res.status(400).json({ ok: false, error: 'Body is not valid JSON' }); return; }
     }
     const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || (req.socket && req.socket.remoteAddress) || '';
+    // The page this request serves decides who may read or save it.
+    if (!(await guardPages(req, res, entriesNeed(req.method, req.query || {}, body)))) return;
     const out = await handle({ method: req.method, query: req.query || {}, body, meta: { ip, ua: req.headers['user-agent'] || '' } }, io);
     if (out.allow) res.setHeader('Allow', out.allow);
     res.status(out.status).json(out.json);
