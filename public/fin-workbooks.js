@@ -352,7 +352,7 @@
     return {
       asOf: day(d.asOf), mailbox: s(d.mailbox, 60),
       payouts: (d.payouts || []).slice(0, 2000).filter(r => ch(r.channel) && day(r.periodTo) && day(r.paidOn) && isNum(r.paid)).map(r => ({
-        channel: r.channel, periodFrom: day(r.periodFrom), periodTo: day(r.periodTo), paidOn: day(r.paidOn), paid: n2(r.paid), transfers: n2(r.transfers), note: s(r.note, 60)
+        channel: r.channel, periodFrom: day(r.periodFrom), periodTo: day(r.periodTo), paidOn: day(r.paidOn), paid: n2(r.paid), transfers: n2(r.transfers), note: s(r.note, 60), bank: typeof r.bank === 'boolean' ? r.bank : undefined
       })),
       charges: (d.charges || []).slice(0, 2000).filter(r => ch(r.channel) && mon(r.month) && isNum(r.net)).map(r => ({
         channel: r.channel, month: r.month, charge: s(r.charge, 60), net: n2(r.net), vat: n2(r.vat), total: n2(r.total)
@@ -580,16 +580,41 @@
   // credit to the fils (Deliveroo, noon, Keeta, Talabat), so the portal only
   // continues the series. Its credits are company-wide: from Nov 2026 they
   // include Jaddaf sales (Keeta shop 20, noon and Deliveroo outlets).
-  const portalPayoutRows = (portal, st) => laterRows(portal && portal.payouts, coveredBy(payoutRows(st)), 'portal', 'pp', 'Partner portal');
+  // Money in the bank wins. The mailbox's bank credits (Talabat's Bank Credit
+  // Advice, noon's payment advice) come after the settlements workbook and
+  // above the portal: a portal run whose period overlaps a bank credit of the
+  // same channel is the same money or a different run, and only the bank
+  // credit counts (Talabat 10 Dec 2026: portal 4–6 Dec 8,285.83 against bank
+  // 5–7 Dec 7,974.07 paid 11 Dec, with no 8,285.83 credit in the bank).
+  const overlaps = (a, b) => a.channel === b.channel && a.periodFrom <= b.periodTo && a.periodTo >= b.periodFrom;
+  // Rows saved before the bank flag existed (note 'Bank credit advices' or
+  // 'Payment advices') count as bank credits too.
+  const isBankRow = r => r.bank === true || (r.bank === undefined && /bank credit|payment advice/i.test(r.note || ''));
+  // Mail credits that are money in the bank, after the settlements workbook.
+  function mailBankRows(mail, st) {
+    const settle = payoutRows(st);
+    const covered = coveredBy(settle);
+    const same = r => settle.some(k => k.channel === r.channel && Math.abs(k.received - r.paid) < 0.01 && k.receivedOn === r.paidOn);
+    return laterRows(((mail && mail.payouts) || []).filter(r => isBankRow(r) && !same(r)), covered, 'email', 'em', 'Payment email');
+  }
+  // Partner-portal payouts after the workbook's settlements, minus any run a
+  // bank credit already covers (see above).
+  function portalPayoutRows(portal, st, bankRows) {
+    const rows = laterRows(portal && portal.payouts, coveredBy(payoutRows(st)), 'portal', 'pp', 'Partner portal');
+    return (bankRows || []).length ? rows.filter(r => !bankRows.some(b => overlaps(r, b))) : rows;
+  }
+  // Mail statements and invoices (Deliveroo weekly statements, Keeta monthly
+  // invoices): what the platform says it owes, after everything above.
   function mailPayoutRows(mail, st, portal) {
-    const known = payoutRows(st).concat(portalPayoutRows(portal, st));
+    const bank = mailBankRows(mail, st);
+    const known = payoutRows(st).concat(bank, portalPayoutRows(portal, st, bank));
     const covered = coveredBy(known);
     // A payment email for a transfer the bank or portal already holds is that
     // transfer: same channel, same amount, same day paid. Its period end can
     // differ by a day (Talabat 10 Dec 2026: portal 4–6 Dec, email 5–7 Dec),
     // so the period test alone counted it twice.
     const same = r => known.some(k => k.channel === r.channel && Math.abs(k.received - r.paid) < 0.01 && k.receivedOn === r.paidOn);
-    return laterRows(((mail && mail.payouts) || []).filter(r => !same(r)), covered, 'email', 'em', 'Payment email');
+    return bank.concat(laterRows(((mail && mail.payouts) || []).filter(r => !isBankRow(r) && !same(r)), covered, 'email', 'em', 'Payment email'));
   }
   // Kitchen split of each company-wide credit from what the portal itemises
   // per shop or outlet (Keeta per shop, Talabat per outlet): the itemised
@@ -615,7 +640,8 @@
   // payouts after them, then mailbox notices after both, then Zoho transfers
   // after all of them (Zoho booked the same credits).
   function mergePayouts(zohoRows, st, mail, portal) {
-    const bank = withSplits(payoutRows(st).concat(portalPayoutRows(portal, st), mailPayoutRows(mail, st, portal)), portal);
+    const mailBank = mailBankRows(mail, st);
+    const bank = withSplits(payoutRows(st).concat(portalPayoutRows(portal, st, mailBank), mailPayoutRows(mail, st, portal)), portal);
     if (!bank.length) return zohoRows || [];
     const lastCredit = {};
     bank.forEach(r => { if (!lastCredit[r.channel] || r.receivedOn > lastCredit[r.channel]) lastCredit[r.channel] = r.receivedOn; });

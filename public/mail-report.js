@@ -88,7 +88,7 @@
     const groups = new Map();
     rows.forEach(r => {
       const key = [r.channel, r.day, r.from || '', r.to].join('|');
-      const g = groups.get(key) || { channel: r.channel, paidOn: r.day, periodFrom: r.from, periodTo: r.to, paid: 0, transfers: 0 };
+      const g = groups.get(key) || { channel: r.channel, paidOn: r.day, periodFrom: r.from, periodTo: r.to, paid: 0, transfers: 0, bank: !!r.bank };
       g.paid += r.amount; g.transfers++;
       groups.set(key, g);
     });
@@ -128,7 +128,10 @@
       if (ref) seen.add(ref);
       const period = periodOf(v('description'), day);
       if (!period || !DAY.test(period.to) || (period.from && !DAY.test(period.from))) { problems.push(`line ${line}: no period in the description`); return; }
-      rows.push({ channel, day, from: period.from, to: period.to, amount: r2(amount) });
+      // A bank credit (Talabat's Bank Credit Advice, noon's payment advice) is money in the bank;
+      // statements and invoices (Deliveroo, Keeta) are what the platform says it owes.
+      const advice = v('advice_type');
+      rows.push({ channel, day, from: period.from, to: period.to, amount: r2(amount), bank: !/statement|invoice/i.test(advice) });
     });
     if (problems.length) return fail(problems.slice(0, 5).join('; ') + (problems.length > 5 ? ` (+${problems.length - 5} more)` : ''));
     if (!rows.length) return fail('The report has no rows');

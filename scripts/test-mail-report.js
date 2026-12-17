@@ -60,7 +60,7 @@ check('parse groups bank credits per day and period, drops a repeated advice', (
   const tal = r.payouts.filter(p => p.channel === 'Talabat');
   assert.strictEqual(tal.length, 2);
   // Two Talabat credits on 15 Dec for the period to 11 Dec: one run of 2,209.00.
-  assert.deepStrictEqual(tal[1], { channel: 'Talabat', periodFrom: '2026-12-08', periodTo: '2026-12-11', paidOn: '2026-12-15', paid: 2209, transfers: 2, note: 'Bank credit advices' });
+  assert.deepStrictEqual(tal[1], { channel: 'Talabat', periodFrom: '2026-12-08', periodTo: '2026-12-11', paidOn: '2026-12-15', paid: 2209, transfers: 2, note: 'Bank credit advices', bank: true });
 });
 
 check('payout runs of one channel chain their periods', () => {

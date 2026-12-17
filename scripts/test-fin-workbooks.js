@@ -229,6 +229,24 @@ ok(B.parse({ Sheet1: [[1]] }).error, 'an unrelated workbook is refused');
   ok(dupMerged.filter(r => Math.abs(r.received - 8285.83) < 0.01).length === 1 && dupMerged.find(r => Math.abs(r.received - 8285.83) < 0.01).source === 'portal', 'a payment email for a transfer the portal holds (same amount and day) is not counted again');
   const notDup = B.clean('mail', { payouts: [{ channel: 'Talabat', periodFrom: '2026-12-05', periodTo: '2026-12-07', paidOn: '2026-12-11', paid: 8285.83, transfers: 21, note: 'x' }], charges: [] });
   ok(B.mergePayouts([], null, notDup, dupPortal).filter(r => r.source === 'email').length === 1, 'an email paid on another day is kept');
+  // Money in the bank wins (Talabat 10–11 Dec 2026): the portal's 4–6 Dec run
+  // of 8,285.83 overlaps the bank credit 5–7 Dec of 7,974.07 paid 11 Dec. The
+  // bank has no 8,285.83 credit, so the portal run is dropped and the bank kept.
+  const bankCredit = B.clean('mail', { payouts: [{ channel: 'Talabat', periodFrom: '2026-12-05', periodTo: '2026-12-07', paidOn: '2026-12-11', paid: 7974.07, transfers: 21, note: 'Bank credit advices', bank: true }], charges: [] });
+  const bankWins = B.mergePayouts([], null, bankCredit, dupPortal).filter(r => r.channel === 'Talabat');
+  ok(bankWins.length === 1 && bankWins[0].source === 'email' && Math.abs(bankWins[0].received - 7974.07) < 0.01, 'an overlapping portal run is dropped for a bank credit of the same channel');
+  ok(B.clean('mail', { payouts: [{ channel: 'Talabat', periodTo: '2026-12-07', paidOn: '2026-12-11', paid: 1, bank: true }], charges: [] }).payouts[0].bank === true, 'cleanMail keeps the bank-credit flag');
+  // Deliveroo statements (not bank credits) do not replace a portal run.
+  const statement = B.clean('mail', { payouts: [{ channel: 'Deliveroo', periodFrom: '2026-12-01', periodTo: '2026-12-06', paidOn: '2026-12-08', paid: 500, transfers: 1, note: 'Weekly statement', bank: false }], charges: [] });
+  const portalDel = B.clean('portal', { payouts: [{ channel: 'Deliveroo', periodFrom: '2026-12-01', periodTo: '2026-12-06', paidOn: '2026-12-08', paid: 480, ref: 'del-1' }] });
+  ok(B.mergePayouts([], null, statement, portalDel).filter(r => r.channel === 'Deliveroo').every(r => r.source === 'portal'), 'a Deliveroo statement does not outrank the portal run');
+  // Two bank credits inside one portal run keep both bank rows and the same total.
+  const twoBank = B.clean('mail', { payouts: [
+    { channel: 'Talabat', periodFrom: '2026-11-27', periodTo: '2026-11-30', paidOn: '2026-12-07', paid: 15595.73, transfers: 40, note: 'Bank credit advices', bank: true },
+    { channel: 'Talabat', periodFrom: '2026-12-01', periodTo: '2026-12-04', paidOn: '2026-12-07', paid: 11502.49, transfers: 30, note: 'Bank credit advices', bank: true }], charges: [] });
+  const oneRun = B.clean('portal', { payouts: [{ channel: 'Talabat', periodFrom: '2026-11-27', periodTo: '2026-12-03', paidOn: '2026-12-07', paid: 27098.22, ref: 'run' }] });
+  const tb = B.mergePayouts([], null, twoBank, oneRun).filter(r => r.channel === 'Talabat');
+  ok(tb.length === 2 && tb.every(r => r.source === 'email') && Math.abs(tb.reduce((a, r) => a + r.received, 0) - 27098.22) < 0.01, 'two bank runs inside one portal run keep the bank rows, total unchanged');
   ok(merged2.filter(r => r.source === 'bank' || r.source === 'portal' || r.source === 'email').every(r => r.companyWide), 'bank, portal and email rows are company-wide (split per kitchen by FHEntries.splitPayouts)');
   const portal3 = B.clean('portal', { payouts: [{ channel: 'Talabat', periodFrom: '2026-11-10', periodTo: '2026-11-26', paidOn: '2026-11-29', paid: 600, split: { 'Motor City': 590, Jaddaf: 10, Elsewhere: 5 } }] });
   ok(JSON.stringify(portal3.payouts[0].split) === '{"Motor City":590,"Jaddaf":10}', 'cleanPortal keeps the kitchen split, kitchens only');
