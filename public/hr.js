@@ -300,7 +300,8 @@
   // pro-rata in the joining month (both day counts the sheet uses).
   function expectedPay(p, m) {
     if (!p.joiningDate || p.joiningDate > monthEnd(m)) return { kind: 'before', amounts: [0] };
-    if (p.joiningDate < m + '-01') return { kind: 'full', amounts: [p.total] };
+    // Joined on the 1st: a whole month, not a pro-rata of the calendar days.
+    if (p.joiningDate < m + '-01' || p.joiningDate.slice(8, 10) === '01') return { kind: 'full', amounts: [p.total] };
     const day = +p.joiningDate.slice(8, 10);
     const cal = daysInMonth(m) - day + 1, thirty = Math.max(0, 30 - day + 1);
     return { kind: 'joiner', days: [cal, thirty], amounts: [...new Set([round2(p.total * Math.min(cal, 30) / 30), round2(p.total * thirty / 30)])] };
@@ -505,7 +506,8 @@
     const count = {};
     const pe = probationEnd(p);
     Object.keys(days || {}).filter(d => days[d] === 'S').sort().forEach(d => {
-      if (pe && d < pe) { out[d] = 'unpaid'; return; }
+      // No joining date means no service year: unpaid, never a crash.
+      if (!p.joiningDate || (pe && d < pe)) { out[d] = 'unpaid'; return; }
       const y = serviceYearStart(p, d);
       const n = (count[y] = (count[y] || 0) + 1);
       out[d] = n <= SICK_FULL ? 'full' : n <= SICK_FULL + SICK_HALF ? 'half' : 'unpaid';
@@ -524,7 +526,8 @@
   function monthSalary(p, m, days = {}) {
     const e = expectedPay(p, m);
     const base = e.kind === 'before' ? 0 : e.amounts[0];
-    const daily = round2(p.total / daysInMonth(m));
+    // Absence is charged on the same 30-day month as the pro-rata (expectedPay).
+    const daily = round2(p.total / 30);
     const bands = sickBands(p, days);
     const c = { A: 0, H: 0, U: 0, L: 0, S: 0, O: 0, sickFull: 0, sickHalf: 0, sickUnpaid: 0 };
     let onRoll = 0;
@@ -537,7 +540,7 @@
       if (code === 'S') c['sick' + bands[d][0].toUpperCase() + bands[d].slice(1)]++;
     });
     const unpaid = c.A + c.U + 0.5 * c.H + c.sickUnpaid + 0.5 * c.sickHalf;
-    const deduction = Math.min(base, round2(p.total / daysInMonth(m) * unpaid));
+    const deduction = Math.min(base, round2(daily * unpaid));
     const salary = round2(base - deduction);
     const end = monthEnd(m);
     const earned = leaveEarned(p, end), taken = leaveTaken(days, end);
@@ -569,6 +572,8 @@
     if (!u || typeof u !== 'object') return 'Expected the changes';
     if (!p) return 'Not on the roster';
     if (!isMonth(u.month)) return 'Month must be YYYY-MM';
+    // Past months are closed: a change there would move an already-paid salary.
+    if (u.month < today.slice(0, 7)) return 'Past months are closed: changes are for ' + today.slice(0, 7) + ' onward';
     const set = u.set || {};
     const dates = Object.keys(set);
     if (!dates.length && !u.note) return 'Nothing to change';
@@ -578,6 +583,7 @@
       if (!isDate(d)) return `Not a date: ${d}`;
       if (d.slice(0, 7) !== u.month) return `${d} is not in ${u.month}: save each month on its own`;
       if (p.joiningDate && d < p.joiningDate) return `${d} is before ${fullName(p)} joined`;
+      if (set[d] === 'S' && !p.joiningDate) return `Sick leave needs ${fullName(p)}'s joining date on the roster`;
       if (d > limit) return `${d} is more than 60 days ahead`;
       if (set[d] !== null && !ABSENCE[set[d]]) return `Unknown code ${set[d]}`;
     }
@@ -742,8 +748,10 @@
       const cells = {};
       DOC_TYPES.forEach(t => {
         const list = mine.filter(d => d.type === t.key);
-        // The document that counts: the one expiring last (a renewal beats the old copy).
-        const best = list.slice().sort((a, b) => String(b.expiry || '9999').localeCompare(String(a.expiry || '9999')))[0] || null;
+        // The document that counts: the dated one expiring last (a renewal beats
+        // the old copy). An undated upload never hides a dated one.
+        const dated = list.filter(d => d.expiry);
+        const best = (dated.length ? dated : list).slice().sort((a, b) => String(b.expiry || '').localeCompare(String(a.expiry || '')))[0] || null;
         const status = best ? docStatus(best, asOf) : docNeeded(t, p) ? 'missing' : 'na';
         cells[t.key] = { type: t.key, status, doc: best, list, onSheet: t.sheet ? !!(p.docs && p.docs[t.sheet] && p.docs[t.sheet].onFile) : null, left: best ? daysLeft(best, asOf) : null };
         if (t.key !== 'other' || best) counts[status] = (counts[status] || 0) + 1;

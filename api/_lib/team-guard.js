@@ -11,12 +11,10 @@ const storeIo = () => {
 function useTeamIo(local) { io = local; }
 const active = () => io || storeIo();
 
-// The signing secret: TEAM_SECRET when set, else derived from the owner PIN (so
-// it exists without new setup; changing HR_PIN signs everyone out).
-function secret(env = process.env) {
-  if (env.TEAM_SECRET) return env.TEAM_SECRET;
-  return env.HR_PIN ? 'derived:' + env.HR_PIN : null;
-}
+// The token signing secret: TEAM_SECRET only. It used to fall back to a key
+// derived from the owner PIN, so anyone with a token could brute-force the PIN
+// offline. Without it nobody can sign in as a person; the owner PIN still works.
+function secret(env = process.env) { return env.TEAM_SECRET || null; }
 
 // The check itself, for handlers that answer with { status, json } (hr.js, the
 // local server): null when the request may go on, else the refusal.
@@ -25,7 +23,7 @@ function secret(env = process.env) {
 // is calling (the owner counts as an admin with every page).
 async function checkAccess(headers, ip, need, env = process.env, team) {
   const sec = secret(env);
-  if (!sec) return { refusal: { status: 503, json: { ok: false, error: 'The PIN is not set on the server (env HR_PIN, at least 6 characters).' } }, access: null };
+  if (!env.HR_PIN) return { refusal: { status: 503, json: { ok: false, error: 'The PIN is not set on the server (env HR_PIN, at least 6 characters).' } }, access: null };
   // The team is read only for a person's token: the owner PIN needs no storage.
   const hasToken = !!(headers && headers['x-team-token']);
   const t = team || (hasToken && (await active().readDoc('team.json'))) || T.freshTeam();

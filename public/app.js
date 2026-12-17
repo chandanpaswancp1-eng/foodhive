@@ -11281,7 +11281,8 @@ const HA = { doc: null, staff: null, log: [], loading: false, error: '', month: 
 const haPay = () => HR.state === 'open' && !!HR.roster;
 const haPerson = id => (haPay() && HR.roster.staff.find(x => x.id === id)) || (HA.staff || []).find(x => x.id === id) || null;
 async function haApi(method, body) {
-  const r = await fetch('/api/attendance', { method, cache: 'no-store', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  // keepalive lets a save queued just before the page closes still go out.
+  const r = await fetch('/api/attendance', { method, cache: 'no-store', keepalive: !!body, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
   return { status: r.status, j: await r.json().catch(() => ({})) };
 }
 const HA_CODES = ['A', 'H', 'U', 'L', 'S', 'O'];
@@ -11340,6 +11341,8 @@ function haQueue(id, date, code) {
   clearTimeout(HA.timers[id]);
   HA.timers[id] = setTimeout(() => haFlush(id), 700);
 }
+// Marks still waiting for the 700 ms delay are sent when the page is hidden or closed.
+window.addEventListener('pagehide', () => { Object.keys(HA.pending || {}).forEach(id => { clearTimeout((HA.timers || {})[id]); haFlush(id); }); });
 async function haFlush(id) {
   const set = HA.pending[id];
   if (!set || !Object.keys(set).length) return;
@@ -11516,7 +11519,7 @@ function haDrill(id) {
     ${pay ? `<div class="hr-facts">
       <div class="hr-fact"><span>Package</span><b>AED ${feAmt(p.total)}</b></div>
       <div class="hr-fact"><span>${e.kind === 'joiner' ? 'Joining month (pro-rata)' : 'Base for the month'}</span><b>AED ${feAmt(x.base)}</b></div>
-      <div class="hr-fact"><span>Daily rate (÷ ${x.dim} days)</span><b>AED ${feAmt(x.daily)}</b></div>
+      <div class="hr-fact"><span>Daily rate (÷ 30)</span><b>AED ${feAmt(x.daily)}</b></div>
       <div class="hr-fact"><span>Salary</span><b>AED ${feAmt(x.salary)}</b></div>
     </div>
     <div class="hx-ocr">${feAmt(p.total)} ÷ ${x.dim} × ${x.unpaid} unpaid day${x.unpaid === 1 ? '' : 's'} = <b>${feAmt(x.deduction)}</b> deducted · ${feAmt(x.base)} − ${feAmt(x.deduction)} = <b>${feAmt(x.salary)}</b>${x.paidOnSheet != null ? ` · the salary sheet shows ${feAmt(x.paidOnSheet)}${Math.abs(x.diff) > 1 ? ` <b class="fe-bad">(${x.diff > 0 ? '+' : ''}${feAmt(x.diff)})</b>` : ' ✓'}` : ''}</div>` : `<div class="hx-ocr">${x.unpaid} unpaid day${x.unpaid === 1 ? '' : 's'} this month. Pay figures need the HR PIN.</div>`}

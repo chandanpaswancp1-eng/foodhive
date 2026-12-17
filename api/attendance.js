@@ -1,4 +1,5 @@
 const { handleAttendance, readJsonBody } = require('./_lib/attendance');
+const { ipOf } = require('./_lib/pin.js');
 
 // Attendance & Salary page (#hrattend): open without the HR PIN on purpose
 // (the user asked, 5 Dec 2026). Only names, teams, joining dates and the day
@@ -12,11 +13,13 @@ module.exports = async (req, res) => {
     if (req.method === 'POST') {
       try { body = await readJsonBody(req); } catch (_) { res.status(400).json({ ok: false, error: 'Body is not valid JSON' }); return; }
     }
-    const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || (req.socket && req.socket.remoteAddress) || '';
+    const ip = ipOf(req);
     const out = await handleAttendance({ method: req.method, headers: req.headers, body, ip }, io);
     if (out.allow) res.setHeader('Allow', out.allow);
     res.status(out.status).json(out.json);
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    // Anyone can call this page's API, so the reply never carries the error text.
+    console.error('attendance:', e);
+    res.status(500).json({ ok: false, error: 'Attendance could not be read or saved. Try again.' });
   }
 };
