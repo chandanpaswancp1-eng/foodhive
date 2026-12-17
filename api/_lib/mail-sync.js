@@ -96,4 +96,30 @@ async function runMailSync({ io, source, force = false, now = Date.now() }) {
   });
 }
 
-module.exports = { runMailSync, settlementWarnings, STATE_KEY };
+// Sync Now's part: read the newest report under a deadline so the refresh
+// never hangs on Gmail. Never throws; a missing Gmail setup is a quiet skip.
+// shortcut: a run that hits the deadline keeps going in the background and is
+// picked up by the next Sync Now (idempotent by message id), no retry here.
+async function mailSyncForRefresh({ io, source, configured, timeoutMs = 25000, now = Date.now() }) {
+  if (!configured()) return { skipped: 'Gmail not configured' };
+  let timer;
+  const deadline = new Promise(resolve => { timer = setTimeout(() => resolve({ ok: false, error: 'Bank report read timed out' }), timeoutMs); });
+  try {
+    return await Promise.race([runMailSync({ io, source, now }).catch(e => ({ ok: false, error: e.message })), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function mailSyncFacts(st, gmailOn) {
+  if (st && st.__error) return { configured: true, error: st.__error };
+  if (!gmailOn) return { configured: false };
+  if (!st) return { configured: true, note: 'Not run yet' };
+  if (st.error) return { configured: true, error: st.error, lastSync: st.errorAt || null };
+  const grand = Object.values(st.totals || {}).reduce((a, t) => a + t.amount, 0);
+  const day = st.receivedAt ? new Date(st.receivedAt + 4 * 3600000).toISOString().slice(0, 10) : '–';
+  const warn = (st.warnings || []).length ? ` · ${st.warnings.length} difference(s) vs bank settlements` : '';
+  return { configured: true, lastSync: st.lastRunAt, records: st.rows || null, note: `Report of ${day} · ${st.rows || 0} rows · AED ${grand.toFixed(2)}${warn}`.slice(0, 200) };
+}
+
+module.exports = { runMailSync, mailSyncForRefresh, mailSyncFacts, settlementWarnings, STATE_KEY };

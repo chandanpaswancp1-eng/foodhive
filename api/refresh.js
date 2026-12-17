@@ -5,7 +5,9 @@ const { configured, syncOnce, dubaiDateKey } = require('./_lib/grubcenter');
 const { syncAtlasOnce } = require('./_lib/atlas-sync');
 const upIo = require('./_lib/up-blob-io');
 const { foldOnce } = require('./_lib/up-webhooks');
-const { readUpMeta } = require('./_lib/store');
+const { readUpMeta, readDoc, writeDoc, withLock } = require('./_lib/store');
+const gmail = require('./_lib/gmail');
+const { mailSyncForRefresh } = require('./_lib/mail-sync');
 
 // Keep on-demand refreshes inside the function's maxDuration (60s on
 // Vercel). A 14-day pull takes ~6 minutes locally -- far past that limit --
@@ -58,6 +60,10 @@ module.exports = async (req, res) => {
   const atlasRun = foldOnce(upIo).then(() => syncAtlasOnce(upIo, { catalog: url.searchParams.get('catalog') === '1' ? true : undefined, from: atlasFrom }))
     .then(jaddafResult)
     .catch(e => ({ ok: false, error: e.message }));
+  // The bank & aggregator report is read alongside (no input from the caller):
+  // Gmail not set up is a quiet skip, and a slow read is cut off at 25 s.
+  const mailRun = mailSyncForRefresh({ io: { readDoc, writeDoc, withLock }, source: gmail.latestReport, configured: gmail.configured })
+    .catch(e => ({ ok: false, error: e.message }));
   if (!configured()) {
     const atlas = await atlasRun;
     res.status(200).json({ ok: false, configured: false, message: 'GrubCENTER credentials not configured on this deployment', atlas });
@@ -69,8 +75,8 @@ module.exports = async (req, res) => {
   // deployment with a longer limit.
   if (full) {
     waitUntil(syncOnce(dubaiDateKey(Date.now() - 45 * 864e5), dubaiDateKey(Date.now())).catch(() => {}));
-    const atlas = await atlasRun;
-    res.status(200).json({ ok: true, configured: true, message: 'Full 45-day re-sync started', atlas });
+    const [atlas, mail] = await Promise.all([atlasRun, mailRun]);
+    res.status(200).json({ ok: true, configured: true, message: 'Full 45-day re-sync started', atlas, mail });
     return;
   }
 
@@ -85,6 +91,6 @@ module.exports = async (req, res) => {
     running = syncOnce(from, to).catch(() => {}).finally(() => { running = null; });
     waitUntil(running);
   }
-  const atlas = await atlasRun;
-  res.status(200).json({ ok: true, configured: true, message: started ? 'Sync started' : 'A sync is already running or has just finished; try again in a minute', from, to, atlas });
+  const [atlas, mail] = await Promise.all([atlasRun, mailRun]);
+  res.status(200).json({ ok: true, configured: true, message: started ? 'Sync started' : 'A sync is already running or has just finished; try again in a minute', from, to, atlas, mail });
 };

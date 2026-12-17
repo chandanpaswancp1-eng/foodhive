@@ -2,6 +2,7 @@ const { configured, readMeta, readItemsMeta, readLiMeta } = require('./_lib/grub
 const FHBooks = require('../public/fin-workbooks.js');
 const FHGrpo = require('../public/grpo.js');
 const gmail = require('./_lib/gmail');
+const { mailSyncFacts } = require('./_lib/mail-sync');
 const { readUpMeta, readUpOrders, readUpConn, readZoho, readBrandRatings, readBrandStatus, readCompetitors, readEntriesIndex, readDoc, storeStatus } = require('./_lib/store');
 const { upFacts } = require('./_lib/atlas-sync');
 const FHRatings = require('../public/ratings.js');
@@ -60,17 +61,6 @@ function hrDocsFacts(ix) {
 
 // The 4-hourly mailbox report sync (api/sync-mail.js, state in mail_sync.json).
 // Judged by its last run, not its last change: a report that has not changed is still healthy.
-function mailSyncFacts(st, gmailOn) {
-  if (st && st.__error) return { configured: true, error: st.__error };
-  if (!gmailOn) return { configured: false };
-  if (!st) return { configured: true, note: 'Not run yet' };
-  if (st.error) return { configured: true, error: st.error, lastSync: st.errorAt || null };
-  const grand = Object.values(st.totals || {}).reduce((a, t) => a + t.amount, 0);
-  const day = st.receivedAt ? new Date(st.receivedAt + 4 * 3600000).toISOString().slice(0, 10) : '–';
-  const warn = (st.warnings || []).length ? ` · ${st.warnings.length} difference(s) vs bank settlements` : '';
-  return { configured: true, lastSync: st.lastRunAt, records: st.rows || null, note: `Report of ${day} · ${st.rows || 0} rows · AED ${grand.toFixed(2)}${warn}`.slice(0, 200) };
-}
-
 // Brand live status: the newest capture of any channel, and how many channels have one.
 function brandStatusFacts(doc) {
   if (doc && doc.__error) return { configured: true, error: doc.__error };
