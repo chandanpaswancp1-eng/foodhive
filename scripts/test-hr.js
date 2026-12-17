@@ -9,6 +9,7 @@ const Deck = require('../public/hr-deck.js');
 const O = require('../public/hr-ocr.js');
 
 let pass = 0, fail = 0;
+const atDate = async (iso, fn) => { const real = Date.now; Date.now = () => Date.parse(iso); try { await fn(); } finally { Date.now = real; } };
 async function t(name, fn) {
   try { await fn(); pass++; console.log('ok  ', name); } catch (e) { fail++; console.log('FAIL', name, '\n    ', e.message); }
 }
@@ -329,7 +330,7 @@ const book = () => [
     const p = { id: 'X', firstName: 'Test', lastName: 'Person', joiningDate: '2025-01-10', total: 3100, paid: { '2026-10': 3100 } };
     const d = { '2026-10-01': 'A', '2026-10-02': 'H', '2026-10-03': 'U', '2026-10-04': 'L', '2026-10-05': 'O' };
     let r = HR.monthSalary(p, '2026-10', d);
-    assert.deepStrictEqual([r.dim, r.daily, r.unpaid, r.deduction, r.salary, r.worked], [31, 100, 2.5, 250, 2850, 26.5], '31-day month: package ÷ 31');
+    assert.deepStrictEqual([r.dim, r.daily, r.unpaid, r.deduction, r.salary, r.worked], [31, 103.33, 2.5, 258.33, 2841.67, 26.5], '31-day month: package ÷ 30, the same basis as the pro-rata');
     r = HR.monthSalary(p, '2026-11', { '2026-11-01': 'A' });
     assert.deepStrictEqual([r.dim, r.deduction], [30, 103.33], '30-day month: package ÷ 30');
     // a joiner: days before joining ignored, base is the pro-rata, deduction capped at base
@@ -356,8 +357,41 @@ const book = () => [
     assert.ok(ch.some(c => c.area === 'Attendance' && /sheet paid/.test(c.issue)), 'sheet vs calculated');
     assert.ok(ch.some(c => c.area === 'Attendance' && /3 days absent/.test(c.issue)), 'repeated absence');
   });
+  await t('pay fixes: joiner on the 1st is a full month, deduction is the same in Feb and Jan, sick without joining date is unpaid', () => {
+    const j1 = { id: 'J1', joiningDate: '2027-02-01', total: 3000, paid: {} };
+    assert.deepStrictEqual([HR.expectedPay(j1, '2027-02').amounts, HR.monthSalary(j1, '2027-02', {}).base], [[3000], 3000], 'joined on the 1st: whole month');
+    const p = { id: 'P', joiningDate: '2025-01-10', total: 3000, paid: {} };
+    const feb = HR.monthSalary(p, '2027-02', { '2027-02-02': 'A' }).deduction, jan = HR.monthSalary(p, '2027-01', { '2027-01-02': 'A' }).deduction;
+    assert.strictEqual(feb, jan, 'one absent day costs the same in every month');
+    const nojoin = { id: 'N', total: 3000, paid: {} };
+    const r = HR.monthSalary(nojoin, '2026-12', { '2026-12-03': 'S' });
+    assert.ok(r.salary >= 0, 'no crash, no negative salary');
+  });
+  await t('HR API: a deck-only role reads the roster, but cannot change pay or read documents; changes are logged', async () => {
+    const T = require('../api/_lib/team.js');
+    const mem = { 'team.json': { roles: { Deck: { pages: ['hrdeck'] } }, people: [{ id: 'd1', name: 'Dana', role: 'Deck', admin: false, disabled: false, pinHash: 'x', pinSetAt: 0 }] } };
+    const io = { readDoc: async k => (mem[k] === undefined ? null : JSON.parse(JSON.stringify(mem[k]))), writeDoc: async (k, v) => { mem[k] = v; }, withLock: async (n, fn) => fn() };
+    const env = { HR_PIN: '482913', TEAM_SECRET: 'team-secret-for-tests' };
+    await handle({ method: 'POST', headers: { 'x-hr-pin': '482913' }, body: { roster: HR.cleanRoster(HR.parseWorkbook(book())) }, ip: 'a' }, io, env);
+    const h = { 'x-team-token': T.makeToken('d1', env.TEAM_SECRET, Date.now(), 0) };
+    assert.strictEqual((await handle({ method: 'GET', headers: h, query: {}, ip: 'b' }, io, env)).status, 200, 'the deck can read the roster');
+    assert.strictEqual((await handle({ method: 'POST', headers: h, body: { edit: { staffId: 'T-1', role: 'X' } }, ip: 'b' }, io, env)).status, 403, 'the deck cannot edit pay or role');
+    assert.strictEqual((await handle({ method: 'GET', headers: h, query: { docs: '1' }, ip: 'b' }, io, env)).status, 403, 'the deck cannot read documents');
+    const log = mem['hr_log.json'] || [];
+    assert.ok(log.length >= 1 && log[0].what === 'roster upload' && log[0].who === 'Owner', 'the owner upload is logged');
+    assert.ok(!JSON.stringify(log).includes('Dana'), 'no names in the log');
+  });
+  await t('documents: an undated upload never hides a dated, expired one', () => {
+    const roster = { staff: [{ id: 'D1', firstName: 'Doc', lastName: 'Person', joiningDate: '2025-01-10' }] };
+    const docs = [
+      { id: 'a', staffId: 'D1', type: 'passport', expiry: '2026-01-01', uploadedAt: 1 },
+      { id: 'b', staffId: 'D1', type: 'passport', expiry: '', uploadedAt: 2 }];
+    const sum = HR.docSummary(roster, docs, '2026-12-17');
+    const cell = sum.people[0].cells.passport;
+    assert.strictEqual(cell.status, 'expired');
+  });
 
-  await t('attendance API: PIN, validation, save and clear', async () => {
+  await t('attendance API: PIN, validation, save and clear', () => atDate('2026-10-15T06:00:00Z', async () => {
     const mem = {};
     const io = { readDoc: async k => (mem[k] === undefined ? null : JSON.parse(JSON.stringify(mem[k]))), writeDoc: async (k, v) => { mem[k] = v; }, withLock: async (n, fn) => fn() };
     const env = { HR_PIN: '482913' }, h = { 'x-hr-pin': '482913' };
@@ -382,8 +416,8 @@ const book = () => [
     await call({ absence: { month: '2026-10', staffId: 'T-1', set: { '2026-10-01': null, '2026-10-02': null }, note: { month: '2026-10', text: '' } } });
     g = await handle({ method: 'GET', headers: h, query: { absence: '1' }, ip: 'a' }, io, env);
     assert.deepStrictEqual([g.json.months['2026-10'].days, g.json.months['2026-11'].days['T-1']], [{}, { '2026-11-03': 'L' }], 'clearing October leaves November');
-  });
-  await t('open attendance API: no PIN, names only, change log, undo, rate limit', async () => {
+  }));
+  await t('open attendance API: no PIN, names only, change log, undo, rate limit', () => atDate('2026-10-15T06:00:00Z', async () => {
     const A = require('../api/_lib/attendance');
     const mem = {};
     const io = { readDoc: async k => (mem[k] === undefined ? null : JSON.parse(JSON.stringify(mem[k]))), writeDoc: async (k, v) => { mem[k] = v; }, withLock: async (n, fn) => fn() };
@@ -424,7 +458,32 @@ const book = () => [
     for (let i = 0; i < 125; i++) last = await post({ absence: { month: '2026-10', staffId: 'T-1', set: { '2026-10-08': i % 2 ? 'A' : null } } }, 'flood');
     assert.strictEqual(last.status, 429);
     assert.strictEqual((await post({ absence: { month: '2026-10', staffId: 'T-1', set: { '2026-10-09': 'A' } } }, 'other')).status, 200, 'other addresses unaffected');
-  });
+  }));
+  await t('attendance: past months closed, sick needs a joining date, open view hides notes', () => atDate('2026-12-17T06:00:00Z', async () => {
+    const A = require('../api/_lib/attendance');
+    const mem = {};
+    const io = { readDoc: async k => (mem[k] === undefined ? null : JSON.parse(JSON.stringify(mem[k]))), writeDoc: async (k, v) => { mem[k] = v; }, withLock: async (n, fn) => fn() };
+    const env = { HR_PIN: '482913' }, h = { 'x-hr-pin': '482913' };
+    await handle({ method: 'POST', headers: h, body: { roster: HR.cleanRoster(HR.parseWorkbook(book())) }, ip: 'a' }, io, env);
+    const post = (body, headers = {}) => A.handleAttendance({ method: 'POST', body, ip: 'v1', headers }, io);
+    // a closed month cannot change (November is before December 2026)
+    assert.strictEqual((await post({ absence: { month: '2026-11', staffId: 'T-1', set: { '2026-11-03': 'A' } } })).status, 400, 'past month refused');
+    assert.strictEqual((await post({ absence: { month: '2026-12', staffId: 'T-1', set: { '2026-12-03': 'A' } } })).status, 200, 'current month open');
+    // sick leave needs a joining date on the roster
+    const noJoin = HR.cleanRoster(HR.parseWorkbook(book()));
+    noJoin.staff[0].joiningDate = null;
+    assert.ok(HR.validateAbsenceUpdate({ month: '2026-12', set: { '2026-12-04': 'S' } }, noJoin.staff[0], '2026-12-17').includes('joining date'), 'sick mark refused without a joining date');
+    // notes: the open GET leaves them out; HR with the PIN sees them and the log keeps the text
+    await post({ absence: { month: '2026-12', staffId: 'T-1', set: {}, note: { month: '2026-12', text: 'private note' } } });
+    const open = await A.handleAttendance({ method: 'GET', headers: {}, ip: 'g1' }, io);
+    assert.ok(!JSON.stringify(open.json).includes('private note'), 'open GET has no note text');
+    process.env.HR_PIN = '482913';
+    try {
+      const hr = await A.handleAttendance({ method: 'GET', headers: { 'x-hr-pin': '482913' }, ip: 'g2' }, io);
+      assert.ok(JSON.stringify(hr.json).includes('private note'), 'HR with the PIN sees the note');
+      assert.ok(JSON.stringify(mem[A.LOG_KEY]).includes('private note'), 'the log keeps the note text');
+    } finally { delete process.env.HR_PIN; }
+  }));
   await t('auto-crop geometry: corners, outline checks, card/A4 sizes, face box', () => {
     const C = require('../public/hr-crop.js');
     const q = C.orderCorners([{ x: 90, y: 10 }, { x: 10, y: 80 }, { x: 5, y: 5 }, { x: 95, y: 85 }]);

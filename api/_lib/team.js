@@ -55,19 +55,26 @@ function checkNewPin(pin, ownerPin, people, exceptId) {
 // A signed token naming the person. The role is never in the token: it is read
 // from storage on every request, so a change takes effect at once.
 function tokenKey(secret) { return crypto.createHmac('sha256', 'team-token').update(String(secret)).digest(); }
-function makeToken(id, secret, now = Date.now()) {
-  const body = Buffer.from(JSON.stringify({ id, exp: now + TOKEN_MS })).toString('base64url');
+// ps: when the person's PIN was last set. A PIN reset makes old tokens fail (authorize).
+function makeToken(id, secret, now = Date.now(), ps = 0) {
+  if (!secret) throw new Error('TEAM_SECRET is not set');
+  const body = Buffer.from(JSON.stringify({ id, exp: now + TOKEN_MS, ps })).toString('base64url');
   const sig = crypto.createHmac('sha256', tokenKey(secret)).update(body).digest('base64url');
   return `${body}.${sig}`;
 }
-function readToken(token, secret, now = Date.now()) {
+function readPayload(token, secret, now = Date.now()) {
+  if (!secret) return null;
   const [body, sig] = String(token || '').split('.');
   if (!body || !sig) return null;
   const want = crypto.createHmac('sha256', tokenKey(secret)).update(body).digest('base64url');
   if (sig.length !== want.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
   let p; try { p = JSON.parse(Buffer.from(body, 'base64url').toString()); } catch (e) { return null; }
   if (!p || typeof p.id !== 'string' || !(p.exp > now)) return null;
-  return p.id;
+  return p;
+}
+function readToken(token, secret, now = Date.now()) {
+  const p = readPayload(token, secret, now);
+  return p ? p.id : null;
 }
 
 // What a signed-in person may do right now, from the stored team. null when the
@@ -135,7 +142,10 @@ function authorize({ headers = {}, ip, need, team, secret, env = process.env, no
     if (!tok) return { ok: false, status: r.status, error: r.json.error };
   }
   if (!tok) return { ok: false, status: 401, error: 'PIN required' };
-  const id = readToken(tok, secret, now);
+  // The token must name a person whose PIN has not been set since it was issued.
+  const p = readPayload(tok, secret, now);
+  const person = p && ((team && team.people) || []).find(x => x.id === p.id);
+  const id = person && (person.pinSetAt || 0) === (p.ps || 0) ? p.id : null;
   const access = id && accessFor(team || {}, id);
   if (!access) return { ok: false, status: 401, error: 'Sign in again' };
   // need undefined: signed in is enough ("who am I"); need null: admins only.
@@ -223,4 +233,4 @@ function applyChange(team, op, args, ctx) {
   return t;
 }
 
-module.exports = { LOCKED_PAGES, ENDPOINT_PAGES, DEFAULT_ROLES, freshTeam, FIN_PAGES, PROC_PAGES, entriesNeed, zohoView, hashPin, verifyPin, checkNewPin, makeToken, readToken, accessFor, canUse, authorize, applyChange, nameLocked, failSignIn, clearFails, ipOf, TOKEN_MS };
+module.exports = { LOCKED_PAGES, ENDPOINT_PAGES, DEFAULT_ROLES, freshTeam, FIN_PAGES, PROC_PAGES, entriesNeed, zohoView, hashPin, verifyPin, checkNewPin, makeToken, readToken, readPayload, accessFor, canUse, authorize, applyChange, nameLocked, failSignIn, clearFails, ipOf, TOKEN_MS };
