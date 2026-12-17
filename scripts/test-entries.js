@@ -163,6 +163,26 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     const broken = Object.assign({}, r, { periods: r.periods.slice(1) });
     assert.strictEqual(E.receivableCheck(broken).ok, false, 'a missing period is reported');
   });
+  await t('receivable summary: still to receive is tracked sales less payouts, never negative; untracked stays apart', () => {
+    const com = () => 0;
+    const dueFor = () => ({ periodFrom: '2026-12-01', periodEnd: '2026-12-07', dueOn: '2026-12-10' });
+    const sales = [
+      { channel: 'Talabat', location: 'Motor City', receivedAt: Date.parse('2026-12-02T12:00:00+04:00'), netSales: 100, receiptTotal: 105, discount: 0, cancelled: false },
+      { channel: 'Talabat', location: 'Motor City', receivedAt: Date.parse('2026-12-20T12:00:00+04:00'), netSales: 50, receiptTotal: 52.5, discount: 0, cancelled: false }
+    ];
+    // One payout covers the first sale only; the later sale is after the last recorded payout.
+    const pays = [{ channel: 'Talabat', location: 'Motor City', periodFrom: '2026-12-01', periodTo: '2026-12-07', received: 60, receivedOn: '2026-12-10' }];
+    const r = E.receivables(sales, pays, dayOf, com, '2026-12-01', '2026-12-31', '2026-12-20', dueFor);
+    const row = r.channels.find(c => c.channel === 'Talabat');
+    const sum = E.receivableSummary(row);
+    close(sum.received, 60);
+    close(sum.stillToReceive, Math.max(0, row.expected - 60));
+    close(sum.notTracked, row.untracked);
+    assert.ok(sum.notTracked > 0, 'the later sale is not tracked yet');
+    close(sum.expected, row.expectedAll);
+    assert.strictEqual(E.receivableSummary({ expected: 50, received: 80 }).stillToReceive, 0, 'never negative');
+    assert.strictEqual(E.receivableSummary(null).stillToReceive, 0, 'no channel row');
+  });
   await t('zoho open items: open today, days overdue, pending never overdue, buckets add up', () => {
     const today = '2026-12-20';
     const list = [

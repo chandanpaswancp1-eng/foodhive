@@ -2539,6 +2539,22 @@
   // The channel table and the payout-period table are built from the same
   // matching, so they must agree: per channel, Expected payout (expected plus
   // not tracked) and Received add up to the sum of its periods.
+  // The exact amount still to receive for one aggregator's sales in the range (one row of
+  // receivables().channels). Still to receive is tracked sales less what was matched to them,
+  // never negative, and equals that channel's Outstanding. Sales after the platform's last
+  // recorded payout are Not tracked: shown apart, not counted as owed.
+  function receivableSummary(c) {
+    const r = c || {};
+    const tracked = +r.expected || 0, received = +r.received || 0;
+    return {
+      expected: round2((+r.expectedAll || 0)),
+      received: round2(received),
+      stillToReceive: round2(Math.max(0, tracked - received)),
+      notTracked: round2(+r.untracked || 0),
+      nextDue: r.nextDue || null,
+      trackedTo: r.trackedTo || null,
+    };
+  }
   function receivableCheck(recv) {
     const P = (recv && recv.periods) || [], C = (recv && recv.channels) || [];
     const sum = (a, f) => a.reduce((s, x) => s + (+f(x) || 0), 0);
@@ -2571,7 +2587,7 @@
     return { byBranch, total };
   }
 
-  return { salesByBranch, receivableCheck, zohoOpenItems, zohoPendingItems, zohoAgingBuckets, zohoStatusLabel, AGE_BUCKETS, ageBucket, isPendingBill, billBranch, zohoPendingBills, splitPayouts,
+  return { salesByBranch, receivableCheck, receivableSummary, zohoOpenItems, zohoPendingItems, zohoAgingBuckets, zohoStatusLabel, AGE_BUCKETS, ageBucket, isPendingBill, billBranch, zohoPendingBills, splitPayouts,
     zohoLineCategory, zohoBillToPurchases, zohoBranch, zohoNoKitchen, INV_INDEX_KEY, invDocKey, parseInventory, invLocationOf, invMonthOf, invUnit, invPackSize, invPurchaseUnit, invCategory, valueInventory, validateInventory, cleanInventory, inventoryStock, inventorySummary, supplierCategories, applySupplierCategory, poUnbilled, poUndelivered, poReceivedNotBilled, poIsDraft, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows, zohoReconRows, zohoReconLastDay,
     SETTINGS_KEY, ESTIMATE_CAT, defaultSettings, validateSettings, cleanSettings, payrollFor, payrollCost, budgetFor, budgetVsActual, daysOutstanding, poMatch, PO_MATCH_TOL, PO_MATCH_DAYS, priceInflation, stockTurns,
     BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, OTHER_FOOD_REASONS, otherFoodReason, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,

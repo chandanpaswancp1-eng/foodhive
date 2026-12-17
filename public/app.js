@@ -7707,8 +7707,8 @@ function renderAcctSales() {
       const gross = rs.reduce((a, o) => a + (+o.receiptTotal || 0), 0) / 1.05;
       const disc = rs.reduce((a, o) => a + (+o.discount || 0), 0) / 1.05;
       const commission = (agCost[name] && agCost[name].commission) || 0;
-      const expected = c.expectedAll || 0, received = c.received || 0;
-      return { name, gross, disc, net: gross - disc, commission, cycle: T[name] ? T[name].label : '–', expected, received, diff: expected - received, payout: expected };
+      const sum = FHEntries.receivableSummary(c);
+      return { name, gross, disc, net: gross - disc, commission, cycle: T[name] ? T[name].label : '–', expected: sum.expected, received: sum.received, still: sum.stillToReceive, notTracked: sum.notTracked, next: sum.nextDue };
     });
     // The channel picked on this table (header click or the select) narrows it to one column.
     const chPick = AG.includes(sel.tender) ? sel.tender : null;
@@ -7721,18 +7721,26 @@ function renderAcctSales() {
       ['Net Sales', 'net', 'Gross Sales − Discount'],
       ['Commission as per contract', 'commission', 'Contract commission on Net Sales (Platform Costs, ex-VAT)'],
       ['Payout cycle as per contract', 'cycle', 'FHCommission.PAYOUT_TERMS: the contract payout cycle (observed where the contract gives no day count)'],
-      ['Expected Amount', 'expected', 'Customer-paid − platform costs (bank-settled where known) − VAT on fees, for every sale in the range'],
-      ['Amount Received', 'received', 'Payouts recorded against these sales (Finance workbook settlements, mailbox, portal, Zoho or typed)'],
-      ['Difference', 'diff', 'Expected Amount − Amount Received (positive = still to come)'],
-      ['Total Payout', 'payout', 'Expected Amount: what the aggregator owes for these sales, after commission and VAT on fees'],
+      ['Expected Amount', 'expected', 'Every sale in the range (ex-VAT): customer-paid − platform costs (bank-settled where known) − VAT on fees'],
+      ['Amount Received', 'received', 'Payouts matched to these sales (Finance workbook settlements, mailbox, portal, Zoho or typed)'],
+      ['Still to receive', 'still', 'Expected for sales with a tracked payout period − Amount Received: the Outstanding tile. Never negative'],
+      ['Not tracked (no payout recorded yet)', 'notTracked', 'Sales after the platform\'s last recorded payout. They cannot be matched to a payout yet, so they are not counted as owed'],
+      ['Next payout date', 'next', 'Earliest contract due date of the sales still to receive'],
     ];
-    const cellOf = (c, k) => (k === 'cycle' ? `<td class="small">${esc(c.cycle)}</td>` : `<td class="num">${money(c[k])}</td>`);
+    const cellOf = (c, k) => {
+      if (k === 'cycle') return `<td class="small">${esc(c.cycle)}</td>`;
+      if (k === 'next') return `<td class="num">${c.next ? shortDay(c.next.date) : '–'}</td>`;
+      return `<td class="num">${money(c[k])}</td>`;
+    };
+    const nextDates = shown.map(c => c.next && c.next.date).filter(Boolean).sort();
+    const earliestNext = nextDates[0] || null;
     const headCells = shown.map(c => `<th class="num fe-click${sel.tender === c.name ? ' fe-on' : ''}" data-k="${esc(c.name)}" title="Show only ${esc(c.name)} in the tables below">${esc(c.name)}</th>`).join('');
     const bodyRows = rowDef.map(([label, k, tip]) => {
-      const totalCell = k === 'cycle' ? '<td></td>' : `<td class="num"><b>${money(sumOf(k))}</b></td>`;
+      const totalCell = k === 'cycle' ? '<td></td>' : k === 'next' ? `<td class="num"><b>${earliestNext ? shortDay(earliestNext) : '–'}</b></td>` : `<td class="num"><b>${money(sumOf(k))}</b></td>`;
       return `<tr><td title="${esc(tip)}">${esc(label)}</td>${shown.map(c => cellOf(c, k)).join('')}${totalCell}</tr>`;
     }).join('');
-    const totalCheck = Math.abs(sumOf('payout') - (fAll.recv.expectedAll || 0)) <= 0.01 ? '' : ' <span class="fe-warn">Total Payout does not equal the Expected total on the channel figures.</span>';
+    // Still to receive must equal the Outstanding tile (checked on the whole table only, not one aggregator).
+    const totalCheck = chPick || Math.abs(sumOf('still') - (fAll.recv.outstanding || 0)) <= 0.01 ? '' : ' <span class="fe-warn">Still to receive does not equal the Outstanding tile.</span>';
     rt.innerHTML = `${recvCaption}<thead><tr><th>Aggregator</th>${headCells}<th class="num">Total</th></tr></thead><tbody>${bodyRows}`
       + `<tr><td colspan="${shown.length + 2}" class="small muted fe-recv-note">Payout dates follow the contracts: Deliveroo weekly (Mon–Sun), paid within 2 business days; Careem weekly; Noon fortnightly; Keeta for 1–7, 8–14, 15–21 and 22–month end, paid within 4 business days (General Terms). Talabat (not in its LOA) pays twice a week, Sat–Mon and Tue–Fri runs about 3 days later, as its payment emails show. Received counts payouts recorded in Zoho or typed under Entries → Aggregator payouts${ut ? `; Zoho's bookkeeping of aggregator transfers stopped on 7 Oct and Jaddaf's payouts were never booked, so later sales past their payout date show as "Due, not recorded" until the payouts are booked or typed` : ''}. Expected payouts are estimates: statements also carry refunds and adjustments.${totalCheck}</td></tr></tbody>`;
     $$('th.fe-click', rt).forEach(th => { th.onclick = () => feSelect('acctsales', 'tender', th.dataset.k); });
