@@ -8,10 +8,15 @@ const { checkPin, ipOf } = require('./pin.js');
 // Pages a role can open. Must match PIN_PAGES in public/app.js (test-team.js checks).
 const LOCKED_PAGES = ['finance', 'commission', 'ebitda', 'acctsales', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs'];
 
+// Finance and procurement page sets, for the shared data endpoints.
+const FIN_PAGES = ['finance', 'commission', 'ebitda', 'acctsales', 'expenses', 'exec', 'pnlreport'];
+const PROC_PAGES = ['procsales', 'procpos', 'payables', 'inventory', 'itemcost'];
+const FIN_OR_PROC = [...FIN_PAGES, ...PROC_PAGES];
+
 // Which pages each guarded endpoint serves. null = admins only.
 const ENDPOINT_PAGES = {
   entries: ['finance', 'commission', 'ebitda', 'acctsales', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'pnlreport', 'exec'],
-  accounting: ['finance', 'commission', 'ebitda', 'acctsales', 'expenses', 'exec', 'pnlreport'],
+  accounting: [...FIN_OR_PROC],
   'accounting-refresh': ['finance', 'commission', 'ebitda', 'acctsales', 'expenses', 'exec', 'pnlreport'],
   'ops-review': ['weekly', 'exec'],
   hr: ['hr', 'hrdocs', 'hrdeck'],
@@ -80,6 +85,25 @@ function canUse(access, need) {
   if (access.admin) return true;
   if (need == null) return false;
   return need.some(p => access.pages.includes(p));
+}
+
+// The pages that may make one /api/entries request (any one of them is enough).
+// Finance-only data (finance books, payouts, workbooks, the P&L report) needs a
+// finance page. Everything else, including the lists both sides read, takes a
+// finance or a procurement page.
+function entriesNeed(method, query = {}, body = null) {
+  if (method === 'GET') {
+    if (query.pnl || query.fin || query.sheet || query.book === 'acct' || query.zoho === 'payouts') return FIN_PAGES;
+    return FIN_OR_PROC;
+  }
+  if (body && (body.pnl || body.fin || body.book === 'acct')) return FIN_PAGES;
+  return FIN_OR_PROC;
+}
+
+// Zoho figures for a person: finance pages get all of it, procurement only the bills.
+function zohoView(access, zoho, configured) {
+  if (canUse(access, FIN_PAGES)) return zoho || { configured, lastSync: 0 };
+  return { configured, lastSync: (zoho && zoho.lastSync) || 0, bills: (zoho && zoho.bills) || [] };
 }
 
 // Name lockout, separate from the owner's per-address lockout in pin.js.
@@ -187,4 +211,4 @@ function applyChange(team, op, args, ctx) {
   return t;
 }
 
-module.exports = { LOCKED_PAGES, ENDPOINT_PAGES, DEFAULT_ROLES, freshTeam, hashPin, verifyPin, checkNewPin, makeToken, readToken, accessFor, canUse, authorize, applyChange, nameLocked, failSignIn, clearFails, ipOf, TOKEN_MS };
+module.exports = { LOCKED_PAGES, ENDPOINT_PAGES, DEFAULT_ROLES, freshTeam, FIN_PAGES, PROC_PAGES, entriesNeed, zohoView, hashPin, verifyPin, checkNewPin, makeToken, readToken, accessFor, canUse, authorize, applyChange, nameLocked, failSignIn, clearFails, ipOf, TOKEN_MS };

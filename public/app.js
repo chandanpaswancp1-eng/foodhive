@@ -4114,7 +4114,7 @@ function fbGroupOk(opts = {}) {
 function fbStatements() {
   const d = fbDoc('statements');
   if (!d || !d.months) return d;
-  if (!HR.roster && !HR.loading && accessNow() && !FIN.hrTried) (FIN.hrTried = true, hrLoad()).then(() => render());
+  if (!HR.roster && !HR.loading && hrAllowed() && !FIN.hrTried) (FIN.hrTried = true, hrLoad()).then(() => render());
   const months = {};
   Object.keys(d.months).forEach(m => { months[m] = FHBooks.withProvision(d.months[m], prProvision(m)); });
   return Object.assign({}, d, { months });
@@ -6548,7 +6548,8 @@ function feLoadZoho(months) {
   if (FE.zoho.payouts == null && !FE.zoho.pending.has('payouts')) {
     FE.zoho.pending.add('payouts');
     jobs.push(Promise.all([
-      pinFetch('/api/entries?zoho=payouts', { cache: 'no-store' }).then(r => r.json()),
+      // A procurement role is refused payouts (finance data): no transfers, not an error.
+      pinFetch('/api/entries?zoho=payouts', { cache: 'no-store' }).then(r => (r.ok ? r.json() : { transfers: [] })),
       pinFetch('/api/entries?zoho=state', { cache: 'no-store' }).then(r => r.json())
     ]).then(([p, st]) => { FE.zoho.payouts = p || { transfers: [] }; FE.zoho.state = st; }).catch(() => { FE.zoho.payouts = { transfers: [] }; }).finally(() => FE.zoho.pending.delete('payouts')));
   }
@@ -6776,7 +6777,7 @@ function fePayroll(from, to, kitchen) {
 // Needs the HR roster: loaded once when the PIN is in memory.
 function feProvisions(from, to, kitchen) {
   if (!HR.roster || !HR.roster.staff) {
-    if (!FE.hrTried && accessNow() && !HR.loading) { FE.hrTried = true; hrLoad().then(() => { FE.ver++; render(); }); }
+    if (!FE.hrTried && hrAllowed() && !HR.loading) { FE.hrTried = true; hrLoad().then(() => { FE.ver++; render(); }); }
     return [];
   }
   const end = to < feToday() ? to : feToday();
@@ -9952,6 +9953,8 @@ const PIN_PAGES = new Set(['finance', 'commission', 'ebitda', 'acctsales', 'expe
 // only, like the PIN: a reload asks again.
 let teamTok = '';
 const accessNow = () => (hrPin() ? { owner: true, admin: true, pages: null, name: 'Owner' } : (teamTok && S.access) || null);
+// Whether the person may read the HR roster (the /api/hr pages).
+const hrAllowed = () => { const a = accessNow(); return !!a && (a.admin || (a.pages || []).some(p => ['hr', 'hrdocs', 'hrdeck'].includes(p))); };
 const pinLocked = page => {
   const a = accessNow();
   if (page === 'team') return !(a && a.admin);
@@ -10016,6 +10019,15 @@ const PIN_TITLES = { team: 'Team & Access', finance: 'Finance Overview', commiss
 function renderPinGate() {
   const g = $('#pin-gate');
   if (!g) return;
+  // Signed in as a person whose role does not include this page: say so, and
+  // offer another sign-in instead of the PIN box.
+  if (teamTok && S.access && !S.access.admin) {
+    g.innerHTML = `<div class="pin-card"><div class="pin-ico" aria-hidden="true">🔒</div><h3>No access to ${esc(PIN_TITLES[S.page] || 'this page')}</h3>
+      <p class="muted small">You are signed in as ${esc(S.access.name || '')}, but your role does not include this page. Ask an admin to change your role, or sign in as someone else.</p>
+      <p><button class="btn-yellow" id="pinOther" type="button">Sign in as someone else</button></p></div>`;
+    $('#pinOther').onclick = () => pinLock();
+    return;
+  }
   g.innerHTML = `<div class="pin-card"><div class="pin-ico" aria-hidden="true">🔒</div><h3>${esc(PIN_TITLES[S.page] || 'This page')} is locked</h3>
     <p class="muted small">Sign in with your name and personal PIN. The dashboard PIN (leave the name empty) opens every page. Sign-in is asked again after every refresh; <b>Lock</b> in the menu locks at once.</p>
     <form class="hr-pin" id="pinForm"><input type="text" autocomplete="username" placeholder="Name (team member)" aria-label="Name" maxlength="60" style="min-width:160px"><input type="password" inputmode="numeric" autocomplete="off" placeholder="PIN" aria-label="PIN" required minlength="6"><button type="submit" class="btn-yellow">Unlock</button></form>
@@ -11051,7 +11063,7 @@ async function hxReadAgain(d) {
 }
 // The HR PIN panel, shared by #hr and #hrdeck (one PIN per browser tab).
 function hrLockInto(lock) {
-  if (accessNow() && HR.state === 'locked' && !HR.loading && !HR.error) { hrLoad(); }
+  if (hrAllowed() && HR.state === 'locked' && !HR.loading && !HR.error) { hrLoad(); }
   lock.hidden = false;
   lock.innerHTML = HR.state === 'unset'
     ? `<h3>HR</h3><p>The HR PIN is not set on the server yet. In Vercel → Project → Settings → Environment Variables, add <b>HR_PIN</b> (at least 6 characters) and redeploy.</p>`
@@ -11330,7 +11342,7 @@ function renderHrAttend() {
   const lock = $('#ha-lock'), body = $('#ha-body');
   if (!lock || !body) return;
   body.hidden = false;
-  if (accessNow() && HR.state === 'locked' && !HR.loading && !HR.error) hrLoad(); // a remembered PIN brings the pay figures
+  if (hrAllowed() && HR.state === 'locked' && !HR.loading && !HR.error) hrLoad(); // a remembered PIN brings the pay figures
   if (HA.unlock && !haPay()) hrLockInto(lock); else { lock.hidden = true; HA.unlock = false; }
   if (!HA.doc) { $('#ha-bar').innerHTML = ''; $('#kpi-hrattend').innerHTML = ''; $('#ha-log').innerHTML = ''; $('#ha-grid').innerHTML = `<div class="panel hx-empty"><p>${HA.error ? `<span class="fe-bad">${esc(HA.error)}</span>` : 'Loading attendance…'}</p></div>`; haLoad(); return; }
   if (!HA.staff.length) { $('#ha-bar').innerHTML = ''; $('#kpi-hrattend').innerHTML = ''; $('#ha-log').innerHTML = ''; $('#ha-grid').innerHTML = `<div class="panel hx-empty"><p>No staff roster yet. HR uploads the salary sheet on <a href="#hr">HR → Staff &amp; Payroll</a> first.</p></div>`; return; }
@@ -11850,7 +11862,7 @@ function renderPnlReport() {
   const lbl = FHPnlReport.monLabel;
   const isFlash = m => !!(flash && m === flash.month);
   const branch = PR.branch;
-  if (!HR.roster && !HR.loading && accessNow() && !PR.hrTried) (PR.hrTried = true, hrLoad()).then(() => { if (S.page === 'pnlreport') render(); });
+  if (!HR.roster && !HR.loading && hrAllowed() && !PR.hrTried) (PR.hrTried = true, hrLoad()).then(() => { if (S.page === 'pnlreport') render(); });
   const before = opts[opts.indexOf(picked[0]) - 1];
   const need = picked.concat(picked.length === 1 && before ? [before] : []);
   // Branch view: each month of the accounts split by the dashboard's own per-branch figures.

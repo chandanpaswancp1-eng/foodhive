@@ -230,6 +230,48 @@ const run = async (io, req) => TEAM.handle({ ip: '10.9.9.9', headers: {}, query:
     const pages = signin.json.who.pages;
     assert.ok(pages.includes('procsales') && !pages.includes('hr'), 'Buyer gets its pages only');
   });
+  await ok_async('each request needs a page of the right set: finance-only data is refused to procurement', async () => {
+    const buyer = { admin: false, pages: T.DEFAULT_ROLES.Buyer.pages };
+    const acct = { admin: false, pages: T.DEFAULT_ROLES.Accountant.pages };
+    const can = (access, method, query, body) => T.canUse(access, T.entriesNeed(method, query, body));
+    // Finance-only data
+    assert.ok(!can(buyer, 'GET', { book: 'acct', from: '2026-11', to: '2026-11' }), 'book=acct');
+    assert.ok(!can(buyer, 'GET', { zoho: 'payouts' }), 'payouts');
+    assert.ok(!can(buyer, 'GET', { fin: 'statements' }), 'fin');
+    assert.ok(!can(buyer, 'GET', { pnl: '1' }), 'pnl');
+    assert.ok(!can(buyer, 'POST', {}, { book: 'acct', month: '2026-11' }), 'acct write');
+    assert.ok(!can(buyer, 'POST', {}, { fin: 'statements', data: {} }), 'fin save');
+    assert.ok(can(acct, 'GET', { book: 'acct', from: '2026-11', to: '2026-11' }), 'accountant reads books');
+    // Procurement data and the shared calls
+    assert.ok(can(buyer, 'GET', { book: 'proc', from: '2026-11', to: '2026-11' }), 'book=proc');
+    assert.ok(can(buyer, 'GET', { zoho: 'proc', from: '2026-11', to: '2026-11' }), 'zoho=proc');
+    assert.ok(can(buyer, 'GET', { ref: 'prices' }), 'ref');
+    assert.ok(can(buyer, 'GET', { inv: 'index' }), 'inv');
+    assert.ok(can(buyer, 'GET', { index: '1' }), 'index');
+    assert.ok(can(buyer, 'GET', { zoho: 'state' }), 'zoho=state');
+    assert.ok(can(buyer, 'GET', { settings: '1' }), 'settings');
+    assert.ok(can(buyer, 'POST', {}, { inv: { month: '2026-11' } }), 'inv write');
+    // A role with neither set is refused everything
+    assert.ok(!can({ admin: false, pages: ['hr'] }, 'GET', { index: '1' }), 'hr only');
+    // The owner (admin) can do everything
+    assert.ok(can({ admin: true, pages: [] }, 'GET', { book: 'acct' }), 'owner');
+  });
+  await ok_async('the procurement Zoho view has bills only; finance gets the whole document', async () => {
+    const zoho = { lastSync: 5, bills: [{ id: 1 }], trend: [{ m: 1 }], balanceSheet: {}, invoices: [] };
+    const buyer = { admin: false, pages: T.DEFAULT_ROLES.Buyer.pages };
+    const acct = { admin: false, pages: T.DEFAULT_ROLES.Accountant.pages };
+    const b = T.zohoView(buyer, zoho, true);
+    assert.deepStrictEqual(Object.keys(b).sort(), ['bills', 'configured', 'lastSync']);
+    assert.deepStrictEqual(b.bills, [{ id: 1 }]);
+    assert.strictEqual(T.zohoView(acct, zoho, true), zoho);
+    assert.deepStrictEqual(T.zohoView(buyer, null, false), { configured: false, lastSync: 0, bills: [] });
+  });
+  await ok_async('a named sign-in with the owner PIN is refused', async () => {
+    const io = memIo();
+    await run(io, { method: 'POST', headers: { 'x-hr-pin': OWNER }, body: { change: { op: 'addPerson', name: 'Sam', role: 'Buyer', pin: 'sam-pin-99' } } });
+    const r = await run(io, { method: 'POST', body: { signin: { name: 'Sam', pin: OWNER } } });
+    assert.strictEqual(r.status, 401);
+  });
   console.log(`\n${n} passed`);
   process.exit(0);
 })().catch(e => { console.error('FAILED:', e.message); process.exit(1); });
