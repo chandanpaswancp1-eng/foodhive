@@ -32,6 +32,8 @@ const ZohoFinance = require('./api/_lib/zoho-finance.js');
 const { importCapture: importAtlasCapture } = require('./api/up-import.js');
 const { handleWebhook: handleUpWebhook } = require('./api/up-webhook.js');
 const UpWebhooks = require('./api/_lib/up-webhooks');
+const MailSync = require('./api/_lib/mail-sync');
+const GmailSource = require('./api/_lib/gmail');
 const AtlasSync = require('./api/_lib/atlas-sync.js');
 const { lineItemsResponse } = require('./api/_lib/line-items-window.js');
 
@@ -1217,6 +1219,7 @@ http.createServer(async (req, res) => {
         acctEntries: entriesSourceFacts('acct'),
         procEntries: entriesSourceFacts('proc'),
         hrDocs: (() => { let ix = null; try { ix = JSON.parse(fs.readFileSync(path.join(HR_DIR, 'hr_docs.json'), 'utf8')); } catch (_) {} const n = ix && Array.isArray(ix.docs) ? ix.docs.length : 0; return { configured: true, lastSync: (ix && ix.updatedAt) || 0, records: n || null, note: n ? null : 'No documents uploaded yet' }; })(),
+        mailSync: MailSync.mailSyncFacts(readEntriesFile('mail_sync.json'), GmailSource.configured()),
         ...FHBooks.sourceFacts(readEntriesFile(FHEntries.REF_INDEX_KEY)),
         ...FHGrpo.sourceFacts(readEntriesFile(FHEntries.REF_INDEX_KEY)),
         zohoBills: (() => { let st = null; try { st = JSON.parse(fs.readFileSync(path.join(ZOHO_FIN_DIR, 'zoho_bills_state.json'), 'utf8')); } catch (_) {} if (!zohoConfigured) return { configured: false }; if (!st || !st.lastRun) return { configured: true, note: 'Starts with the next Zoho sync' }; const read = (st.total || 0) - (st.pending || 0); let pos = null; try { pos = JSON.parse(fs.readFileSync(path.join(ZOHO_FIN_DIR, 'zoho_pos.json'), 'utf8')); } catch (_) {} const pn = pos && pos.checkedAt ? (pos.error === 'not-authorised' ? 'Open POs: not authorised (Zoho token needs ZohoBooks.purchaseorders.READ)' : pos.error ? `Open POs: ${pos.error}` : `Open POs: ${pos.pos.length}`) : null; const bn = st.pending ? `${read} of ${st.total} bills read; the rest follow over the next syncs` : null; return { configured: true, lastSync: st.lastRun, records: read, note: [bn, pn].filter(Boolean).join(' · ') || null }; })(),
@@ -1410,8 +1413,10 @@ http.createServer(async (req, res) => {
       // this request and its exact result goes back in `atlas`; GrubCENTER
       // (Motor City) runs on and the client polls lastSync.
       const atlasRun = UpWebhooks.foldOnce(upFileIo).then(() => syncAtlas({ catalog: u.searchParams.get('catalog') === '1' ? true : undefined })).catch(e => ({ ok: false, error: e.message }));
+      // The bank & aggregator report, read alongside Atlas (same as api/refresh.js).
+      const mailRun = MailSync.mailSyncForRefresh({ io: entriesFileIo, source: GmailSource.latestReport, configured: GmailSource.configured }).catch(e => ({ ok: false, error: e.message }));
       if (!(CFG.email && CFG.password)) {
-        return sendGzip(req, res, 200, { ok: false, configured: false, message: 'GrubCENTER credentials not configured on this server', atlas: await atlasRun });
+        return sendGzip(req, res, 200, { ok: false, configured: false, message: 'GrubCENTER credentials not configured on this server', atlas: await atlasRun, mail: await mailRun });
       }
       const full = u.searchParams.get('full') === '1';
       // `full=1` forces a complete 45-day re-sync regardless of cached data,
@@ -1419,10 +1424,11 @@ http.createServer(async (req, res) => {
       if (full) {
         const busy = !!bgSyncPromise;
         syncGrubcenter(daysAgo(45), today()).catch(() => {});
+        const [atlasFull, mailFull] = await Promise.all([atlasRun, mailRun]);
         return sendGzip(req, res, 200, {
           ok: true, configured: true, busy,
           message: busy ? 'A background sync is already running' : 'Full 45-day re-sync started',
-          atlas: await atlasRun
+          atlas: atlasFull, mail: mailFull
         });
       }
       // The button must return quickly. A 14-day pull takes ~6 minutes, and
@@ -1440,11 +1446,12 @@ http.createServer(async (req, res) => {
       const from = requestedFrom && requestedFrom >= minFrom && requestedFrom <= to ? requestedFrom : to;
       const busy = !!manualSyncPromise;
       syncNowManual(from, to, from).catch(() => {});
+      const [atlasNow, mailNow] = await Promise.all([atlasRun, mailRun]);
       return sendGzip(req, res, 200, {
         ok: true, configured: true, busy,
         message: busy ? 'A sync is already running' : 'Sync started',
         from, to, days: dayChunks(from, to).length,
-        atlas: await atlasRun
+        atlas: atlasNow, mail: mailNow
       });
     }
 

@@ -13606,7 +13606,9 @@ async function syncNow(full = false) {
     const res = await fetch('/api/refresh' + qs).then(r => r.json());
     // Jaddaf's result is final when /api/refresh answers; Motor City's
     // GrubCENTER pull keeps running and is polled below.
-    const jd = atlasSyncText(res.atlas);
+    const jd0 = atlasSyncText(res.atlas);
+    // Jaddaf and the bank report both finish inside this answer, so both go on the status line.
+    const jd = { ok: jd0.ok && mailSyncText(res.mail).ok !== false, text: [jd0.text, mailSyncText(res.mail).text].filter(Boolean).join(' · ') };
     if (res.atlas && res.atlas.ok) { try { await fetchOrdersAndRender({ force: true }); } catch (_) {} }
     refreshSources();
     if (res.configured === false) { done(`Motor City: ${res.message || 'GrubCENTER not configured on this server'} · ${jd.text}`, 'err'); return; }
@@ -13638,6 +13640,14 @@ async function syncNow(full = false) {
 }
 
 // Jaddaf's part of the Sync Now message, from /api/refresh's `atlas`.
+// The bank & aggregator report read by Sync Now (api/refresh.js `mail`).
+function mailSyncText(m) {
+  if (!m) return { ok: true, text: '' };
+  if (m.skipped) return { ok: true, text: 'Bank report: not connected (Gmail not set up)' };
+  if (m.error) return { ok: false, text: `Bank report: ${m.error}` };
+  if (m.unchanged) return { ok: true, text: '✓ Bank report: already up to date' };
+  return { ok: true, text: `✓ Bank report: ${m.rows || 0} rows, saved` };
+}
 function atlasSyncText(a) {
   if (!a) return { ok: false, text: 'Jaddaf: no answer from the UrbanPiper sync' };
   if (a.ok && a.via === 'webhook') {
