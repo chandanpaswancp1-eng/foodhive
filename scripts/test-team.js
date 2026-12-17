@@ -272,6 +272,25 @@ const run = async (io, req) => TEAM.handle({ ip: '10.9.9.9', headers: {}, query:
     const r = await run(io, { method: 'POST', body: { signin: { name: 'Sam', pin: OWNER } } });
     assert.strictEqual(r.status, 401);
   });
+  await ok_async('the owner PIN resets the team; an admin cannot; old tokens stop working', async () => {
+    const io = memIo();
+    await run(io, { method: 'POST', headers: { 'x-hr-pin': OWNER }, body: { change: { op: 'addPerson', name: 'Adm', role: null, admin: true, pin: 'adm-pin-123' } } });
+    await run(io, { method: 'POST', headers: { 'x-hr-pin': OWNER }, body: { change: { op: 'addPerson', name: 'Ben', role: 'Buyer', admin: false, pin: 'ben-pin-123' } } });
+    const adm = await run(io, { method: 'POST', body: { signin: { name: 'Adm', pin: 'adm-pin-123' } } });
+    const ben = await run(io, { method: 'POST', body: { signin: { name: 'Ben', pin: 'ben-pin-123' } } });
+    assert.strictEqual(adm.status, 200);
+    let r = await run(io, { method: 'POST', headers: { 'x-team-token': adm.json.token }, body: { change: { op: 'resetTeam' } } });
+    assert.strictEqual(r.status, 403, 'an admin cannot reset');
+    r = await run(io, { method: 'POST', headers: { 'x-hr-pin': OWNER }, body: { change: { op: 'resetTeam' } } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    assert.strictEqual(r.json.people.length, 0);
+    assert.deepStrictEqual(Object.keys(r.json.roles).sort(), ['Accountant', 'Buyer', 'HR', 'Manager']);
+    const after = await run(io, { method: 'GET', headers: { 'x-team-token': ben.json.token }, query: { whoami: '1' } });
+    assert.strictEqual(after.status, 401, 'a token from before the reset is refused');
+    const log = (await io.readDoc('team_log.json')) || [];
+    assert.ok(log.some(l => l.what === 'resetTeam'), 'the reset is logged');
+    assert.throws(() => T.applyChange(null, 'resetTeam', {}, { owner: false, now: NOW }), e => e.status === 403);
+  });
   console.log(`\n${n} passed`);
   process.exit(0);
 })().catch(e => { console.error('FAILED:', e.message); process.exit(1); });

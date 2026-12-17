@@ -155,6 +155,12 @@ const freshTeam = () => ({ roles: JSON.parse(JSON.stringify(DEFAULT_ROLES)), peo
 
 // Admin changes. Pure: returns the new team or throws { status, error }.
 function applyChange(team, op, args, ctx) {
+  // The owner PIN clears the whole team: people, custom roles, and any token
+  // issued before (a token names a person, who no longer exists).
+  if (op === 'resetTeam') {
+    if (!ctx.owner) throw { status: 403, error: 'Only the owner PIN can reset the team' };
+    return freshTeam();
+  }
   const t = JSON.parse(JSON.stringify(team || freshTeam()));
   const find = id => { const p = t.people.find(x => x.id === id); if (!p) throw { status: 404, error: 'No such person' }; return p; };
   const adminsLeft = () => t.people.filter(p => p.admin && !p.disabled).length;
