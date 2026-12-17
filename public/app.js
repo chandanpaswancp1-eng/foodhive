@@ -8676,10 +8676,10 @@ function feRenderProcConsolidated() {
 
   // ---- Supplier invoices (Zoho bills) ----
   const linesOf = b => { const d = FE.zoho.proc[String(b.date || '').slice(0, 7)]; const x = d && d.bills && d.bills[String(b.bill_id)]; return x ? x.lines || [] : null; };
-  const allInv = feBillsK().filter(b => b.status !== 'void' && b.status !== 'draft' && ks.includes(FHEntries.billBranch(b))).map(b => ({
+  const allInv = feBillsK().filter(b => FHEntries.liveBill(b) && ks.includes(FHEntries.billBranch(b))).map(b => ({
     id: `inv-${b.bill_id}`, bill: b, ref: b.bill_number || '', supplier: b.vendor_name || '', date: b.date, due: b.due_date || b.date,
     branch: FHEntries.billBranch(b), total: +b.total || 0, balance: +b.balance || 0,
-    status: b.status || 'open', late: (+b.balance || 0) > 0 && !!((b.due_date || b.date) && (b.due_date || b.date) < today)
+    status: b.status || 'open', late: FHEntries.billLate(b, today)
   }));
   const invs = allInv.filter(i => i.date >= from && i.date <= to).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
   const open = allInv.filter(i => i.balance > 0), overdue = open.filter(i => i.late);

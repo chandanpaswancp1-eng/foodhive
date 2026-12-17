@@ -1443,5 +1443,14 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     assert.strictEqual(E.validate({ book: 'acct', month: '2026-12', section: 'float', op: 'upsert', rows: [row] }), null);
     assert.ok(E.validate({ book: 'acct', month: '2026-12', section: 'float', op: 'upsert', rows: [{ date: '2026-12-01', location: 'Motor City' }] }), 'opening float is required');
   });
+  await t('one rule for live bills and overdue: pending approval is never late, void/draft/rejected are not live', async () => {
+    assert.strictEqual(E.liveBill({ status: 'void' }), false);
+    assert.strictEqual(E.liveBill({ status: 'Draft' }), false);
+    assert.strictEqual(E.liveBill({ status: 'open' }), true);
+    const due = { balance: 100, due_date: '2026-12-01', date: '2026-11-20', status: 'open' };
+    assert.strictEqual(E.billLate(due, '2026-12-10'), true, 'open and past due is late');
+    assert.strictEqual(E.billLate({ ...due, status: 'pending_approval' }, '2026-12-10'), false, 'pending approval is not late');
+    assert.strictEqual(E.billLate({ ...due, status: 'void' }, '2026-12-10'), false, 'void is not late');
+  });
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
 })();

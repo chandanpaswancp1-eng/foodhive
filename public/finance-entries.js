@@ -1148,6 +1148,11 @@
   // due (Zoho's due date), due within 7 days, and the supplier's terms and
   // credit limit when the terms sheet names it. Drafts and void bills are
   // left out; the branch comes from the bill's Zoho location.
+  // One rule for a live bill (not void, draft or rejected) and for overdue: a
+  // bill pending approval is goods received, never overdue. Payables, the
+  // supplier invoice report and the Zoho tiles all use these.
+  const liveBill = b => !/draft|void|rejected/i.test((b && b.status) || '');
+  const billLate = (b, today) => liveBill(b) && (+b.balance || 0) > 0 && !!(b.due_date || b.date) && (b.due_date || b.date) < today && !isPendingBill(b);
   function payables(bills, terms, today, locs) {
     const soon = addDays(today, 7);
     const bySup = new Map();
@@ -1731,7 +1736,7 @@
   // Prices are ex-VAT, the last price paid in the item's main unit (the
   // user's choice, 7 Dec 2026); the weighted average is for reference only.
   function inventoryValuation({ purchases, poLines, priceList, counts, uploaded, today }) {
-    today = today || new Date().toISOString().slice(0, 10);
+    today = today || new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 10); // Dubai day
     const items = itemCatalog(purchases || []).items;
     const poIx = invNameIndex((poLines || []).filter(l => l.unit && l.rate > 0).map(l => ({ item: l.item, unit: l.unit, lowest: l.rate })));
     const listIx = invNameIndex(priceList || []);
@@ -2596,7 +2601,7 @@
     emptyDoc, emptyIndex, cleanRow, validate, merge, touchIndex, rowCount, newId,
     parseTable, parseDate, parseNum, matchOption, mapHeaders, rowsFromTable, templateCsv, dupKey,
     daysPayable, tenderOf, paidOf, systemByTender, reconcile, cancelledPaid, expectedPayout, VAT_ON_FEES, receivables, cogs, priceChanges, itemKey, isGenericLine, itemCatalog, packOf, supplierMatrix, supplierKey, recurringEstimates, isRecurringAccount, CONTRACT_COSTS,
-    REF_KEYS, REF_INDEX_KEY, partyKey, sameParty, parseSupplierTerms, parsePriceList, validateRef, cleanRef, payables, priceIndex, approvedFor, priceCheck, ABOVE_TOL,
+    REF_KEYS, REF_INDEX_KEY, partyKey, sameParty, parseSupplierTerms, parsePriceList, validateRef, cleanRef, payables, liveBill, billLate, priceIndex, approvedFor, priceCheck, ABOVE_TOL,
     invPackMath, inventoryMasterIndex, inventoryMasterFor, inventoryMasterPack, parseInventoryMaster,
     invUomPack, invNameIndex, invPackText, invCountPack, inventoryValuation, INV_CAT_CODE, INV_CAT_ORDER
   };
