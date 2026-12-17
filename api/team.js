@@ -71,7 +71,7 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
     try {
       // One change at a time, under the team lock, so two admins cannot overwrite each other.
       const out = await io.withLock('doc', async () => {
-        const next = T.applyChange(await readTeam(), op, args, { now: Date.now(), ownerPin: env.HR_PIN, owner: r.access.id === 'owner' });
+        const next = T.applyChange(await readTeam(), op, args, { now: Date.now(), ownerPin: env.HR_PIN, owner: r.access.id === 'owner', actorId: r.access.id });
         await io.writeDoc('team.json', next);
         return next;
       });

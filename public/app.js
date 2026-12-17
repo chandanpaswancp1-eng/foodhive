@@ -10119,8 +10119,8 @@ function renderTeam() {
     <form class="tm-form" id="tmRole"><input type="text" name="name" placeholder="New role name" maxlength="40" required>
       <div class="tm-pages">${pageBoxes([], 'np')}</div>
       <button type="submit" class="btn-yellow">Add role</button></form>
-    ${a.owner ? `<h3>Reset team</h3>
-    <p class="muted small">Owner PIN only. Removes every person and custom role, signs everyone out, and brings back the four default roles. Recorded in the activity list.</p>
+    ${a.owner || a.admin ? `<h3>Reset team</h3>
+    <p class="muted small">${a.owner ? 'Removes every person and custom role, signs everyone out, and brings back the four default roles.' : 'Removes everyone except you, and every custom role, then brings back the four default roles. You stay signed in.'} Recorded in the activity list.</p>
     <button class="btn-dark" data-act="resetTeam">Reset team</button>` : ''}
     <h3>Recent activity</h3>
     <table class="kc-table"><thead><tr><th class="ex-tl">When (Dubai)</th><th>Who</th><th>What</th><th>Target</th></tr></thead><tbody>${logRows || '<tr><td colspan="4" class="muted">Nothing yet.</td></tr>'}</tbody></table>`;
@@ -10149,8 +10149,9 @@ function renderTeam() {
     }
     if (act === 'deleteRole') { tmSend({ op: 'deleteRole', name: b.closest('.tm-role').dataset.role }, 'Role deleted.'); return; }
     if (act === 'resetTeam') {
-      if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Confirm: remove all people and roles'; return; }
-      tmSend({ op: 'resetTeam' }, 'Team reset. Everyone is signed out; the four default roles are back.'); return;
+      const everyone = !!a.owner;
+      if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = everyone ? 'Confirm: remove all people and roles' : 'Confirm: remove everyone except you'; return; }
+      tmSend({ op: 'resetTeam' }, everyone ? 'Team reset. Everyone is signed out; the four default roles are back.' : 'Team reset. Everyone else is removed; you stay signed in.'); return;
     }
     const row = b.closest('tr[data-id]');
     if (!row) return;
