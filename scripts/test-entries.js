@@ -1469,5 +1469,23 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     assert.strictEqual(doc.deleted[0].row.amount, 1250);
     assert.strictEqual(doc.deleted[0].section, 'expenses');
   });
+  // Zoho accuracy (PR 2): a rejected bill is not a purchase; the bill adjustment is a purchase line.
+  await t('a rejected bill gives no purchase rows (Zoho P&L leaves it out)', () => {
+    const b = { id: 'r', date: '2026-11-04', vendor: 'V', number: 'R1', status: 'rejected', lines: [{ name: 'CHICKEN', qty: 2, unit: 'kg', total: 100, account: 'Cost of Goods Sold' }] };
+    assert.deepStrictEqual(E.zohoBillToPurchases(b), []);
+    assert.strictEqual(E.zohoBillToPurchases(Object.assign({}, b, { status: 'open' })).length, 1, 'an open bill still counts');
+  });
+  await t('the bill adjustment is one purchase line under the largest category, ex-VAT when inclusive', () => {
+    const base = { id: 'a', date: '2026-11-05', vendor: 'V', number: 'A1', lines: [{ name: 'BEEF', qty: 1, unit: 'kg', total: 100, account: 'Cost of Goods Sold' }] };
+    const plus = E.zohoBillToPurchases(Object.assign({}, base, { adjustment: 2 }));
+    const adj = plus.find(x => x.account === 'Bill adjustment');
+    assert.ok(adj && adj.category === 'Meat & Poultry' && adj.unitCost === 2 && !adj.credit);
+    const minus = E.zohoBillToPurchases(Object.assign({}, base, { adjustment: -2 })).find(x => x.account === 'Bill adjustment');
+    assert.ok(minus.credit === true && minus.unitCost === -2);
+    const inc = E.zohoBillToPurchases(Object.assign({}, base, { inclusive: true, adjustment: 10.5 })).find(x => x.account === 'Bill adjustment');
+    close(inc.unitCost, 10, 'VAT-inclusive adjustment taken ex-VAT');
+    assert.strictEqual(E.zohoBillToPurchases(Object.assign({}, base, { adjustment: 0 })).length, 1, 'no adjustment, no line');
+    assert.strictEqual(E.zohoBillToPurchases({ id: 'n', date: '2026-11-05', vendor: 'V', number: 'N', adjustment: 5, lines: [{ name: 'Oven', qty: 1, unit: '', total: 500, account: 'Furniture and Equipment' }] }).length, 0, 'no purchase lines, no purchase adjustment');
+  });
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
 })();

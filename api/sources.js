@@ -4,7 +4,7 @@ const FHBooks = require('../public/fin-workbooks.js');
 const FHGrpo = require('../public/grpo.js');
 const gmail = require('./_lib/gmail');
 const { mailSyncFacts } = require('./_lib/mail-sync');
-const { readUpMeta, readUpOrders, readUpConn, readZoho, readBrandRatings, readBrandStatus, readCompetitors, readEntriesIndex, readDoc, storeStatus } = require('./_lib/store');
+const { readUpMeta, readUpOrders, readUpConn, readZoho, readBrandRatings, readBrandStatus, readCompetitors, readEntriesIndex, readDoc, readZohoMeta, storeStatus } = require('./_lib/store');
 const { upFacts } = require('./_lib/atlas-sync');
 const FHRatings = require('../public/ratings.js');
 const FHCompetitors = require('../public/competitors.js');
@@ -55,6 +55,17 @@ function zohoBooksFacts(zohoOn, zoho, payouts) {
   });
   return { configured: true, lastSync: zoho.lastSync, gap: books.status === 'incomplete', note: books.note };
 }
+// Zoho Books row: a failed sync (zoho_meta lastError, cleared by the next good
+// run) is an error; a failed bill-line or payout step is a note.
+function zohoFacts(zohoOn, zoho, meta) {
+  const failed = meta && meta.lastError && !meta.__error ? meta.lastError : null;
+  return {
+    configured: zohoOn,
+    lastSync: zoho && zoho.lastSync,
+    error: (zoho && zoho.__error) || (failed ? `Last Zoho sync failed: ${failed.message}` : null),
+    note: meta && meta.financeError ? `Bill lines and payouts: ${meta.financeError}` : null
+  };
+}
 function zohoBillsFacts(st, zohoOn, pos) {
   const f = zohoBillsFacts0(st, zohoOn), n = posNote(pos);
   if (n && f.configured && !f.error) f.note = f.note ? `${f.note} · ${n}` : n;
@@ -97,6 +108,7 @@ module.exports = async (req, res) => {
     safe(readMeta()), safe(readItemsMeta()), safe(readUpMeta()), safe(readUpOrders()), safe(readUpConn()), safe(readZoho()), safe(readBrandRatings()), safe(readEntriesIndex()), safe(readDoc('zoho_bills_state.json', null)), safe(readDoc('hr_docs.json', null)), safe(readDoc('zoho_pos.json', null)), safe(readDoc('ref_index.json', null)), safe(readLiMeta()), safe(readCompetitors()), safe(readDoc('mail_sync.json', null))
   , safe(readBrandStatus())]);
   const payoutsDoc = await safe(readDoc('zoho_payouts.json', null));
+  const zohoMeta = await safe(readZohoMeta());
   const zohoConfigured = !!(process.env.ZOHO_CLIENT_ID && process.env.ZOHO_CLIENT_SECRET && process.env.ZOHO_REFRESH_TOKEN && process.env.ZOHO_ORG_ID);
   const facts = {
     grubcenter: { configured: configured(), lastSync: meta.lastSync, error: meta.__error, note: configured() ? [lineItemsNote(liMeta), droppedBrandsNote(meta.droppedBrands)].filter(Boolean).join(' · ') || null : null },
@@ -114,6 +126,7 @@ module.exports = async (req, res) => {
     zohoBills: zohoBillsFacts(billState, zohoConfigured, posDoc),
     zoho: { configured: zohoConfigured, lastSync: zoho && zoho.lastSync, error: zoho && zoho.__error },
     zohoBooks: zohoBooksFacts(zohoConfigured, zoho, payoutsDoc),
+    zoho: zohoFacts(zohoConfigured, zoho, zohoMeta),
     database: databaseFacts(storeStatus())
   };
   const sources = describeSources(facts);

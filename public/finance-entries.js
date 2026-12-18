@@ -2143,6 +2143,9 @@
     return { count: list.length, amount: list.reduce((n, b) => n + (+b.total || 0), 0) };
   }
   function zohoBillToPurchases(bill) {
+    // A rejected bill is not a purchase: Zoho's P&L leaves it out, and the
+    // payables rule (liveBill) already drops it, so purchases must too.
+    if (/rejected/i.test((bill && bill.status) || '')) return [];
     const out = [];
     (bill.lines || []).forEach((l, i) => {
       const category = zohoLineCategory(l);
@@ -2177,6 +2180,14 @@
       const bought = out.filter(x => !x.credit).reduce((n, x) => n + x.qty * x.unitCost, 0);
       const d = (bill.discountBeforeTax === false ? disc / 1.05 : disc) * (allLines > 0 ? Math.min(1, bought / allLines) : 1);
       out.push({ id: `z${bill.id}-disc`, source: 'zoho', readOnly: true, billId: bill.id, credit: true, date: bill.date, location: top.location, supplier: bill.vendor, invoiceNo: bill.number, category: top.category, item: '(credit) bill discount', qty: 1, unit: 'unit', unitCost: -Math.round(d * 10000) / 10000, account: top.account });
+    }
+    // The bill's adjustment (rounding, a shipping charge) is part of Zoho's
+    // total: one line under the largest purchase line's category, ex-VAT.
+    // A bill with no purchase lines carries no purchase adjustment.
+    const adj = +bill.adjustment || 0;
+    if (adj && top) {
+      const net = bill.inclusive ? adj / 1.05 : adj;
+      out.push({ id: `z${bill.id}-adj`, source: 'zoho', readOnly: true, billId: bill.id, credit: net < 0 || undefined, date: bill.date, location: top.location, supplier: bill.vendor, invoiceNo: bill.number, category: top.category, item: 'Bill adjustment', qty: 1, unit: 'unit', unitCost: Math.round(net * 10000) / 10000, account: 'Bill adjustment' });
     }
     return out;
   }
