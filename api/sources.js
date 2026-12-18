@@ -9,6 +9,7 @@ const { upFacts } = require('./_lib/atlas-sync');
 const FHRatings = require('../public/ratings.js');
 const FHCompetitors = require('../public/competitors.js');
 const { describeSources, summarize, lineItemsNote, droppedBrandsNote } = require('../public/sources.js');
+const FHZohoBooks = require('../public/zoho-books.js');
 
 // Health of every data source behind the dashboard, for the Data Sources
 // page and the sidebar status pill. Reads small metadata files only.
@@ -39,6 +40,20 @@ function entriesFacts(index, book) {
 function posNote(pos) {
   if (!pos || pos.__error || !pos.checkedAt) return null;
   return pos.error === 'not-authorised' ? 'Open POs: not authorised (Zoho token needs ZohoBooks.purchaseorders.READ)' : pos.error === 'partial' ? `Open POs: ${pos.pos.length} (some lines not refreshed: Zoho refused access during the last run)` : pos.error ? `Open POs: ${pos.error}` : `Open POs: ${pos.pos.length}`;
+}
+// Zoho books completeness (public/zoho-books.js): amber when Zoho is missing
+// sales, transfers or bank balances the dashboard shows. Order net sales per
+// month are not read here (that would cost a full orders read on this page).
+function zohoBooksFacts(zohoOn, zoho, payouts) {
+  if (!zohoOn) return { configured: false };
+  if (!zoho || zoho.__error) return { configured: true, error: zoho && zoho.__error };
+  const today = new Date(Date.now() + 4 * 36e5).toISOString().slice(0, 10);
+  const current = today.slice(0, 7);
+  const books = FHZohoBooks.check({
+    trend: zoho.trend, bankAccounts: zoho.bankAccounts,
+    lastActivity: payouts && payouts.lastActivity, today, current
+  });
+  return { configured: true, lastSync: zoho.lastSync, gap: books.status === 'incomplete', note: books.note };
 }
 function zohoBillsFacts(st, zohoOn, pos) {
   const f = zohoBillsFacts0(st, zohoOn), n = posNote(pos);
@@ -81,6 +96,7 @@ module.exports = async (req, res) => {
   const [meta, itemsMeta, upMeta, upOrders, upConn, zoho, ratings, entries, billState, hrDocs, posDoc, refIndex, liMeta, competitors, mailState, brandStatus] = await Promise.all([
     safe(readMeta()), safe(readItemsMeta()), safe(readUpMeta()), safe(readUpOrders()), safe(readUpConn()), safe(readZoho()), safe(readBrandRatings()), safe(readEntriesIndex()), safe(readDoc('zoho_bills_state.json', null)), safe(readDoc('hr_docs.json', null)), safe(readDoc('zoho_pos.json', null)), safe(readDoc('ref_index.json', null)), safe(readLiMeta()), safe(readCompetitors()), safe(readDoc('mail_sync.json', null))
   , safe(readBrandStatus())]);
+  const payoutsDoc = await safe(readDoc('zoho_payouts.json', null));
   const zohoConfigured = !!(process.env.ZOHO_CLIENT_ID && process.env.ZOHO_CLIENT_SECRET && process.env.ZOHO_REFRESH_TOKEN && process.env.ZOHO_ORG_ID);
   const facts = {
     grubcenter: { configured: configured(), lastSync: meta.lastSync, error: meta.__error, note: configured() ? [lineItemsNote(liMeta), droppedBrandsNote(meta.droppedBrands)].filter(Boolean).join(' · ') || null : null },
@@ -97,6 +113,7 @@ module.exports = async (req, res) => {
     ...FHGrpo.sourceFacts(refIndex),
     zohoBills: zohoBillsFacts(billState, zohoConfigured, posDoc),
     zoho: { configured: zohoConfigured, lastSync: zoho && zoho.lastSync, error: zoho && zoho.__error },
+    zohoBooks: zohoBooksFacts(zohoConfigured, zoho, payoutsDoc),
     database: databaseFacts(storeStatus())
   };
   const sources = describeSources(facts);
