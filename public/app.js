@@ -8585,17 +8585,20 @@ function feDrillPriceCheck(kind) {
   const lines = (kind === 'above' ? pcx.aboveLines.slice().sort((x, y) => y.extra - x.extra) : pcx.offLines.slice().sort((x, y) => y.spend - x.spend));
   const title = kind === 'above' ? 'Paid above the approved price' : 'Bought from a supplier other than the recommended one';
   const sub = `${shortDay(a)} – ${shortDay(b)} · ${cnt(lines.length)} bill lines · ${kind === 'above' ? `AED ${feAmt(pcx.above)} more than the approved price` : `AED ${feAmt(pcx.offList)} spent`} · ${cnt(pcx.lines.length)} of the range's lines matched to the price list (AED ${feAmt(pcx.checked)}). Prices ex-VAT per unit; a price under half or over twice the approved one is a different pack size and is left out.`;
-  feModal(title, sub, feTable([
+  const head = [
     { label: 'Date', val: l => hrDate(l.p.date) },
     { label: 'Supplier', val: l => l.p.supplier },
     { label: 'Item on bill', html: l => `<a href="#" class="fe-ilink" data-item="${esc(l.p.item)}">${esc(l.p.item)}</a>` },
     { label: 'Price list item', val: l => l.approved.item + (l.approved.pack ? ` (${l.approved.pack})` : '') },
     { label: 'Qty', num: true, val: l => feQty(l.p.qty) },
     { label: 'Paid', num: true, val: l => fePrice(l.p.unitCost) },
-    { label: 'Approved', num: true, val: l => fePrice(l.ref != null ? l.ref : l.approved.lowest) + (l.refFrom === 'supplier' ? ' <span class="muted small">its quote</span>' : '') },
+    { label: 'Approved', num: true, html: l => fePrice(l.ref != null ? l.ref : l.approved.lowest) + (l.refFrom === 'supplier' ? ' <span class="muted small">its quote</span>' : '') },
     { label: 'Recommended', val: l => l.approved.recommended },
     { label: kind === 'above' ? 'Extra' : 'Spend', num: true, html: l => (kind === 'above' ? `<span class="fe-bad">${feAmt(l.extra)}</span>` : feAmt(l.spend)) }
-  ], lines.slice(0, 500)));
+  ];
+  const total = kind === 'above' ? sum(lines, l => l.extra) : sum(lines, l => l.spend);
+  const totalRow = `<tr class="fe-total"><td colspan="${head.length - 1}">Total, ${cnt(lines.length)} lines</td><td class="num">${kind === 'above' ? `<span class="fe-bad">${feAmt(total)}</span>` : feAmt(total)}</td></tr>`;
+  feModal(title, sub, feTable(head, lines.slice(0, 500)).replace('</tbody></table>', totalRow + '</tbody></table>'));
   $('#kpiModal').classList.add('fe-wide');
   $$('#kpiModalBody .fe-ilink').forEach(x => { x.onclick = e => { e.preventDefault(); feDrillItem(x.dataset.item); }; });
 }
@@ -13737,7 +13740,6 @@ async function syncAccountingNow() {
 if ($('#btnAcctSync')) $('#btnAcctSync').onclick = syncAccountingNow;
 $('#mClose').onclick = () => { $('#modal').hidden = true; };
 if ($('#kpiModalClose')) $('#kpiModalClose').onclick = () => { $('#kpiModal').hidden = true; };
-if ($('#kpiModalClose2')) $('#kpiModalClose2').onclick = () => { $('#kpiModal').hidden = true; };
 if ($('#kpiModal')) {
   $('#kpiModal').onclick = e => {
     if (e.target === $('#kpiModal')) $('#kpiModal').hidden = true;

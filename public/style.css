@@ -3430,3 +3430,6 @@ body.pin-locked #nav a.pin-page::after { left: auto; right: 8px; top: 50%; margi
 #page-acctsales .fe-ph > span:first-child { margin-right: auto; }
 #page-acctsales .fe-ellip { display: block; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #page-acctsales #fe-refunds { margin-top: 12px; padding: 10px 14px; border-top: 1px solid var(--line); }
+
+/* Paid above approved price modal: wrap long names, no sideways scroll */
+#kpiModalBody .fe-drill th, #kpiModalBody .fe-drill td { white-space: normal; }
