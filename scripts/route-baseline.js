@@ -3,6 +3,7 @@
  * Start the server with frozen data first: FH_NO_SYNC=1 PORT=3101 node server.js
  * Capture:  node scripts/route-baseline.js capture <out.json> [base-url]
  * Compare:  node scripts/route-baseline.js compare <base.json> [base-url]
+ * Set ROUTE_PIN to the dashboard PIN to test the PIN-guarded routes too.
  * Compare exits 1 when any route's status, type or decoded body changed. */
 const fs = require('fs');
 const crypto = require('crypto');
@@ -16,9 +17,17 @@ const ROUTES = [
 
 async function fetchRoute(base, route) {
   // fetch decodes gzip itself, so the body is the plain JSON either way
-  const r = await fetch(base + route, { headers: { 'Accept-Encoding': 'gzip' } });
+  // ROUTE_PIN (the dashboard PIN, from the environment) lets the guarded routes answer for real
+  const headers = { 'Accept-Encoding': 'gzip' };
+  if (process.env.ROUTE_PIN) headers['X-HR-Pin'] = process.env.ROUTE_PIN;
+  const r = await fetch(base + route, { headers });
   let buf = Buffer.from(await r.arrayBuffer());
-  return { route, status: r.status, type: r.headers.get('content-type') || '', bytes: buf.length, sha: crypto.createHash('sha256').update(buf).digest('hex') };
+  // Clock readings change on every call (e.g. sources' checkedAt and ageMs); leave them out of the hash.
+  const VOLATILE = new Set(['checkedAt', 'ageMs']);
+  const strip = v => Array.isArray(v) ? v.map(strip) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => !VOLATILE.has(k)).map(([k, x]) => [k, strip(x)])) : v;
+  let body = buf;
+  if ((r.headers.get('content-type') || '').includes('json')) { try { body = Buffer.from(JSON.stringify(strip(JSON.parse(buf.toString('utf8'))))); } catch (_) { /* not JSON after all: hash as is */ } }
+  return { route, status: r.status, type: r.headers.get('content-type') || '', bytes: buf.length, sha: crypto.createHash('sha256').update(body).digest('hex') };
 }
 
 async function capture(base) {
