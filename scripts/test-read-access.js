@@ -4,7 +4,11 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { readRefusal } = require('../api/_lib/team-guard.js');
+const TG = require('../api/_lib/team-guard.js');
+const { readRefusal } = TG;
+// Shared lockouts are stored through the team store; tests use an in-memory one.
+const docs = {};
+TG.useTeamIo({ readDoc: async k => (docs[k] === undefined ? null : JSON.parse(JSON.stringify(docs[k]))), writeDoc: async (k, d) => { docs[k] = JSON.parse(JSON.stringify(d)); }, withLock: async (_n, fn) => fn() });
 
 const env = { HR_PIN: 'owner-passphrase-123', TEAM_SECRET: 'team-secret-for-tests-only', CRON_SECRET: 'cron-secret-of-16-chars-or-more' };
 const IP = '203.0.113.7';

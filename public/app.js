@@ -13616,7 +13616,7 @@ async function syncNow(full = false) {
     }
     const qs = full ? '?full=1' : range;
     if (msg) msg.textContent = 'Syncing Motor City (Grubtech) and Jaddaf (UrbanPiper)…';
-    const res = await fetch('/api/refresh' + qs).then(r => r.json());
+    const res = await pinFetch('/api/refresh' + qs).then(r => r.json());
     // Jaddaf's result is final when /api/refresh answers; Motor City's
     // GrubCENTER pull keeps running and is polled below.
     const jd0 = atlasSyncText(res.atlas);

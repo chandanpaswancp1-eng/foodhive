@@ -10,6 +10,9 @@ const R = require('../public/ratings.js');
 
 const PIN = 'test-pin-123456';
 process.env.HR_PIN = PIN;
+// Wrong-PIN lockouts are shared through the team store; this test uses an in-memory one.
+const lockDocs = {};
+require('../api/_lib/team-guard.js').useTeamIo({ readDoc: async k => (lockDocs[k] === undefined ? null : JSON.parse(JSON.stringify(lockDocs[k]))), writeDoc: async (k, d) => { lockDocs[k] = JSON.parse(JSON.stringify(d)); }, withLock: async (_n, fn) => fn() });
 const mem = {};
 const stub = (rel, exports) => { const p = require.resolve(path.join(__dirname, '..', rel)); require.cache[p] = { id: p, filename: p, loaded: true, exports }; };
 stub('api/_lib/store.js', {

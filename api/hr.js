@@ -1,3 +1,5 @@
+const { readJsonBody } = require('./_lib/body.js');
+const { serverError } = require('./_lib/errors.js');
 const FHHR = require('../public/hr.js');
 const HRDocs = require('./_lib/hr-docs');
 const Attendance = require('./_lib/attendance');
@@ -148,13 +150,6 @@ async function route({ method, headers = {}, body, query = {}, ip = '' }, io, en
   });
 }
 
-async function readJsonBody(req) {
-  if (req.body && typeof req.body === 'object') return req.body;
-  if (typeof req.body === 'string') return JSON.parse(req.body);
-  const chunks = [];
-  for await (const c of req) chunks.push(c);
-  return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
-}
 
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -178,7 +173,7 @@ module.exports = async (req, res) => {
     }
     res.status(out.status).json(out.json);
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    res.status(500).json({ ok: false, error: serverError(e, 'hr') });
   }
 };
 module.exports.handle = handle;

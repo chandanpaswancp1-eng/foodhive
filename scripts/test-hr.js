@@ -5,6 +5,9 @@ const assert = require('assert');
 const HR = require('../public/hr.js');
 const E = require('../public/finance-entries.js');
 const { handle } = require('../api/hr.js');
+// Wrong-PIN lockouts are kept in the store; the tests use an in-memory one.
+const lockDocs = {};
+require('../api/_lib/team-guard.js').useTeamIo({ readDoc: async k => (lockDocs[k] === undefined ? null : JSON.parse(JSON.stringify(lockDocs[k]))), writeDoc: async (k, d) => { lockDocs[k] = JSON.parse(JSON.stringify(d)); }, withLock: async (_n, fn) => fn() });
 const Deck = require('../public/hr-deck.js');
 const O = require('../public/hr-ocr.js');
 

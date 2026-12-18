@@ -9,7 +9,7 @@ const storeIo = () => {
   const store = require('./store.js');
   return { readDoc: k => store.readDoc(k, null), writeDoc: (k, d) => store.writeDoc(k, d), withLock: (n, fn) => store.withLock('team_' + n, fn) };
 };
-function useTeamIo(local) { io = local; }
+function useTeamIo(local) { io = local; lockCache = { at: 0, doc: {} }; }
 const active = () => io || storeIo();
 
 // The token signing secret: TEAM_SECRET only. It used to fall back to a key
@@ -22,14 +22,62 @@ function secret(env = process.env) { return env.TEAM_SECRET || null; }
 // need: array of pages, null = admins only, undefined = any signed-in person.
 // { refusal, access }: refusal is null when the request may go on; access is who
 // is calling (the owner counts as an admin with every page).
+// Wrong-PIN lockouts shared by every server instance, kept in one document.
+// Each instance used to count in memory, so a guesser spread over instances got
+// more tries. Keys: 'pin:<address>' (owner PIN) and 'name:<person>' (team PIN).
+// 5 wrong tries in 15 minutes lock the key for 15 minutes. The read is cached for
+// 5 s per instance: a lock is minutes long, so a few seconds late is fine.
+const LOCK_DOC = 'lockouts.json', LOCK_MS = 15 * 60 * 1000, MAX_FAILS = 5, LOCK_CACHE_MS = 5000;
+let lockCache = { at: 0, doc: {} };
+async function lockDoc(fresh) {
+  if (!fresh && Date.now() - lockCache.at < LOCK_CACHE_MS) return lockCache.doc;
+  const d = (await active().readDoc(LOCK_DOC)) || {};
+  lockCache = { at: Date.now(), doc: d };
+  return d;
+}
+async function lockedUntil(key, now = Date.now()) {
+  const r = (await lockDoc())[key];
+  return r && r.until > now ? r.until : 0;
+}
+async function noteFail(key, now = Date.now()) {
+  const io = active();
+  try {
+    await io.withLock('lockouts', async () => {
+      const d = (await io.readDoc(LOCK_DOC)) || {};
+      for (const k of Object.keys(d)) if (d[k].until <= now && now - d[k].first >= LOCK_MS) delete d[k];
+      const f = d[key];
+      const r = f && now - f.first < LOCK_MS ? f : { n: 0, first: now, until: 0 };
+      r.n++;
+      if (r.n >= MAX_FAILS) r.until = now + LOCK_MS;
+      d[key] = r;
+      await io.writeDoc(LOCK_DOC, d);
+    });
+  } catch (e) { console.error('[lockout] could not record a wrong PIN:', e.message); }
+  lockCache = { at: 0, doc: {} };
+}
+async function clearKey(key) {
+  const io = active();
+  try {
+    await io.withLock('lockouts', async () => {
+      const d = (await io.readDoc(LOCK_DOC)) || {};
+      if (d[key]) { delete d[key]; await io.writeDoc(LOCK_DOC, d); }
+    });
+  } catch (e) { console.error('[lockout] could not clear a lockout:', e.message); }
+  lockCache = { at: 0, doc: {} };
+}
+
 async function checkAccess(headers, ip, need, env = process.env, team) {
   const sec = secret(env);
   if (!env.HR_PIN) return { refusal: { status: 503, json: { ok: false, error: 'The PIN is not set on the server (env HR_PIN, at least 6 characters).' } }, access: null };
   // The team is read only for a person's token: the owner PIN needs no storage.
   const hasToken = !!(headers && headers['x-team-token']);
   const t = team || (hasToken && (await active().readDoc('team.json'))) || T.freshTeam();
+  const pinKey = 'pin:' + ip;
+  const pinGiven = !!(headers && headers['x-hr-pin']);
+  if (pinGiven && (await lockedUntil(pinKey))) return { refusal: { status: 429, json: { ok: false, error: 'Too many wrong PINs. Try again in 15 minutes.' } }, access: null };
   const r = T.authorize({ headers: headers || {}, ip, need, team: t, secret: sec, env, now: Date.now() });
   if (r.ok) return { refusal: null, access: r.access };
+  if (pinGiven && r.status === 401 && r.error === 'Wrong PIN') await noteFail(pinKey);
   return { refusal: { status: r.status, json: { ok: false, error: r.error } }, access: null };
 }
 
@@ -70,4 +118,4 @@ async function guardRead(req, res) {
   return false;
 }
 
-module.exports = { guardPages, guardRead, readRefusal, checkRequest, checkAccess, secret, useTeamIo, active, storeIo };
+module.exports = { guardPages, guardRead, readRefusal, checkRequest, checkAccess, secret, useTeamIo, active, storeIo, lockedUntil, noteFail, clearKey };

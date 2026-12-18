@@ -1,3 +1,4 @@
+const { readJsonBody } = require('./_lib/body.js');
 const { guardPages } = require('./_lib/team-guard.js');
 const { ENDPOINT_PAGES, entriesNeed } = require('./_lib/team.js');
 const FHEntries = require('../public/finance-entries.js');
@@ -267,13 +268,6 @@ async function handle({ method, query, body, meta }, io) {
   });
 }
 
-async function readJsonBody(req) {
-  if (req.body && typeof req.body === 'object') return req.body;
-  if (typeof req.body === 'string') return JSON.parse(req.body);
-  const chunks = [];
-  for await (const c of req) chunks.push(c);
-  return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
-}
 
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
