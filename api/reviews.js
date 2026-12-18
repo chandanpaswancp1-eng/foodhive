@@ -2,7 +2,7 @@ const { readJsonBody } = require('./_lib/body.js');
 const { serverError } = require('./_lib/errors.js');
 const { guardPages } = require('./_lib/team-guard.js');
 const { ENDPOINT_PAGES } = require('./_lib/team.js');
-const { readDoc, writeDoc } = require('./_lib/store');
+const { readDoc, writeDoc, withLock } = require('./_lib/store');
 const FHReviews = require('../public/reviews.js');
 
 // Daily review counts (reviews_YYYY-MM.json, kept for good) and individual
@@ -36,9 +36,13 @@ async function saveCounts(channel, rows) {
   for (const r of rows) (months[r.date.slice(0, 7)] = months[r.date.slice(0, 7)] || []).push(r);
   const saved = [];
   for (const [m, rs] of Object.entries(months)) {
-    const doc = await readDoc(countsKey(m), null);
-    const merged = FHReviews.merge((doc && doc.rows) || [], { channel, rows: rs });
-    await writeDoc(countsKey(m), { month: m, rows: merged, updatedAt: Date.now() });
+    // Read, merge and write under one lock per month: two saves for the same
+    // month (two aggregators at once) would otherwise overwrite each other.
+    await withLock('reviews_counts_' + m, async () => {
+      const doc = await readDoc(countsKey(m), null);
+      const merged = FHReviews.merge((doc && doc.rows) || [], { channel, rows: rs });
+      await writeDoc(countsKey(m), { month: m, rows: merged, updatedAt: Date.now() });
+    });
     saved.push({ month: m, rows: rs.length });
   }
   return saved;
@@ -51,16 +55,21 @@ async function saveItems(channel, items) {
   const months = {};
   for (const r of items) (months[r.date.slice(0, 7)] = months[r.date.slice(0, 7)] || []).push(r);
   for (const [m, its] of Object.entries(months)) {
-    const doc = await readDoc(itemsKey(m), null);
-    const merged = FHReviews.purgeItems(FHReviews.mergeItems((doc && doc.items) || [], { channel, items: its }), now);
-    await writeDoc(itemsKey(m), { month: m, items: merged, updatedAt: Date.now() });
+    await withLock('reviews_items_' + m, async () => {
+      const doc = await readDoc(itemsKey(m), null);
+      const merged = FHReviews.purgeItems(FHReviews.mergeItems((doc && doc.items) || [], { channel, items: its }), now);
+      await writeDoc(itemsKey(m), { month: m, items: merged, updatedAt: Date.now() });
+    });
   }
-  const index = (await readDoc(INDEX_KEY, null)) || { months: [] };
-  const known = new Set([...index.months, ...Object.keys(months)]);
-  const expired = [...known].filter(m => FHReviews.monthExpired(m, now));
-  for (const m of expired) await writeDoc(itemsKey(m), { month: m, items: [], updatedAt: Date.now() });
-  const remaining = [...known].filter(m => !expired.includes(m)).sort();
-  await writeDoc(INDEX_KEY, { months: remaining });
+  // The month index and the expiry of old months are one read-then-write too.
+  const expired = await withLock('reviews_index', async () => {
+    const index = (await readDoc(INDEX_KEY, null)) || { months: [] };
+    const known = new Set([...index.months, ...Object.keys(months)]);
+    const gone = [...known].filter(m => FHReviews.monthExpired(m, now));
+    for (const m of gone) await writeDoc(itemsKey(m), { month: m, items: [], updatedAt: Date.now() });
+    await writeDoc(INDEX_KEY, { months: [...known].filter(m => !gone.includes(m)).sort() });
+    return gone;
+  });
   return { months: Object.keys(months).length, expiredMonths: expired.length };
 }
 
