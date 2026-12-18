@@ -4520,7 +4520,7 @@ function playbookCard(r) {
 function renderTargets() {
   const mon = $('#tgtMonth');
   const latest = latestKey();
-  if (!tgtMonth) tgtMonth = latest ? nextMonthKey(latest.slice(0, 7)) : new Date().toISOString().slice(0, 7);
+  if (!tgtMonth) tgtMonth = latest ? nextMonthKey(latest.slice(0, 7)) : dkey(Date.now()).slice(0, 7);
   if (mon) mon.value = tgtMonth;
   const mKey = tgtMonth;
   const mt = monthTargetsOf(mKey);
