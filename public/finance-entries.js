@@ -2142,6 +2142,17 @@
       (!locs || locs.includes(billBranch(b))));
     return { count: list.length, amount: list.reduce((n, b) => n + (+b.total || 0), 0) };
   }
+  // A line's ex-VAT amount. On a VAT-inclusive bill Zoho's line totals are
+  // usually already ex-VAT (the rate carries the VAT): 49 of 49 stored
+  // inclusive bills had sub-total equal to their line totals, so dividing
+  // again cut purchases by 5%. Lines that do carry VAT sum to the sub-total
+  // times 1.05 and are divided as before.
+  function billLineNet(bill, l) {
+    if (!bill || !bill.inclusive) return l.total;
+    const sum = (bill.lines || []).reduce((s, x) => s + (+x.total || 0), 0);
+    if (bill.subTotal != null && Math.abs(sum - bill.subTotal) <= 0.05 + Math.abs(bill.subTotal) * 0.0005) return l.total;
+    return l.total / (1 + (l.tax != null && isFinite(l.tax) ? l.tax : 5) / 100);
+  }
   function zohoBillToPurchases(bill) {
     // A rejected bill is not a purchase: Zoho's P&L leaves it out, and the
     // payables rule (liveBill) already drops it, so purchases must too.
@@ -2152,7 +2163,7 @@
       if (!category || !l.total) return;
       // A bill entered VAT-inclusive carries VAT in its line totals: take it
       // out (the line's tax %, else 5%) so every purchase is ex-VAT.
-      const net = bill.inclusive ? l.total / (1 + (l.tax != null && isFinite(l.tax) ? l.tax : 5) / 100) : l.total;
+      const net = billLineNet(bill, l);
       // A negative line (a return or discount) lowers cost of goods; it is
       // kept as one credit line, never as an item price.
       if (net < 0) {
@@ -2621,7 +2632,7 @@
   }
 
   return { salesByBranch, receivableCheck, receivableSummary, zohoOpenItems, zohoPendingItems, zohoAgingBuckets, zohoStatusLabel, AGE_BUCKETS, ageBucket, isPendingBill, billBranch, zohoPendingBills, splitPayouts,
-    zohoLineCategory, zohoBillToPurchases, zohoBranch, zohoNoKitchen, INV_INDEX_KEY, invDocKey, parseInventory, invLocationOf, invMonthOf, invUnit, invPackSize, invPurchaseUnit, invCategory, valueInventory, validateInventory, cleanInventory, inventoryStock, inventorySummary, supplierCategories, applySupplierCategory, poUnbilled, poUndelivered, poReceivedNotBilled, poIsDraft, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows, zohoReconRows, zohoReconLastDay,
+    zohoLineCategory, zohoBillToPurchases, billLineNet, zohoBranch, zohoNoKitchen, INV_INDEX_KEY, invDocKey, parseInventory, invLocationOf, invMonthOf, invUnit, invPackSize, invPurchaseUnit, invCategory, valueInventory, validateInventory, cleanInventory, inventoryStock, inventorySummary, supplierCategories, applySupplierCategory, poUnbilled, poUndelivered, poReceivedNotBilled, poIsDraft, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows, zohoReconRows, zohoReconLastDay,
     SETTINGS_KEY, ESTIMATE_CAT, defaultSettings, validateSettings, cleanSettings, payrollFor, payrollCost, budgetFor, budgetVsActual, daysOutstanding, poMatch, PO_MATCH_TOL, PO_MATCH_DAYS, priceInflation, stockTurns,
     BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, OTHER_FOOD_REASONS, otherFoodReason, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,
     PAYOUT_DUE_DAYS, PAYOUT_GRACE_DAYS, PRICE_RISE, MAX_POST_ROWS, INDEX_KEY,
