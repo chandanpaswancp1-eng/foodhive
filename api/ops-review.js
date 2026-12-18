@@ -1,4 +1,4 @@
-const { readJsonBody } = require('./_lib/body.js');
+const { readBodyOr400 } = require('./_lib/body.js');
 const { serverError } = require('./_lib/errors.js');
 const { guardPages } = require('./_lib/team-guard.js');
 const { ENDPOINT_PAGES } = require('./_lib/team.js');
@@ -20,11 +20,8 @@ module.exports = async (req, res) => {
       return;
     }
     if (refuseMethod(req, res, 'POST', 'GET, POST')) return;
-    let body;
-    try { body = await readJsonBody(req); } catch (_) {
-      res.status(400).json({ ok: false, error: 'Body is not valid JSON' });
-      return;
-    }
+    const body = await readBodyOr400(req, res);
+    if (body === undefined) return;
     const err = FHOpsReview.validate(body);
     if (err) { res.status(400).json({ ok: false, error: err }); return; }
     const doc = FHOpsReview.merge(await readOpsReview(), body);

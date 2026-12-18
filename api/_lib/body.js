@@ -14,4 +14,13 @@ async function readJsonBody(req) {
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
 }
-module.exports = { readJsonBody, MAX_BYTES };
+// Parsed body, or undefined after the 400 answer (any read or parse failure).
+// A handler does: const body = await readBodyOr400(req, res); if (body === undefined) return;
+// JSON.parse never yields undefined, so the sentinel cannot clash with a real body.
+async function readBodyOr400(req, res) {
+  try { return await readJsonBody(req); } catch (_) {
+    res.status(400).json({ ok: false, error: 'Body is not valid JSON' });
+    return undefined;
+  }
+}
+module.exports = { readJsonBody, readBodyOr400, MAX_BYTES };
