@@ -578,6 +578,24 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     await assert.rejects(() => ZF.syncPayouts({ zget, io, force: true, budgetMs: 0, bankAccounts: [{ account_id: 'c', account_name: 'Careem Deliveries A/c', account_type: 'bank' }] }), /passed 0 s/);
     assert.deepStrictEqual(mem['zoho_payouts.json'].transfers, [{ id: 'old' }]);
   });
+  await t('VAT-inclusive bill: lines already ex-VAT are not divided again (SNH 202612-404538)', async () => {
+    // Zoho: sub-total 537 (ex-VAT) = the sum of the line totals; the rate carries the 5%.
+    const bill = { id: 'snh', date: '2026-12-02', vendor: 'SNH', inclusive: true, subTotal: 537, location: 'Motor City', lines: [
+      { total: 30, tax: 5, account: 'Cost of Goods Sold', qty: 10, rate: 3.15, name: 'Packing bag' },
+      { total: 140, tax: 5, account: 'Cost of Goods Sold', qty: 2, rate: 73.5, name: 'Box' },
+      { total: 82, tax: 5, account: 'Cost of Goods Sold', qty: 1, rate: 86.1, name: 'Tray' },
+      { total: 220, tax: 5, account: 'Cost of Goods Sold', qty: 1, rate: 231, name: 'Lid' },
+      { total: 65, tax: 5, account: 'Cost of Goods Sold', qty: 1, rate: 68.25, name: 'Cup' }] };
+    const sum = E.zohoBillToPurchases(bill).reduce((s, r) => s + r.qty * r.unitCost, 0);
+    assert.ok(Math.abs(sum - 537) < 0.01, 'purchases ' + sum + ' should equal the sub-total 537');
+  });
+  await t('VAT-inclusive bill whose lines carry VAT is still divided (sub-total = lines / 1.05)', async () => {
+    const bill = { id: 'g', date: '2026-12-03', vendor: 'Gross Co', inclusive: true, subTotal: 150, location: 'Motor City', lines: [
+      { total: 105, tax: 5, account: 'Cost of Goods Sold', qty: 1, rate: 105, name: 'Meat' },
+      { total: 52.5, tax: 5, account: 'Cost of Goods Sold', qty: 1, rate: 52.5, name: 'Rice' }] };
+    const sum = E.zohoBillToPurchases(bill).reduce((s, r) => s + r.qty * r.unitCost, 0);
+    assert.ok(Math.abs(sum - 150) < 0.01, 'purchases ' + sum + ' should equal the sub-total 150');
+  });
   await t('zoho sync: daily sales booked per tender become declared reconciliation lines', async () => {
     const mem = {}; const io = { readDoc: async k => mem[k] || null, writeDoc: async (k, d) => { mem[k] = d; } };
     const tx = {

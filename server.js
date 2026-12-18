@@ -808,12 +808,18 @@ async function zohoLogin() {
 }
 const ensureZohoSession = async () => (zohoSession && zohoSession.exp > Date.now() ? zohoSession : zohoLogin());
 
-async function zget(p, query) {
+// Same rate-limit retry as api/_lib/zoho.js zget (kept in step by hand).
+async function zget(p, query, attempt = 0) {
   const s = await ensureZohoSession();
   const qp = new URLSearchParams({ organization_id: CFG.zohoOrgId, ...(query || {}) });
   const url = `${CFG.zohoApiDomain}/books/v3${p}?${qp}`;
   const r = await fetch(url, { headers: { Authorization: `Zoho-oauthtoken ${s.accessToken}` } });
   const j = await r.json().catch(() => ({}));
+  if ((r.status === 429 || /maximum number of requests/i.test(String(j.message || ''))) && attempt < 2) {
+    const ra = Number(r.headers.get('retry-after'));
+    await new Promise(res => setTimeout(res, Math.min(10000, ra > 0 ? ra * 1000 : 2000 * 2 ** attempt)));
+    return zget(p, query, attempt + 1);
+  }
   if (!r.ok || (typeof j.code === 'number' && j.code !== 0)) {
     throw new Error(`Zoho ${r.status} ${p}: ${j.message || r.statusText}`);
   }
@@ -1049,15 +1055,19 @@ async function syncZoho() {
     fs.writeFile(path.join(__dirname, 'data', 'zoho_cache.json'), JSON.stringify(STORE.zoho), () => {});
     console.log(`[Zoho Sync Complete] Income ${STORE.zoho.income}, Expenses ${STORE.zoho.expenses}, Net Profit ${STORE.zoho.netProfit}`);
     // Finance pages: bill line items and aggregator payouts (own files).
-    try {
-      await ZohoFinance.syncBillLines({ zget, io: zohoFinanceIo, allBills, log: m => console.log(m) });
-      await ZohoFinance.syncPayouts({ zget, io: zohoFinanceIo, bankAccounts: bankResp.bankaccounts, log: m => console.log(m) });
-      await ZohoFinance.syncPurchaseOrders({ zget, io: zohoFinanceIo, log: m => console.log(m) });
-      await ZohoFinance.syncVendorCredits({ zget, io: zohoFinanceIo, log: m => console.log(m) });
-    } catch (e) {
-      console.error('[Zoho finance]', e.message);
-    }
+    // Each finance step is independent: one failing (say payouts over its time budget) must not skip the rest, as in api/_lib/zoho.js.
+    const financeErrors = [];
+    const financeStep = async (name, fn) => { try { await fn(); } catch (e) { financeErrors.push(`${name}: ${e.message}`); console.error('[Zoho finance]', name, e.message); } };
+    await financeStep('bill lines', () => ZohoFinance.syncBillLines({ zget, io: zohoFinanceIo, allBills, log: m => console.log(m) }));
+    await financeStep('payouts', () => ZohoFinance.syncPayouts({ zget, io: zohoFinanceIo, bankAccounts: bankResp.bankaccounts, log: m => console.log(m) }));
+    await financeStep('purchase orders', () => ZohoFinance.syncPurchaseOrders({ zget, io: zohoFinanceIo, log: m => console.log(m) }));
+    await financeStep('vendor credits', () => ZohoFinance.syncVendorCredits({ zget, io: zohoFinanceIo, log: m => console.log(m) }));
+    STORE.zoho.financeError = financeErrors.join('; ') || null;
+    fs.writeFile(path.join(__dirname, 'data', 'zoho_cache.json'), JSON.stringify(STORE.zoho), () => {});
   } catch (err) {
+    // Recorded like production's zoho_meta.lastError, so a failed local sync cannot look fresh.
+    STORE.zoho = { ...(STORE.zoho || {}), lastError: { message: err.message, at: Date.now() } };
+    fs.writeFile(path.join(__dirname, 'data', 'zoho_cache.json'), JSON.stringify(STORE.zoho), () => {});
     console.error('[Zoho Sync Error]', err.message);
   } finally {
     STORE.zohoSyncing = false;

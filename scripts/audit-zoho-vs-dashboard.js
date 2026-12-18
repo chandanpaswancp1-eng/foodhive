@@ -80,19 +80,20 @@ let bad = 0;
 
   // ---- Bills: Zoho lines (ex-VAT) = purchase rows + non-purchase accounts ----
   console.log('\nBills · Zoho bill lines (ex-VAT) split into purchase rows and non-purchase accounts');
-  const live = (z.bills || []).filter(b => b.status !== 'void' && b.status !== 'draft' && /^\d{4}-\d{2}-\d{2}$/.test(b.date || '') && b.date >= '2026-08-01');
+  // A rejected bill is not a purchase (zohoBillToPurchases drops it), so it is left out of the tie as well.
+  const live = (z.bills || []).filter(b => b.status !== 'void' && b.status !== 'draft' && !/rejected/i.test(b.status || '') && /^\d{4}-\d{2}-\d{2}$/.test(b.date || '') && b.date >= '2026-08-01');
   const byMonth = {};
   live.forEach(b => { const k = b.date.slice(0, 7); (byMonth[k] = byMonth[k] || []).push(b); });
   for (const m of Object.keys(byMonth).sort()) {
     const doc = await readDoc(`zoho_proc_${m}.json`);
-    const stored = doc && doc.bills ? Object.values(doc.bills) : [];
+    const stored = (doc && doc.bills ? Object.values(doc.bills) : []).filter(b => !/rejected/i.test(b.status || ''));
     const storedIds = new Set(stored.map(b => String(b.id || b.bill_id)));
     const missing = byMonth[m].filter(b => !storedIds.has(String(b.bill_id || b.id)));
     let lines = 0, rows = 0, other = 0; const otherBy = {};
     stored.forEach(b => {
       (b.lines || []).forEach(l => {
         if (!l.total) return;
-        const net = b.inclusive ? l.total / (1 + (l.tax != null && isFinite(l.tax) ? l.tax : 5) / 100) : l.total;
+        const net = FE.billLineNet(b, l);
         lines += net;
         if (!FE.zohoLineCategory(l)) { other += net; otherBy[l.account] = (otherBy[l.account] || 0) + net; }
       });
