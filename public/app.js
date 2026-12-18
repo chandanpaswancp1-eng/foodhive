@@ -7100,12 +7100,23 @@ function feRenderSettlements(f) {
   };
   const T = k => sum(rows, x => x.r[k]);
   const accr = FHBooks.PLATFORMS.filter(p => !sel.tender || sel.tender === FHBooks.CHANNEL[p]).map(p => ({ p, a: st.platforms[p] && st.platforms[p].accrued })).filter(x => x.a && x.a.sales);
-  el.innerHTML = `<thead><tr><th scope="col">Platform</th><th scope="col">Period</th><th scope="col">Credited</th><th scope="col" class="num">Orders</th><th scope="col" class="num" title="Receipt − discount, incl. VAT (equals the dashboard's Motor City orders for the period)">Sales</th><th scope="col" class="num" title="The workbook's expected net payout under the contract rates">Expected (contract)</th><th scope="col" class="num">Received in EIB</th><th scope="col" class="num">Difference</th><th scope="col">Check</th></tr></thead><tbody>${
-    rows.length ? rows.map(({ p, r }) => `<tr><td><b>${esc(p)}</b></td><td>${esc(r.label)}</td><td>${d(r.credit)}</td><td class="num">${cnt(r.orders)}</td><td class="num">${feAmt(r.sales)}</td><td class="num">${feAmt(r.expected)}</td><td class="num">${feAmt(r.received)}</td><td class="num">${feVar(r.received - r.expected)}</td><td>${flag(r.expected, r.received)}</td></tr>`).join('')
-      + `<tr class="fe-total"><td>Total</td><td></td><td></td><td class="num">${cnt(T('orders'))}</td><td class="num">${feAmt(T('sales'))}</td><td class="num">${feAmt(T('expected'))}</td><td class="num">${feAmt(T('received'))}</td><td class="num">${feVar(T('received') - T('expected'))}</td><td></td></tr>`
-      : `<tr><td colspan="9" class="fe-empty">No settlement covers these dates (settled to ${Object.values(FHBooks.coveredTo(st)).sort().slice(-1)[0] || '–'}).</td></tr>`
-  }${accr.length ? `<tr><td colspan="9" class="small"><b>Accrued, not yet paid:</b> ${accr.map(x => `${esc(x.p)} ${d(x.a.from)}–${d(x.a.to)} ${feAmt(x.a.sales)} sales, ${feAmt(x.a.expected)} expected${x.a.due ? ` (due ${d(x.a.due)})` : ''}`).join(' · ')}</td></tr>` : ''}
-  <tr><td colspan="9" class="small muted">Expected is the workbook's figure at the contract rates. Below it: platform marketing and ads (Talabat CPC, Super Saver, Pro), shown on the Commission page as "Above contract". Above it: a credit that also paid another period (the workbook notes Talabat's 10–26 Nov credit). Each credit counts as the payout for its period in the receivables above.</td></tr></tbody>`;
+  // One row per credit: the contract's expected figure against what the bank
+  // received. A credit can pay more than one period (the workbook notes Talabat's
+  // 10-26 Nov credit); it counts as the payout for its own period in the receivables.
+  const dash = '–';
+  const lastSettled = Object.values(FHBooks.coveredTo(st)).sort().slice(-1)[0];
+  el.innerHTML = `<thead><tr><th scope="col">Platform</th><th scope="col">Period</th><th scope="col">Paid on</th><th scope="col" class="num">Orders</th><th scope="col" class="num" title="Receipt less discount, incl. VAT, for the period's orders">Sales</th><th scope="col" class="num" title="What the contract says should be paid">Expected</th><th scope="col" class="num">Received</th><th scope="col" class="num">Difference</th></tr></thead><tbody>${
+    rows.length ? rows.map(({ p, r }) => `<tr><td><b>${esc(p)}</b></td><td>${esc(r.label)}</td><td>${d(r.credit)}</td><td class="num">${cnt(r.orders)}</td><td class="num">${feAmt(r.sales)}</td><td class="num">${feAmt(r.expected)}</td><td class="num">${feAmt(r.received)}</td><td class="num">${feVar(r.received - r.expected)} ${flag(r.expected, r.received)}</td></tr>`).join('')
+      + `<tr class="fe-total"><td>Total</td><td></td><td></td><td class="num">${cnt(T('orders'))}</td><td class="num">${feAmt(T('sales'))}</td><td class="num">${feAmt(T('expected'))}</td><td class="num">${feAmt(T('received'))}</td><td class="num">${feVar(T('received') - T('expected'))}</td></tr>`
+      : `<tr><td colspan="8" class="fe-empty">No bank settlement covers these dates. The latest is settled to ${lastSettled ? `${shortDay(lastSettled)} ${lastSettled.slice(0, 4)}` : dash}.</td></tr>`
+  }</tbody>`;
+  const aw = $('#fe-accrued-wrap'), at = $('#fe-accrued');
+  if (aw) aw.hidden = !accr.length;
+  if (at) at.innerHTML = accr.length ? `<thead><tr><th scope="col">Platform</th><th scope="col">Period</th><th scope="col" class="num">Sales</th><th scope="col" class="num">Expected</th><th scope="col">Due</th></tr></thead><tbody>${
+    accr.map(x => `<tr><td><b>${esc(x.p)}</b></td><td>${d(x.a.from)} – ${d(x.a.to)}</td><td class="num">${feAmt(x.a.sales)}</td><td class="num">${feAmt(x.a.expected)}</td><td>${x.a.due ? d(x.a.due) : dash}</td></tr>`).join('')
+  }</tbody>` : '';
+  const sn = $('#fe-settle-note');
+  if (sn) sn.hidden = !rows.length && !accr.length;
   const cl = $('#fe-claims');
   const cn = st.cancels || {};
   const claims = (cn.claims || []).filter(c => c.claim > 0 && (!sel.tender || sel.tender === FHBooks.CHANNEL[c.platform]));
