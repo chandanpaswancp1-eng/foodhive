@@ -49,6 +49,7 @@ FoodHive Operations & Sales Analytics Dashboard — a functional replica of the 
 6. **Delayed Orders (`#delayed`)**: an order is delayed when its prep runs more than 10 min (`DELAY_LIMIT`) past its estimated prep (`EST_DEFAULT` 15 min when the platform sends none). Avg Delay = minutes past that allowance over delayed orders only, on the tile and in the table. Motor City prep is Started → Prepared; Jaddaf has no Started time, so its prep is Accepted → Ready. Delayed orders %, Vendor Prep vs Estimated Prep times, Color-coded Delay table.
 
 ## Tests before committing
+- `npm run check` is the one command to run before a commit or merge (build current, scripts parse, `npm test`; `--smoke` also hits a running server).
 - `npm test` runs the pure tests (commission, finance entries, HR, UrbanPiper webhook, finance workbooks, inventory valuation, P&L, metric definitions, formula audit; no network). Run it before committing any change to `public/commission.js`, `public/finance-entries.js`, `public/hr.js` or `api/_lib/up-webhooks.js`. On 7 Dec 2026 a commit to `commission.js` that failed 4 of 8 commission tests went live and crashed Accounts & Sales, EBITDA, Accounting and the Executive Summary (`order is not defined`).
 
 ## Quick Start
