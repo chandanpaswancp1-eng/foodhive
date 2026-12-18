@@ -7808,8 +7808,8 @@ function renderAcctSales() {
   if (FE.payCh && !chans.includes(FE.payCh)) FE.payCh = null;
   const payShown = FE.payCh ? payRows.filter(p => p.channel === FE.payCh) : payRows;
   feSection('acct', 'payouts', payShown, [
-    { label: 'Expected', val: p => feAmt(expectedFor(p)) },
-    { label: 'Difference', val: p => feVar(p.received - expectedFor(p)) }
+    { label: 'Expected', val: p => feAmt(expectedFor(p)), tip: 'Expected payout for the sales period: sales after platform costs, ex-VAT' },
+    { label: 'Difference', val: p => feVar(p.received - expectedFor(p)), tip: 'Received − Expected. Negative: less received than expected; positive: more' }
   ], { onRow: p => feSelect('acctsales', 'tender', p.channel), rowTitle: 'Click to show only this aggregator' });
   const psec = $('#fe-sec-acct-payouts');
   if (psec) {
@@ -7825,10 +7825,10 @@ function renderAcctSales() {
       const t = FHCommission.PAYOUT_TERMS && FHCommission.PAYOUT_TERMS[FE.payCh];
       const box = document.createElement('div');
       box.className = 'fe-ch-sum small';
-      box.innerHTML = `<b>${esc(FE.payCh)}</b>${t ? ` · ${esc(t.label)}` : ''}${t && t.basis ? ` <span class="small">(${t.contracted === false ? 'not in the contract; ' : 'contract: '}${esc(t.basis)})</span>` : ''} · ${hrDate(fAll.from)} – ${hrDate(fAll.to)}: ` + (c ? [
+      box.innerHTML = `<b>${esc(FE.payCh)}</b>${t ? ` · ${esc(t.label)}` : ''}${t && t.basis ? ` <span class="small" title="${esc(t.basis)}">(${t.contracted === false ? 'not in the contract' : 'contract'})</span>` : ''} · ${hrDate(fAll.from)} – ${hrDate(fAll.to)}: ` + (c ? [
         `expected payout ${money(c.expectedAll)}`, `received ${money(sum(payShown, p => p.received || 0))}`,
         c.outstanding ? `outstanding ${money(c.outstanding)}` : '', c.dueUnrecorded ? `<span class="fe-warn">due, not recorded ${money(c.dueUnrecorded)}</span>` : '',
-        c.notYetDue ? `not yet due ${money(c.notYetDue)}` : '', c.nextDue ? `next payout ${shortDay(c.nextDue.date)} · ${money(c.nextDue.amount)}` : '',
+        c.notYetDue ? `not yet due ${money(c.notYetDue)}` : '', c.nextDue ? `next payout ${shortDay(c.nextDue.date)}: ${money(c.nextDue.amount)}` : '',
         c.overdue ? `<span class="fe-bad">overdue ${money(c.overdue)}</span>` : ''
       ].filter(Boolean).join(' · ') : 'no sales on this channel in the range.');
       bar.after(box);
@@ -9634,7 +9634,7 @@ function feSection(book, section, rows, extra = [], { onRow, rowTitle, cells = {
   const sorted = rows.slice().sort((a, b) => String(b[dk]).localeCompare(String(a[dk])) || (b.updatedAt || 0) - (a.updatedAt || 0));
   const shown = sorted.slice(0, FE_LIMIT);
   const head = l => l.replace(/ \(AED\)/, '').replace(/ ex-VAT/, '');
-  const cell = (fd, r) => (cells[fd.key] ? cells[fd.key](r) : fd.key === 'category' && r.catBy === 'supplier' ? `<td title="A lump-sum Zoho line with no item: category taken from what this supplier usually sells">${esc(r.category)} <span class="muted small">(by supplier)</span></td>` : fd.type === 'num' ? `<td class="num">${feAmt(r[fd.key])}</td>` : `<td>${esc(r[fd.key] == null ? '' : r[fd.key])}</td>`);
+  const cell = (fd, r) => (cells[fd.key] ? cells[fd.key](r) : fd.key === 'category' && r.catBy === 'supplier' ? `<td title="A lump-sum Zoho line with no item: category taken from what this supplier usually sells">${esc(r.category)} <span class="muted small">(by supplier)</span></td>` : fd.type === 'num' ? `<td class="num">${feAmt(r[fd.key])}</td>` : fd.key === 'ref' && r.ref ? `<td title="${esc(String(r.ref).replace(/<[^>]*>/g, ''))}"><span class="fe-ellip">${esc(String(r.ref).replace(/<[^>]*>/g, ''))}</span></td>` : `<td>${esc(r[fd.key] == null ? '' : r[fd.key])}</td>`);
   const total = spec.fields.filter(fd => fd.type === 'num' && fd.key !== 'qty' && fd.key !== 'unitCost');
   const page = book === 'acct' ? 'acctsales' : 'procsales';
   const narrowed = Object.keys(FE.sel[page]).length > 0;
@@ -9647,7 +9647,7 @@ function feSection(book, section, rows, extra = [], { onRow, rowTitle, cells = {
       </span></div>
     <p class="fe-help muted small">${esc(spec.help)}${onRow && rows.length ? ' ' + esc(rowTitle || '') + '.' : ''}</p>
     <div class="tbl-wrap fe-tw"><table class="fe-table">
-      <thead><tr>${spec.fields.map(fd => `<th${fd.type === 'num' ? ' class="num"' : ''}>${esc(head(fd.label))}</th>`).join('')}${extra.map(x => `<th scope="col" class="num">${esc(x.label)}</th>`).join('')}<th scope="col" class="fe-act"></th></tr></thead>
+      <thead><tr>${spec.fields.map(fd => `<th${fd.type === 'num' ? ' class="num"' : ''}>${esc(head(fd.label))}</th>`).join('')}${extra.map(x => `<th scope="col" class="num"${x.tip ? ` title="${esc(x.tip)}"` : ''}>${esc(x.label)}</th>`).join('')}<th scope="col" class="fe-act">${rows.some(r => r.source || r.readOnly) ? 'Source' : ''}</th></tr></thead>
       <tbody>${shown.length ? shown.map(r => `<tr data-id="${esc(r.id)}"${onRow ? ` class="fe-click" title="${esc(rowTitle || '')}"` : ''}>${spec.fields.map(fd => cell(fd, r)).join('')}${extra.map(x => `<td class="num">${x.val(r)}</td>`).join('')}<td class="fe-act">${r.readOnly ? (r.source === 'grpo' ? `<span class="fe-ro fe-ro-z" title="${esc('From the team\u2019s PO & invoice tracker (not booked in Zoho)' + (r.invoiceNo ? ': invoice ' + r.invoiceNo : ''))}">GRPO</span>` : r.source === 'zoho' ? `<span class="fe-ro fe-ro-z" title="${esc('From Zoho Books' + (r.invoiceNo ? ': bill ' + r.invoiceNo : r.account ? ': ' + r.account : ''))}">Zoho</span>` : r.source === 'inventory' ? `<span class="fe-ro" title="${esc('From the inventory count' + (r.fileName ? ' ' + r.fileName : '') + ' (Inventory tab)')}">count</span>` : r.source === 'email' ? `<span class="fe-ro fe-ro-z" title="${esc('From the platform\u2019s payment email (company mailbox)' + (r.ref ? ': ' + r.ref : ''))}">Email</span>` : r.source === 'portal' ? `<span class="fe-ro fe-ro-z" title="${esc('From the platform\u2019s partner portal' + (r.ref ? ': ' + r.ref : ''))}">Portal</span>` : r.source === 'bank' ? `<span class="fe-ro fe-ro-z" title="${esc('Bank (EIB) credit in the settlements workbook' + (r.ref ? ': ' + r.ref : ''))}">Bank</span>` : '<span class="fe-ro" title="Set under ⚙ Targets &amp; payroll">auto</span>') : '<button type="button" class="fe-ico" data-act="edit" title="Edit" aria-label="Edit">✎</button><button type="button" class="fe-ico" data-act="del" title="Delete" aria-label="Delete">✕</button>'}</td></tr>`).join('')
         + (rows.length > 1 && total.length ? `<tr class="fe-total">${spec.fields.map((fd, i) => (total.includes(fd) ? `<td class="num">${feAmt(sum(rows, x => x[fd.key] || 0))}</td>` : `<td>${i === 0 ? 'Total' : ''}</td>`)).join('')}${extra.map(x => (x.sum ? `<td class="num">${feAmt(sum(rows, x.sum))}</td>` : '<td></td>')).join('')}<td></td></tr>` : '')
         : `<tr><td colspan="${spec.fields.length + extra.length + 1}" class="fe-empty">${narrowed ? 'Nothing matches the selection. Clear it above the tiles.' : 'Nothing entered for this range yet. Use + Add, or Upload / paste from Excel.'}</td></tr>`}</tbody>

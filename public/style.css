@@ -3425,3 +3425,8 @@ body.pin-locked #nav a.pin-page::after { left: auto; right: 8px; top: 50%; margi
 #page-acctsales .ph .muted { margin-left: 6px; font-weight: 500; }
 #page-acctsales .fe-table td.small { white-space: normal; min-width: 180px; }
 #page-acctsales .fe-table td.rc-note, #page-acctsales .fe-table caption { white-space: normal; text-align: left; }
+
+/* Entries: payouts tab (audit) */
+#page-acctsales .fe-ph > span:first-child { margin-right: auto; }
+#page-acctsales .fe-ellip { display: block; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#page-acctsales #fe-refunds { margin-top: 12px; padding: 10px 14px; border-top: 1px solid var(--line); }
