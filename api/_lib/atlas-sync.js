@@ -118,20 +118,43 @@ function syncWindow(meta, now, from, to) {
   return { from: f, to: t };
 }
 
+// Atlas may report a total on the order list; it is asked for once and dropped
+// if Atlas rejects the field (the same fallback orderDetail uses for charges).
+const LIST_WITH_COUNT = FHAtlas.QUERIES.list.replace('hasNext nextCursor objects', 'hasNext nextCursor count objects');
+let countUnsupported = false;
+async function listPage(token, vars) {
+  if (!countUnsupported) {
+    try { return await gql(token, LIST_WITH_COUNT, vars); } catch (e) {
+      if (e instanceof AtlasAuthError || !/cannot query field|unknown field/i.test(e.message)) throw e;
+      countUnsupported = true;
+      console.warn('[Atlas] order list count not available: ' + e.message);
+    }
+  }
+  return gql(token, FHAtlas.QUERIES.list, vars);
+}
+
 async function listIds(token, from, to) {
   const ids = [], seen = new Set(), cursors = new Set();
-  let cursor = null;
+  let cursor = null, total = null;
   for (let page = 0; page < 500; page++) {
-    const d = await gql(token, FHAtlas.QUERIES.list, { limit: 100, sort: { field: 'id', order: 'DESC' }, filters: [{ field: 'created', value: from + ',' + to }], brand: 'all', cursor });
+    const d = await listPage(token, { limit: 100, sort: { field: 'id', order: 'DESC' }, filters: [{ field: 'created', value: from + ',' + to }], brand: 'all', cursor });
     const l = d && d.ordersV2;
     if (!l || !Array.isArray(l.objects)) throw new Error('Atlas order list came back empty-handed');
+    if (page === 0 && typeof l.count === 'number') total = l.count;
     for (const o of l.objects) if (!seen.has(String(o.id))) { seen.add(String(o.id)); ids.push(o.id); }
-    if (!l.hasNext) return ids;
+    if (!l.hasNext) return { ids, total };
     if (!l.nextCursor || cursors.has(l.nextCursor)) throw new Error('Atlas order list paging repeated itself; not saving a partial list');
     cursors.add(l.nextCursor);
     cursor = l.nextCursor;
   }
   throw new Error('Atlas order list has more than 50,000 orders in this window');
+}
+
+// Atlas's own total against the orders we listed. A difference is recorded and
+// logged, not refused: what Atlas counts (tests, cancelled) is not yet verified.
+function listCheck(listed, total, now) {
+  if (total == null || total === listed) return null;
+  return { listed, atlasCount: total, at: now };
 }
 
 // Order detail with its charge lines (delivery vs service, for Prime Net
@@ -203,7 +226,9 @@ async function syncAtlas(io, opts = {}) {
   const win = syncWindow(meta, now, opts.from, opts.to);
   const t0 = Date.now();
   try {
-    const ids = await listIds(conn.token, win.from, win.to);
+    const { ids, total } = await listIds(conn.token, win.from, win.to);
+    const check = listCheck(ids.length, total, now);
+    if (check) console.warn(`[Atlas] order list: Atlas counts ${check.atlasCount} in ${win.from}..${win.to}, we listed ${check.listed}`);
     const orders = await fetchDetails(conn.token, ids, win.from, win.to);
     const capture = { kind: 'orders', from: win.from, to: win.to, orders };
     const bad = FHAtlas.validate(capture);
@@ -239,6 +264,7 @@ async function syncAtlas(io, opts = {}) {
       result.reconcile = { compared: reconcile.compared, diffs: reconcile.diffCount, missingInWebhook: reconcile.missingInWebhook.length, extraInWebhook: reconcile.extraInWebhook.length };
     }
     await io.writeMeta({ ...fresh, lastCaptureAt: now, atlasSyncTo: win.to, capturedRange: [win.from, win.to], orderCount: finalOrders.length, atlasError: null, atlasLast: result, reconcile,
+      listCheck: listCheck(ids.length, total, now),
       purgedPreLive: (fresh.purgedPreLive || 0) + (r.purgedPreLive || 0),
       ...(catalog && !catalog.error ? { catalogAt: now, catalogItems: catalog.items } : {}) });
     return { ...result, catalog };
@@ -309,4 +335,4 @@ async function fetchOrderDetail(io, id) {
   } catch (_) { return null; }
 }
 
-module.exports = { dubaiDay, fetchOrderDetail, syncAtlas, syncAtlasOnce, upFacts, syncCatalog, connect, connectionState, syncWindow, tokenClaims, claimTime, CONNECT_TTL_MS, RENEW_WARN_MS, EXPECTED_BIZ_ID };
+module.exports = { dubaiDay, fetchOrderDetail, listCheck, listIds, syncAtlas, syncAtlasOnce, upFacts, syncCatalog, connect, connectionState, syncWindow, tokenClaims, claimTime, CONNECT_TTL_MS, RENEW_WARN_MS, EXPECTED_BIZ_ID };
