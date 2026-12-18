@@ -289,13 +289,14 @@ function combo(id, rows, { vk = 'v', name = 'Value', pctName = '%GT', fmt = mone
   mk(id, { type: 'bar', data: { labels: rows.map(r => r.k), datasets: ds }, options: opts });
 }
 
+const axisK = v => (Math.abs(v) >= 1e3 ? Math.round(v / 1e3) + 'K' : String(Math.round(v)));
 function hbar(id, rows, { fmt = money, color = Y, name = 'Value', filterKey } = {}) {
   if (!rows.length) return mk(id, { __empty: true });
   const curF = filterKey ? S.f[filterKey] : 'All';
   const colors = rows.map(r => (curF !== 'All' ? (String(r.k) === String(curF) ? '#1d1d1d' : '#FEEBB4') : color));
   const opts = baseOpts({
     indexAxis: 'y', layout: { padding: { right: 38, top: 2 } },
-    scales: { y: { ...gridless, ticks: { font: { size: 12 }, autoSkip: false, callback(v) { return trunc(this.getLabelForValue(v), 20); } } }, x: { beginAtZero: true, ticks: { callback: fmt, maxTicksLimit: 5 }, grid: { color: '#eee' } } }
+    scales: { y: { ...gridless, ticks: { font: { size: 12 }, autoSkip: false, callback(v) { return trunc(this.getLabelForValue(v), 20); } } }, x: { beginAtZero: true, ticks: { callback: fmt === money ? axisK : fmt, maxTicksLimit: 5 }, grid: { color: '#eee' } } }
   });
   if (filterKey) addBarClick(opts, r => r.k, filterKey);
   mk(id, { type: 'bar', data: { labels: rows.map(r => r.k), datasets: [{ label: name, data: rows.map(r => r.v), backgroundColor: colors, datalabels: lbl(fmt, { align: 'end', anchor: 'end' }) }] }, options: opts });
@@ -3914,7 +3915,7 @@ function renderRecordDetailBody(kind, record) {
 
 // Zoho invoices or bills open today, one row each, so the table adds up to the
 // tiles above it (FHEntries.zohoOpenItems). The date range does not filter it.
-function renderZohoOpenTable(el, all, kind, today, zohoTotal) {
+function renderZohoOpenTable(el, all, kind, today, zohoTotal, zohoBuckets) {
   if (!el) return;
   const bill = kind === 'bill';
   const open = FHEntries.zohoOpenItems(all, today);
@@ -3925,12 +3926,13 @@ function renderZohoOpenTable(el, all, kind, today, zohoTotal) {
   el.className = 'fe-table';
   if (!open.length) {
     const pendAll = FHEntries.zohoPendingItems(all);
-    el.innerHTML = `<tbody><tr><td class="rc-note">No open ${bill ? 'supplier bills' : 'customer invoices'} in Zoho Books today.${pendAll.length ? ` ${pendAll.length} pending approval (${feAmt(pendAll.reduce((s, x) => s + (+x.balance || 0), 0))}) are not in the tiles.` : ''}</td></tr></tbody>`;
+    const aged = zohoTotal > 0.005 ? ` Zoho's aging summary still shows ${feAmt(zohoTotal)} owed, which this list does not include. Check it in Zoho Books.` : '';
+    el.innerHTML = `<tbody><tr><td class="rc-note">No open ${bill ? 'supplier bills' : 'customer invoices'} in Zoho Books today.${aged}${pendAll.length ? ` ${pendAll.length} pending approval (${feAmt(pendAll.reduce((s, x) => s + (+x.balance || 0), 0))}) are not in the tiles.` : ''}</td></tr></tbody>`;
     return;
   }
   const sumTotal = open.reduce((s, x) => s + (+x.total || 0), 0);
   const sumBal = open.reduce((s, x) => s + (+x.balance || 0), 0);
-  const buckets = FHEntries.zohoAgingBuckets(open).filter(b => Math.abs(b.amount) > 0.005);
+  const buckets = (zohoBuckets && zohoBuckets.length ? zohoBuckets : FHEntries.zohoAgingBuckets(open)).filter(b => Math.abs(b.amount) > 0.005);
   const agree = zohoTotal == null || !isFinite(zohoTotal) ? '' : (Math.abs(zohoTotal - sumBal) < 0.5
     ? ' · agrees with the Zoho aging summary'
     : ` · Zoho aging summary ${feAmt(zohoTotal)}, difference ${feAmt(sumBal - zohoTotal)} (items Zoho ages differently)`);
@@ -4308,8 +4310,8 @@ function zohoCashTiles() {
   const cashOnly = has ? (z.bankAccounts || []).filter(a => a.type === 'cash').reduce((s2, a) => s2 + (+a.balance || 0), 0) : 0;
   const bs = has && z.balanceSheet;
   return [
-    ['Bank Balance', has ? money(bankOnly) : '–', false, drill(() => openAccountingCashDrillModal('bank')), false, 'Sum of all active bank account balances in Zoho Books, today. Click for each account.', 'drill'],
-    ['Cash', has ? money(cashOnly) : '–', false, drill(() => openAccountingCashDrillModal('cash')), false, 'Sum of all active cash account balances in Zoho Books, today. Click for each account.', 'drill'],
+    ['Bank Balance', has ? money(bankOnly) + (bankOnly < 0 ? '<div class="kv-sub">Negative: check in Zoho Books</div>' : '') : '–', false, drill(() => openAccountingCashDrillModal('bank')), false, 'Sum of all active bank account balances in Zoho Books, today. Click for each account.', 'drill'],
+    ['Cash', has ? money(cashOnly) + (cashOnly < 0 ? '<div class="kv-sub">Negative: check in Zoho Books</div>' : '') : '–', false, drill(() => openAccountingCashDrillModal('cash')), false, 'Sum of all active cash account balances in Zoho Books, today. Click for each account.', 'drill'],
     ['A/R Outstanding', has ? money(z.ar) : '–', false, drill(() => openAccountingAgingDrillModal('ar')), false, 'Unpaid customer invoices in Zoho Books today (aging summary). Aggregator payouts are tracked separately under Aggregator Outstanding. Click for the aging and the invoices.', 'drill'],
     ['A/P Outstanding', has ? money(z.ap) : '–', false, drill(() => openAccountingAgingDrillModal('ap')), false, 'Unpaid supplier bills in Zoho Books today (aging summary). Click for the aging and the bills.', 'drill'],
     ['Overdue Invoices', has ? (z.overdueInvoices.count ? `${z.overdueInvoices.count} · ${money(z.overdueInvoices.amount)}` : 'None') : '–', false, drill(() => openAccountingOverdueDrillModal('invoices')), false, 'Invoices past their due date: count and balance. Click to list them.', 'drill'],
@@ -4332,8 +4334,8 @@ function renderZohoOwedPanels() {
   aging('c-araging', z.arAging, Y, 'A/R', 'Nothing owed to FoodHive on Zoho invoices today.');
   aging('c-apaging', z.apAging, '#e53935', 'A/P', 'Nothing owed to suppliers today.');
   const today = feToday();
-  renderZohoOpenTable($('#acctBillsTable'), z.bills, 'bill', today, z.ap);
-  renderZohoOpenTable($('#acctInvoicesTable'), z.invoices, 'invoice', today, z.ar);
+  renderZohoOpenTable($('#acctBillsTable'), z.bills, 'bill', today, z.ap, z.apAging);
+  renderZohoOpenTable($('#acctInvoicesTable'), z.invoices, 'invoice', today, z.ar, z.arAging);
 }
 function zohoSyncLine() {
   const z = S.zoho, el = $('#acctLastSync');
@@ -7009,12 +7011,14 @@ function feStatus(page, books, ready) {
   const rows = books.reduce((n, b) => n + Object.keys(FHEntries.SECTIONS[b]).reduce((m, s) => m + feRows(b, s, { from, to, loc: 'All' }).length, 0), 0);
   const msg = FE.error && !ready ? `<span class="fe-err">Entries could not be loaded: ${esc(FE.error)}. Retrying shortly.</span>`
     : !ready ? 'Loading saved entries…'
-    : `${cnt(rows)} entr${rows === 1 ? 'y' : 'ies'} for ${shortDay(from)} – ${shortDay(to)}, including Zoho Books bills, expense accounts and payouts. Only the date and Branch filters apply. Click a chart, a table row or a tile to look closer.`;
+    : `${cnt(rows)} entr${rows === 1 ? 'y' : 'ies'}, ${shortDay(from)} – ${shortDay(to)}`;
+  el.title = 'Includes Zoho Books bills, expense accounts and payouts. Only the date and Branch filters apply. Click a chart, a table row or a tile to look closer.';
   // Zoho's aggregator accounts may not be booked up to date.
   const act = FE.zoho.payouts && FE.zoho.payouts.lastActivity;
   const lastPay = act && Object.values(act).sort().pop();
   const lastRecon = FHEntries.zohoReconLastDay(FE.zoho.payouts);
-  const payNote = page === 'acctsales' && lastPay && lastPay < to ? ` <span class="fe-warn">Zoho's bookkeeping stops on ${shortDay(lastPay)}: daily sales (the declared side of reconciliation${lastRecon ? `, booked up to ${shortDay(lastRecon)}` : ''}) and aggregator payouts after that are not in Zoho, so later days show as not reconciled, and aggregator sales after each channel's last booked payout are "not tracked" (left out of Outstanding, Overdue and Collection). Regular monthly costs Zoho has not booked (rent, depreciation, insurance, licences, software, utilities) are estimated from their last bookings (median of the last 3) and marked "est.". Type the missing days under Entries → Reconciliation or Aggregator payouts, or book them in Zoho.</span>` : '';
+  const payFull = page === 'acctsales' && lastPay && lastPay < to ? `Zoho's bookkeeping stops on ${shortDay(lastPay)}: daily sales (the declared side of reconciliation${lastRecon ? `, booked up to ${shortDay(lastRecon)}` : ''}) and aggregator payouts after that are not in Zoho, so later days show as not reconciled, and aggregator sales after each channel's last booked payout are "not tracked" (left out of Outstanding, Overdue and Collection). Regular monthly costs Zoho has not booked (rent, depreciation, insurance, licences, software, utilities) are estimated from their last bookings (median of the last 3) and marked "est.". Type the missing days under Entries → Reconciliation or Aggregator payouts, or book them in Zoho.` : '';
+  const payNote = payFull ? ` <span class="fe-warn" title="${esc(payFull)}">Zoho's books stop on ${shortDay(lastPay)}; later days are not reconciled. Hover for detail.</span>` : '';
   const st = FE.zoho.state;
   const billNote = PROC_PAGES.includes(page) && st && st.pending ? ` <span class="fe-warn">Reading Zoho bills: ${cnt(st.total - st.pending)} of ${cnt(st.total)} so far (newest first); older months fill in over the next syncs.</span>` : '';
   const nk = PROC_PAGES.includes(page) && S.zoho ? FHEntries.zohoNoKitchen(S.zoho.bills) : { count: 0 };
