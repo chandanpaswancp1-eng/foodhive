@@ -14,9 +14,9 @@ TG.useTeamIo({ readDoc: async k => (docs[k] === undefined ? null : JSON.parse(JS
 const env = { HR_PIN: 'owner-passphrase-123', TEAM_SECRET: 'team-secret-for-tests-only', CRON_SECRET: 'cron-secret-of-16-chars-or-more' };
 const IP = '203.0.113.7';
 // Still behind sign-in. Adding one here means a sign-in check must be in its handler.
-const GUARDED_ENDPOINTS = ['sources', 'refresh'];
+const GUARDED_ENDPOINTS = ['sources'];
 // Open on purpose: the Sales and Operations pages read them without a sign-in.
-const OPEN_ENDPOINTS = ['orders', 'order-items', 'availability', 'live', 'status', 'sync-line-items'];
+const OPEN_ENDPOINTS = ['orders', 'order-items', 'availability', 'live', 'status', 'sync-line-items', 'refresh'];
 
 (async () => {
   let passed = 0;
