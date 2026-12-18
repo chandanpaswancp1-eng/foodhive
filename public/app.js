@@ -3707,8 +3707,6 @@ function renderEbitda() {
     vt.innerHTML = `<button type="button" class="pl-v${view !== 'month' ? ' on' : ''}" data-v="kitchen">By kitchen</button><button type="button" class="pl-v${view === 'month' ? ' on' : ''}" data-v="month"${months.length > 1 ? '' : ' disabled title="Pick dates across more than one month"'}>By month</button>`;
     $$('.pl-v', vt).forEach(b => { b.onclick = () => { PL.view = b.dataset.v; render(); }; });
   }
-  // Management accounts, reconciliation and break-even (moved from Accounting).
-  renderAcctMgmt(hl ? hl.months : wm || months, off && st.pf, offE, '#plMgmt', hl);
 
   const bridge = [
     { label: 'Gross Sales (incl. VAT)', amount: gross, cls: '' },
@@ -4206,96 +4204,6 @@ function fbFlashWhy(hl) {
   return ` Flash estimate for ${mo}${f.partial ? ` (${f.elapsed} of ${f.dim} days)` : ''}, built like the management accounts until they cover it: revenue from orders; food ${b.food}; packaging ${b.packaging}; platform ${b.aggregator}; salaries ${b.payroll}; other costs ${b.rent.replace(/,.*/, '')}; depreciation ${b.depreciation}.${hl.months.length > 1 ? ` ${fbMonthsLabel(hl.months.slice(0, -1))} are the management accounts.` : ''}`;
 }
 // Management accounts panel (P&L by month, reconciliation, break-even, balance sheet, cash flow) on Profit & Loss.
-function renderAcctMgmt(months, pf, off, hostSel = '#plMgmt', hl = null) {
-  // Whole AED with thousands separators (no K), so the month columns line up.
-  const mny = v => (isNum(v) ? (v < 0 ? '-' : '') + Math.round(Math.abs(+v)).toLocaleString(LOCALE) : '–');
-  const el = $(hostSel);
-  if (!el) return;
-  const stm0 = fbStatements();
-  el.hidden = !stm0;
-  if (!stm0) return;
-  // A flash estimate (fbHeadline) adds its month as a column ("to date") and,
-  // for the month in progress, a month-end column after it.
-  const stm = hl && hl.flash ? FHBooks.withFlash(stm0, hl.flash) : stm0;
-  const fm = hl && hl.flash ? hl.flash.months[0] : null;
-  const ME = fm + ' end';
-  const mon = Object.assign({}, stm.months);
-  if (hl && hl.monthEnd) mon[ME] = hl.monthEnd;
-  const lab = m => (m === ME ? `${feMonthName(fm)} · month-end (est.)` : m === fm ? `${feMonthName(fm)}${hl.flash.partial ? ' · to date' : ''} (est.)` : feMonthName(m));
-  const all = Object.keys(mon).sort();
-  const sel = months.filter(m => stm.months[m]);
-  const tot = sel.length ? FHBooks.monthsSum(stm, sel) : null;
-  const pcv = (v, base) => (base ? pc(v / base, 1) : '–');
-  const neg = v => (Math.abs(v) < 0.005 ? '<span class="muted">–</span>' : `<span class="${v < 0 ? 'kv-neg' : ''}">${mny(v)}</span>`);
-  const one = sel.length === 1;
-  const col = m => `<th scope="col" class="num${sel.includes(m) ? ' mg-sel' : ''}${mon[m].estimate ? ' mg-est' : ''}"${mon[m].estimate ? ` title="${esc(fbFlashWhy(hl).trim())}"` : ''}>${esc(lab(m))}</th>`;
-  // Corporate income tax estimate: the P&L statement's rule (FHPnl.corporateTax) per month; the Total column sums the selected months.
-  const taxOf = m => (m ? FHPnl.corporateTax(mon[m].ebitda - mon[m].depreciation, FHEntries.daysInMonth(m.slice(0, 7))) || 0 : sel.reduce((a, s) => a + taxOf(s), 0));
-  const L = [
-    ['Revenue', null, 'h'],
-    ...[['talabat', 'Talabat'], ['keeta', 'Keeta'], ['deliveroo', 'Deliveroo'], ['careem', 'Careem'], ['noon', 'Noon'], ['direct', 'Direct (take-away, pick-up, dine-in)']].map(([k, l]) => [l, x => x.revenue[k], 'i']),
-    ['Total revenue', x => x.revenue.total, 't'],
-    ['Food & beverage', x => -(x.cogs.food + (x.cogs.inventory || 0)), 'i'],
-    ['Packaging & consumables', x => -x.cogs.packaging, 'i'],
-    ['Gross profit', x => x.grossProfit, 't'],
-    ...Object.keys(FHBooks.OPEX_LABEL).map(k => [FHBooks.OPEX_LABEL[k], x => -(x.opex[k] || 0), 'i']),
-    ['EBITDA', x => x.ebitda, 't'],
-    ['Depreciation', x => -x.depreciation, 'i'],
-    ['Corporate income tax (est.)', (x, m) => -taxOf(m), 'i'],
-    ['Net result after tax (est.)', (x, m) => x.net - taxOf(m), 't'],
-    ['Orders', x => x.orders, 'n']
-  ];
-  const plRows = L.map(([label, f, kind]) => {
-    if (kind === 'h') return `<tr class="mg-h"><td colspan="${all.length + (one ? 2 : 3)}">${label}</td></tr>`;
-    const cells = all.map(m => `<td class="num${sel.includes(m) ? ' mg-sel' : ''}${mon[m].estimate ? ' mg-est' : ''}">${kind === 'n' ? cnt(f(mon[m], m)) : neg(f(mon[m], m))}</td>`).join('');
-    const t = tot ? f(tot) : null;
-    return `<tr class="${kind === 't' ? 'fe-total' : ''}"><td>${kind === 'i' ? '&nbsp;&nbsp;' : ''}${esc(label)}</td>${cells}${one ? '' : `<td class="num mg-sel">${t == null ? '–' : kind === 'n' ? cnt(t) : neg(t)}</td>`}<td class="num muted">${t == null || kind === 'n' ? '' : pcv(t, tot.revenue.total)}</td></tr>`;
-  }).join('');
-  const selLabel = sel.length ? fbMonthsLabel(sel) : '';
-  let rec = '';
-  if (off && pf) {
-    const r = FHBooks.reconcileLines({ net: pf.net, food: pf.cg.foodCogs, packaging: pf.cg.packaging, platform: pf.commission, byCat: pf.byCat }, off);
-    rec = `<h4 class="mg-t">Dashboard build-up vs management accounts${fm ? ' (flash estimate)' : ''} · ${esc(selLabel)}</h4>
-      ${fm ? `<p class="small muted">${esc(feMonthName(fm))} is not in the statements yet, so its column is the flash estimate built on their basis; the differences below are what the estimate adds to the dashboard's build-up (accruals for utilities, IT and professional fees, visa and labour, depreciation).</p>` : ''}
-      <p class="small muted">The dashboard's own figure is built from orders, bank settlements, Zoho bills and entries; the management accounts are the accountant's accrual figures and are the official ones for these months. Difference = effect on profit (negative: the statements carry the higher cost or the lower revenue).</p>
-      <table class="fe-table mg-tbl"><thead><tr><th scope="col">Line</th><th scope="col" class="num">Dashboard</th><th scope="col" class="num">Management accounts</th><th scope="col" class="num">Effect on profit</th><th scope="col">Why they differ</th></tr></thead><tbody>${
-        r.lines.map(l => `<tr><td>${esc(l.k)}</td><td class="num">${mny(l.dash)}</td><td class="num">${mny(l.stmt)}</td><td class="num">${neg(l.diff)}</td><td class="small muted">${esc(l.why)}</td></tr>`).join('')
-      }<tr class="fe-total"><td>Profit before depreciation (EBITDA)</td><td class="num">${neg(r.dashProfit)}</td><td class="num">${neg(r.ebitda)}</td><td class="num">${neg(r.ebitda - r.dashProfit)}</td><td class="small muted">${Math.abs(r.unexplained) >= 1 ? `${mny(r.unexplained)} in statement lines not listed above` : 'Every statement line is listed above'}</td></tr>
-      <tr><td>Depreciation</td><td class="num muted">not in the dashboard</td><td class="num">${neg(-r.depreciation)}</td><td></td><td class="small muted">Fit-out and equipment, written off over their life</td></tr>
-      <tr class="fe-total"><td>Net result</td><td class="num">${neg(r.dashProfit)}</td><td class="num">${neg(r.net)}</td><td class="num">${neg(r.net - r.dashProfit)}</td><td></td></tr></tbody></table>`;
-  }
-  let cs = '';
-  const c = tot && FHBooks.costStructure(tot);
-  if (c) {
-    const n = sel.length;
-    cs = `<h4 class="mg-t">Cost structure and break-even · ${esc(selLabel)}${n > 1 ? ' (per month)' : ''}</h4>
-      <div class="mg-cs">
-        <div><span>Revenue</span><b>${mny(c.revenue / n)}</b></div>
-        <div><span>Variable costs <small>(food, packaging, platform)</small></span><b>${mny(c.variable / n)}</b><small>${pc(c.variable / c.revenue, 1)} of revenue</small></div>
-        <div><span>Contribution</span><b class="${c.contribution < 0 ? 'kv-neg' : ''}">${mny(c.contribution / n)}</b><small>${pc(c.cmRate, 1)} of revenue</small></div>
-        <div><span>Fixed costs <small>(before depreciation)</small></span><b>${mny(c.fixed / n)}</b></div>
-        <div><span>Break-even revenue</span><b>${c.breakEven ? mny(c.breakEven / n) : 'not reachable'}</b><small>${c.breakEven ? `${mny(c.breakEven / n - c.revenue / n)} more a month at this margin` : 'variable costs exceed revenue'}</small></div>
-        <div><span>Per order</span><b>${c.aov != null ? mny(c.aov) : '–'}</b><small>${c.perOrderVariable != null ? `revenue, of which ${mny(c.perOrderVariable)} variable cost` : ''}</small></div>
-      </div>
-      <p class="small muted">Break-even = fixed costs ÷ contribution margin. A higher margin (lower platform cost or food cost) lowers it faster than more volume does.</p>`;
-  }
-  const bs = stm.balance || { dates: [], lines: [] };
-  const bsT = bs.dates.length ? `<h4 class="mg-t">Balance sheet</h4><div class="tbl-wrap"><table class="fe-table mg-tbl"><thead><tr><th scope="col">Line</th>${bs.dates.map(d => `<th scope="col" class="num">${esc(shortDay(d))} ${d.slice(2, 4)}</th>`).join('')}</tr></thead><tbody>${
-    bs.lines.map(l => `<tr class="${l.total ? 'fe-total' : ''}"><td>${l.total ? '' : '&nbsp;&nbsp;'}${esc(l.label)}</td>${l.values.map(v => `<td class="num">${v == null ? '' : neg(v)}</td>`).join('')}</tr>`).join('')
-  }</tbody></table></div>` : '';
-  const cf = stm.cashflow || { periods: [], lines: [] };
-  const cfT = cf.periods.length ? `<h4 class="mg-t">Cash flow</h4><div class="tbl-wrap"><table class="fe-table mg-tbl"><thead><tr><th scope="col">Line</th>${cf.periods.map(p => `<th scope="col" class="num">${esc(p)}</th>`).join('')}</tr></thead><tbody>${
-    cf.lines.map(l => { const t = /^net |^cash and cash/i.test(l.label); return `<tr class="${t ? 'fe-total' : ''}"><td>${t ? '' : '&nbsp;&nbsp;'}${esc(l.label)}</td>${cf.periods.map(p => `<td class="num">${l.values[p] == null ? '' : neg(l.values[p])}</td>`).join('')}</tr>`; }).join('')
-  }</tbody></table></div>` : '';
-  el.innerHTML = `<div class="ph">Management Accounts <span class="muted small">(accrual basis, ${esc(fbMonthsLabel(Object.keys(stm0.months).sort()))}${fm ? ` + ${esc(feMonthName(fm))} flash estimate` : ''}; as of ${esc(FHBooks.asOfOf('statements', stm0))}; ${esc((FB.docs.statements && FB.docs.statements.fileName) || '')})</span></div>
-    <div class="pb mg-body">
-      ${fm ? `<p class="small muted"><b>${esc(feMonthName(fm))} (est.)</b> is a flash estimate on the statements' basis until they cover it:${esc(fbFlashWhy(hl).replace(/^ Flash estimate for [^:]*:/, ''))}</p>` : ''}
-      ${off ? '' : `<p class="small muted">${sel.length ? 'Part of the selected months is not in the statements, so the tiles above use the dashboard\'s own build-up.' : 'The selected months are not in the statements yet, so the tiles above use the dashboard\'s own build-up.'}</p>`}
-      <h4 class="mg-t">Profit &amp; loss by month</h4>
-      <div class="tbl-wrap"><table class="fe-table mg-tbl"><thead><tr><th scope="col">AED</th>${all.map(col).join('')}${one ? '' : `<th scope="col" class="num mg-sel">${sel.length ? esc(selLabel) : 'Selected'}</th>`}<th scope="col" class="num">% of revenue${one ? ` · ${esc(selLabel)}` : ''}</th></tr></thead><tbody>${plRows}</tbody></table></div>
-      ${rec}${cs}${bsT}${cfT}
-    </div>`;
-}
 // Management accounts live on Profit & Loss (#pnl).
 const fbScrollMgmt = () => { const go = () => { const el = $('#plMgmt'); if (el && !el.hidden) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }; if (S.page !== 'ebitda') { show('ebitda'); setTimeout(go, 500); } else go(); };
 // ---------- Zoho Books pieces (Accounting was retired, Dec 2026) ----------
@@ -8585,17 +8493,20 @@ function feDrillPriceCheck(kind) {
   const lines = (kind === 'above' ? pcx.aboveLines.slice().sort((x, y) => y.extra - x.extra) : pcx.offLines.slice().sort((x, y) => y.spend - x.spend));
   const title = kind === 'above' ? 'Paid above the approved price' : 'Bought from a supplier other than the recommended one';
   const sub = `${shortDay(a)} – ${shortDay(b)} · ${cnt(lines.length)} bill lines · ${kind === 'above' ? `AED ${feAmt(pcx.above)} more than the approved price` : `AED ${feAmt(pcx.offList)} spent`} · ${cnt(pcx.lines.length)} of the range's lines matched to the price list (AED ${feAmt(pcx.checked)}). Prices ex-VAT per unit; a price under half or over twice the approved one is a different pack size and is left out.`;
-  feModal(title, sub, feTable([
+  const head = [
     { label: 'Date', val: l => hrDate(l.p.date) },
     { label: 'Supplier', val: l => l.p.supplier },
     { label: 'Item on bill', html: l => `<a href="#" class="fe-ilink" data-item="${esc(l.p.item)}">${esc(l.p.item)}</a>` },
     { label: 'Price list item', val: l => l.approved.item + (l.approved.pack ? ` (${l.approved.pack})` : '') },
     { label: 'Qty', num: true, val: l => feQty(l.p.qty) },
     { label: 'Paid', num: true, val: l => fePrice(l.p.unitCost) },
-    { label: 'Approved', num: true, val: l => fePrice(l.ref != null ? l.ref : l.approved.lowest) + (l.refFrom === 'supplier' ? ' <span class="muted small">its quote</span>' : '') },
+    { label: 'Approved', num: true, html: l => fePrice(l.ref != null ? l.ref : l.approved.lowest) + (l.refFrom === 'supplier' ? ' <span class="muted small">its quote</span>' : '') },
     { label: 'Recommended', val: l => l.approved.recommended },
     { label: kind === 'above' ? 'Extra' : 'Spend', num: true, html: l => (kind === 'above' ? `<span class="fe-bad">${feAmt(l.extra)}</span>` : feAmt(l.spend)) }
-  ], lines.slice(0, 500)));
+  ];
+  const total = kind === 'above' ? sum(lines, l => l.extra) : sum(lines, l => l.spend);
+  const totalRow = `<tr class="fe-total"><td colspan="${head.length - 1}">Total, ${cnt(lines.length)} lines</td><td class="num">${kind === 'above' ? `<span class="fe-bad">${feAmt(total)}</span>` : feAmt(total)}</td></tr>`;
+  feModal(title, sub, feTable(head, lines.slice(0, 500)).replace('</tbody></table>', totalRow + '</tbody></table>'));
   $('#kpiModal').classList.add('fe-wide');
   $$('#kpiModalBody .fe-ilink').forEach(x => { x.onclick = e => { e.preventDefault(); feDrillItem(x.dataset.item); }; });
 }
@@ -13737,7 +13648,6 @@ async function syncAccountingNow() {
 if ($('#btnAcctSync')) $('#btnAcctSync').onclick = syncAccountingNow;
 $('#mClose').onclick = () => { $('#modal').hidden = true; };
 if ($('#kpiModalClose')) $('#kpiModalClose').onclick = () => { $('#kpiModal').hidden = true; };
-if ($('#kpiModalClose2')) $('#kpiModalClose2').onclick = () => { $('#kpiModal').hidden = true; };
 if ($('#kpiModal')) {
   $('#kpiModal').onclick = e => {
     if (e.target === $('#kpiModal')) $('#kpiModal').hidden = true;
