@@ -223,10 +223,12 @@ const run = async (io, req) => { require('../api/_lib/team-guard.js').useTeamIo(
     r = await run(io, { method: 'POST', body: { signin: { name: 'Kim', pin: 'kim-pin-123' } } });
     assert.strictEqual(r.status, 401);
   });
-  await ok_async('PIN removed (18 Dec 2026): a change with no token is accepted as the owner', async () => {
+  await ok_async('a team change with no sign-in is refused, even after the PIN removal (18 Dec 2026)', async () => {
     const io = memIo();
     const r = await run(io, { method: 'POST', body: { change: { op: 'addRole', name: 'X', pages: ['hr'] } } });
-    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.status, 401);
+    const withPin = await run(io, { method: 'POST', headers: { 'x-hr-pin': ENV.HR_PIN }, body: { change: { op: 'addRole', name: 'X', pages: ['hr'] } } });
+    assert.strictEqual(withPin.status, 200, 'the owner PIN still changes the team');
   });
   await ok_async('a new team starts with the default roles; a deleted default role stays deleted', async () => {
     const io = memIo();
