@@ -17,6 +17,13 @@ const cases = [
   ['a GET-only lowercase method is refused', 'post', 'POST', true],
   ['the allowed method passes through', 'POST', 'POST', false],
 ];
+// A GET-and-POST handler passes its own Allow text
+{
+  const res = fakeRes();
+  assert.strictEqual(refuseMethod({ method: 'PUT' }, res, 'POST', 'GET, POST'), true);
+  assert.strictEqual(res.headers.Allow, 'GET, POST');
+  console.log('ok   a GET-and-POST handler sends its own Allow text');
+}
 let n = 0;
 for (const [name, method, allow, refused] of cases) {
   const res = fakeRes();
