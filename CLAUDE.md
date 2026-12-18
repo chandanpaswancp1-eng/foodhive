@@ -59,6 +59,8 @@ node server.js
 
 # Dashboard runs at:
 http://localhost:3000
+
+# Frozen data (no automatic syncs, for baselines): FH_NO_SYNC=1 node server.js
 ```
 
 ## Two kitchens, two platforms (v2)
