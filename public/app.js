@@ -9361,6 +9361,7 @@ function feLoadExcelJS() {
   if (!FE.excelLib) FE.excelLib = new Promise((ok, fail) => {
     const el = document.createElement('script');
     el.src = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+    el.integrity = 'sha384-Pqp51FUN2/qzfxZxBCtF0stpc9ONI6MYZpVqmo8m20SoaQCzf+arZvACkLkirlPz'; el.crossOrigin = 'anonymous';
     el.onload = () => (window.ExcelJS ? ok(window.ExcelJS) : fail(new Error('Excel library did not load')));
     el.onerror = () => { FE.excelLib = null; fail(new Error('Could not load the Excel library')); };
     document.head.appendChild(el);
@@ -11709,6 +11710,7 @@ function hdLoadPptx() {
   if (!HD.pptxLib) HD.pptxLib = new Promise((ok, fail) => {
     const el = document.createElement('script');
     el.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js';
+    el.integrity = 'sha384-qb0Xhi7LLYpvW1HCK6oMrmDLSY9sy7vwm6ZlV6KjtrlL9yg30+YN4neTwnmX+Kp8'; el.crossOrigin = 'anonymous';
     el.onload = () => (window.PptxGenJS ? ok(window.PptxGenJS) : fail(new Error('PowerPoint library did not load')));
     el.onerror = () => { HD.pptxLib = null; fail(new Error('Could not load the PowerPoint library')); };
     document.head.appendChild(el);

@@ -188,12 +188,17 @@
   }
 
   // ---------- browser: OCR engine ----------
+  // Subresource integrity: the browser refuses a CDN file whose bytes changed.
+  const SRI = {
+    'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js': 'sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e',
+    'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js': 'sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F',
+  };
   const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
   const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';
   const PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
   const scripts = {};
   const loadScript = src => scripts[src] || (scripts[src] = new Promise((ok, fail) => {
-    const el = document.createElement('script'); el.src = src; el.async = true;
+    const el = document.createElement('script'); el.src = src; el.async = true; if (SRI[src]) { el.integrity = SRI[src]; el.crossOrigin = 'anonymous'; }
     el.onload = ok; el.onerror = () => { delete scripts[src]; fail(new Error('Could not load the document reader')); };
     document.head.appendChild(el);
   }));
