@@ -183,15 +183,28 @@ function monthsBack(dateStr) {
 // STORE.zohoSyncing guard closes for the long-running process.
 let zohoSyncInFlight = false;
 
+// A run holds a cross-instance lock (store withLock): two overlapping syncs
+// used to write older data over newer, last writer wins. A run that finds the
+// lock held is skipped, not failed. A failed run is recorded in zoho_meta
+// (lastError) so Data Sources can show it; the next good run clears it.
 async function syncOnce() {
   if (!configured()) return { skipped: true, reason: 'not configured' };
   if (zohoSyncInFlight) return { skipped: true, reason: 'sync already in progress on this instance' };
   zohoSyncInFlight = true;
   try {
-    return await syncOnceInner();
+    return await withLock('zoho_sync', () => syncOnceInner(), { ttlMs: 120 * 1000, waitMs: 1000 });
+  } catch (e) {
+    if (/being updated by another request/.test(e.message)) return { skipped: true, reason: 'sync already running' };
+    await recordFailure(e);
+    throw e;
   } finally {
     zohoSyncInFlight = false;
   }
+}
+
+async function recordFailure(e) {
+  const meta = await readZohoMeta().catch(() => ({}));
+  await writeZohoMeta({ session: meta.session, lastError: { message: String(e && e.message || e).slice(0, 300), at: Date.now() } }).catch(() => {});
 }
 
 async function syncOnceInner() {
@@ -288,7 +301,6 @@ async function syncOnceInner() {
   };
 
   await writeZoho(zoho);
-  await writeZohoMeta({ session });
 
   // Finance pages: bill line items (a few per run, newest first) and
   // aggregator payouts. Their own failures never undo the sync above.
@@ -304,6 +316,8 @@ async function syncOnceInner() {
   } catch (e) {
     finance = { error: e.message };
   }
+  // Written last: a good run clears the previous error (no lastError).
+  await writeZohoMeta({ session, financeError: finance.error || null });
 
   return { ok: true, income: zoho.income, expenses: zoho.expenses, netProfit: zoho.netProfit, finance };
 }
