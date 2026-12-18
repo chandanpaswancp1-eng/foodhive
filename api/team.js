@@ -103,7 +103,12 @@ module.exports = async (req, res) => {
   const io = G.storeIo();
   try {
     let body = null;
-    if (req.method === 'POST') body = typeof req.body === 'object' && req.body ? req.body : JSON.parse(req.body || '{}');
+    if (req.method === 'POST') {
+      try { body = typeof req.body === 'object' && req.body ? req.body : JSON.parse(req.body || '{}'); } catch (_) {
+        res.status(400).json({ ok: false, error: 'Body is not valid JSON' });
+        return;
+      }
+    }
     const ip = ipOf(req);
     const out = await handle({ method: req.method, headers: req.headers, body, query: req.query || {}, ip }, io);
     if (out.allow) res.setHeader('Allow', out.allow);
