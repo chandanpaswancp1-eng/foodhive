@@ -808,12 +808,18 @@ async function zohoLogin() {
 }
 const ensureZohoSession = async () => (zohoSession && zohoSession.exp > Date.now() ? zohoSession : zohoLogin());
 
-async function zget(p, query) {
+// Same rate-limit retry as api/_lib/zoho.js zget (kept in step by hand).
+async function zget(p, query, attempt = 0) {
   const s = await ensureZohoSession();
   const qp = new URLSearchParams({ organization_id: CFG.zohoOrgId, ...(query || {}) });
   const url = `${CFG.zohoApiDomain}/books/v3${p}?${qp}`;
   const r = await fetch(url, { headers: { Authorization: `Zoho-oauthtoken ${s.accessToken}` } });
   const j = await r.json().catch(() => ({}));
+  if ((r.status === 429 || /maximum number of requests/i.test(String(j.message || ''))) && attempt < 2) {
+    const ra = Number(r.headers.get('retry-after'));
+    await new Promise(res => setTimeout(res, Math.min(10000, ra > 0 ? ra * 1000 : 2000 * 2 ** attempt)));
+    return zget(p, query, attempt + 1);
+  }
   if (!r.ok || (typeof j.code === 'number' && j.code !== 0)) {
     throw new Error(`Zoho ${r.status} ${p}: ${j.message || r.statusText}`);
   }

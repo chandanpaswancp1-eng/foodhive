@@ -36,11 +36,22 @@ async function zohoLogin() {
 }
 const ensureSession = async cached => (cached && cached.exp > Date.now() ? cached : zohoLogin());
 
-async function zget(p, query, session) {
+// Zoho answers 429 (or a body saying so) when a minute's request limit is hit.
+// Wait and retry a few times, honouring Retry-After, capped so a sync stays
+// inside Vercel's 60 s limit (waits: 2 s, 4 s, then give up).
+const RETRY = { max: 2, baseMs: 2000, maxWaitMs: 10000 };
+const isRateLimited = (status, j) => status === 429 || /maximum number of requests/i.test(String(j && j.message || ''));
+async function zget(p, query, session, attempt = 0) {
   const qp = new URLSearchParams({ organization_id: CFG.orgId, ...(query || {}) });
   const url = `${CFG.apiDomain}/books/v3${p}?${qp}`;
   const r = await fetch(url, { headers: { Authorization: `Zoho-oauthtoken ${session.accessToken}` } });
   const j = await r.json().catch(() => ({}));
+  if (isRateLimited(r.status, j) && attempt < RETRY.max) {
+    const ra = Number(r.headers && r.headers.get && r.headers.get('retry-after'));
+    const wait = Math.min(RETRY.maxWaitMs, ra > 0 ? ra * 1000 : RETRY.baseMs * 2 ** attempt);
+    await new Promise(res => setTimeout(res, wait));
+    return zget(p, query, session, attempt + 1);
+  }
   if (!r.ok || (typeof j.code === 'number' && j.code !== 0)) {
     throw new Error(`Zoho ${r.status} ${p}: ${j.message || r.statusText}`);
   }
@@ -323,4 +334,4 @@ async function syncOnceInner() {
   return { ok: true, income: zoho.income, expenses: zoho.expenses, netProfit: zoho.netProfit, finance };
 }
 
-module.exports = { CFG, configured, syncOnce, readZoho };
+module.exports = { CFG, configured, syncOnce, readZoho, zget, RETRY };

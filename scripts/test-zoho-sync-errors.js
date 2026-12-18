@@ -43,5 +43,30 @@ const Z = require('../api/_lib/zoho.js');
     lockError = null;
   });
 
+  await t('a rate-limited Zoho call is retried, then succeeds', async () => {
+    const saved = Z.RETRY.baseMs; Z.RETRY.baseMs = 1;
+    let calls = 0;
+    global.fetch = async () => { calls++; return calls < 3
+      ? { ok: false, status: 429, headers: { get: () => null }, json: async () => ({ code: 2945, message: 'exceeded the maximum number of requests per minute' }) }
+      : { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ code: 0, banktransactions: [] }) }; };
+    const j = await Z.zget('/banktransactions', {}, { accessToken: 't' });
+    assert.strictEqual(calls, 3); assert.deepStrictEqual(j.banktransactions, []);
+    Z.RETRY.baseMs = saved;
+  });
+  await t('a rate limit that persists gives up after the retries', async () => {
+    const saved = Z.RETRY.baseMs; Z.RETRY.baseMs = 1;
+    let calls = 0;
+    global.fetch = async () => { calls++; return { ok: false, status: 429, headers: { get: () => null }, json: async () => ({ message: 'maximum number of requests' }) }; };
+    await assert.rejects(() => Z.zget('/bills', {}, { accessToken: 't' }), /Zoho 429/);
+    assert.strictEqual(calls, Z.RETRY.max + 1);
+    Z.RETRY.baseMs = saved;
+  });
+  await t('other Zoho errors are not retried', async () => {
+    let calls = 0;
+    global.fetch = async () => { calls++; return { ok: false, status: 401, headers: { get: () => null }, json: async () => ({ code: 57, message: 'not authorized' }) }; };
+    await assert.rejects(() => Z.zget('/bills', {}, { accessToken: 't' }), /not authorized/);
+    assert.strictEqual(calls, 1);
+  });
+
   console.log(`\n${passed} passed`);
 })().catch(e => { console.error('FAIL', e.message); process.exitCode = 1; });
