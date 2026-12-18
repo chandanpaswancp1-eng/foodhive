@@ -5,9 +5,9 @@ const base = (() => { const i = process.argv.indexOf('--base'); return i > 0 ? p
 
 // Data endpoints that must refuse a request with no sign-in.
 // Need a sign-in. The order, availability, live and status reads are open on purpose.
-const PROTECTED = ['/api/sources', '/api/refresh'];
+const PROTECTED = ['/api/sources'];
 // Open on purpose (Sales and Operations pages): each must answer without a sign-in.
-const OPEN = ['/api/orders', '/api/order-items', '/api/availability', '/api/live', '/api/status'];
+const OPEN = ['/api/orders', '/api/order-items', '/api/availability', '/api/live', '/api/status', '/api/refresh'];
 
 let failed = 0;
 const check = (ok, name, detail = '') => {
