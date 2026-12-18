@@ -8681,10 +8681,10 @@ function feRenderProcConsolidated() {
 
   // ---- Supplier invoices (Zoho bills) ----
   const linesOf = b => { const d = FE.zoho.proc[String(b.date || '').slice(0, 7)]; const x = d && d.bills && d.bills[String(b.bill_id)]; return x ? x.lines || [] : null; };
-  const allInv = feBillsK().filter(b => b.status !== 'void' && b.status !== 'draft' && ks.includes(FHEntries.billBranch(b))).map(b => ({
+  const allInv = feBillsK().filter(b => FHEntries.liveBill(b) && ks.includes(FHEntries.billBranch(b))).map(b => ({
     id: `inv-${b.bill_id}`, bill: b, ref: b.bill_number || '', supplier: b.vendor_name || '', date: b.date, due: b.due_date || b.date,
     branch: FHEntries.billBranch(b), total: +b.total || 0, balance: +b.balance || 0,
-    status: b.status || 'open', late: (+b.balance || 0) > 0 && !!((b.due_date || b.date) && (b.due_date || b.date) < today)
+    status: b.status || 'open', late: FHEntries.billLate(b, today)
   }));
   const invs = allInv.filter(i => i.date >= from && i.date <= to).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
   const open = allInv.filter(i => i.balance > 0), overdue = open.filter(i => i.late);
@@ -9361,6 +9361,7 @@ function feLoadExcelJS() {
   if (!FE.excelLib) FE.excelLib = new Promise((ok, fail) => {
     const el = document.createElement('script');
     el.src = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+    el.integrity = 'sha384-Pqp51FUN2/qzfxZxBCtF0stpc9ONI6MYZpVqmo8m20SoaQCzf+arZvACkLkirlPz'; el.crossOrigin = 'anonymous';
     el.onload = () => (window.ExcelJS ? ok(window.ExcelJS) : fail(new Error('Excel library did not load')));
     el.onerror = () => { FE.excelLib = null; fail(new Error('Could not load the Excel library')); };
     document.head.appendChild(el);
@@ -11286,7 +11287,8 @@ const HA = { doc: null, staff: null, log: [], loading: false, error: '', month: 
 const haPay = () => HR.state === 'open' && !!HR.roster;
 const haPerson = id => (haPay() && HR.roster.staff.find(x => x.id === id)) || (HA.staff || []).find(x => x.id === id) || null;
 async function haApi(method, body) {
-  const r = await fetch('/api/attendance', { method, cache: 'no-store', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  // keepalive lets a save queued just before the page closes still go out.
+  const r = await fetch('/api/attendance', { method, cache: 'no-store', keepalive: !!body, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
   return { status: r.status, j: await r.json().catch(() => ({})) };
 }
 const HA_CODES = ['A', 'H', 'U', 'L', 'S', 'O'];
@@ -11345,6 +11347,8 @@ function haQueue(id, date, code) {
   clearTimeout(HA.timers[id]);
   HA.timers[id] = setTimeout(() => haFlush(id), 700);
 }
+// Marks still waiting for the 700 ms delay are sent when the page is hidden or closed.
+window.addEventListener('pagehide', () => { Object.keys(HA.pending || {}).forEach(id => { clearTimeout((HA.timers || {})[id]); haFlush(id); }); });
 async function haFlush(id) {
   const set = HA.pending[id];
   if (!set || !Object.keys(set).length) return;
@@ -11521,7 +11525,7 @@ function haDrill(id) {
     ${pay ? `<div class="hr-facts">
       <div class="hr-fact"><span>Package</span><b>AED ${feAmt(p.total)}</b></div>
       <div class="hr-fact"><span>${e.kind === 'joiner' ? 'Joining month (pro-rata)' : 'Base for the month'}</span><b>AED ${feAmt(x.base)}</b></div>
-      <div class="hr-fact"><span>Daily rate (÷ ${x.dim} days)</span><b>AED ${feAmt(x.daily)}</b></div>
+      <div class="hr-fact"><span>Daily rate (÷ 30)</span><b>AED ${feAmt(x.daily)}</b></div>
       <div class="hr-fact"><span>Salary</span><b>AED ${feAmt(x.salary)}</b></div>
     </div>
     <div class="hx-ocr">${feAmt(p.total)} ÷ ${x.dim} × ${x.unpaid} unpaid day${x.unpaid === 1 ? '' : 's'} = <b>${feAmt(x.deduction)}</b> deducted · ${feAmt(x.base)} − ${feAmt(x.deduction)} = <b>${feAmt(x.salary)}</b>${x.paidOnSheet != null ? ` · the salary sheet shows ${feAmt(x.paidOnSheet)}${Math.abs(x.diff) > 1 ? ` <b class="fe-bad">(${x.diff > 0 ? '+' : ''}${feAmt(x.diff)})</b>` : ' ✓'}` : ''}</div>` : `<div class="hx-ocr">${x.unpaid} unpaid day${x.unpaid === 1 ? '' : 's'} this month. Pay figures need the HR PIN.</div>`}
@@ -11706,6 +11710,7 @@ function hdLoadPptx() {
   if (!HD.pptxLib) HD.pptxLib = new Promise((ok, fail) => {
     const el = document.createElement('script');
     el.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js';
+    el.integrity = 'sha384-qb0Xhi7LLYpvW1HCK6oMrmDLSY9sy7vwm6ZlV6KjtrlL9yg30+YN4neTwnmX+Kp8'; el.crossOrigin = 'anonymous';
     el.onload = () => (window.PptxGenJS ? ok(window.PptxGenJS) : fail(new Error('PowerPoint library did not load')));
     el.onerror = () => { HD.pptxLib = null; fail(new Error('Could not load the PowerPoint library')); };
     document.head.appendChild(el);

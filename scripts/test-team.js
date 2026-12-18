@@ -99,6 +99,24 @@ ok('a disabled or removed person loses access at once', () => {
   tm.people.splice(1, 1);
   assert.strictEqual(T.accessFor(tm, 'buy'), null);
 });
+ok('a PIN reset signs the person out: a token from before it is refused', () => {
+  const tm = team();
+  tm.people[1].pinSetAt = NOW + 5;
+  const old = T.makeToken('buy', SECRET, NOW);
+  assert.strictEqual(T.authorize({ headers: { 'x-team-token': old }, need: ['procsales'], team: tm, secret: SECRET, now: NOW }).status, 401);
+  const fresh = T.makeToken('buy', SECRET, NOW, NOW + 5);
+  assert.strictEqual(T.authorize({ headers: { 'x-team-token': fresh }, need: ['procsales'], team: tm, secret: SECRET, now: NOW }).ok, true);
+});
+ok('without TEAM_SECRET no token is issued or accepted', () => {
+  assert.throws(() => T.makeToken('buy', null, NOW), /TEAM_SECRET/);
+  const tok = T.makeToken('buy', SECRET, NOW);
+  assert.strictEqual(T.authorize({ headers: { 'x-team-token': tok }, need: ['procsales'], team: team(), secret: null, now: NOW }).status, 401);
+});
+ok('the token key is TEAM_SECRET alone, never derived from the owner PIN', () => {
+  const G = require('../api/_lib/team-guard.js');
+  assert.strictEqual(G.secret({ HR_PIN: OWNER }), null);
+  assert.strictEqual(G.secret({ HR_PIN: OWNER, TEAM_SECRET: SECRET }), SECRET);
+});
 ok('an admin can use every endpoint, including admin-only ones', () => {
   const tok = T.makeToken('adm', SECRET, NOW);
   for (const need of [['hr'], ['sources'], null]) {

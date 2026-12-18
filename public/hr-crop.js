@@ -11,6 +11,8 @@
   else root.FHCrop = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
+  // Subresource integrity for the OpenCV script (the browser refuses changed bytes).
+  const SRI = { 'https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.10.0-release.1/dist/opencv.js': 'sha384-XsTfGA62I8LzqS3D7IcgiSOCrJuECWLcg4s1M0AnrkDCcJ8lXX+j+qdg+o6t7KZa' };
   const OPENCV = 'https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.10.0-release.1/dist/opencv.js';
   const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
   const FACE_MODEL = 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite';
@@ -85,7 +87,7 @@
   // ---------- engines (browser) ----------
   const scripts = {};
   const loadScript = src => scripts[src] || (scripts[src] = new Promise((ok, fail) => {
-    const el = document.createElement('script'); el.src = src; el.async = true;
+    const el = document.createElement('script'); el.src = src; el.async = true; if (SRI[src]) { el.integrity = SRI[src]; el.crossOrigin = 'anonymous'; }
     el.onload = ok; el.onerror = () => { delete scripts[src]; fail(new Error('Could not load the cropper')); };
     document.head.appendChild(el);
   }));

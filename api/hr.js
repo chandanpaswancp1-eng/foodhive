@@ -16,16 +16,57 @@ const Attendance = require('./_lib/attendance');
 // The browser parses the salary sheet and sends only the cleaned roster;
 // cleanRoster/validateRoster here drop or refuse anything else. Wrong PINs
 // are throttled per address. server.js reuses handle() with its data/ files.
-const { checkRequest } = require('./_lib/team-guard.js');
+const { checkAccess } = require('./_lib/team-guard.js');
 const { ENDPOINT_PAGES } = require('./_lib/team.js');
+const { ipOf } = require('./_lib/pin.js');
 
-async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, env = process.env) {
+// Who is calling, from the team document in the same store (tests pass an in-memory io).
+async function callerOf(headers, ip, need, env, io) {
+  const team = headers && headers['x-team-token'] ? (await io.readDoc('team.json')) || undefined : undefined;
+  return checkAccess(headers, ip, need, env, team);
+}
+
+// HR changes are written to hr_log.json: who, when, what. Pay values are not
+// stored, only the person's id and the fields changed.
+const LOG_MAX_HR = 500;
+const isAbsence = body => !!(body && (body.absence || body.absenceUndo));
+async function logChange(io, who, what, detail) {
+  const write = async () => {
+    const log = (await io.readDoc('hr_log.json')) || [];
+    log.push({ at: Date.now(), who: String(who || '').slice(0, 60), what, ...detail });
+    await io.writeDoc('hr_log.json', log.slice(-LOG_MAX_HR));
+  };
+  return io.withLock ? io.withLock('log', write) : write();
+}
+
+// Roster writes are serialised with the other roster changes (lock hr_roster).
+const withRosterLock = (io, fn) => (io.withLock ? io.withLock('hr_roster', fn) : fn());
+
+async function handle(args, io, env = process.env) {
+  const out = await route(args, io, env);
+  const { method, headers = {}, body, query = {}, ip = '' } = args;
+  const changed = out.status === 200 && method === 'POST' && body && !isAbsence(body);
+  if (changed) {
+    const who = (await callerOf(headers, ip, undefined, env, io)).access;
+    const what = body.docs ? 'documents ' + body.docs : body.edit ? 'pay or role edit' : body.setLocation ? 'location' : body.scanUpdate ? 'scan update' : body.roster ? 'roster upload' : 'roster change';
+    const staffId = (body.edit && body.edit.staffId) || (body.setLocation && body.setLocation.staffIds && body.setLocation.staffIds[0]) || (body.scanUpdate && body.scanUpdate.staffId) || undefined;
+    await logChange(io, who && who.name, what, staffId ? { staffId } : {});
+  }
+  return out;
+}
+
+async function route({ method, headers = {}, body, query = {}, ip = '' }, io, env = process.env) {
   // The unlock check (?ping=1) only proves a sign-in: any role, or the owner PIN.
   const pinging = method === 'GET' && query.ping;
-  const no = await checkRequest(headers, ip, pinging ? undefined : ENDPOINT_PAGES.hr, env);
+  const docs = (method === 'GET' && query.docs) || (method === 'POST' && body && body.docs);
+  const no = (await callerOf(headers, ip, pinging ? undefined : ENDPOINT_PAGES.hr, env, io)).refusal;
   if (no) return no;
   if (pinging) return { status: 200, json: { ok: true } };
-  if ((method === 'GET' && query.docs) || (method === 'POST' && body && body.docs)) return HRDocs.handleDocs({ method, query, body }, io);
+  // Each action needs its own page: documents need Staff Documents, changes need
+  // Staff & Payroll, so a role with only the deck cannot read scans or edit pay.
+  if (docs) { const d = await callerOf(headers, ip, ['hrdocs'], env, io); if (d.refusal) return d.refusal; }
+  else if (method === 'POST' && !isAbsence(body)) { const d = await callerOf(headers, ip, ['hr'], env, io); if (d.refusal) return d.refusal; }
+  if (docs) return HRDocs.handleDocs({ method, query, body }, io);
   // Attendance: the same code as the open /api/attendance (api/_lib/attendance.js).
   if (method === 'GET' && query.absence) return { status: 200, json: { ok: true, months: await Attendance.readMonths(io) } };
   if (method === 'POST' && body && (body.absence || body.absenceUndo)) return Attendance.handleAttendance({ method, body: body.absenceUndo ? { undo: body.absenceUndo } : body, ip, headers }, io);
@@ -82,6 +123,7 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
   }
   // Remove team-sheet names that are not on payroll (or put them back).
   if (body && (Array.isArray(body.removeUnmatched) || Array.isArray(body.restoreUnmatched))) {
+    return withRosterLock(io, async () => {
     const cur = await io.readDoc(FHHR.DOC_KEY);
     if (!cur || !cur.staff) return { status: 404, json: { ok: false, error: 'No roster uploaded yet' } };
     const names = new Set((body.removeUnmatched || body.restoreUnmatched).slice(0, 100).map(n => String(n).toLowerCase()));
@@ -92,15 +134,18 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
     const roster = Object.assign(FHHR.cleanRoster(next), { uploadedAt: cur.uploadedAt, changedAt: Date.now() });
     await io.writeDoc(FHHR.DOC_KEY, roster);
     return { status: 200, json: { ok: true, moved: moving.map(u => u.name), unmatched: roster.unmatched.length, removed: roster.removedUnmatched.length } };
+    });
   }
   const err = FHHR.validateRoster(body && body.roster);
   if (err) return { status: 400, json: { ok: false, error: err } };
+  return withRosterLock(io, async () => {
   // Names HR removed earlier stay removed in the new upload.
   const prev = await io.readDoc(FHHR.DOC_KEY);
   const roster = Object.assign(FHHR.cleanRoster(Object.assign({}, body.roster, { removedUnmatched: (prev && prev.removedUnmatched) || [], fromScans: (prev && prev.fromScans) || {}, locations: (prev && prev.locations) || {}, edits: (prev && prev.edits) || {} })), { uploadedAt: Date.now() });
   await io.writeDoc(FHHR.DOC_KEY, roster);
   await io.writeDoc(FHHR.PAYROLL_KEY, { months: FHHR.monthlyTotals(FHHR.applyEdits(roster)), updatedAt: roster.uploadedAt, fileName: roster.fileName });
   return { status: 200, json: { ok: true, staff: roster.staff.length, months: roster.months, uploadedAt: roster.uploadedAt } };
+  });
 }
 
 async function readJsonBody(req) {
@@ -120,7 +165,7 @@ module.exports = async (req, res) => {
     if (req.method === 'POST') {
       try { body = await readJsonBody(req); } catch (_) { res.status(400).json({ ok: false, error: 'Body is not valid JSON' }); return; }
     }
-    const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || (req.socket && req.socket.remoteAddress) || '';
+    const ip = ipOf(req);
     const out = await handle({ method: req.method, headers: req.headers, body, query: req.query || {}, ip }, io);
     if (out.allow) res.setHeader('Allow', out.allow);
     if (out.file) {

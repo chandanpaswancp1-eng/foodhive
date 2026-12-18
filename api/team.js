@@ -3,6 +3,7 @@
 // same handle() runs on Vercel and in server.js (with data/team.json).
 const T = require('./_lib/team.js');
 const G = require('./_lib/team-guard.js');
+const { ipOf } = require('./_lib/pin.js');
 
 const LOG_MAX = 500;
 
@@ -14,15 +15,19 @@ function publicTeam(t) {
   };
 }
 
+// Serialised, so two requests cannot drop each other's entries.
 async function appendLog(io, entry) {
-  const log = (await io.readDoc('team_log.json')) || [];
-  log.push(entry);
-  await io.writeDoc('team_log.json', log.slice(-LOG_MAX));
+  const write = async () => {
+    const log = (await io.readDoc('team_log.json')) || [];
+    log.push({ ...entry, who: entry.who && String(entry.who).slice(0, 60) });
+    await io.writeDoc('team_log.json', log.slice(-LOG_MAX));
+  };
+  return io.withLock ? io.withLock('log', write) : write();
 }
 
 async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, env = process.env) {
   const sec = G.secret(env);
-  if (!sec) return { status: 503, json: { ok: false, error: 'The PIN is not set on the server (env HR_PIN, at least 6 characters).' } };
+  if (!env.HR_PIN) return { status: 503, json: { ok: false, error: 'The PIN is not set on the server (env HR_PIN, at least 6 characters).' } };
   const readTeam = async () => (await io.readDoc('team.json')) || T.freshTeam();
 
   if (method === 'GET') {
@@ -47,19 +52,21 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
     const name = String(b.signin.name || '').trim();
     const pin = String(b.signin.pin || '');
     if (!name) return { status: 400, json: { ok: false, error: 'Name is required' } };
+    if (!sec) return { status: 503, json: { ok: false, error: 'Team sign-in needs TEAM_SECRET on the server.' } };
     if (T.nameLocked(name)) return { status: 429, json: { ok: false, error: 'Too many wrong PINs for this name. Try again in 15 minutes.' } };
     const t = await readTeam();
     const p = (t.people || []).find(x => x.name.toLowerCase() === name.toLowerCase());
     const good = p && !p.disabled && T.verifyPin(pin, p.pinHash);
     if (!good) {
       T.failSignIn(name);
-      await appendLog(io, { at: Date.now(), who: name, what: 'sign-in failed' });
+      // Only a real person's name is logged: anyone can send any name.
+      if (p) await appendLog(io, { at: Date.now(), who: p.name, what: 'sign-in failed' });
       return { status: 401, json: { ok: false, error: 'Name or PIN is not right' } };
     }
     T.clearFails(name);
     await appendLog(io, { at: Date.now(), who: p.name, what: 'signed in' });
     const a = T.accessFor(t, p.id);
-    return { status: 200, json: { ok: true, token: T.makeToken(p.id, sec, Date.now()), who: { name: a.name, admin: a.admin, pages: a.admin ? T.LOCKED_PAGES : a.pages } } };
+    return { status: 200, json: { ok: true, token: T.makeToken(p.id, sec, Date.now(), p.pinSetAt || 0), who: { name: a.name, admin: a.admin, pages: a.admin ? T.LOCKED_PAGES : a.pages } } };
   }
 
   if (b.change) {
@@ -94,12 +101,13 @@ module.exports = async (req, res) => {
   try {
     let body = null;
     if (req.method === 'POST') body = typeof req.body === 'object' && req.body ? req.body : JSON.parse(req.body || '{}');
-    const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || (req.socket && req.socket.remoteAddress) || '';
+    const ip = ipOf(req);
     const out = await handle({ method: req.method, headers: req.headers, body, query: req.query || {}, ip }, io);
     if (out.allow) res.setHeader('Allow', out.allow);
     res.status(out.status).json(out.json);
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    console.error('team:', e);
+    res.status(500).json({ ok: false, error: 'Team access could not be read or saved. Try again.' });
   }
 };
 module.exports.handle = handle;

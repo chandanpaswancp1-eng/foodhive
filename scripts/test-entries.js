@@ -1443,5 +1443,31 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     assert.strictEqual(E.validate({ book: 'acct', month: '2026-12', section: 'float', op: 'upsert', rows: [row] }), null);
     assert.ok(E.validate({ book: 'acct', month: '2026-12', section: 'float', op: 'upsert', rows: [{ date: '2026-12-01', location: 'Motor City' }] }), 'opening float is required');
   });
+  await t('one rule for live bills and overdue: pending approval is never late, void/draft/rejected are not live', async () => {
+    assert.strictEqual(E.liveBill({ status: 'void' }), false);
+    assert.strictEqual(E.liveBill({ status: 'Draft' }), false);
+    assert.strictEqual(E.liveBill({ status: 'open' }), true);
+    const due = { balance: 100, due_date: '2026-12-01', date: '2026-11-20', status: 'open' };
+    assert.strictEqual(E.billLate(due, '2026-12-10'), true, 'open and past due is late');
+    assert.strictEqual(E.billLate({ ...due, status: 'pending_approval' }, '2026-12-10'), false, 'pending approval is not late');
+    assert.strictEqual(E.billLate({ ...due, status: 'void' }, '2026-12-10'), false, 'void is not late');
+  });
+  await t('typed rows keep a history of changed fields; deletions are logged', async () => {
+    const base = { book: 'acct', month: '2026-11', section: 'expenses', op: 'upsert', rows: [{ date: '2026-11-03', location: 'Motor City', category: 'Utilities', amount: 1000 }] };
+    let n = 0; const newId = () => 'row-' + (++n);
+    let doc = E.merge(null, base, 1000, newId);
+    const id = doc.expenses[0].id;
+    doc = E.merge(doc, { ...base, rows: [{ id, date: '2026-11-03', location: 'Motor City', category: 'Utilities', amount: 1250 }] }, 2000, newId);
+    const h = doc.expenses[0].history;
+    assert.strictEqual(h.length, 1, 'one edit, one history entry');
+    assert.deepStrictEqual(h[0].changed, { amount: [1000, 1250] }, 'only the changed field, before and after');
+    doc = E.merge(doc, { ...base, rows: [{ id, date: '2026-11-03', location: 'Motor City', category: 'Utilities', amount: 1250 }] }, 3000, newId);
+    assert.strictEqual(doc.expenses[0].history.length, 1, 'a save with no change adds no history');
+    doc = E.merge(doc, { ...base, op: 'delete', ids: [id] }, 4000, newId);
+    assert.strictEqual(doc.expenses.length, 0);
+    assert.strictEqual(doc.deleted.length, 1, 'the deleted row is kept in the log');
+    assert.strictEqual(doc.deleted[0].row.amount, 1250);
+    assert.strictEqual(doc.deleted[0].section, 'expenses');
+  });
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
 })();

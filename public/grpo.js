@@ -230,22 +230,22 @@
 
   // Which workbook invoices Zoho already has. A bill stands for at most one
   // invoice. 1) same number (sameNumber) from a similar supplier (partyLike),
-  // or the identical number (6+ characters) at the same amount (within 3% or
-  // AED 2) whatever the supplier is called (the tracker writes "SAFCO" for
+  // or the identical number (6+ characters) at the same amount (within AED 1)
+  // whatever the supplier is called (the tracker writes "SAFCO" for
   // Sawhney Foodstuff); 2) similar supplier and
   // amount (AED 1), dated the same or next day, or within 4 days with a
   // number one character off (a typo: "202610-344154" for "…384154").
   // Returns { invoices: [inv + { bill, how }], inZoho, notInZoho, drafts }.
   function dedupe(invs, bills) {
-    const list = (bills || []).map(billOf).filter(b => b.id || b.number);
+    // A void, draft or rejected bill is not a purchase, so it cannot stand for an invoice.
+    const list = (bills || []).map(billOf).filter(b => (b.id || b.number) && !/void|draft|reject/i.test(b.status));
     const used = new Set();
     const byDigits = new Map();
     list.forEach(b => { const d = digits(b.number); if (d.length >= 4) (byDigits.get(d) || byDigits.set(d, []).get(d)).push(b); });
     const out = (invs || []).map(x => Object.assign({}, x, { bill: null, how: '' }));
     out.forEach(x => {
       const cand = (byDigits.get(digits(x.invNo)) || []).concat(list.filter(b => alnum(b.number) === alnum(x.invNo) || (/[/,&]/.test(x.invNo) && sameNumber(x.invNo, b.number))));
-      const sameAmt = c => (c.gross != null ? Math.abs(x.gross - c.gross) <= Math.max(2, 0.03 * Math.abs(c.gross)) : c.net != null && Math.abs(x.net - c.net) <= Math.max(2, 0.03 * Math.abs(c.net)));
-      const b = cand.find(c => !used.has(c.id) && sameNumber(c.number, x.invNo) && (partyLike(c.vendor, x.supplier) || (alnum(c.number) === alnum(x.invNo) && alnum(x.invNo).length >= 6 && sameAmt(c))));
+      const b = cand.find(c => !used.has(c.id) && sameNumber(c.number, x.invNo) && (partyLike(c.vendor, x.supplier) || (alnum(c.number) === alnum(x.invNo) && alnum(x.invNo).length >= 6 && amountClose(x, c))));
       if (b) { used.add(b.id); x.bill = b; x.how = 'number'; }
     });
     out.forEach(x => {
@@ -340,7 +340,9 @@
       const pack = ratio < 0.5 || ratio > 2;
       const price = pack ? 0 : round2((l.invPrice - l.poPrice) * l.invQty);
       const qty = l.poQty != null ? round2(l.invQty - l.poQty) : null;
-      rows.push({ supplier: l.supplier, item: l.item, uom: l.uom, poNo: l.poNo, invNo: l.invNo, date: l.invDate || l.poDate, branch: branchOf(l.branch), poQty: l.poQty, invQty: l.invQty, poPrice: l.poPrice, invPrice: l.invPrice, price, qty, pack, shortValue: qty != null && qty < 0 ? round2(-qty * l.poPrice) : 0 });
+      // Invoiced above the PO quantity: the extra units at the invoice price.
+      const overValue = qty > 0 && !pack ? round2(qty * l.invPrice) : 0;
+      rows.push({ overValue, supplier: l.supplier, item: l.item, uom: l.uom, poNo: l.poNo, invNo: l.invNo, date: l.invDate || l.poDate, branch: branchOf(l.branch), poQty: l.poQty, invQty: l.invQty, poPrice: l.poPrice, invPrice: l.invPrice, price, qty, pack, shortValue: qty != null && qty < 0 ? round2(-qty * l.poPrice) : 0 });
     });
     const sup = new Map();
     rows.forEach(r => {
@@ -349,7 +351,7 @@
       x.lines++;
       if (r.price > 0) x.above += r.price; else x.below += r.price;
       if (r.qty != null && r.qty < 0) { x.short++; x.shortValue += r.shortValue; }
-      if (r.qty != null && r.qty > 0) x.over++;
+      if (r.qty != null && r.qty > 0) { x.over++; x.overValue = round2((x.overValue || 0) + r.overValue); }
       if (r.pack) x.pack++;
       sup.set(k, x);
     });

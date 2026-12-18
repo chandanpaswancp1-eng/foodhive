@@ -30,6 +30,7 @@
     "xlsx-js-style": "^1.2.0"
   },
   "overrides": {
+    "cross-spawn": "^7.1.2",
     "@vercel/blob": {
       "undici": "^6.29.1"
     },

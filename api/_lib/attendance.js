@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const FHHR = require('../../public/hr.js');
+const { checkAccess } = require('./team-guard.js');
 
 // Attendance (Attendance & Salary page, #hrattend). The ONE HR route without
 // the HR PIN: the dashboard is public, so it returns only what marking days
@@ -53,11 +54,13 @@ async function save(io, { p, u, dev, undoOf, prevCheck }) {
     const ix = (await io.readDoc(FHHR.ABSENCE_INDEX)) || { months: [] };
     if (!(ix.months || []).includes(u.month)) await io.writeDoc(FHHR.ABSENCE_INDEX, { months: (ix.months || []).concat(u.month).sort(), updatedAt: Date.now() });
     const changes = Object.keys(u.set || {}).sort().map(d => ({ date: d, from: before[d] || null, to: u.set[d] || null })).filter(c => c.from !== c.to);
-    const noteChanged = u.note && ((cur && cur.notes && cur.notes[p.id]) || '') !== (u.note.text || '').trim();
+    const prevNote = (cur && cur.notes && cur.notes[p.id]) || '';
+    const noteChanged = u.note && prevNote !== (u.note.text || '').trim();
     if (changes.length || noteChanged) {
       const log = (await io.readDoc(LOG_KEY)) || { entries: [] };
       const entry = { id: crypto.randomBytes(6).toString('hex'), at: Date.now(), staffId: p.id, month: u.month, changes, device: dev };
-      if (noteChanged) entry.note = true;
+      // Note text is kept so an overwrite can be recovered; the open GET strips it.
+      if (noteChanged) Object.assign(entry, { note: true, noteBefore: prevNote, noteAfter: (u.note.text || '').trim() });
       if (undoOf) entry.undoOf = undoOf;
       await io.writeDoc(LOG_KEY, { entries: (log.entries || []).concat(entry).slice(-LOG_MAX), updatedAt: Date.now() });
       saved = { entry };
@@ -72,7 +75,12 @@ async function handleAttendance({ method, body, ip = '', headers = {} }, io) {
   const staff = ((roster && FHHR.applyLocations(roster)) || {}).staff || [];
   if (method === 'GET') {
     const log = (await io.readDoc(LOG_KEY)) || { entries: [] };
-    return { status: 200, json: { ok: true, staff: staff.map(FHHR.publicStaff), months: await readMonths(io), log: (log.entries || []).slice(-LOG_SHOW).reverse() } };
+    // HR's notes and note text are shown only to someone with the PIN or a team token.
+    const { access } = await checkAccess(headers, ip, undefined);
+    const months = await readMonths(io);
+    if (!access) for (const m of Object.keys(months)) months[m] = Object.assign({}, months[m], { notes: {} });
+    const entries = (log.entries || []).slice(-LOG_SHOW).reverse().map(e => { if (access) return e; const { noteBefore, noteAfter, ...rest } = e; return rest; });
+    return { status: 200, json: { ok: true, staff: staff.map(FHHR.publicStaff), months, log: entries } };
   }
   if (method !== 'POST') return { status: 405, allow: 'GET, POST', json: { ok: false, error: 'Method not allowed' } };
   if (!body || typeof body !== 'object') return { status: 400, json: { ok: false, error: 'Expected the changes' } };
@@ -84,6 +92,7 @@ async function handleAttendance({ method, body, ip = '', headers = {} }, io) {
     const e = (log.entries || []).find(x => x.id === String(body.undo));
     if (!e) return { status: 404, json: { ok: false, error: 'That change is no longer in the log' } };
     if (!e.changes.length) return { status: 400, json: { ok: false, error: 'Nothing to undo (a note change)' } };
+    if (e.month < dubaiToday().slice(0, 7)) return { status: 400, json: { ok: false, error: 'Past months are closed' } };
     const p = staff.find(x => x.id === e.staffId);
     if (!p) return { status: 400, json: { ok: false, error: 'Not on the roster any more' } };
     const set = {}, prevCheck = {};

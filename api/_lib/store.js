@@ -75,6 +75,9 @@ function noteFallback(file, e, savedAt) {
   fallback.copies[file] = savedAt || null;
 }
 function assertWritable() {
+  // Preview deployments share the production database (DATABASE_URL is set for
+  // Preview), so a preview never writes: its syncs and saves are refused.
+  if (process.env.VERCEL_ENV === 'preview') throw new Error('Preview deployments are read-only: they do not write to the production database');
   if (fallback && Date.now() - fallback.last < FALLBACK_HOLD_MS) {
     throw new Error('Database unreachable: the dashboard is showing a saved copy, so nothing is saved until the database is back');
   }
@@ -383,7 +386,7 @@ module.exports = {
   readAllOrders, readAllOrderItems, withSource, readBrandRatings, writeBrandRatings, readBrandStatus, writeBrandStatus, readCompetitors, writeCompetitors, readOpsReview, writeOpsReview,
   readEntries, writeEntries, readEntriesIndex, writeEntriesIndex,
   putUpEvent, listUpEvents, readUpEvent, delUpEvents, readUpWh, writeUpWh, readUpWhPending, writeUpWhPending,
-  readUpWhKey, writeUpWhKey, withLock, withBlobLock: withLock,
+  readUpWhKey, writeUpWhKey, withLock, withBlobLock: withLock, assertWritable,
   // Tables and feeds, for scripts/migrate-blob-to-neon.js.
   writeRows, readRows, TABLES, FEEDS: { GC, UP },
   // Database health for /api/sources.
