@@ -2,6 +2,7 @@ const { readJsonBody } = require('./body.js');
 const crypto = require('crypto');
 const FHHR = require('../../public/hr.js');
 const { checkAccess } = require('./team-guard.js');
+const { dubaiDateKey } = require('./dubai-calendar.js');
 
 // Attendance (Attendance & Salary page, #hrattend). The ONE HR route without
 // the HR PIN: the dashboard is public, so it returns only what marking days
@@ -20,7 +21,7 @@ const LOG_MAX = 1000, LOG_SHOW = 50;
 const RATE_N = 120, RATE_MS = 10 * 60 * 1000;
 const writes = new Map(); // ip -> [times]
 
-const dubaiToday = () => new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 10);
+const dubaiToday = () => dubaiDateKey(Date.now());
 const device = (ip, ua) => `${FHHR.deviceLabel(ua)} · ${crypto.createHash('sha256').update(`${ip}|${ua}`).digest('hex').slice(0, 6)}`;
 function limited(ip) {
   const now = Date.now();

@@ -19,7 +19,7 @@ const ORPHAN_KEEP_MS = 3 * 864e5;
 const RETRY_URL = 'https://pos-int.urbanpiper.com/external/api/v1/webhooks/retry/';
 const OPEN_FROM_H = 11, OPEN_TO_H = 2;
 const STALE_OPEN_MS = 6 * 3600e3;
-const dubaiDay = ms => new Date(ms + 4 * 3600e3).toISOString().slice(0, 10);
+const { dubaiDateKey: dubaiDay } = require('./dubai-calendar.js');
 
 const sha = v => crypto.createHash('sha256').update(String(v)).digest('hex');
 const sameHex = (x, y) => x.length === y.length && crypto.timingSafeEqual(Buffer.from(x), Buffer.from(y));
