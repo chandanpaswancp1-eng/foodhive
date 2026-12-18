@@ -3,6 +3,7 @@ const { waitUntil } = require('@vercel/functions');
 const upIo = require('./_lib/up-blob-io');
 const W = require('./_lib/up-webhooks');
 const { fetchOrderDetail } = require('./_lib/atlas-sync');
+const { refuseMethod } = require('./_lib/method.js');
 
 // UrbanPiper webhooks for Jaddaf (Atlas -> Settings -> Webhooks): Order Relay
 // and Order Status Update. Atlas sends the header X-FH-Webhook-Key, which
@@ -32,11 +33,7 @@ async function handleWebhook(headers, body, io) {
 
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST');
-    res.status(405).json({ ok: false, error: 'Method not allowed' });
-    return;
-  }
+  if (refuseMethod(req, res, 'POST')) return;
   let body;
   try { body = await readJsonBody(req); } catch (_) {
     res.status(400).json({ ok: false, error: 'Body is not valid JSON' });

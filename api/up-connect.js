@@ -4,6 +4,7 @@ const { connect } = require('./_lib/atlas-sync');
 const blobIo = require('./_lib/up-blob-io');
 const { guardPages } = require('./_lib/team-guard.js');
 const { ENDPOINT_PAGES } = require('./_lib/team.js');
+const { refuseMethod } = require('./_lib/method.js');
 
 // Receives the Atlas session from the dashboard page after the Atlas
 // bookmarklet's "Connect dashboard" (postMessage, never a URL). The token is
@@ -12,11 +13,7 @@ const { ENDPOINT_PAGES } = require('./_lib/team.js');
 
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST');
-    res.status(405).json({ ok: false, error: 'Method not allowed' });
-    return;
-  }
+  if (refuseMethod(req, res, 'POST')) return;
   // Storing an Atlas session is a data-source change, so it needs the dashboard PIN or a sign-in.
   if (!(await guardPages(req, res, ENDPOINT_PAGES.data))) return;
   let body;
