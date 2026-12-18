@@ -476,6 +476,9 @@ const book = () => [
     const noJoin = HR.cleanRoster(HR.parseWorkbook(book()));
     noJoin.staff[0].joiningDate = null;
     assert.ok(HR.validateAbsenceUpdate({ month: '2026-12', set: { '2026-12-04': 'S' } }, noJoin.staff[0], '2026-12-17').includes('joining date'), 'sick mark refused without a joining date');
+    // Inherited names ('constructor', 'toString') must not pass as absence codes.
+    assert.ok(HR.validateAbsenceUpdate({ month: '2026-12', set: { '2026-12-04': 'constructor' } }, noJoin.staff[0], '2026-12-17').includes('Unknown code'), 'inherited name refused as an absence code');
+    assert.ok(HR.validateAbsenceUpdate({ month: '2026-12', set: { '2026-12-04': 'toString' } }, noJoin.staff[0], '2026-12-17').includes('Unknown code'), 'inherited name refused as an absence code');
     // notes: the open GET leaves them out; HR with the PIN sees them and the log keeps the text
     await post({ absence: { month: '2026-12', staffId: 'T-1', set: {}, note: { month: '2026-12', text: 'private note' } } });
     const open = await A.handleAttendance({ method: 'GET', headers: {}, ip: 'g1' }, io);

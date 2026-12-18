@@ -324,6 +324,16 @@ const run = async (io, req) => { require('../api/_lib/team-guard.js').useTeamIo(
     assert.strictEqual(gone.status, 401, 'a token from before the owner reset is refused');
     assert.throws(() => T.applyChange(null, 'resetTeam', {}, { owner: false, actorId: 'nobody', now: NOW }), e => e.status === 403);
   });
+  // A broken JSON body is a 400 from the endpoint, not a 500 (api/team.js).
+  {
+    const teamApi = require('../api/team.js');
+    const sent = { status: 0, json: null, headers: {} };
+    const res = { setHeader() {}, status(c) { sent.status = c; return this; }, json(j) { sent.json = j; return this; } };
+    await teamApi({ method: 'POST', headers: {}, body: '{not json', query: {} }, res);
+    assert.strictEqual(sent.status, 400, 'a broken body is a 400');
+    assert.strictEqual(sent.json.error, 'Body is not valid JSON');
+    n++;
+  }
   console.log(`\n${n} passed`);
   process.exit(0);
 })().catch(e => { console.error('FAILED:', e.message); process.exit(1); });

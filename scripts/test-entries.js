@@ -428,6 +428,9 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     assert.strictEqual(E.zohoAccountCategory('Talabat-Commission'), null);
     assert.strictEqual(E.zohoAccountCategory('Freelance Fee'), 'Professional & Legal');
     assert.strictEqual(E.zohoAccountCategory('Salaries and Employee Wages'), 'Salaries & Staff');
+    // Fuel is Vehicle, not Utilities; a whole-word 'gas' is still Utilities.
+    assert.strictEqual(E.zohoAccountCategory('Gasoline'), 'Vehicle');
+    assert.strictEqual(E.zohoAccountCategory('Gas Bill'), 'Utilities');
     const trend = [{ key: '2026-11', accounts: { opex: [{ name: 'Office Rent', amount: 3000 }, { name: 'Utilities-Al Jaddaf', amount: 300 }, { name: 'Talabat-Commission', amount: 999 }], nonop: [] } }];
     const half = E.zohoExpenseRows(trend, '2026-11-01', '2026-11-15', '2026-12-03', E.BRANCHES);
     close(half.find(r => r.category === 'Rent').amount, 1500);
