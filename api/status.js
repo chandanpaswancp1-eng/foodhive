@@ -12,7 +12,7 @@ module.exports = async (req, res) => {
       out.connected = true;
       out.lastSync = meta.lastSync;
       // Capped: this endpoint is open, and the stored order count is not shared.
-      out.cachedCount = Math.min((await readOrders()).length, 1000);
+      out.cachedCount = Math.min((await readOrders()).length, 100000);
     } catch (e) {
       console.warn('[status] GrubCENTER check failed:', e.message);
     }
