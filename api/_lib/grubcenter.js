@@ -5,7 +5,7 @@
  * invocations other than what's written to the Blob store. */
 const { DUBAI_OFFSET_MS, pad2, dayChunks, dubaiDateKey } = require('./dubai-calendar.js');
 const N = require('../../public/normalize.js');
-const { readOrders, writeOrders, readItems, writeItems, readOrderItems, writeOrderItems, readMeta, writeMeta, readBlobJson, writeBlobJson } = require("./store");
+const { readOrders, writeOrders, readItems, writeItems, readOrderItems, writeOrderItems, readMeta, writeMeta, readBlobJson, writeBlobJson, withLock } = require("./store");
 // Historical 86 events from the original GrubCENTER export (raw rows,
 // including "Available" back-in-stock rows that normalizeItems drops).
 const SEED_ITEMS = require('../../data/cached_items.json');
@@ -335,7 +335,21 @@ const REOPENED_RE = /\breopen(ed)?\b/i;
 // because one day of line items can take 20-40 s: inside this sync they
 // pushed it past the 60 s limit and the killed run saved nothing, so new
 // orders went unsaved for half an hour (production, 20 Nov 2026).
+// Every caller (page loads, Sync Now, the nightly cron) runs this. Two runs
+// at once each read the whole order list and wrote it back, so the later
+// write dropped what the earlier one pulled. One run at a time across
+// instances: a run that finds the lock held is skipped, not failed.
 async function syncOnce(from, to) {
+  if (!configured()) return { skipped: true, reason: 'not configured' };
+  try {
+    return await withLock('grubcenter_sync', () => syncOnceInner(from, to), { ttlMs: 180 * 1000, waitMs: 1000 });
+  } catch (e) {
+    if (/being updated by another request/.test(e.message)) return { skipped: true, reason: 'sync already running' };
+    throw e;
+  }
+}
+
+async function syncOnceInner(from, to) {
   if (!configured()) return { skipped: true, reason: 'not configured' };
   const meta = await readMeta();
   const session = await ensureSession(meta.session);
