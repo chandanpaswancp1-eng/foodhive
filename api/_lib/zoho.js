@@ -324,7 +324,9 @@ async function syncOnceInner() {
     try { payouts = await ZohoFinance.syncPayouts({ zget: zg, io, bankAccounts: bankResp.bankaccounts }); } catch (e) { payouts = { error: e.message }; }
     let pos;
     try { pos = await ZohoFinance.syncPurchaseOrders({ zget: zg, io }); } catch (e) { pos = { error: e.message }; }
-    finance = { bills, payouts, pos, error: payouts.error || null };
+    let vendorCredits;
+    try { vendorCredits = await ZohoFinance.syncVendorCredits({ zget: zg, io }); } catch (e) { vendorCredits = { error: e.message }; }
+    finance = { bills, payouts, pos, vendorCredits, error: payouts.error || null };
   } catch (e) {
     finance = { error: e.message };
   }

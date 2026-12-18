@@ -832,6 +832,33 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     assert.deepStrictEqual([one.total, one.suppliers.length, Object.keys(one.byKitchen)], [142, 2, ['Jaddaf']], 'Branch filter: one kitchen');
     assert.strictEqual(E.supplierKey('Al-Ain  Farms LLC.'), 'alainfarmsllc');
   });
+  await t('syncVendorCredits: headers and lines stored, detail read only for new or changed credits', async () => {
+    const mem = {};
+    const io = { readDoc: async k => (mem[k] === undefined ? null : JSON.parse(JSON.stringify(mem[k]))), writeDoc: async (k, v) => { mem[k] = v; } };
+    const list = [
+      { vendor_credit_id: 7, vendor_credit_number: 'VC-7', date: '2026-12-02', vendor_name: 'Al Ain Farms', status: 'open', total: 105, balance: 105, last_modified_time: 't1' },
+      { vendor_credit_id: 8, vendor_credit_number: 'VC-8', date: '2026-12-03', vendor_name: 'Bakery Co', status: 'closed', total: 21, balance: 0, last_modified_time: 't1' }];
+    const detailReads = [];
+    const zget = async (p, q) => {
+      if (p === '/vendorcredits') return { vendor_credits: list, page_context: { has_more_page: false } };
+      detailReads.push(p);
+      return { vendor_credit: { vendor_credit_id: +p.split('/').pop(), line_items: [{ name: 'Chicken Breast', quantity: 2, rate: 50, item_total: 100, account_name: 'Cost of Goods Sold' }] } };
+    };
+    await ZF.syncVendorCredits({ zget, io, force: true });
+    assert.deepStrictEqual(detailReads, ['/vendorcredits/7', '/vendorcredits/8']);
+    const d = mem[ZF.VC_KEY];
+    assert.strictEqual(d.credits[0].number, 'VC-7'); assert.strictEqual(d.credits[0].lines[0].total, 100); assert.strictEqual(d.error, null);
+    detailReads.length = 0;
+    await ZF.syncVendorCredits({ zget, io, force: true });
+    assert.deepStrictEqual(detailReads, [], 'unchanged credits are not read again');
+  });
+  await t('syncVendorCredits: missing scope is recorded as not-authorised, nothing thrown', async () => {
+    const mem = {};
+    const io = { readDoc: async k => (mem[k] === undefined ? null : JSON.parse(JSON.stringify(mem[k]))), writeDoc: async (k, v) => { mem[k] = v; } };
+    const zget = async () => { throw new Error('Zoho 401 /vendorcredits: You are not authorized to perform this operation'); };
+    const r = await ZF.syncVendorCredits({ zget, io, force: true });
+    assert.strictEqual(r.error, 'not-authorised'); assert.strictEqual(mem[ZF.VC_KEY].error, 'not-authorised');
+  });
   await t('syncPurchaseOrders: open only, branch, details for changed POs, no contacts, 401 keeps the list', async () => {
     const mem = {};
     const io = { readDoc: async k => (mem[k] === undefined ? null : JSON.parse(JSON.stringify(mem[k]))), writeDoc: async (k, v) => { mem[k] = v; } };

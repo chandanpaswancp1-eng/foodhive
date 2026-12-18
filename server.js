@@ -1061,6 +1061,7 @@ async function syncZoho() {
     await financeStep('bill lines', () => ZohoFinance.syncBillLines({ zget, io: zohoFinanceIo, allBills, log: m => console.log(m) }));
     await financeStep('payouts', () => ZohoFinance.syncPayouts({ zget, io: zohoFinanceIo, bankAccounts: bankResp.bankaccounts, log: m => console.log(m) }));
     await financeStep('purchase orders', () => ZohoFinance.syncPurchaseOrders({ zget, io: zohoFinanceIo, log: m => console.log(m) }));
+    await financeStep('vendor credits', () => ZohoFinance.syncVendorCredits({ zget, io: zohoFinanceIo, log: m => console.log(m) }));
     STORE.zoho.financeError = financeErrors.join('; ') || null;
     fs.writeFile(path.join(__dirname, 'data', 'zoho_cache.json'), JSON.stringify(STORE.zoho), () => {});
   } catch (err) {

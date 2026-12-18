@@ -260,6 +260,62 @@ async function syncPayouts({ zget, io, bankAccounts, force = false, log = () => 
   return { transfers: transfers.length, declared: daily.length };
 }
 
+// ---------- vendor credits (read-only) ----------
+// Supplier credit notes (returns, price adjustments) lower what FoodHive
+// owes and what it spent. Needs the Zoho scope ZohoBooks.vendorcredits.READ;
+// without it Zoho answers code 57 and the document says 'not-authorised'.
+// Stored as headers plus line items; nothing here is counted in purchases yet.
+const VC_KEY = 'zoho_vendor_credits.json';
+const VC_EVERY_MS = 3600 * 1000;
+const VC_DETAIL_PER_RUN = 40;
+const slimVc = (v, det) => {
+  const d = det || {};
+  return {
+    id: String(v.vendor_credit_id || d.vendor_credit_id || ''), number: v.vendor_credit_number || d.vendor_credit_number || '',
+    date: v.date || d.date || '', vendor: v.vendor_name || d.vendor_name || '', status: String(v.status || '').toLowerCase(),
+    total: Math.round((+v.total || 0) * 100) / 100, balance: Math.round((+v.balance || 0) * 100) / 100,
+    modified: v.last_modified_time || '',
+    lines: (d.line_items || []).map(l => ({
+      item: String(l.name || l.description || '(no description)').slice(0, 160), qty: +l.quantity || 0,
+      rate: +l.rate || 0, total: Math.round((+l.item_total || (+l.quantity || 0) * (+l.rate || 0)) * 100) / 100,
+      account: l.account_name || ''
+    }))
+  };
+};
+async function syncVendorCredits({ zget, io, force = false, log = () => {} }) {
+  const doc = (await io.readDoc(VC_KEY)) || { credits: [], checkedAt: 0, error: null };
+  if (!force && Date.now() - (doc.checkedAt || 0) < VC_EVERY_MS) return { skipped: true };
+  let list = [];
+  try {
+    for (let page = 1; page <= 10; page++) {
+      const j = await zget('/vendorcredits', { per_page: 200, page, sort_column: 'date', sort_order: 'D' });
+      list = list.concat(j.vendor_credits || []);
+      if (!j.page_context || !j.page_context.has_more_page) break;
+    }
+  } catch (e) {
+    const error = isAuthError(e) ? 'not-authorised' : String(e.message || e).slice(0, 200);
+    await io.writeDoc(VC_KEY, Object.assign({}, doc, { checkedAt: Date.now(), error }));
+    log(`[Zoho vendor credits] ${error}`);
+    return { error };
+  }
+  const prev = new Map((doc.credits || []).map(c => [c.id, c]));
+  let used = 0, authLost = false;
+  const credits = [];
+  for (const v of list) {
+    const id = String(v.vendor_credit_id);
+    const old = prev.get(id);
+    if (old && old.lines && old.modified === (v.last_modified_time || '')) { credits.push(Object.assign(slimVc(v, null), { lines: old.lines })); continue; }
+    if (!authLost && used < VC_DETAIL_PER_RUN) {
+      used++;
+      try { const j = await zget('/vendorcredits/' + encodeURIComponent(id)); credits.push(slimVc(v, j.vendor_credit || j.vendorcredit || {})); continue; } catch (e) { if (isAuthError(e)) authLost = true; }
+    }
+    credits.push(old ? Object.assign(slimVc(v, null), { lines: old.lines }) : slimVc(v, null));
+  }
+  await io.writeDoc(VC_KEY, { credits, listed: list.length, checkedAt: Date.now(), error: authLost ? 'partial' : null });
+  log(`[Zoho vendor credits] ${credits.length} credits, ${used} detail reads`);
+  return { credits: credits.length };
+}
+
 // ---------- open purchase orders (read-only) ----------
 // Procurement & Sales → Open POs. Needs the Zoho scope
 // ZohoBooks.purchaseorders.READ; without it Zoho answers 401 (code 57) and
@@ -354,4 +410,4 @@ function staleTrendMonths(trend, bills, skip, max = 2) {
     .map(t => t.key).sort().reverse().slice(0, max);
 }
 
-module.exports = { PAYOUT_MAX_TXNS, PAYOUT_BUDGET_MS, staleTrendMonths, plAccounts, syncBillLines, syncPayouts, syncPurchaseOrders, slimPo, slimBill, STATE_KEY, PAYOUTS_KEY, POS_KEY, monthDocKey, PER_RUN, PER_DAY };
+module.exports = { PAYOUT_MAX_TXNS, PAYOUT_BUDGET_MS, staleTrendMonths, plAccounts, syncBillLines, syncPayouts, syncPurchaseOrders, syncVendorCredits, VC_KEY, slimPo, slimBill, STATE_KEY, PAYOUTS_KEY, POS_KEY, monthDocKey, PER_RUN, PER_DAY };
