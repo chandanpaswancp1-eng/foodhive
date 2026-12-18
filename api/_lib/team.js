@@ -3,7 +3,7 @@
 // in api/team.js and the endpoints that call authorize(). Shared by Vercel and
 // server.js; tested by scripts/test-team.js.
 const crypto = require('crypto');
-const { ipOf } = require('./pin.js');
+const { checkPin, ipOf } = require('./pin.js');
 
 // Pages a role can open. Must match PIN_PAGES in public/app.js (test-team.js checks).
 const LOCKED_PAGES = ['finance', 'commission', 'ebitda', 'acctsales', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs'];
@@ -134,9 +134,14 @@ function clearFails(name) { failsByName.delete(String(name).toLowerCase()); }
 //   - X-Team-Token: the person's own access; 403 when their role lacks the page.
 //   - neither: 401.
 function authorize({ headers = {}, ip, need, team, secret, env = process.env, now = Date.now() }) {
+  const pin = headers['x-hr-pin'];
   const tok = headers['x-team-token'];
-  // The dashboard PIN was removed (18 Dec 2026): no token means the owner.
-  if (!tok) return { ok: true, access: { id: 'owner', name: 'Owner', admin: true, pages: LOCKED_PAGES.slice() } };
+  if (pin) {
+    const r = checkPin(headers, ip, env);
+    if (!r) return { ok: true, access: { id: 'owner', name: 'Owner', admin: true, pages: LOCKED_PAGES.slice() } };
+    if (!tok) return { ok: false, status: r.status, error: r.json.error };
+  }
+  if (!tok) return { ok: false, status: 401, error: 'PIN required' };
   // The token must name a person whose PIN has not been set since it was issued.
   const p = readPayload(tok, secret, now);
   const person = p && ((team && team.people) || []).find(x => x.id === p.id);

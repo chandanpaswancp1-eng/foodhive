@@ -23,23 +23,27 @@ const OPEN_ENDPOINTS = ['orders', 'order-items', 'availability', 'live', 'status
   const t = async (name, fn) => { await fn(); passed++; console.log('ok   ' + name); };
 
   await t('no credentials: refused with 401', async () => {
-    assert.strictEqual(await readRefusal({}, IP, env), null, 'the PIN is removed: reads are open');
+    const r = await readRefusal({}, IP, env);
+    assert.ok(r && r.status === 401, 'got ' + JSON.stringify(r));
   });
   await t('the owner PIN lets the read through', async () => {
     assert.strictEqual(await readRefusal({ 'x-hr-pin': env.HR_PIN }, IP, env), null);
   });
   await t('a wrong PIN is refused', async () => {
-    assert.strictEqual(await readRefusal({ 'x-hr-pin': 'not-the-pin-at-all' }, IP, env), null);
+    const r = await readRefusal({ 'x-hr-pin': 'not-the-pin-at-all' }, IP, env);
+    assert.ok(r && r.status === 401);
   });
   await t('CRON_SECRET as a bearer token lets the copy function read', async () => {
     assert.strictEqual(await readRefusal({ authorization: 'Bearer ' + env.CRON_SECRET }, IP, env), null);
   });
   await t('a wrong bearer token is refused', async () => {
-    assert.strictEqual(await readRefusal({ authorization: 'Bearer ' + 'x'.repeat(env.CRON_SECRET.length) }, IP, env), null);
+    const r = await readRefusal({ authorization: 'Bearer ' + 'x'.repeat(env.CRON_SECRET.length) }, IP, env);
+    assert.ok(r && r.status === 401);
   });
   await t('a short CRON_SECRET never works as a bearer token', async () => {
     const weak = Object.assign({}, env, { CRON_SECRET: 'short' });
-    assert.strictEqual(await readRefusal({ authorization: 'Bearer short' }, IP, weak), null, 'PIN removed: reads are open');
+    const r = await readRefusal({ authorization: 'Bearer short' }, IP, weak);
+    assert.ok(r && r.status === 401);
   });
   await t('guarded endpoints check sign-in inside their handler, before they read anything', () => {
     for (const name of GUARDED_ENDPOINTS) {
