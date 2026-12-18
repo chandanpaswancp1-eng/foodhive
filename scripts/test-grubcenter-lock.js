@@ -14,7 +14,8 @@ require.cache[storePath] = { id: storePath, filename: storePath, loaded: true, e
     held.add(name);
     try { return await fn(); } finally { held.delete(name); }
   },
-  readMeta: async () => { throw new Error('inner sync ran'); }
+  readMeta: async () => { throw new Error('inner sync ran'); },
+  readBlobJson: async () => { throw new Error('line inner ran'); }
 } };
 global.fetch = async () => { throw new Error('GrubCENTER must not be called in this test'); };
 const G = require('../api/_lib/grubcenter.js');
@@ -50,6 +51,18 @@ const t = async (name, fn) => { await fn(); pass++; console.log('ok   ' + name);
   await t('a free lock runs the sync body', async () => {
     await assert.rejects(G.syncOnce(), /inner sync ran/);
     assert.strictEqual(held.size, 0, 'the lock is released after the run');
+  });
+
+  await t('a line-item pull that finds its lock held is skipped', async () => {
+    held.add('li_sync');
+    const r = await G.syncLineItems({ day: '2026-12-10' });
+    held.delete('li_sync');
+    assert.deepStrictEqual(r, { skipped: true, reason: 'line items already running' });
+  });
+
+  await t('a free line-item lock runs the pull, and the lock is released after', async () => {
+    await assert.rejects(G.syncLineItems({ day: '2026-12-10' }), /line inner ran/);
+    assert.strictEqual(held.size, 0);
   });
 
   console.log(`\n${pass} passed`);

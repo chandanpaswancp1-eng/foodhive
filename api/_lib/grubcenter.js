@@ -504,7 +504,20 @@ function closesDay(day, todayKey, yesterdayKey, nowMs = Date.now()) {
   if (day < yesterdayKey) return true;
   return new Date(nowMs + DUBAI_OFFSET_MS).getUTCHours() >= LI_CLOSE_HOUR;
 }
+// One line-item pull at a time across instances. The run reads and rewrites
+// li_meta and the stored lines, so two overlapping runs could restore an older
+// copy of a day. A run that finds the lock held is skipped, not failed.
 async function syncLineItems(opts = {}) {
+  if (!configured()) return { skipped: true, reason: 'not configured' };
+  try {
+    return await withLock('li_sync', () => syncLineItemsInner(opts), { ttlMs: 120 * 1000, waitMs: 1000 });
+  } catch (e) {
+    if (/being updated by another request/.test(e.message)) return { skipped: true, reason: 'line items already running' };
+    throw e;
+  }
+}
+
+async function syncLineItemsInner(opts = {}) {
   if (!configured()) return { skipped: true, reason: 'not configured' };
   const li = await readLiMeta();
   const todayKey = today(), yesterday = daysAgo(1);
