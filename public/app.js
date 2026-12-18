@@ -3142,6 +3142,10 @@ function renderCommPortal() {
     `<tbody>${rows.map(r => `<tr><td><b>${esc(r.ch)}</b></td><td>${d(r.from)} – ${d(r.to)}</td><td class="num">${cnt(r.n)}</td><td class="num">${money(r.cust)}</td><td class="num">${money(r.paid)}</td><td class="num"><b>${money(r.deduction)}</b></td><td class="num">${money(r.contract)}</td><td class="num">${diffCell(r)}</td></tr>`).join('')}</tbody>` +
     `<tfoot><tr><td colspan="2"><b>Total</b></td><td class="num">${cnt(tot('n'))}</td><td class="num">${money(tot('cust'))}</td><td class="num">${money(tot('paid'))}</td><td class="num"><b>${money(tot('deduction'))}</b></td><td class="num">${money(tot('contract'))}</td><td class="num">${money(tot('diff'))}</td></tr></tfoot>`;
 }
+// Contract commission + fee on the base as of today (Motor City terms, the standard schedule).
+const contractAt = () => Date.parse(feToday() + 'T12:00:00+04:00');
+const contractLabel = t => (!t ? '–' : t.fee ? `${pc(t.commission, 0)} + ${pc(t.fee, 0)} = ${pc(t.total, 0)}` : pc(t.total, 0));
+const contractTip = t => (t ? [t.base, t.note].filter(Boolean).join('. ') : '');
 function renderCommission() {
   const { net, gross, commission, pcs, total, chanAgg } = commissionChannelAgg();
   const perOrderCost = pcs.perOrder; // per-order costs only (fixed fees and one-offs are not in it)
@@ -3227,14 +3231,14 @@ function renderCommission() {
       const pctW = Math.max(0, Math.min(100, (r.effRate || 0) * 100)).toFixed(1);
       const hover = { commission: `Commission ${money(r.commission)}, Keeta subsidy ${money(r.subsidy)}`, marketing: `Careem marketing ${money(r.marketing)}, above contract ${money(r.above + (r.aboveEst || 0))}`, fees: `Card fees ${money(r.card)}, one-off ${money(r.adjust)}, fixed ${money(r.fixed)}, cancellation fee ${money(r.cancel)}` };
       const attrs = isOwn ? 'class="fe-own"' : `class="fe-click${S.f.channel === r.k ? ' fe-on' : ''}" data-ch="${esc(r.k)}" title="Filter the page to ${esc(r.k)}"`;
-      return `<tr ${attrs}><td><b>${esc(r.k)}</b></td><td class="num">${cnt(r.orders)}</td><td class="num">${money(r.netSales)}</td><td class="num"><b>${money(r.total)}</b></td><td class="pcb"><span class="pcb-track"><span class="pcb-fill" style="width:${pctW}%"></span></span><span class="num">${r.netSales ? pc(r.effRate, 1) : '–'}</span></td><td>${largest(fam)}</td>${cell(fam.commission, hover.commission)}${show.marketing ? cell(fam.marketing, hover.marketing) : ''}${show.fees ? cell(fam.fees, hover.fees) : ''}</tr>`;
+      return `<tr ${attrs}><td><b>${esc(r.k)}</b></td><td class="num">${cnt(r.orders)}</td><td class="num">${money(r.netSales)}</td><td class="num"><b>${money(r.total)}</b></td><td class="num" title="${esc(contractTip(FHCommission.contractTerms(r.k, contractAt(), null, 'Motor City')))}">${contractLabel(FHCommission.contractTerms(r.k, contractAt(), null, 'Motor City'))}</td><td class="pcb"><span class="pcb-track"><span class="pcb-fill" style="width:${pctW}%"></span></span><span class="num">${r.netSales ? pc(r.effRate, 1) : '–'}</span></td><td>${largest(fam)}</td>${cell(fam.commission, hover.commission)}${show.marketing ? cell(fam.marketing, hover.marketing) : ''}${show.fees ? cell(fam.fees, hover.fees) : ''}</tr>`;
     };
     const ownLabel = ownRows.length ? { k: 'Own channels (' + ownRows.map(r => r.k).join(', ') + ')', orders: ownSum.orders, netSales: ownSum.netSales, total: ownSum.total, effRate: ownSum.netSales ? ownSum.total / ownSum.netSales : 0, commission: 0, subsidy: 0, marketing: 0, above: 0, aboveEst: 0, card: 0, adjust: 0, fixed: 0, cancel: 0 } : null;
     const ownFam = ownRows.length ? { commission: ownSum.commission, marketing: ownSum.marketing, fees: ownSum.fees } : null;
-    ct.innerHTML = `<thead><tr><th scope="col">Channel</th><th scope="col" class="num">Orders</th><th scope="col" class="num">Net Sales</th><th scope="col" class="num">Platform cost</th><th scope="col">% of Net Sales</th><th scope="col">Largest cost</th><th scope="col" class="num">Commission</th>${show.marketing ? '<th scope="col" class="num">Marketing</th>' : ''}${show.fees ? '<th scope="col" class="num">Fees</th>' : ''}</tr></thead><tbody>${
+    ct.innerHTML = `<thead><tr><th scope="col">Channel</th><th scope="col" class="num">Orders</th><th scope="col" class="num">Net Sales</th><th scope="col" class="num">Platform cost</th><th scope="col" class="num">Contract rate</th><th scope="col">% of Net Sales</th><th scope="col">Largest cost</th><th scope="col" class="num">Commission</th>${show.marketing ? '<th scope="col" class="num">Marketing</th>' : ''}${show.fees ? '<th scope="col" class="num">Fees</th>' : ''}</tr></thead><tbody>${
       aggRows.map(r => rowHtml(r, famOf(r), false)).join('')
     }${ownLabel ? rowHtml(Object.assign(ownLabel, { commission: ownFam.commission, marketing: ownFam.marketing, fees: ownFam.fees }), ownFam, true) : ''
-    }<tr class="fe-total"><td>Total</td><td class="num">${cnt(allTot.orders)}</td><td class="num">${money(allTot.netSales)}</td><td class="num">${money(allTot.total)}</td><td class="num">${allTot.netSales ? pc(allTot.total / allTot.netSales, 1) : '–'}</td><td>${largest({ commission: allTot.commission, marketing: allTot.marketing, fees: allTot.fees })}</td><td class="num">${money(allTot.commission)}</td>${show.marketing ? `<td class="num">${money(allTot.marketing)}</td>` : ''}${show.fees ? `<td class="num">${money(allTot.fees)}</td>` : ''}</tr></tbody>`;
+    }<tr class="fe-total"><td>Total</td><td class="num">${cnt(allTot.orders)}</td><td class="num">${money(allTot.netSales)}</td><td class="num">${money(allTot.total)}</td><td></td><td class="num">${allTot.netSales ? pc(allTot.total / allTot.netSales, 1) : '–'}</td><td>${largest({ commission: allTot.commission, marketing: allTot.marketing, fees: allTot.fees })}</td><td class="num">${money(allTot.commission)}</td>${show.marketing ? `<td class="num">${money(allTot.marketing)}</td>` : ''}${show.fees ? `<td class="num">${money(allTot.fees)}</td>` : ''}</tr></tbody>`;
     const wrap = ct.closest('.tbl-wrap');
     if (wrap) {
       let note = wrap.parentElement.querySelector('.comm-chan-note');
@@ -3260,8 +3264,8 @@ function renderCommission() {
 
   const rc = $('#rateCardTable');
   if (rc) {
-    rc.innerHTML = `<thead><tr><th scope="col">Portal</th><th scope="col">Contract terms (applied)</th><th scope="col">In the contract, not applied</th><th scope="col">Source</th></tr></thead><tbody>${
-      FHCommission.RATE_CARD.map(r => `<tr><td><b>${esc(r.channel)}</b></td><td>${esc(r.structure)}</td><td class="rc-note">${esc(r.note)}</td><td class="rc-note">${esc(r.verified || '')}</td></tr>`).join('')
+    rc.innerHTML = `<thead><tr><th scope="col">Portal</th><th scope="col" class="num">Contract rate on base</th><th scope="col">Contract terms (applied)</th><th scope="col">In the contract, not applied</th><th scope="col">Source</th></tr></thead><tbody>${
+      FHCommission.RATE_CARD.map(r => { const t = FHCommission.contractTerms(r.channel, contractAt(), null, 'Motor City'); return `<tr><td><b>${esc(r.channel)}</b></td><td class="num" title="${esc(contractTip(t))}">${contractLabel(t)}</td><td>${esc(r.structure)}</td><td class="rc-note">${esc(r.note)}</td><td class="rc-note">${esc(r.verified || '')}</td></tr>`; }).join('')
     }</tbody>`;
   }
 }
@@ -7638,6 +7642,7 @@ function renderAcctSales() {
       ['Gross Sales', 'gross', 'Receipt (VAT-inclusive) of non-cancelled orders ÷ 1.05'],
       ['Discount', 'disc', 'Discount of those orders ÷ 1.05'],
       ['Net Sales', 'net', 'Gross Sales − Discount'],
+      ['Contract rate on base', 'rate', 'Commission plus payment fee the contract charges on the base (Platform Costs rate card)'],
       ['Commission as per contract', 'commission', 'Contract commission on Net Sales (Platform Costs, ex-VAT)'],
       ['Payout cycle as per contract', 'cycle', 'FHCommission.PAYOUT_TERMS: the contract payout cycle (observed where the contract gives no day count)'],
       ['Expected Amount', 'expected', 'Every sale in the range (ex-VAT): customer-paid − platform costs (bank-settled where known) − VAT on fees'],
@@ -7648,6 +7653,7 @@ function renderAcctSales() {
     ];
     const cellOf = (c, k) => {
       if (k === 'cycle') return `<td class="small">${esc(c.cycle)}</td>`;
+      if (k === 'rate') { const t = FHCommission.contractTerms(c.name, contractAt(), null, 'Motor City'); return `<td class="num" title="${esc(contractTip(t))}">${contractLabel(t)}</td>`; }
       if (k === 'next') return `<td class="num">${c.next ? shortDay(c.next.date) : '–'}</td>`;
       return `<td class="num">${money(c[k])}</td>`;
     };
@@ -7655,7 +7661,7 @@ function renderAcctSales() {
     const earliestNext = nextDates[0] || null;
     const headCells = shown.map(c => `<th scope="col" class="num fe-click${sel.tender === c.name ? ' fe-on' : ''}" data-k="${esc(c.name)}" title="Show only ${esc(c.name)} in the tables below">${esc(c.name)}</th>`).join('');
     const bodyRows = rowDef.map(([label, k, tip]) => {
-      const totalCell = k === 'cycle' ? '<td></td>' : k === 'next' ? `<td class="num"><b>${earliestNext ? shortDay(earliestNext) : '–'}</b></td>` : `<td class="num"><b>${money(sumOf(k))}</b></td>`;
+      const totalCell = k === 'cycle' || k === 'rate' ? '<td></td>' : k === 'next' ? `<td class="num"><b>${earliestNext ? shortDay(earliestNext) : '–'}</b></td>` : `<td class="num"><b>${money(sumOf(k))}</b></td>`;
       return `<tr><td title="${esc(tip)}">${esc(label)}</td>${shown.map(c => cellOf(c, k)).join('')}${totalCell}</tr>`;
     }).join('');
     // Still to receive must equal the Outstanding tile (checked on the whole table only, not one aggregator).

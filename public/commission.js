@@ -150,16 +150,42 @@
   };
 
   // Contract rate on the base (commission + fee).
+  function tiersFor(cfg, brand, location) {
+    return cfg.brandTiers && brand && location && location !== 'Motor City' && cfg.brandTiers.brands.includes(brandKey(brand)) ? cfg.brandTiers.tiers : cfg.tiers;
+  }
   function contractRate(channel, atMs, brand, location) {
     const cfg = CHANNEL_RATES[channel];
     if (!cfg) return 0;
     if (cfg.tiers) {
       const dubaiMs = atMs + DUBAI_OFFSET_MS;
-      const tiers = cfg.brandTiers && brand && location && location !== 'Motor City' && cfg.brandTiers.brands.includes(brandKey(brand)) ? cfg.brandTiers.tiers : cfg.tiers;
-      const t = tiers.find(t => dubaiMs >= t.from && dubaiMs < t.to);
+      const t = tiersFor(cfg, brand, location).find(t => dubaiMs >= t.from && dubaiMs < t.to);
       return t ? t.rate : 0;
     }
     return (cfg.rate || 0) + (cfg.feeRate || 0);
+  }
+  // What each platform's contract charges on the base, as shown on the dashboard.
+  // Same base as baseOf(); figures come from CHANNEL_RATES, not retyped.
+  const BASE_TEXT = {
+    'Talabat': 'Menu value after discounts, excluding delivery and packaging charges',
+    'Deliveroo': 'Menu item value after partner-funded discounts, excluding charges',
+    'Careem': 'Order value after restaurant discounts, including delivery and packaging',
+    'Noon': 'Item revenue, excluding packaging, delivery and other charges',
+    'Keeta 2.0': 'Menu items and packaging, excluding delivery charges'
+  };
+  function contractTerms(channel, atMs, brand, location) {
+    const cfg = CHANNEL_RATES[channel];
+    if (!cfg) return null;
+    const total = contractRate(channel, atMs, brand, location);
+    const fee = cfg.tiers ? 0 : (cfg.feeRate || 0);
+    const parts = { commission: Math.round((total - fee) * 1e6) / 1e6, fee, total, base: BASE_TEXT[channel] || '', note: '' };
+    if (cfg.tiers) {
+      const dubaiMs = atMs + DUBAI_OFFSET_MS;
+      const t = tiersFor(cfg, brand, location).find(t => dubaiMs >= t.from && dubaiMs < t.to);
+      if (t && isFinite(t.to)) parts.note = `Rate changes on ${dubaiDay(t.to)}`;
+    }
+    if (channel === 'Keeta 2.0') parts.note = `AED ${cfg.minFee} minimum on the ${Math.round(cfg.rate * 100)}% commission; the 2% fee is on top`;
+    if (channel === 'Careem') parts.note = `Plus a ${Math.round(CAREEM_MARKETING * 100)}% marketing commitment on Net Sales, not in this rate`;
+    return parts;
   }
   // Effective rate on ex-VAT net sales (what callers multiply netSales by).
   // (Keeta's fees include VAT, so its ex-VAT cost on the base is rate ÷ 1.05.)
@@ -322,5 +348,5 @@
     { channel: 'Take Away / Direct', structure: '0%: no aggregator', note: 'Pickup, Dine in, Phone Order and any other own channel', verified: 'No contract' }
   ];
 
-  return { PAYOUT_TERMS, payoutDue, NOON_CANCEL_FEE, cancelFee, CHANNEL_RATES, BASE_VAT, FIXED_FEES, KEETA_SUBSIDY, CAREEM_MARKETING, CAREEM_MARKETING_FROM, DELIVEROO_JULY_BRANDS, baseOf, contractRate, rateForChannel, minFeeForChannel, commissionForOrder, keetaSubsidy, careemMarketing, platformCostForOrder, platformParts, fixedFees, ebitda, RATE_CARD };
+  return { PAYOUT_TERMS, payoutDue, NOON_CANCEL_FEE, cancelFee, CHANNEL_RATES, BASE_VAT, contractTerms, FIXED_FEES, KEETA_SUBSIDY, CAREEM_MARKETING, CAREEM_MARKETING_FROM, DELIVEROO_JULY_BRANDS, baseOf, contractRate, rateForChannel, minFeeForChannel, commissionForOrder, keetaSubsidy, careemMarketing, platformCostForOrder, platformParts, fixedFees, ebitda, RATE_CARD };
 });

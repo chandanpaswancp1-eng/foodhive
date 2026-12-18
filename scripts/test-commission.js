@@ -131,5 +131,18 @@ t('Fixed fees: per-brand list and days netted from settlements', () => {
   // Default list unchanged when no list is given.
   assert.ok(C.fixedFees('2026-12-01', '2026-12-31', null, ['Deliveroo']).total === 4300);
 });
+// Contract terms shown on the dashboard: rate on the base, per platform.
+t('contractTerms: Talabat 24% + 2% = 26%', () => { const r = C.contractTerms('Talabat', at('2026-12-01')); close(r.commission, 0.24); close(r.fee, 0.02); close(r.total, 0.26); });
+t('contractTerms: Careem 23% + 2% with the 4% marketing note', () => { const r = C.contractTerms('Careem', at('2026-12-01')); close(r.total, 0.25); assert.ok(/4% marketing/.test(r.note)); });
+t('contractTerms: Noon 19% + 2% = 21%', () => close(C.contractTerms('Noon', at('2026-12-01')).total, 0.21));
+t('contractTerms: Keeta 25% + 2% = 27% with the AED 6 minimum note', () => { const r = C.contractTerms('Keeta 2.0', at('2026-12-01')); close(r.total, 0.27); assert.ok(/AED 6 minimum/.test(r.note)); });
+t('contractTerms: Deliveroo follows its date tiers (0, 10, 28%)', () => {
+  close(C.contractTerms('Deliveroo', at('2026-09-01')).total, 0);
+  close(C.contractTerms('Deliveroo', at('2026-10-01')).total, 0.10);
+  close(C.contractTerms('Deliveroo', at('2026-12-01')).total, 0.28);
+  assert.ok(/Rate changes on 2026-09-23/.test(C.contractTerms('Deliveroo', at('2026-09-01')).note));
+});
+t('contractTerms: channel without a contract returns null', () => assert.strictEqual(C.contractTerms('Take Away / Direct', at('2026-12-01')), null));
+t('contractTerms: total equals contractRate for every channel', () => ['Talabat', 'Careem', 'Noon', 'Keeta 2.0', 'Deliveroo'].forEach(c => close(C.contractTerms(c, at('2026-12-01')).total, C.contractRate(c, at('2026-12-01')))));
 console.log(`\n${pass} passed${fail ? `, ${fail} FAILED` : ''}`);
 process.exit(fail ? 1 : 0);
