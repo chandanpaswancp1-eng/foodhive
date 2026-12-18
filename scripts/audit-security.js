@@ -4,7 +4,10 @@
 const base = (() => { const i = process.argv.indexOf('--base'); return i > 0 ? process.argv[i + 1] : 'https://foodhive-ops-dashboard.vercel.app'; })();
 
 // Data endpoints that must refuse a request with no sign-in.
-const PROTECTED = ['/api/orders', '/api/order-items', '/api/availability', '/api/live', '/api/sources', '/api/status'];
+// Need a sign-in. The order, availability, live and status reads are open on purpose.
+const PROTECTED = ['/api/sources', '/api/refresh'];
+// Open on purpose (Sales and Operations pages): each must answer without a sign-in.
+const OPEN = ['/api/orders', '/api/order-items', '/api/availability', '/api/live', '/api/status'];
 
 let failed = 0;
 const check = (ok, name, detail = '') => {
@@ -29,9 +32,14 @@ const check = (ok, name, detail = '') => {
     check(r.status === 401, `${p} refuses an anonymous read`, 'got HTTP ' + r.status);
   }
 
+  for (const p of OPEN) {
+    const r = await fetch(base + p);
+    check(r.status === 200, `${p} answers without a sign-in (Sales and Operations pages)`, 'got HTTP ' + r.status);
+  }
+
   const st = await fetch(base + '/api/status');
   const stJson = await st.json().catch(() => ({}));
-  check(!('user' in stJson) || stJson.user == null, '/api/status does not reveal the account email', 'status shows a user field');
+  check(!('user' in stJson) && !('partnerId' in stJson) && !('claims' in stJson), '/api/status reveals no account details', 'status shows account fields');
 
   const cors = await fetch(base + '/api/orders');
   check(cors.headers.get('access-control-allow-origin') !== '*', 'data endpoints send no open cross-origin header', 'Access-Control-Allow-Origin: *');

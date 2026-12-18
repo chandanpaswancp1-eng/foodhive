@@ -1,4 +1,3 @@
-const { guardRead } = require('./_lib/team-guard.js');
 const { waitUntil } = require('@vercel/functions');
 const { configured, syncLineItems, readLiMeta } = require('./_lib/grubcenter');
 
@@ -11,7 +10,6 @@ const LI_SYNC_INTERVAL_MS = 10 * 60 * 1000;
 let running = null;
 
 module.exports = async (req, res) => {
-  if (!(await guardRead(req, res))) return;
   res.setHeader('Cache-Control', 'no-store');
   if (!configured()) { res.status(200).json({ ok: false, skipped: 'not configured' }); return; }
   const li = await readLiMeta();
