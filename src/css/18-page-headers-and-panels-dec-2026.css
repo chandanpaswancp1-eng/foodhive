@@ -1,0 +1,190 @@
+/* ================= PAGE HEADERS AND PANELS (Dec 2026) =================
+   Layout restructure: Order Details, Cancellations, Prep Time, Delayed Orders,
+   Ratings, Items Detail; the finance and procurement pages; then Targets &
+   Growth, Staff & Payroll, Staff Documents, Attendance & Salary, Data Sources,
+   Data Export and Definitions. The deck pages (HR Review, Executive Summary,
+   Weekly Ops) and P&L Report keep their own layouts. Each rule is written per
+   page and descends from the page section. */
+#page-sales .pg-head,
+#page-cancel .pg-head,
+#page-prep .pg-head,
+#page-delayed .pg-head,
+#page-ratings .pg-head,
+#page-items .pg-head,
+#page-finance .pg-head,
+#page-ebitda .pg-head,
+#page-commission .pg-head,
+#page-acctsales .pg-head,
+#page-expenses .pg-head,
+#page-procsales .pg-head,
+#page-procpos .pg-head,
+#page-payables .pg-head,
+#page-inventory .pg-head,
+#page-targets .pg-head,
+#page-hr .pg-head,
+#page-hrdocs .pg-head,
+#page-hrattend .pg-head,
+#page-sources .pg-head,
+#page-export .pg-head,
+#page-defs .pg-head {
+  margin: 0 0 10px; display: flex; flex-direction: column; gap: 2px;
+}
+#page-sales .pg-title,
+#page-cancel .pg-title,
+#page-prep .pg-title,
+#page-delayed .pg-title,
+#page-ratings .pg-title,
+#page-items .pg-title,
+#page-finance .pg-title,
+#page-ebitda .pg-title,
+#page-commission .pg-title,
+#page-acctsales .pg-title,
+#page-expenses .pg-title,
+#page-procsales .pg-title,
+#page-procpos .pg-title,
+#page-payables .pg-title,
+#page-inventory .pg-title,
+#page-targets .pg-title,
+#page-hr .pg-title,
+#page-hrdocs .pg-title,
+#page-hrattend .pg-title,
+#page-sources .pg-title,
+#page-export .pg-title,
+#page-defs .pg-title {
+  margin: 0; font-size: 20px; font-weight: 700; color: var(--k); letter-spacing: -0.01em;
+}
+#page-sales .pg-sub,
+#page-cancel .pg-sub,
+#page-prep .pg-sub,
+#page-delayed .pg-sub,
+#page-ratings .pg-sub,
+#page-items .pg-sub,
+#page-finance .pg-sub,
+#page-ebitda .pg-sub,
+#page-commission .pg-sub,
+#page-acctsales .pg-sub,
+#page-expenses .pg-sub,
+#page-procsales .pg-sub,
+#page-procpos .pg-sub,
+#page-payables .pg-sub,
+#page-inventory .pg-sub,
+#page-targets .pg-sub,
+#page-hr .pg-sub,
+#page-hrdocs .pg-sub,
+#page-hrattend .pg-sub,
+#page-sources .pg-sub,
+#page-export .pg-sub,
+#page-defs .pg-sub {
+  margin: 0; font-size: 12.5px; color: #6b7477;
+}
+#page-sales .grid,
+#page-cancel .grid,
+#page-prep .grid,
+#page-delayed .grid,
+#page-ratings .grid,
+#page-items .grid,
+#page-finance .grid,
+#page-ebitda .grid,
+#page-commission .grid,
+#page-acctsales .grid,
+#page-expenses .grid,
+#page-procsales .grid,
+#page-procpos .grid,
+#page-payables .grid,
+#page-inventory .grid,
+#page-targets .grid,
+#page-hr .grid,
+#page-hrdocs .grid,
+#page-hrattend .grid,
+#page-sources .grid,
+#page-export .grid,
+#page-defs .grid {
+  gap: 12px;
+}
+#page-sales .ph,
+#page-cancel .ph,
+#page-prep .ph,
+#page-delayed .ph,
+#page-ratings .ph,
+#page-items .ph,
+#page-finance .ph,
+#page-ebitda .ph,
+#page-commission .ph,
+#page-acctsales .ph,
+#page-expenses .ph,
+#page-procsales .ph,
+#page-procpos .ph,
+#page-payables .ph,
+#page-inventory .ph,
+#page-targets .ph,
+#page-hr .ph,
+#page-hrdocs .ph,
+#page-hrattend .ph,
+#page-sources .ph,
+#page-export .ph,
+#page-defs .ph {
+  text-align: left; padding: 7px 12px; font-size: 13px; font-weight: 700; letter-spacing: 0.01em; border-bottom: 1px solid #e6c64f;
+}
+#page-sales .pb,
+#page-cancel .pb,
+#page-prep .pb,
+#page-delayed .pb,
+#page-ratings .pb,
+#page-items .pb,
+#page-finance .pb,
+#page-ebitda .pb,
+#page-commission .pb,
+#page-acctsales .pb,
+#page-expenses .pb,
+#page-procsales .pb,
+#page-procpos .pb,
+#page-payables .pb,
+#page-inventory .pb,
+#page-targets .pb,
+#page-hr .pb,
+#page-hrdocs .pb,
+#page-hrattend .pb,
+#page-sources .pb,
+#page-export .pb,
+#page-defs .pb {
+  padding: 8px 12px 6px;
+}
+#page-sales .panel,
+#page-cancel .panel,
+#page-prep .panel,
+#page-delayed .panel,
+#page-ratings .panel,
+#page-items .panel,
+#page-finance .panel,
+#page-ebitda .panel,
+#page-commission .panel,
+#page-acctsales .panel,
+#page-expenses .panel,
+#page-procsales .panel,
+#page-procpos .panel,
+#page-payables .panel,
+#page-inventory .panel,
+#page-targets .panel,
+#page-hr .panel,
+#page-hrdocs .panel,
+#page-hrattend .panel,
+#page-sources .panel,
+#page-export .panel,
+#page-defs .panel {
+  border-radius: 8px; overflow: hidden;
+}
+
+/* Platform Cost by Channel: headline bar and own-channel summary row */
+#commChanTable .pcb { white-space: nowrap; }
+#commChanTable .pcb-track { display: inline-block; width: 72px; height: 8px; background: #eef1f2; border-radius: 4px; vertical-align: middle; margin-right: 8px; overflow: hidden; }
+#commChanTable .pcb-fill { display: block; height: 100%; background: #FDCB3C; border-radius: 4px; }
+#commChanTable tr.fe-own td { color: #6b7478; font-style: italic; }
+.comm-chan-note { margin-top: 6px; }
+
+/* Finance Overview: one note for a flash estimate month */
+.fin-flash-note { margin: 6px 0 10px; padding: 8px 12px; background: #fff8e1; border-left: 3px solid var(--y); border-radius: 4px; font-size: 12px; color: #5a4a00; }
+
+/* Profit & Loss: one headline sentence above the tiles */
+.pl-headline { margin: 4px 0 10px; font-size: 14px; color: var(--k); }
+.pl-headline:empty { display: none; }
+

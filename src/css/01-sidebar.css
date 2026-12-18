@@ -1,0 +1,147 @@
+/* ================= SIDEBAR ================= */
+.side {
+  /* Wide enough for every nav label on one line (longest, "Procurement &
+     Sales" / "Attendance & Salary", is 131px at 12.5px bold). */
+  width: 208px;
+  flex: none;
+  background: var(--y);
+  padding: 14px 10px;
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+}
+.logo-card {
+  background: #fff;
+  border-radius: 10px;
+  padding: 10px 10px 8px;
+  margin: 4px 0 8px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+}
+.logo-img {
+  display: block;
+  width: 100%;
+  max-width: 150px;
+  height: auto;
+  margin: 0 auto;
+}
+.logo-sub {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 1.8px;
+  text-align: center;
+  color: #333;
+  margin-bottom: 12px;
+  opacity: 0.85;
+}
+.side-icons {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.ico-btn {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  padding: 0;
+  width: 48px;
+  height: 48px;
+  transition: transform 0.1s ease;
+}
+.ico-btn:active { transform: scale(0.95); }
+.ico-btn img { width: 100%; height: 100%; object-fit: contain; }
+
+nav a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
+  margin-bottom: 3px;
+  border: 2px solid transparent;
+  color: var(--k);
+  text-decoration: none;
+  transition: background 0.15s;
+}
+nav a img { width: 30px; height: 30px; object-fit: contain; flex: none; }
+nav a span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+nav a:hover { background: rgba(255, 255, 255, 0.4); }
+nav a.on { background: #fff; border-color: var(--k); }
+
+.side-toggles { text-align: center; margin: 6px 0; }
+.side-toggles .cap { font-size: 12px; font-weight: 600; margin: 8px 0 4px; color: #333; }
+.tg {
+  display: block;
+  width: 100%;
+  padding: 8px 6px;
+  margin-bottom: 6px;
+  border: 1px solid #bfbfbf;
+  background: #fff;
+  color: var(--k);
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  transition: all 0.15s;
+}
+.tg.on { background: var(--k); color: #fff; border-color: var(--k); }
+.tg:hover:not(.on) { background: #f9f9f9; }
+
+.side-foot { margin-top: auto; padding-top: 14px; }
+.src-badge {
+  font-size: 12px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.7);
+  border-radius: 10px;
+  padding: 4px 8px;
+  margin-bottom: 8px;
+  text-align: center;
+}
+.src-badge.live { background: #d7f5df; color: #17692f; }
+.src-badge.err { background: #fde0dd; color: #9a1c10; }
+.last-sync-ago { font-size: 12px; color: #888; text-align: center; margin: -4px 0 8px; cursor: default; }
+.last-sync-ago.stale { color: #8a6500; font-weight: 600; }
+.btn-dark, .btn-yellow {
+  border: 0;
+  border-radius: 3px;
+  padding: 8px 12px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+  display: inline-block;
+}
+.btn-dark { background: var(--k); color: #fff; width: 100%; }
+.btn-yellow { background: var(--y); color: var(--k); }
+.btn-sync {
+  border: 0;
+  border-radius: 3px;
+  padding: 8px 12px;
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 13px;
+  width: 100%;
+  background: var(--y);
+  color: var(--k);
+  margin-bottom: 4px;
+  transition: opacity 0.15s ease;
+}
+.btn-sync:disabled { opacity: 0.6; cursor: default; }
+.sync-msg {
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  margin-bottom: 8px;
+  min-height: 12px;
+  color: #555;
+}
+.sync-msg.err { color: #9a1c10; }
+.sync-msg.ok { color: #17692f; }
+
