@@ -1,10 +1,8 @@
-const { guardRead } = require('./_lib/team-guard.js');
 const { configured, liveToday } = require('./_lib/grubcenter');
 
 // Today's orders straight from GrubCENTER, for the dashboard's 10-second
 // live view. Never writes to storage; see liveToday() in _lib/grubcenter.js.
 module.exports = async (req, res) => {
-  if (!(await guardRead(req, res))) return;
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   if (!configured()) {
     res.status(200).json({ ok: false, configured: false, orders: [] });

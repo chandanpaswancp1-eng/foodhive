@@ -9971,7 +9971,6 @@ const accessNow = () => (hrPin() ? { owner: true, admin: true, pages: null, name
 const hrAllowed = () => { const a = accessNow(); return !!a && (a.admin || (a.pages || []).some(p => ['hr', 'hrdocs', 'hrdeck'].includes(p))); };
 const pinLocked = page => {
   const a = accessNow();
-  if (!a) return true; // the dashboard's data needs a sign-in: every page shows the lock screen
   if (page === 'team') return !(a && a.admin);
   if (!PIN_PAGES.has(page)) return false;
   if (!a) return true;
@@ -10011,16 +10010,14 @@ function pinLock() {
   teamTok = ''; S.access = null; S.team = null;
   HR.roster = null; HR.state = 'locked'; HR.error = '';
   S.zoho = null;
-  S.orders = []; S.items = []; S.lineItems = []; S.itemsNow = null;
   pinUi();
-  show(S.page);
+  if (PIN_PAGES.has(S.page) || S.page === 'hrattend' || S.page === 'team') show(S.page);
 }
 // After an unlock: go to the person's first allowed page when the current one is
 // not theirs, drop anything a locked request cached as empty, and load the Zoho
 // figures the pages need.
 function pinUnlocked() {
   feSettingsReq = null; feIndexReq = null; S.opsReview = null; wkLoading = null;
-  if (accessNow()) fetchOrdersAndRender({ initial: true }).catch(() => {});
   if (FE.zoho.pos && FE.zoho.pos.error) FE.zoho.pos = null;
   const a = accessNow();
   if (a && !a.admin && pinLocked(S.page)) {
@@ -13252,7 +13249,7 @@ function ensureLineItems(want = S.f.from) {
 // GrubCENTER line items sync in their own function call (api/sync-line-items),
 // started in the background on load and refresh; the server runs it at most
 // every 10 minutes. Nothing waits on it.
-function kickLineItemSync() { pinFetch('/api/sync-line-items').catch(() => {}); }
+function kickLineItemSync() { fetch('/api/sync-line-items').catch(() => {}); }
 
 async function loadLive(from, to) {
   log('Contacting GrubCENTER…');
@@ -13260,9 +13257,9 @@ async function loadLive(from, to) {
     const q = from && to ? `?from=${from}&to=${to}` : '';
     kickLineItemSync();
     const [ordRes, availRes, oiRes] = await Promise.all([
-      pinFetch('/api/orders' + q),
-      pinFetch('/api/availability' + q),
-      pinFetch('/api/order-items' + q)
+      fetch('/api/orders' + q),
+      fetch('/api/availability' + q),
+      fetch('/api/order-items' + q)
     ]);
     const j = await ordRes.json();
     if (!ordRes.ok) throw new Error(j.error || 'Failed to fetch orders');
@@ -13603,7 +13600,7 @@ async function syncNow(full = false) {
     feRefresh().catch(() => {});
   };
   try {
-    const before = await pinFetch('/api/status').then(r => r.json()).then(j => j.lastSync || 0).catch(() => 0);
+    const before = await fetch('/api/status').then(r => r.json()).then(j => j.lastSync || 0).catch(() => 0);
 
     // The server caps an on-demand pull at 3 days (today only when no range
     // is given). Send the visible range only when it is that short; wider
@@ -13640,7 +13637,7 @@ async function syncNow(full = false) {
     const ok = await pollForSync(before, { timeoutMs: 5 * 60 * 1000, intervalMs: 3000, allowHidden: true });
     if (ok) { done(`✓ Motor City: ${syncedSummary(res)} · ${jd.text}`, jd.ok ? 'ok' : 'err'); return; }
 
-    const st = await pinFetch('/api/status').then(r => r.json()).catch(() => null);
+    const st = await fetch('/api/status').then(r => r.json()).catch(() => null);
     if (st && st.lastSync > before) {
       await fetchOrdersAndRender({ force: true });
       done(`✓ Motor City: ${syncedSummary(res)} · ${jd.text}`, jd.ok ? 'ok' : 'err');
@@ -13773,9 +13770,9 @@ async function fetchOrdersAndRender(opts = {}) {
   const { initial = false, force = false } = opts;
   kickLineItemSync();
   const [ordRes, availRes, oiRes] = await Promise.all([
-    pinFetch('/api/orders'),
-    pinFetch('/api/availability'),
-    pinFetch('/api/order-items')
+    fetch('/api/orders'),
+    fetch('/api/availability'),
+    fetch('/api/order-items')
   ]);
   if (!ordRes.ok) throw new Error('orders HTTP ' + ordRes.status);
   const ordData = await ordRes.json();
@@ -13829,7 +13826,7 @@ async function pollForSync(since, opts = {}) {
     // The background/boot poll can stop when the tab is hidden; a manual
     // Sync Now must keep waiting even if the user switches tabs.
     if (!opts.allowHidden && document.visibilityState === 'hidden') return false;
-    const st = await pinFetch('/api/status').then(r => r.json()).catch(() => null);
+    const st = await fetch('/api/status').then(r => r.json()).catch(() => null);
     if (st && st.lastSync > since) {
       try { await fetchOrdersAndRender({ force: true }); } catch (_) {}
       return true;
@@ -13883,7 +13880,7 @@ async function waitForBackgroundSync(since, opts = {}) {
   if (first && first.stale && first.lastSync != null) waitForBackgroundSync(first.lastSync);
 
   // 2c. Check live status non-blockingly in the background
-  pinFetch('/api/status').then(r => r.json()).then(st => {
+  fetch('/api/status').then(r => r.json()).then(st => {
     if (st && st.connected) {
       const badge = $('#srcBadge');
       if (badge) {
@@ -13923,7 +13920,7 @@ async function waitForBackgroundSync(since, opts = {}) {
     if (liveBusy || document.visibilityState === 'hidden' || S.source !== 'live') return;
     liveBusy = true;
     try {
-      const d = await pinFetch('/api/live').then(r => r.json());
+      const d = await fetch('/api/live').then(r => r.json());
       if (!d || !d.ok || !Array.isArray(d.orders) || !d.orders.length) return;
       const byId = new Map(S.orders.map(o => [String(o.id), o]));
       let changed = false;
@@ -13965,7 +13962,7 @@ function updateLastSyncIndicator(lastSync) {
   el.classList.toggle('stale', mins >= 10);
 }
 async function tickLastSync() {
-  try { const st = await pinFetch('/api/status').then(r => r.json()); updateLastSyncIndicator(st.lastSync); } catch (_) {}
+  try { const st = await fetch('/api/status').then(r => r.json()); updateLastSyncIndicator(st.lastSync); } catch (_) {}
 }
 tickLastSync();
 setInterval(tickLastSync, 20000);
