@@ -25,10 +25,12 @@
   }
 
   // Channels whose last recorded transfer is older than STALE_DAYS (or none at all).
+  // 'Cash' is the Cash A/c (take-away cash), not an aggregator: its last movement is
+  // a deposit, not a transfer, so it is left out here.
   function staleChannels(lastActivity, today, days = STALE_DAYS) {
     const from = new Date(Date.parse(today + 'T00:00:00Z') - days * 864e5).toISOString().slice(0, 10);
     return Object.keys(lastActivity || {})
-      .filter(ch => !lastActivity[ch] || lastActivity[ch] < from)
+      .filter(ch => ch !== 'Cash' && (!lastActivity[ch] || lastActivity[ch] < from))
       .map(ch => ({ channel: ch, last: lastActivity[ch] || null }));
   }
 
