@@ -1,4 +1,4 @@
-const { guardPages, guardRead } = require('./_lib/team-guard.js');
+const { guardPages } = require('./_lib/team-guard.js');
 const { ENDPOINT_PAGES } = require('./_lib/team.js');
 const { waitUntil } = require('@vercel/functions');
 const { configured, syncOnce, dubaiDateKey } = require('./_lib/grubcenter');
@@ -51,8 +51,6 @@ let running = null;
 
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-  // Sync Now starts GrubCENTER, Atlas and mail pulls: a sign-in is needed.
-  if (!(await guardRead(req, res))) return;
   const url = new URL(req.url, 'http://x');
   if (url.searchParams.get('full') === '1' && !(await guardPages(req, res, ENDPOINT_PAGES.data))) return;
   // atlasFrom=YYYY-MM-DD re-reads Jaddaf from that day (at most 44 days

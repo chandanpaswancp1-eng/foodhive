@@ -1421,7 +1421,6 @@ http.createServer(async (req, res) => {
     }
 
     if (u.pathname === '/api/refresh') {
-      { const no = await TeamGuard.readRefusal(req.headers, String(req.socket && req.socket.remoteAddress || '')); if (no) return sendGzip(req, res, no.status, no.json); }
       // A full 45-day re-sync needs the PIN, like the Vercel handler (api/refresh.js).
       if (u.searchParams.get('full') === '1') { const no = await checkRequest(req.headers, String(req.socket && req.socket.remoteAddress || ''), ENDPOINT_PAGES.data); if (no) return sendGzip(req, res, no.status, no.json); }
       // Sync Now pulls both kitchens at once. Atlas (Jaddaf) finishes inside
