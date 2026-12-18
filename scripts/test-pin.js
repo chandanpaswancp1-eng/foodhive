@@ -2,6 +2,8 @@
 // that guards HR, finance, report and data endpoints. No network, no real
 // PIN: every test passes its own env. Run: node scripts/test-pin.js
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const { checkPin, guard, ipOf } = require('../api/_lib/pin.js');
 
 let passed = 0;
@@ -219,6 +221,26 @@ test('guard() refuses with no-store and the status code for a wrong PIN', () => 
 });
 
 Date.now = realNow;
+
+// Every API file that calls ipOf() must import it. A missing import only fails
+// at run time, so the entries page broke in production (18 Dec 2026).
+test('every api file that calls ipOf() imports it', () => {
+  const dir = path.join(__dirname, '..', 'api');
+  const files = [];
+  const walk = d => fs.readdirSync(d, { withFileTypes: true }).forEach(e => {
+    const f = path.join(d, e.name);
+    if (e.isDirectory()) walk(f); else if (f.endsWith('.js')) files.push(f);
+  });
+  walk(dir);
+  const bad = files.filter(f => {
+    const src = fs.readFileSync(f, 'utf8');
+    const bareCall = /(^|[^.\w])ipOf\(/.test(src);
+    const defined = /const\s+ipOf\s*=/.test(src);
+    const imported = /const\s+\{[^}]*\bipOf\b[^}]*\}\s*=\s*require\(/.test(src);
+    return bareCall && !defined && !imported;
+  });
+  assert.deepStrictEqual(bad.map(f => path.relative(dir, f)), [], 'files calling ipOf() without importing it');
+});
 
 if (failures.length) {
   console.error(`test-pin: ${failures.length} failing, ${passed} passed`);
