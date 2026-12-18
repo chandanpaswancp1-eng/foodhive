@@ -60,6 +60,10 @@ for (const name of ['.env', '.env.local']) {
 }
 
 const E = process.env;
+// FH_NO_SYNC=1 starts the server with every automatic sync off (boot pulls and
+// timers), so responses stay fixed while the code is checked. Manual Sync Now and
+// the API still work. Used to capture baselines before refactoring routes.
+const AUTO_SYNC = E.FH_NO_SYNC !== '1';
 const CFG = {
   port: +E.PORT || 3000,
   email: E.GRUBCENTER_EMAIL,
@@ -757,7 +761,7 @@ function syncNowManual(from, to, itemsFrom) {
 // quick smoke test can boot with a shorter pull.
 const BOOT_SYNC_DAYS = +E.BOOT_SYNC_DAYS || 14;
 let lastWideSyncAt = Date.now();
-setTimeout(() => {
+if (AUTO_SYNC) setTimeout(() => {
   if (!CFG.email || !CFG.password) return;
   lastWideSyncAt = Date.now();
   syncGrubcenter(daysAgo(BOOT_SYNC_DAYS), today(), daysAgo(7)).catch(() => {});
@@ -768,7 +772,7 @@ setTimeout(() => {
 // a background sync was running for most of every 10-minute cycle and any
 // Sync Now press in that window used to be silently discarded.
 const SYNC_INTERVAL_MS = 10 * 60 * 1000;
-setInterval(() => {
+if (AUTO_SYNC) setInterval(() => {
   if (CFG.email && CFG.password) syncGrubcenter(daysAgo(1), today(), daysAgo(1)).catch(() => {});
 }, SYNC_INTERVAL_MS);
 
@@ -777,7 +781,7 @@ setInterval(() => {
 // which a 2-day window would never pick up. The once-a-minute check skips
 // while another background pull is still running.
 const WIDE_SYNC_INTERVAL_MS = 3 * 60 * 60 * 1000;
-setInterval(() => {
+if (AUTO_SYNC) setInterval(() => {
   if (!CFG.email || !CFG.password || bgSyncPromise) return;
   if (Date.now() - lastWideSyncAt < WIDE_SYNC_INTERVAL_MS) return;
   lastWideSyncAt = Date.now();
@@ -1074,8 +1078,8 @@ async function syncZoho() {
   }
 }
 
-setTimeout(() => { syncZoho().catch(() => {}); }, 1500);
-setInterval(() => { syncZoho().catch(() => {}); }, SYNC_INTERVAL_MS);
+if (AUTO_SYNC) setTimeout(() => { syncZoho().catch(() => {}); }, 1500);
+if (AUTO_SYNC) setInterval(() => { syncZoho().catch(() => {}); }, SYNC_INTERVAL_MS);
 
 // ---------- HTTP SERVER ----------
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
@@ -1193,8 +1197,8 @@ const syncAtlas = opts => AtlasSync.syncAtlasOnce(upFileIo, opts).then(r => {
   return r;
 });
 // Jaddaf on the same 10-minute rhythm as GrubCENTER while connected.
-setInterval(() => { if (AtlasSync.connectionState(STORE.upConn).connected) syncAtlas({ catalog: undefined }).catch(() => {}); }, 10 * 60 * 1000);
-setTimeout(() => { if (AtlasSync.connectionState(STORE.upConn).connected) syncAtlas({}).catch(() => {}); }, 1500);
+if (AUTO_SYNC) setInterval(() => { if (AtlasSync.connectionState(STORE.upConn).connected) syncAtlas({ catalog: undefined }).catch(() => {}); }, 10 * 60 * 1000);
+if (AUTO_SYNC) setTimeout(() => { if (AtlasSync.connectionState(STORE.upConn).connected) syncAtlas({}).catch(() => {}); }, 1500);
 
 // ---------- Sources: GrubCENTER (Motor City) + UrbanPiper (Jaddaf) ----------
 // Each source keeps its own store so writers never race; readers merge.
@@ -1487,7 +1491,7 @@ http.createServer(async (req, res) => {
       // start here on every stale page load and take minutes; today +
       // yesterday is enough to keep the visible totals moving, and the
       // 3-hourly reconciliation covers late updates to older orders.
-      const stale = CFG.email && CFG.password && Date.now() - STORE.lastSync > SYNC_INTERVAL_MS;
+      const stale = AUTO_SYNC && CFG.email && CFG.password && Date.now() - STORE.lastSync > SYNC_INTERVAL_MS;
       if (stale && !syncBusy()) {
         // Honour a short explicit range (e.g. the user opened a specific day
         // that isn't cached yet), but never fan out to the whole selection.
