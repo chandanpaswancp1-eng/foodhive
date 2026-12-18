@@ -1,0 +1,24 @@
+# Secrets and local data never go into the image.
+.env
+.env.*
+!.env.example
+data/*
+!data/cached_items.json
+!data/official_foodhive_brands.json
+*SALARY*.xlsx
+
+# Not needed to run the dashboard
+node_modules
+.git
+.github
+.claude
+.agents
+.vercel
+.neon
+neon-sync
+shots
+src
+scripts
+*.md
+Dockerfile
+.dockerignore
