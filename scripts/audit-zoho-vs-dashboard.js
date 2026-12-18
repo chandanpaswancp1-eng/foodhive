@@ -109,7 +109,9 @@ let bad = 0;
   console.log('\nPayables · dashboard payables (FHEntries.payables) vs Zoho AP aging');
   // The payables tile covers every bill with a balance, whatever the date filter.
   const allLive = (z.bills || []).filter(b => b.status !== 'void' && b.status !== 'draft' && /^\d{4}-\d{2}-\d{2}$/.test(b.date || ''));
-  const dashPay = FE.payables(allLive, null, '2026-12-12', FE.BRANCHES);
+  // Today in Dubai: the same day the dashboard uses for overdue and payables.
+  const todayKey = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' });
+  const dashPay = FE.payables(allLive, null, todayKey, FE.BRANCHES);
   const dashTotal = (dashPay.suppliers || dashPay.rows || []).reduce((s, r) => s + money(r.open), 0);
   const aging = (z.apAging || []).reduce((s, r) => s + money(r.amount), 0);
   const rejected = (z.bills || []).filter(b => /rejected/i.test(b.status || '')).reduce((s, b) => s + money(+b.balance), 0);
@@ -117,7 +119,7 @@ let bad = 0;
   if (rejected) console.log(`      rejected bills in the bill list ${f2(rejected)} (now left out of payables)`);
   // Bills dated today are kept in the dashboard (accrual); Zoho's aging starts
   // at 1-15 days, so they are the known difference. Anything else is a bug.
-  const todayBills = allLive.filter(b => b.date === '2026-12-12' && (+b.balance || 0) > 0 && !/rejected/i.test(b.status || '')).reduce((s, b) => s + (+b.balance || 0), 0);
+  const todayBills = allLive.filter(b => b.date === todayKey && (+b.balance || 0) > 0 && !/rejected/i.test(b.status || '')).reduce((s, b) => s + (+b.balance || 0), 0);
   if (todayBills) console.log(`      bills dated today (kept, Zoho aging leaves them out) ${f2(todayBills)}`);
   if (Math.abs(dashTotal - aging - todayBills) > TOL) { bad++; console.log('      UNEXPLAINED difference ' + f2(dashTotal - aging - todayBills)); }
 
