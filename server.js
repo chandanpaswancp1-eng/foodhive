@@ -1053,6 +1053,7 @@ async function syncZoho() {
       await ZohoFinance.syncBillLines({ zget, io: zohoFinanceIo, allBills, log: m => console.log(m) });
       await ZohoFinance.syncPayouts({ zget, io: zohoFinanceIo, bankAccounts: bankResp.bankaccounts, log: m => console.log(m) });
       await ZohoFinance.syncPurchaseOrders({ zget, io: zohoFinanceIo, log: m => console.log(m) });
+      await ZohoFinance.syncVendorCredits({ zget, io: zohoFinanceIo, log: m => console.log(m) });
     } catch (e) {
       console.error('[Zoho finance]', e.message);
     }
