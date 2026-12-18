@@ -3433,3 +3433,12 @@ body.pin-locked #nav a.pin-page::after { left: auto; right: 8px; top: 50%; margi
 
 /* Paid above approved price modal: wrap long names, no sideways scroll */
 #kpiModalBody .fe-drill th, #kpiModalBody .fe-drill td { white-space: normal; }
+
+/* Review fixes: panel headers, wrapping and overflow */
+.ph > .muted { margin-left: 6px; }
+.ph { flex-wrap: wrap; row-gap: 4px; }
+.panel .pb, .panel:has(table) { overflow-x: auto; }
+.tbl-wrap { overflow-x: auto; }
+/* The total beside the donut needs room: this rule beat the older .panel .pb padding. */
+/* Platform cost total: top-right corner, clear of the ring and the legend. */
+.panel.a-commchan .donut-total { top: 40px; bottom: auto; right: 14px; transform: none; text-align: right; }

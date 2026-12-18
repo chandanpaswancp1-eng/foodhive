@@ -116,9 +116,11 @@
     const pack = (m.cogs && m.cogs.packaging) || 0;
     const v = { net: m.revenue.total, food: ((m.cogs && m.cogs.total) || 0) - pack, packaging: pack, card: 0, platform: 0, labour: 0, occupancy: 0, marketing: 0, ga: 0, depreciation: m.depreciation || 0 };
     Object.entries(m.opex || {}).forEach(([k, a]) => { if (k === 'total') return; v[STATEMENT_LINE[k] || 'ga'] += a || 0; });
+    // A flash month's card fees are known from the dashboard: move them out of bank charges.
+    const card = Math.min(m.cardFee || 0, v.ga); v.card = card; v.ga -= card;
     const s = compute(v, Object.assign({ orders: m.orders || 0, basis: 'statements', months: m.months }, meta || {}));
     s.source = {}; LINES.forEach(l => { s.source[l.k] = 'mgmt accounts'; });
-    s.source.card = 'in bank charges (G&A)';
+    s.source.card = card ? 'card sales to date (flash)' : 'in bank charges (G&A)';
     s.source.tax = 'estimate (UAE 9% rule)';
     // Tax is worked out per calendar month and summed (the management table and
     // the P&L Report do the same), not once on the summed profit.
