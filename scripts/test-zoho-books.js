@@ -23,6 +23,9 @@ t('a channel with no transfer for 14 days, or never, is stale; a recent one is n
   assert.strictEqual(Z.staleChannels({ Noon: '2026-12-05' }, '2026-12-18').length, 0, '13 days is still fine');
   // Cash A/c is not an aggregator: an old cash movement is not a missing transfer.
   assert.strictEqual(Z.staleChannels({ Cash: '2026-09-30', Noon: '2026-12-15' }, '2026-12-18').length, 0, 'Cash is not a transfer channel');
+  // A payout read cut off at its cap is a gap, not silent.
+  const cut = Z.check({ trend: [], bankAccounts: [], lastActivity: { Noon: '2026-12-15' }, orderNet: {}, today: '2026-12-18', current: '2026-12', truncated: ['Noon'] });
+  assert.strictEqual(cut.status, 'incomplete'); assert.ok(cut.gaps.some(g => /payout history cut off for Noon/.test(g)));
 });
 
 t('a month is booked when income is at least 80% of order net sales; the current month is left out', () => {

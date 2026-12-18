@@ -50,7 +50,7 @@
   }
 
   // The whole picture. status is 'complete' or 'incomplete'; gaps lists each reason in words.
-  function check({ trend, bankAccounts, lastActivity, orderNet, today, current }) {
+  function check({ trend, bankAccounts, lastActivity, orderNet, today, current, truncated }) {
     const months = monthChecks(trend, orderNet, current);
     const unbooked = months.filter(m => !m.booked);
     const banks = negativeBanks(bankAccounts);
@@ -59,6 +59,8 @@
     if (unbooked.length) gaps.push(`income not booked for ${unbooked.map(m => m.month).join(', ')}`);
     if (banks.length) gaps.push(`bank below zero: ${banks.map(b => b.name).join(', ')}`);
     if (stale.length) gaps.push(`no transfer since ${stale.map(s => s.channel + (s.last ? ' ' + s.last : '')).join(', ')}`);
+    // A payout read stopped at its transaction cap: the newest transfers are not in the books view.
+    if (truncated && truncated.length) gaps.push(`payout history cut off for ${truncated.join(', ')}`);
     const lastOk = months.filter(m => m.booked).map(m => m.month).pop() || null;
     return {
       status: gaps.length ? 'incomplete' : 'complete',
