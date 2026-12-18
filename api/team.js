@@ -1,4 +1,3 @@
-const crypto = require('crypto');
 // Team access API: sign-in with a personal PIN, "who am I", the admin list and
 // admin changes (people, roles, PIN resets). Logic is in api/_lib/team.js; the
 // same handle() runs on Vercel and in server.js (with data/team.json).
@@ -28,6 +27,7 @@ async function appendLog(io, entry) {
 
 async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, env = process.env) {
   const sec = G.secret(env);
+  if (!env.HR_PIN) return { status: 503, json: { ok: false, error: 'The PIN is not set on the server (env HR_PIN, at least 6 characters).' } };
   const readTeam = async () => (await io.readDoc('team.json')) || T.freshTeam();
 
   if (method === 'GET') {
@@ -73,14 +73,7 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
   }
 
   if (b.change) {
-    // Team changes keep the owner PIN (or an admin's sign-in); the rest of the dashboard is open.
-    const given = String(headers['x-hr-pin'] || '');
-    const want = String(env.HR_PIN || '');
-    const sameAsOwner = !!given && want.length >= 6 && crypto.timingSafeEqual(crypto.createHash('sha256').update(given).digest(), crypto.createHash('sha256').update(want).digest());
-    let r;
-    if (sameAsOwner) r = { ok: true, access: { id: 'owner', name: 'Owner', admin: true, pages: T.LOCKED_PAGES.slice() } };
-    else if (!headers['x-team-token']) return { status: 401, json: { ok: false, error: 'The owner PIN or an admin sign-in is needed to change the team' } };
-    else r = T.authorize({ headers, ip, need: null, team: await readTeam(), secret: sec, now: Date.now() });
+    const r = T.authorize({ headers, ip, need: null, team: await readTeam(), secret: sec, now: Date.now() });
     if (!r.ok) return { status: r.status, json: { ok: false, error: r.error } };
     const { op, ...args } = b.change;
     const actor = r.access.name;

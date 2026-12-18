@@ -66,16 +66,18 @@ async function clearKey(key) {
   lockCache = { at: 0, doc: {} };
 }
 
-// The dashboard PIN was removed (18 Dec 2026). A request with no team token is
-// open, as the owner. A request with a person's token still gets that person's
-// pages, so role limits still hold for anyone who signs in.
-const OWNER = { owner: true, admin: true, pages: null, name: 'Owner' };
 async function checkAccess(headers, ip, need, env = process.env, team) {
-  if (!(headers && headers['x-team-token'])) return { refusal: null, access: OWNER };
   const sec = secret(env);
-  const t = team || (await active().readDoc('team.json')) || T.freshTeam();
+  if (!env.HR_PIN) return { refusal: { status: 503, json: { ok: false, error: 'The PIN is not set on the server (env HR_PIN, at least 6 characters).' } }, access: null };
+  // The team is read only for a person's token: the owner PIN needs no storage.
+  const hasToken = !!(headers && headers['x-team-token']);
+  const t = team || (hasToken && (await active().readDoc('team.json'))) || T.freshTeam();
+  const pinKey = 'pin:' + ip;
+  const pinGiven = !!(headers && headers['x-hr-pin']);
+  if (pinGiven && (await lockedUntil(pinKey))) return { refusal: { status: 429, json: { ok: false, error: 'Too many wrong PINs. Try again in 15 minutes.' } }, access: null };
   const r = T.authorize({ headers: headers || {}, ip, need, team: t, secret: sec, env, now: Date.now() });
   if (r.ok) return { refusal: null, access: r.access };
+  if (pinGiven && r.status === 401 && r.error === 'Wrong PIN') await noteFail(pinKey);
   return { refusal: { status: r.status, json: { ok: false, error: r.error } }, access: null };
 }
 
