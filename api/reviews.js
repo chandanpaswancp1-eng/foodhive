@@ -5,6 +5,7 @@ const { ENDPOINT_PAGES } = require('./_lib/team.js');
 const { readDoc, writeDoc, withLock } = require('./_lib/store');
 const { dubaiDateKey } = require('./_lib/dubai-calendar.js');
 const FHReviews = require('../public/reviews.js');
+const { refuseMethod } = require('./_lib/method.js');
 
 // Daily review counts (reviews_YYYY-MM.json, kept for good) and individual
 // reviews with the customer's name (review_items_YYYY-MM.json, kept 12 months).
@@ -121,11 +122,7 @@ module.exports = async (req, res) => {
       });
       return;
     }
-    if (req.method !== 'POST') {
-      res.setHeader('Allow', 'GET, POST');
-      res.status(405).json({ ok: false, error: 'Method not allowed' });
-      return;
-    }
+    if (refuseMethod(req, res, 'POST', 'GET, POST')) return;
     if (!(await guardPages(req, res, ENDPOINT_PAGES.data))) return;
     let body;
     try { body = await readJsonBody(req); } catch (_) {

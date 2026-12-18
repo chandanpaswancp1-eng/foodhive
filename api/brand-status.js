@@ -4,6 +4,7 @@ const { guardPages } = require('./_lib/team-guard.js');
 const { ENDPOINT_PAGES } = require('./_lib/team.js');
 const { readBrandStatus, writeBrandStatus } = require('./_lib/store');
 const FHBrandStatus = require('../public/brand-status.js');
+const { refuseMethod } = require('./_lib/method.js');
 
 // Brand live status per aggregator. GET returns the saved captures (open, the
 // Brand Status page reads it). POST saves one channel's capture from the portal
@@ -17,11 +18,7 @@ module.exports = async (req, res) => {
       res.status(200).json((await readBrandStatus()) || FHBrandStatus.empty());
       return;
     }
-    if (req.method !== 'POST') {
-      res.setHeader('Allow', 'GET, POST');
-      res.status(405).json({ ok: false, error: 'Method not allowed' });
-      return;
-    }
+    if (refuseMethod(req, res, 'POST', 'GET, POST')) return;
     if (!(await guardPages(req, res, ENDPOINT_PAGES.data))) return;
     let body;
     try { body = await readJsonBody(req); } catch (_) {

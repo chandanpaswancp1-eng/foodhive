@@ -4,6 +4,7 @@ const { guardPages } = require('./_lib/team-guard.js');
 const { ENDPOINT_PAGES } = require('./_lib/team.js');
 const { readOpsReview, writeOpsReview } = require('./_lib/store');
 const FHOpsReview = require('../public/ops-review.js');
+const { refuseMethod } = require('./_lib/method.js');
 
 // Weekly Ops Metrics: GET returns the saved targets, remarks and notes;
 // POST applies one change. Figures are computed in the browser. See
@@ -18,11 +19,7 @@ module.exports = async (req, res) => {
       res.status(200).json((await readOpsReview()) || FHOpsReview.empty());
       return;
     }
-    if (req.method !== 'POST') {
-      res.setHeader('Allow', 'GET, POST');
-      res.status(405).json({ ok: false, error: 'Method not allowed' });
-      return;
-    }
+    if (refuseMethod(req, res, 'POST', 'GET, POST')) return;
     let body;
     try { body = await readJsonBody(req); } catch (_) {
       res.status(400).json({ ok: false, error: 'Body is not valid JSON' });
