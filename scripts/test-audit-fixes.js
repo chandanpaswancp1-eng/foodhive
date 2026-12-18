@@ -63,11 +63,10 @@ async function* stream(chunks) { for (const c of chunks) yield c; }
     assert.strictEqual(await g.lockedUntil('name:sam', 1000 + 16 * 60 * 1000), 0, 'released after 15 minutes');
   });
 
-  await t('Sync Now needs no sign-in, but a full re-sync checks the PIN before any pull', () => {
+  await t('Sync Now and the full re-sync need no sign-in or PIN (user, 18 Dec 2026)', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'api', 'refresh.js'), 'utf8');
-    assert.ok(!src.includes('guardRead('), 'Sync Now has no sign-in check (user, 18 Dec 2026)');
-    const pin = src.indexOf('guardPages(req, res'), first = src.indexOf('syncOnce(');
-    assert.ok(pin > 0 && (first < 0 || pin < first), 'the PIN check for full=1 comes before the pull');
+    assert.ok(!src.includes('guardRead('), 'Sync Now has no sign-in check');
+    assert.ok(!src.includes('guardPages('), 'the full=1 re-sync has no PIN check');
   });
   console.log(`\n${n} passed`);
 })().catch(e => { console.error('FAIL', e.message); process.exitCode = 1; });

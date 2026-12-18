@@ -1,5 +1,3 @@
-const { guardPages } = require('./_lib/team-guard.js');
-const { ENDPOINT_PAGES } = require('./_lib/team.js');
 const { waitUntil } = require('@vercel/functions');
 const { configured, syncOnce, dubaiDateKey } = require('./_lib/grubcenter');
 const { syncAtlasOnce } = require('./_lib/atlas-sync');
@@ -52,7 +50,6 @@ let running = null;
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   const url = new URL(req.url, 'http://x');
-  if (url.searchParams.get('full') === '1' && !(await guardPages(req, res, ENDPOINT_PAGES.data))) return;
   // atlasFrom=YYYY-MM-DD re-reads Jaddaf from that day (at most 44 days
   // back), e.g. to rebuild history after a change to the Atlas rules.
   const af = url.searchParams.get('atlasFrom');
