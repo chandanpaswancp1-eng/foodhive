@@ -1,3 +1,5 @@
+const { readJsonBody } = require('./_lib/body.js');
+const { serverError } = require('./_lib/errors.js');
 const { guardPages } = require('./_lib/team-guard.js');
 const { ENDPOINT_PAGES } = require('./_lib/team.js');
 const { readBrandStatus, writeBrandStatus } = require('./_lib/store');
@@ -7,13 +9,6 @@ const FHBrandStatus = require('../public/brand-status.js');
 // Brand Status page reads it). POST saves one channel's capture from the portal
 // bookmarklet or the paste box, replacing that channel's rows; it needs the
 // dashboard PIN, like the other writes. See public/brand-status.js.
-async function readJsonBody(req) {
-  if (req.body && typeof req.body === 'object') return req.body;
-  if (typeof req.body === 'string') return JSON.parse(req.body);
-  const chunks = [];
-  for await (const c of req) chunks.push(c);
-  return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
-}
 
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
@@ -39,6 +34,6 @@ module.exports = async (req, res) => {
     await writeBrandStatus(doc);
     res.status(200).json({ ok: true, doc });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    res.status(500).json({ ok: false, error: serverError(e, 'brand-status') });
   }
 };

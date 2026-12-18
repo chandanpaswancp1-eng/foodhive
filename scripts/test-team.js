@@ -184,7 +184,7 @@ const memIo = () => {
   return { docs, readDoc: async k => (docs[k] === undefined ? null : JSON.parse(JSON.stringify(docs[k]))), writeDoc: async (k, d) => { docs[k] = JSON.parse(JSON.stringify(d)); }, withLock: async (_n, fn) => fn() };
 };
 const ENV = { HR_PIN: OWNER, TEAM_SECRET: SECRET };
-const run = async (io, req) => TEAM.handle({ ip: '10.9.9.9', headers: {}, query: {}, ...req }, io, ENV);
+const run = async (io, req) => { require('../api/_lib/team-guard.js').useTeamIo(io); return TEAM.handle({ ip: '10.9.9.9', headers: {}, query: {}, ...req }, io, ENV); };
 (async () => {
   await ok_async('owner adds a role, a person in it signs in and sees only its pages', async () => {
     const io = memIo();

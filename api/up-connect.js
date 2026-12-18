@@ -1,3 +1,5 @@
+const { readJsonBody } = require('./_lib/body.js');
+const { serverError } = require('./_lib/errors.js');
 const { connect } = require('./_lib/atlas-sync');
 const blobIo = require('./_lib/up-blob-io');
 
@@ -5,13 +7,6 @@ const blobIo = require('./_lib/up-blob-io');
 // bookmarklet's "Connect dashboard" (postMessage, never a URL). The token is
 // checked against FoodHive's Atlas business and stored privately; the
 // response never echoes it. See api/_lib/atlas-sync.js.
-async function readJsonBody(req) {
-  if (req.body && typeof req.body === 'object') return req.body;
-  if (typeof req.body === 'string') return JSON.parse(req.body);
-  const chunks = [];
-  for await (const c of req) chunks.push(c);
-  return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
-}
 
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
@@ -29,6 +24,6 @@ module.exports = async (req, res) => {
     const r = await connect(body && body.token, blobIo);
     res.status(r.status).json(r.json);
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    res.status(500).json({ ok: false, error: serverError(e, 'up-connect') });
   }
 };

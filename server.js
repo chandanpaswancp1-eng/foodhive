@@ -24,6 +24,10 @@ const FHGrpo = require('./public/grpo.js');
 const { handle: handleEntries } = require('./api/entries.js');
 const { checkRequest } = require('./api/_lib/team-guard.js');
 const TeamGuard = require('./api/_lib/team-guard.js');
+const { serverError } = require('./api/_lib/errors.js');
+// A missing local data file is normal; any other failure (a corrupt file) is logged, so a
+// later save cannot overwrite it without anyone seeing why it was empty.
+const quietMissing = e => { if (e && e.code !== 'ENOENT') console.warn('[local] data file could not be read or changed:', e.message); };
 const TeamAccess = require('./api/_lib/team.js');
 const { ENDPOINT_PAGES } = TeamAccess;
 const { handle: handleTeam } = require('./api/team.js');
@@ -401,7 +405,7 @@ function preloadData() {
   // the dashboard with 0 (or a handful of) orders.
   if (!Array.isArray(list) || !list.length) {
     if (fs.existsSync(cachedFile)) {
-      try { list = N.normalizeOrders(JSON.parse(fs.readFileSync(cachedFile, 'utf8'))); } catch (_) {}
+      try { list = N.normalizeOrders(JSON.parse(fs.readFileSync(cachedFile, 'utf8'))); } catch (e) { quietMissing(e); }
     }
   }
 
@@ -410,53 +414,53 @@ function preloadData() {
     try {
       const official = new Set(JSON.parse(fs.readFileSync(officialBrandsFile, 'utf8')).map(b => b.toLowerCase().trim()));
       list = list.filter(o => o && o.brand && official.has(String(o.brand).toLowerCase().trim()));
-    } catch (_) {}
+    } catch (e) { quietMissing(e); }
   }
 
   list.forEach(o => { if (o && o.id) STORE.ordersMap.set(String(o.id), o); });
   STORE.ordersArray = [...STORE.ordersMap.values()];
 
   if (fs.existsSync(itemsFile)) {
-    try { STORE.itemsArray = N.normalizeItems(JSON.parse(fs.readFileSync(itemsFile, 'utf8'))); } catch (_) {}
+    try { STORE.itemsArray = N.normalizeItems(JSON.parse(fs.readFileSync(itemsFile, 'utf8'))); } catch (e) { quietMissing(e); }
   }
   // 86 events captured from live GrubCENTER snapshots by earlier syncs.
   const snapFile = path.join(__dirname, 'data', 'items_snapshot_events.json');
   if (fs.existsSync(snapFile)) {
-    try { STORE.itemsArray = N.mergeItemEvents(STORE.itemsArray, JSON.parse(fs.readFileSync(snapFile, 'utf8'))); } catch (_) {}
-    try { STORE.itemsLastSync = fs.statSync(snapFile).mtimeMs; } catch (_) {}
+    try { STORE.itemsArray = N.mergeItemEvents(STORE.itemsArray, JSON.parse(fs.readFileSync(snapFile, 'utf8'))); } catch (e) { quietMissing(e); }
+    try { STORE.itemsLastSync = fs.statSync(snapFile).mtimeMs; } catch (e) { quietMissing(e); }
   }
 
   for (const [file, key] of [['up_orders.json', 'upOrders'], ['up_order_items.json', 'upOrderItems'], ['up_meta.json', 'upMeta'], ['up_catalog.json', 'upCatalog'], ['up_items.json', 'upItems'], ['up_conn.json', 'upConn'], ['up_wh.json', 'upWh']]) {
     const f = path.join(__dirname, 'data', file);
-    if (fs.existsSync(f)) { try { STORE[key] = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) {} }
+    if (fs.existsSync(f)) { try { STORE[key] = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { quietMissing(e); } }
   }
 
   if (fs.existsSync(orderItemsFile)) {
-    try { STORE.orderItemsArray = JSON.parse(fs.readFileSync(orderItemsFile, 'utf8')); } catch (_) {}
+    try { STORE.orderItemsArray = JSON.parse(fs.readFileSync(orderItemsFile, 'utf8')); } catch (e) { quietMissing(e); }
   }
 
   const ratingsFile = path.join(__dirname, 'data', 'brand_ratings.json');
   if (fs.existsSync(ratingsFile)) {
-    try { STORE.brandRatings = JSON.parse(fs.readFileSync(ratingsFile, 'utf8')); } catch (_) {}
+    try { STORE.brandRatings = JSON.parse(fs.readFileSync(ratingsFile, 'utf8')); } catch (e) { quietMissing(e); }
   }
   const statusFile = path.join(__dirname, 'data', 'brand_status.json');
   if (fs.existsSync(statusFile)) {
-    try { STORE.brandStatus = JSON.parse(fs.readFileSync(statusFile, 'utf8')); } catch (_) {}
+    try { STORE.brandStatus = JSON.parse(fs.readFileSync(statusFile, 'utf8')); } catch (e) { quietMissing(e); }
   }
 
   const competitorsFile = path.join(__dirname, 'data', 'competitor_menus.json');
   if (fs.existsSync(competitorsFile)) {
-    try { STORE.competitors = JSON.parse(fs.readFileSync(competitorsFile, 'utf8')); } catch (_) {}
+    try { STORE.competitors = JSON.parse(fs.readFileSync(competitorsFile, 'utf8')); } catch (e) { quietMissing(e); }
   }
 
   const opsReviewFile = path.join(__dirname, 'data', 'ops_review.json');
   if (fs.existsSync(opsReviewFile)) {
-    try { STORE.opsReview = JSON.parse(fs.readFileSync(opsReviewFile, 'utf8')); } catch (_) {}
+    try { STORE.opsReview = JSON.parse(fs.readFileSync(opsReviewFile, 'utf8')); } catch (e) { quietMissing(e); }
   }
 
   const zohoFile = path.join(__dirname, 'data', 'zoho_cache.json');
   if (fs.existsSync(zohoFile)) {
-    try { STORE.zoho = JSON.parse(fs.readFileSync(zohoFile, 'utf8')); } catch (_) {}
+    try { STORE.zoho = JSON.parse(fs.readFileSync(zohoFile, 'utf8')); } catch (e) { quietMissing(e); }
   }
 
   // Seed lastSync from the cache's own write time. Without this every restart
@@ -465,7 +469,7 @@ function preloadData() {
   // lands. The mtime is exactly when the last successful sync persisted it.
   try {
     if (fs.existsSync(allFile)) STORE.lastSync = fs.statSync(allFile).mtimeMs;
-  } catch (_) {}
+  } catch (e) { quietMissing(e); }
 
   console.log(`[Cache Preload] Loaded ${STORE.ordersArray.length} master FoodHive orders, ${STORE.itemsArray.length} 86-items & ${STORE.orderItemsArray.length} order line items in ${Date.now() - t0}ms`);
 }
@@ -576,7 +580,7 @@ async function runSync(from, to, itemsFrom) {
     const officialBrandsFile = path.join(__dirname, 'data', 'official_foodhive_brands.json');
     let official = null;
     if (fs.existsSync(officialBrandsFile)) {
-      try { official = new Set(JSON.parse(fs.readFileSync(officialBrandsFile, 'utf8')).map(b => b.toLowerCase().trim())); } catch (_) {}
+      try { official = new Set(JSON.parse(fs.readFileSync(officialBrandsFile, 'utf8')).map(b => b.toLowerCase().trim())); } catch (e) { quietMissing(e); }
     }
     const filteredLive = official ? normLive.filter(o => o.brand && official.has(String(o.brand).toLowerCase().trim())) : normLive;
     // Brands left out because the official list lacks them (Data Sources note).
@@ -704,7 +708,7 @@ async function liveToday() {
       };
     });
     let official = null;
-    try { official = new Set(JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'official_foodhive_brands.json'), 'utf8')).map(b => b.toLowerCase().trim())); } catch (_) {}
+    try { official = new Set(JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'official_foodhive_brands.json'), 'utf8')).map(b => b.toLowerCase().trim())); } catch (e) { quietMissing(e); }
     const orders = N.normalizeOrders(merged).map(o => ({ ...o, source: 'grubcenter' })).filter(o =>
       o.brand !== 'TEST BRAND' && o.channel !== 'Grubtech Test' &&
       (!official || (o.brand && official.has(String(o.brand).toLowerCase().trim()))));
@@ -1153,7 +1157,7 @@ let upLockChain = Promise.resolve();
 const upSave = (file, key) => async v => {
   STORE[key] = v;
   const f = path.join(__dirname, 'data', file);
-  if (v == null) { try { fs.unlinkSync(f); } catch (_) {} return; }
+  if (v == null) { try { fs.unlinkSync(f); } catch (e) { quietMissing(e); } return; }
   fs.writeFileSync(f, JSON.stringify(v));
 };
 const upFileIo = {
@@ -1167,7 +1171,7 @@ const upFileIo = {
   putEvent: async (name, obj) => { fs.mkdirSync(UP_EVENTS_DIR, { recursive: true }); fs.writeFileSync(path.join(UP_EVENTS_DIR, path.basename(name)), JSON.stringify(obj)); },
   listEvents: async () => { try { return fs.readdirSync(UP_EVENTS_DIR).filter(n => n.endsWith('.json')).map(n => ({ name: n, uploadedAt: fs.statSync(path.join(UP_EVENTS_DIR, n)).mtimeMs })); } catch (_) { return []; } },
   readEvent: async name => { try { return JSON.parse(fs.readFileSync(path.join(UP_EVENTS_DIR, path.basename(name)), 'utf8')); } catch (_) { return null; } },
-  delEvents: async names => { names.forEach(n => { try { fs.unlinkSync(path.join(UP_EVENTS_DIR, path.basename(n))); } catch (_) {} }); },
+  delEvents: async names => { names.forEach(n => { try { fs.unlinkSync(path.join(UP_EVENTS_DIR, path.basename(n))); } catch (e) { quietMissing(e); } }); },
   readWh: async () => STORE.upWh || {}, writeWh: upSave('up_wh.json', 'upWh'),
   // One writer of up_orders at a time inside this process.
   withLock: fn => { const run = upLockChain.then(fn, fn); upLockChain = run.catch(() => {}); return run; }
@@ -1219,11 +1223,11 @@ http.createServer(async (req, res) => {
         competitors: FHCompetitors.sourceFacts(STORE.competitors),
         acctEntries: entriesSourceFacts('acct'),
         procEntries: entriesSourceFacts('proc'),
-        hrDocs: (() => { let ix = null; try { ix = JSON.parse(fs.readFileSync(path.join(HR_DIR, 'hr_docs.json'), 'utf8')); } catch (_) {} const n = ix && Array.isArray(ix.docs) ? ix.docs.length : 0; return { configured: true, lastSync: (ix && ix.updatedAt) || 0, records: n || null, note: n ? null : 'No documents uploaded yet' }; })(),
+        hrDocs: (() => { let ix = null; try { ix = JSON.parse(fs.readFileSync(path.join(HR_DIR, 'hr_docs.json'), 'utf8')); } catch (e) { quietMissing(e); } const n = ix && Array.isArray(ix.docs) ? ix.docs.length : 0; return { configured: true, lastSync: (ix && ix.updatedAt) || 0, records: n || null, note: n ? null : 'No documents uploaded yet' }; })(),
         mailSync: MailSync.mailSyncFacts(readEntriesFile('mail_sync.json'), GmailSource.configured()),
         ...FHBooks.sourceFacts(readEntriesFile(FHEntries.REF_INDEX_KEY)),
         ...FHGrpo.sourceFacts(readEntriesFile(FHEntries.REF_INDEX_KEY)),
-        zohoBills: (() => { let st = null; try { st = JSON.parse(fs.readFileSync(path.join(ZOHO_FIN_DIR, 'zoho_bills_state.json'), 'utf8')); } catch (_) {} if (!zohoConfigured) return { configured: false }; if (!st || !st.lastRun) return { configured: true, note: 'Starts with the next Zoho sync' }; const read = (st.total || 0) - (st.pending || 0); let pos = null; try { pos = JSON.parse(fs.readFileSync(path.join(ZOHO_FIN_DIR, 'zoho_pos.json'), 'utf8')); } catch (_) {} const pn = pos && pos.checkedAt ? (pos.error === 'not-authorised' ? 'Open POs: not authorised (Zoho token needs ZohoBooks.purchaseorders.READ)' : pos.error ? `Open POs: ${pos.error}` : `Open POs: ${pos.pos.length}`) : null; const bn = st.pending ? `${read} of ${st.total} bills read; the rest follow over the next syncs` : null; return { configured: true, lastSync: st.lastRun, records: read, note: [bn, pn].filter(Boolean).join(' · ') || null }; })(),
+        zohoBills: (() => { let st = null; try { st = JSON.parse(fs.readFileSync(path.join(ZOHO_FIN_DIR, 'zoho_bills_state.json'), 'utf8')); } catch (e) { quietMissing(e); } if (!zohoConfigured) return { configured: false }; if (!st || !st.lastRun) return { configured: true, note: 'Starts with the next Zoho sync' }; const read = (st.total || 0) - (st.pending || 0); let pos = null; try { pos = JSON.parse(fs.readFileSync(path.join(ZOHO_FIN_DIR, 'zoho_pos.json'), 'utf8')); } catch (e) { quietMissing(e); } const pn = pos && pos.checkedAt ? (pos.error === 'not-authorised' ? 'Open POs: not authorised (Zoho token needs ZohoBooks.purchaseorders.READ)' : pos.error ? `Open POs: ${pos.error}` : `Open POs: ${pos.pos.length}`) : null; const bn = st.pending ? `${read} of ${st.total} bills read; the rest follow over the next syncs` : null; return { configured: true, lastSync: st.lastRun, records: read, note: [bn, pn].filter(Boolean).join(' · ') || null }; })(),
         zoho: { configured: zohoConfigured, lastSync: STORE.zoho && STORE.zoho.lastSync }
       });
       return sendGzip(req, res, 200, { checkedAt: Date.now(), summary: FHSources.summarize(sources), sources });
@@ -1286,7 +1290,7 @@ http.createServer(async (req, res) => {
       try {
         const out = await handleTeam({ method: req.method, headers: req.headers, body, query: Object.fromEntries(u.searchParams), ip: String(req.socket && req.socket.remoteAddress || '') }, teamFileIo);
         return sendGzip(req, res, out.status, out.json);
-      } catch (e) { return sendGzip(req, res, 500, { ok: false, error: e.message }); }
+      } catch (e) { return sendGzip(req, res, 500, { ok: false, error: serverError(e, 'local') }); }
     }
     if (u.pathname === '/api/ops-review') {
       if (req.method === 'GET') return sendGzip(req, res, 200, STORE.opsReview || FHOpsReview.empty());
@@ -1311,7 +1315,7 @@ http.createServer(async (req, res) => {
         res.setHeader('Cache-Control', 'no-store');
         return sendGzip(req, res, out.status, out.json);
       } catch (e) {
-        return sendGzip(req, res, 500, { ok: false, error: e.message });
+        return sendGzip(req, res, 500, { ok: false, error: serverError(e, 'local') });
       }
     }
 
@@ -1330,7 +1334,7 @@ http.createServer(async (req, res) => {
         }
         return sendGzip(req, res, out.status, out.json);
       } catch (e) {
-        return sendGzip(req, res, 500, { ok: false, error: e.message });
+        return sendGzip(req, res, 500, { ok: false, error: serverError(e, 'local') });
       }
     }
 
@@ -1348,7 +1352,7 @@ http.createServer(async (req, res) => {
         const out = await handleEntries({ method: req.method, query, body, meta: { ip: req.socket && req.socket.remoteAddress || '', ua: req.headers['user-agent'] || '' } }, entriesFileIo);
         return sendGzip(req, res, out.status, out.json);
       } catch (e) {
-        return sendGzip(req, res, 500, { ok: false, error: e.message });
+        return sendGzip(req, res, 500, { ok: false, error: serverError(e, 'local') });
       }
     }
 
@@ -1360,7 +1364,7 @@ http.createServer(async (req, res) => {
         const r = await AtlasSync.connect(body && body.token, upFileIo);
         if (r.json.ok) syncAtlas({}).catch(() => {});
         return sendGzip(req, res, r.status, r.json);
-      } catch (e) { return sendGzip(req, res, 500, { ok: false, error: e.message }); }
+      } catch (e) { return sendGzip(req, res, 500, { ok: false, error: serverError(e, 'local') }); }
     }
 
     // Line items sync inside runSync locally; the Vercel-only background
@@ -1385,7 +1389,7 @@ http.createServer(async (req, res) => {
       try {
         const r = await importAtlasCapture(body, upFileIo);
         return sendGzip(req, res, r.status, r.json);
-      } catch (e) { return sendGzip(req, res, 500, { ok: false, error: e.message }); }
+      } catch (e) { return sendGzip(req, res, 500, { ok: false, error: serverError(e, 'local') }); }
     }
 
     if (u.pathname === '/api/status') {
@@ -1409,6 +1413,7 @@ http.createServer(async (req, res) => {
     }
 
     if (u.pathname === '/api/refresh') {
+      { const no = await TeamGuard.readRefusal(req.headers, String(req.socket && req.socket.remoteAddress || '')); if (no) return sendGzip(req, res, no.status, no.json); }
       // A full 45-day re-sync needs the PIN, like the Vercel handler (api/refresh.js).
       if (u.searchParams.get('full') === '1') { const no = await checkRequest(req.headers, String(req.socket && req.socket.remoteAddress || ''), ENDPOINT_PAGES.data); if (no) return sendGzip(req, res, no.status, no.json); }
       // Sync Now pulls both kitchens at once. Atlas (Jaddaf) finishes inside
@@ -1565,6 +1570,6 @@ http.createServer(async (req, res) => {
     });
   } catch (e) {
     console.error('Server error:', e);
-    sendGzip(req, res, 502, { error: e.message });
+    sendGzip(req, res, 502, { error: serverError(e, 'local') });
   }
 }).listen(CFG.port, '127.0.0.1', () => console.log(`FoodHive Operations & Sales server running on port ${CFG.port} with ${STORE.ordersArray.length} master Foodhive orders pre-warmed.`));

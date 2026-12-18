@@ -5,6 +5,7 @@ const { readAllOrders, readUpMeta, readUpConn, storeStatus } = require('./_lib/s
 const { syncAtlasOnce, connectionState } = require('./_lib/atlas-sync');
 const upIo = require('./_lib/up-blob-io');
 const { foldOnce } = require('./_lib/up-webhooks');
+const { timed } = require('./_lib/timing.js');
 
 const SYNC_INTERVAL_MS = 10 * 60 * 1000;
 
@@ -14,7 +15,7 @@ module.exports = async (req, res) => {
   const from = url.searchParams.get('from'), to = url.searchParams.get('to');
 
   // GrubCENTER (Motor City) + UrbanPiper (Jaddaf) orders, each tagged with `source`.
-  const [ordersArray, meta, upMeta, upConn, whPending] = await Promise.all([readAllOrders(), readMeta(), readUpMeta().catch(() => ({})), readUpConn().catch(() => null), upIo.readWhPending().catch(() => ({ at: 0 }))]);
+  const [ordersArray, meta, upMeta, upConn, whPending] = await Promise.all([timed('orders: readAllOrders', readAllOrders()), timed('orders: readMeta', readMeta()), timed('orders: readUpMeta', readUpMeta()).catch(() => ({})), timed('orders: readUpConn', readUpConn()).catch(() => null), upIo.readWhPending().catch(() => ({ at: 0 }))]);
   let filtered = ordersArray;
   if (from || to) {
     filtered = ordersArray.filter(o => {

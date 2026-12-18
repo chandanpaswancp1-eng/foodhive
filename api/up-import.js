@@ -1,3 +1,5 @@
+const { readJsonBody } = require('./_lib/body.js');
+const { serverError } = require('./_lib/errors.js');
 const { guardPages } = require('./_lib/team-guard.js');
 const { ENDPOINT_PAGES } = require('./_lib/team.js');
 const blobIo = require('./_lib/up-blob-io');
@@ -8,13 +10,6 @@ const FHAtlas = require('../public/atlas.js');
 // this is how UrbanPiper orders and the catalogue reach the dashboard.
 //   kind 'orders'  -> up_orders.json, up_order_items.json (upsert by id)
 //   kind 'catalog' -> up_catalog.json, plus 86 events in up_items.json
-async function readJsonBody(req) {
-  if (req.body && typeof req.body === 'object') return req.body;
-  if (typeof req.body === 'string') return JSON.parse(req.body);
-  const chunks = [];
-  for await (const c of req) chunks.push(c);
-  return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
-}
 
 // Storage-agnostic so server.js (data/ files) can reuse it with its own io.
 async function importCapture(body, io) {
@@ -59,7 +54,7 @@ module.exports = async (req, res) => {
     const r = await importCapture(body, blobIo);
     res.status(r.status).json(r.json);
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    res.status(500).json({ ok: false, error: serverError(e, 'up-import') });
   }
 };
 module.exports.importCapture = importCapture;

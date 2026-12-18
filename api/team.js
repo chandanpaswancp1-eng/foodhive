@@ -53,17 +53,20 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
     const pin = String(b.signin.pin || '');
     if (!name) return { status: 400, json: { ok: false, error: 'Name is required' } };
     if (!sec) return { status: 503, json: { ok: false, error: 'Team sign-in needs TEAM_SECRET on the server.' } };
-    if (T.nameLocked(name)) return { status: 429, json: { ok: false, error: 'Too many wrong PINs for this name. Try again in 15 minutes.' } };
+    const nameKey = 'name:' + name.toLowerCase();
+    if (T.nameLocked(name) || (await G.lockedUntil(nameKey))) return { status: 429, json: { ok: false, error: 'Too many wrong PINs for this name. Try again in 15 minutes.' } };
     const t = await readTeam();
     const p = (t.people || []).find(x => x.name.toLowerCase() === name.toLowerCase());
     const good = p && !p.disabled && T.verifyPin(pin, p.pinHash);
     if (!good) {
       T.failSignIn(name);
+      await G.noteFail(nameKey);
       // Only a real person's name is logged: anyone can send any name.
       if (p) await appendLog(io, { at: Date.now(), who: p.name, what: 'sign-in failed' });
       return { status: 401, json: { ok: false, error: 'Name or PIN is not right' } };
     }
     T.clearFails(name);
+    await G.clearKey(nameKey);
     await appendLog(io, { at: Date.now(), who: p.name, what: 'signed in' });
     const a = T.accessFor(t, p.id);
     return { status: 200, json: { ok: true, token: T.makeToken(p.id, sec, Date.now(), p.pinSetAt || 0), who: { name: a.name, admin: a.admin, pages: a.admin ? T.LOCKED_PAGES : a.pages } } };

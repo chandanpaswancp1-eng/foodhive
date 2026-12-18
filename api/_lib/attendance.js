@@ -1,3 +1,4 @@
+const { readJsonBody } = require('./body.js');
 const crypto = require('crypto');
 const FHHR = require('../../public/hr.js');
 const { checkAccess } = require('./team-guard.js');
@@ -111,12 +112,5 @@ async function handleAttendance({ method, body, ip = '', headers = {} }, io) {
 }
 
 // Vercel function body (api/attendance.js).
-async function readJsonBody(req) {
-  if (req.body && typeof req.body === 'object') return req.body;
-  if (typeof req.body === 'string') return JSON.parse(req.body || '{}');
-  const chunks = [];
-  for await (const c of req) chunks.push(c);
-  return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
-}
 
 module.exports = { handleAttendance, readMonths, readJsonBody, LOG_KEY, _writes: writes };

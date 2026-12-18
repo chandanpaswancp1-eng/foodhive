@@ -165,7 +165,7 @@ let inflight = null;
 function foldOnce(io) {
   if (!inflight) {
     inflight = fold(io).catch(async e => {
-      try { const m = (await io.readMeta()) || {}; await io.writeMeta({ ...m, webhookError: e.message, webhookErrorAt: Date.now() }); } catch (_) {}
+      try { const m = (await io.readMeta()) || {}; await io.writeMeta({ ...m, webhookError: e.message, webhookErrorAt: Date.now() }); } catch (e2) { console.error('[webhook] could not record the webhook error:', e2 && e2.message); }
       return { ok: false, error: e.message };
     }).finally(() => { inflight = null; });
   }

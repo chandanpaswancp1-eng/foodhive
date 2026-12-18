@@ -58,8 +58,8 @@
     </div>
     <div class="logo-sub">OPERATIONS &amp; SALES</div>
     <div class="side-icons">
-      <button class="ico-btn" id="btnPrev" title="Yesterday (Prior Day)" aria-label="Yesterday"><svg class="ni" aria-hidden="true"><use href="#i-prev"/></svg><span>Yesterday</span></button>
-      <button class="ico-btn" id="btnAll" title="Reset All Filters" aria-label="Reset All"><svg class="ni" aria-hidden="true"><use href="#i-reset"/></svg><span>Reset</span></button>
+      <button type="button" class="ico-btn" id="btnPrev" title="Yesterday (Prior Day)" aria-label="Yesterday"><svg class="ni" aria-hidden="true"><use href="#i-prev"/></svg><span>Yesterday</span></button>
+      <button type="button" class="ico-btn" id="btnAll" title="Reset All Filters" aria-label="Reset All"><svg class="ni" aria-hidden="true"><use href="#i-reset"/></svg><span>Reset</span></button>
     </div>
 
     <!-- Toggles placed above nav on Pages 1, 3, 4 -->
@@ -123,9 +123,9 @@
       <button type="button" id="sourcesPill" class="sources-pill" title="Data source health">● Sources</button>
       <div id="srcBadge" class="src-badge live">● Live · GrubCENTER (2614)</div>
       <div id="lastSyncAgo" class="last-sync-ago" title="GrubCENTER's own live totals can be a few minutes ahead of this until the next sync — click Sync Now for the latest">Not synced yet</div>
-      <button class="btn-sync" id="btnSync" title="Pull the latest orders for both kitchens at once: Motor City from GrubCENTER and Jaddaf from UrbanPiper Atlas (today — or the selected range when it covers 3 days or less)">🔄 Sync Now</button>
+      <button type="button" class="btn-sync" id="btnSync" title="Pull the latest orders for both kitchens at once: Motor City from GrubCENTER and Jaddaf from UrbanPiper Atlas (today — or the selected range when it covers 3 days or less)">🔄 Sync Now</button>
       <div id="syncMsg" class="sync-msg"></div>
-      <button class="btn-dark" id="btnData">Data source</button>
+      <button type="button" class="btn-dark" id="btnData">Data source</button>
     </div>
   </aside>
 
@@ -286,8 +286,8 @@
         <div class="ph agg-ph">
           <span>Brand Ratings by Aggregator <span class="muted small" id="aggRatingsNote"></span></span>
           <span class="agg-actions">
-            <button class="btn-yellow" id="aggUpdateBtn" title="Paste a capture from a partner portal, paste CSV, or edit by hand">Update ratings</button>
-            <button class="btn-dark" id="aggCsvBtn">Download CSV</button>
+            <button type="button" class="btn-yellow" id="aggUpdateBtn" title="Paste a capture from a partner portal, paste CSV, or edit by hand">Update ratings</button>
+            <button type="button" class="btn-dark" id="aggCsvBtn">Download CSV</button>
           </span>
         </div>
         <div class="tbl-wrap agg-wrap"><table class="agg-table" id="agg-ratings"></table></div>
@@ -360,7 +360,7 @@
       <header class="filters" id="filters-brandstatus"></header>
       <p class="pl-headline" id="bs-headline"></p>
       <div class="kpis" id="kpi-brandstatus"></div>
-      <div class="row" style="gap:6px;margin:8px 0"><button class="btn-yellow" id="bsUpdate" style="padding:4px 12px;font-size:12px">Update status</button></div>
+      <div class="row" style="gap:6px;margin:8px 0"><button type="button" class="btn-yellow" id="bsUpdate" style="padding:4px 12px;font-size:12px">Update status</button></div>
       <div id="bs-main"></div>
     </section>
     <section class="page" id="page-team">
@@ -537,7 +537,7 @@
         <div class="panel fe-full fe-chart"><div class="ph">Net Sales, Contribution &amp; EBITDA by Month <span class="muted small">(management accounts where they cover the month; else the dashboard build-up)</span></div><div class="pb"><canvas id="c-fin-trend"></canvas></div></div>
       </div>
       <div class="acct-sync-row">
-        <button class="btn-yellow" id="btnAcctSync" title="Pull the latest figures from Zoho Books">🔄 Sync Zoho Books</button>
+        <button type="button" class="btn-yellow" id="btnAcctSync" title="Pull the latest figures from Zoho Books">🔄 Sync Zoho Books</button>
         <span class="muted small" id="acctLastSync"></span>
       </div>
       <div class="sync-msg" id="acctSyncMsg"></div>
@@ -848,8 +848,8 @@
             <p class="muted small">One row per order: timestamps, brand/location/channel, Net Sales, Receipt Total, Discount, cancellation status, rating.</p>
             <p id="expOrdersCount" class="small" style="font-weight:700; margin:6px 0;">–</p>
             <div class="row" style="gap:8px;">
-              <button class="btn-yellow" id="expOrdersCsv">Export CSV</button>
-              <button class="btn-dark" id="expOrdersXlsx">Export XLSX</button>
+              <button type="button" class="btn-yellow" id="expOrdersCsv">Export CSV</button>
+              <button type="button" class="btn-dark" id="expOrdersXlsx">Export XLSX</button>
             </div>
           </div>
         </div>
@@ -859,8 +859,8 @@
             <p class="muted small">One row per order line (menu item or modifier), raw and un-deduplicated — not the Item Sales page's prorated revenue.</p>
             <p id="expItemsCount" class="small" style="font-weight:700; margin:6px 0;">–</p>
             <div class="row" style="gap:8px;">
-              <button class="btn-yellow" id="expItemsCsv">Export CSV</button>
-              <button class="btn-dark" id="expItemsXlsx">Export XLSX</button>
+              <button type="button" class="btn-yellow" id="expItemsCsv">Export CSV</button>
+              <button type="button" class="btn-dark" id="expItemsXlsx">Export XLSX</button>
             </div>
           </div>
         </div>
@@ -870,8 +870,8 @@
             <p class="muted small">One row per stock-availability event: item, brand/location, type, source, timestamp.</p>
             <p id="expEventsCount" class="small" style="font-weight:700; margin:6px 0;">–</p>
             <div class="row" style="gap:8px;">
-              <button class="btn-yellow" id="expEventsCsv">Export CSV</button>
-              <button class="btn-dark" id="expEventsXlsx">Export XLSX</button>
+              <button type="button" class="btn-yellow" id="expEventsCsv">Export CSV</button>
+              <button type="button" class="btn-dark" id="expEventsXlsx">Export XLSX</button>
             </div>
           </div>
         </div>
@@ -881,8 +881,8 @@
             <p class="muted small">One row per Zoho Books sales invoice (all statuses, not just overdue): customer, dates, total, balance due. Always the full list — not scoped to the date filter above.</p>
             <p id="expInvoicesCount" class="small" style="font-weight:700; margin:6px 0;">–</p>
             <div class="row" style="gap:8px;">
-              <button class="btn-yellow" id="expInvoicesCsv">Export CSV</button>
-              <button class="btn-dark" id="expInvoicesXlsx">Export XLSX</button>
+              <button type="button" class="btn-yellow" id="expInvoicesCsv">Export CSV</button>
+              <button type="button" class="btn-dark" id="expInvoicesXlsx">Export XLSX</button>
             </div>
           </div>
         </div>
@@ -892,8 +892,8 @@
             <p class="muted small">One row per Zoho Books vendor bill (all statuses, not just overdue): vendor, dates, total, balance due. Always the full list — not scoped to the date filter above.</p>
             <p id="expBillsCount" class="small" style="font-weight:700; margin:6px 0;">–</p>
             <div class="row" style="gap:8px;">
-              <button class="btn-yellow" id="expBillsCsv">Export CSV</button>
-              <button class="btn-dark" id="expBillsXlsx">Export XLSX</button>
+              <button type="button" class="btn-yellow" id="expBillsCsv">Export CSV</button>
+              <button type="button" class="btn-dark" id="expBillsXlsx">Export XLSX</button>
             </div>
           </div>
         </div>
@@ -903,9 +903,9 @@
             <p class="muted small">The full Gross Sales → EBITDA waterfall for the range above, governed only by the filters on this page (a channel/payment/partner filter left over from another page is ignored).</p>
             <p id="expPLSummary" class="small" style="font-weight:700; margin:6px 0;">–</p>
             <div class="row" style="gap:8px;">
-              <button class="btn-yellow" id="expPlCsv">Export CSV</button>
-              <button class="btn-dark" id="expPlXlsx">Export XLSX</button>
-              <button class="btn-dark" id="expPlPdf">Export PDF</button>
+              <button type="button" class="btn-yellow" id="expPlCsv">Export CSV</button>
+              <button type="button" class="btn-dark" id="expPlXlsx">Export XLSX</button>
+              <button type="button" class="btn-dark" id="expPlPdf">Export PDF</button>
             </div>
           </div>
         </div>
@@ -920,13 +920,13 @@
     <h3>Data source</h3>
     <p id="mStatus" class="muted"></p>
     <div class="row">
-      <button class="btn-dark" id="mLive">Load from GrubCENTER (live)</button>
-      <button class="btn-dark" id="mCached" style="background:#2A2830">Load Historical Exports (1,860+ Orders)</button>
+      <button type="button" class="btn-dark" id="mLive">Load from GrubCENTER (live)</button>
+      <button type="button" class="btn-dark" id="mCached" style="background:#2A2830">Load Historical Exports (1,860+ Orders)</button>
       <label class="btn-yellow">Import CSV / XLSX<input type="file" id="mFile" accept=".csv,.xlsx,.xls" multiple hidden></label>
     </div>
     <p class="muted small">Live mode connects to GrubCENTER reporting endpoints. Historical exports load the 18 decrypted FoodHive files.</p>
     <pre id="mLog" class="log"></pre>
-    <div class="row end"><button class="btn-dark" id="mClose">Close</button></div>
+    <div class="row end"><button type="button" class="btn-dark" id="mClose">Close</button></div>
   </div>
 </div>
 
@@ -935,12 +935,12 @@
   <div class="modal-card" style="max-width: 760px; max-height: 88vh; display: flex; flex-direction: column;">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 8px;">
       <h3 style="margin:0; font-size:18px;" id="kpiModalTitle">KPI Detail</h3>
-      <button class="btn-dark" id="kpiModalClose" style="padding:4px 10px; font-size:12px;">✕ Close</button>
+      <button type="button" class="btn-dark" id="kpiModalClose" style="padding:4px 10px; font-size:12px;">✕ Close</button>
     </div>
     <p class="muted small" id="kpiModalSubtitle" style="margin:0 0 10px 0;"></p>
     <div style="flex:1; overflow-y:auto; max-height: 64vh;" id="kpiModalBody"></div>
     <div class="row end" style="margin-top:12px; gap:8px;">
-      <button class="btn-dark" id="kpiModalClose2" style="font-size:12px; padding:6px 12px;">Done</button>
+      <button type="button" class="btn-dark" id="kpiModalClose2" style="font-size:12px; padding:6px 12px;">Done</button>
     </div>
   </div>
 </div>

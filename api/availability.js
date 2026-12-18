@@ -1,4 +1,5 @@
 const { guardRead } = require('./_lib/team-guard.js');
+const { timed } = require('./_lib/timing.js');
 const { waitUntil } = require('@vercel/functions');
 const { configured, readItems, syncItems, readItemsMeta } = require('./_lib/grubcenter');
 const { readUpItems, storeStatus, readBlobJson } = require('./_lib/store');
@@ -15,7 +16,7 @@ module.exports = async (req, res) => {
   if (!(await guardRead(req, res))) return;
   // Motor City 86 log from GrubCENTER, plus Jaddaf items switched off in
   // Atlas (from catalogue captures, see api/up-import.js).
-  const [gcItems, meta, upItems, upMeta] = await Promise.all([readItems(), readItemsMeta(), readUpItems().catch(() => []), readBlobJson('up_meta.json', null).catch(() => null)]);
+  const [gcItems, meta, upItems, upMeta] = await Promise.all([timed('availability: readItems', readItems()), timed('availability: readItemsMeta', readItemsMeta()), timed('availability: readUpItems', readUpItems()).catch(() => []), timed('availability: readBlobJson', readBlobJson('up_meta.json', null)).catch(() => null)]);
   const items = (gcItems || []).concat(upItems || []);
   // No refresh while the database is unreachable: it could not be saved.
   if (configured() && storeStatus().ok && !running && Date.now() - (meta.lastSync || 0) > ITEMS_SYNC_INTERVAL_MS) {

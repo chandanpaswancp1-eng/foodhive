@@ -1,3 +1,4 @@
+const { serverError } = require('./_lib/errors.js');
 /* Vercel Cron target (see vercel.json's "crons": "0 23 * * *" = 23:00 UTC =
  * 03:00 Dubai-local, deep overnight/off-hours for this restaurant business).
  * On the Hobby plan, cron schedules are limited to once a day; the real
@@ -43,6 +44,6 @@ module.exports = async (req, res) => {
     ]);
     res.status(200).json({ ...result, lineItems, zoho: zohoResult, atlas: atlasResult });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: serverError(e, 'sync-cron') });
   }
 };

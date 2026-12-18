@@ -1,3 +1,4 @@
+const { serverError } = require('./_lib/errors.js');
 /* Vercel function: the mailbox report sync (CLAUDE.md "Mailbox report sync").
  * Two ways in, both behind bearer CRON_SECRET (same auth as api/sync-cron.js;
  * nothing runs when it is unset):
@@ -15,7 +16,8 @@ module.exports = async (req, res) => {
     res.status(503).json({ ok: false, error: 'CRON_SECRET is not set' });
     return;
   }
-  if ((req.headers['authorization'] || '') !== `Bearer ${process.env.CRON_SECRET}`) {
+  const want = Buffer.from(`Bearer ${process.env.CRON_SECRET}`), got = Buffer.from(String(req.headers['authorization'] || ''));
+  if (got.length !== want.length || !require('crypto').timingSafeEqual(got, want)) {
     res.status(401).json({ ok: false, error: 'Unauthorized' });
     return;
   }
@@ -36,6 +38,6 @@ module.exports = async (req, res) => {
     const out = await runMailSync({ io: { readDoc, writeDoc, withLock }, source, force: (req.query && req.query.force === '1') || pushed });
     res.status(out.ok ? 200 : 502).json(out);
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    res.status(500).json({ ok: false, error: serverError(e, 'sync-mail') });
   }
 };

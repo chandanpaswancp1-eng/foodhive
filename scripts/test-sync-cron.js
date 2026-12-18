@@ -177,7 +177,7 @@ async function t(name, fn) {
     behave.orders = async () => { throw new Error('orders boom'); };
     const res = await run({ authorization: `Bearer ${CRON_SECRET}` });
     assert.strictEqual(res.code, 500);
-    assert.deepStrictEqual(res.body, { error: 'orders boom' });
+    assert.deepStrictEqual(res.body, { error: 'The server could not finish this. Try again; the details are in the server log.' }); // the raw error goes to the log, not the reply
     // The reply does not wait for the Atlas chain (retry -> fold -> sync), so
     // only its first call is checked here.
     assert.ok(names().includes('lineItems') && names().includes('zoho') && names().includes('retry'), 'the other steps were started');
@@ -188,7 +188,7 @@ async function t(name, fn) {
     behave.fold = async () => { throw new Error('fold failed'); };
     const res = await run({ authorization: `Bearer ${CRON_SECRET}` });
     assert.strictEqual(res.code, 500);
-    assert.deepStrictEqual(res.body, { error: 'fold failed' });
+    assert.deepStrictEqual(res.body, { error: 'The server could not finish this. Try again; the details are in the server log.' }); // the raw error goes to the log, not the reply
     assert.ok(!names().includes('atlas'), 'syncAtlasOnce is not reached after a fold failure');
   });
 

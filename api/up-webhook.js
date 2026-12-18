@@ -1,3 +1,4 @@
+const { readJsonBody } = require('./_lib/body.js');
 const { waitUntil } = require('@vercel/functions');
 const upIo = require('./_lib/up-blob-io');
 const W = require('./_lib/up-webhooks');
@@ -8,13 +9,6 @@ const { fetchOrderDetail } = require('./_lib/atlas-sync');
 // must equal UP_WEBHOOK_SECRET. The delivery is saved as its own event
 // before we answer 200 (a non-2xx makes UrbanPiper retry), then folded into
 // the Jaddaf orders in the background. Customer details are never stored.
-async function readJsonBody(req) {
-  if (req.body && typeof req.body === 'object') return req.body;
-  if (typeof req.body === 'string') return JSON.parse(req.body);
-  const chunks = [];
-  for await (const c of req) chunks.push(c);
-  return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
-}
 
 // Shared with server.js (which passes its own io and runs the fold itself).
 async function handleWebhook(headers, body, io) {

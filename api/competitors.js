@@ -1,3 +1,5 @@
+const { readJsonBody } = require('./_lib/body.js');
+const { serverError } = require('./_lib/errors.js');
 const { guardPages } = require('./_lib/team-guard.js');
 const { ENDPOINT_PAGES } = require('./_lib/team.js');
 const { readCompetitors, writeCompetitors } = require('./_lib/store');
@@ -7,13 +9,6 @@ const FHCompetitors = require('../public/competitors.js');
 // competitor's capture (replacing its items) or records the user's decision on
 // a suggested match: { confirm: { competitor, item, ours | null } }.
 // See public/competitors.js.
-async function readJsonBody(req) {
-  if (req.body && typeof req.body === 'object') return req.body;
-  if (typeof req.body === 'string') return JSON.parse(req.body);
-  const chunks = [];
-  for await (const c of req) chunks.push(c);
-  return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
-}
 
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
@@ -49,6 +44,6 @@ module.exports = async (req, res) => {
     await writeCompetitors(doc);
     res.status(200).json({ ok: true, doc });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    res.status(500).json({ ok: false, error: serverError(e, 'competitors') });
   }
 };
