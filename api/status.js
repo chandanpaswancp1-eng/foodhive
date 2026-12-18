@@ -11,7 +11,8 @@ module.exports = async (req, res) => {
       if (session !== meta.session) await writeMeta({ ...meta, session });
       out.connected = true;
       out.lastSync = meta.lastSync;
-      out.cachedCount = (await readOrders()).length;
+      // Capped: this endpoint is open, and the stored order count is not shared.
+      out.cachedCount = Math.min((await readOrders()).length, 1000);
     } catch (e) {
       console.warn('[status] GrubCENTER check failed:', e.message);
     }

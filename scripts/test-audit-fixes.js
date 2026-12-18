@@ -68,5 +68,9 @@ async function* stream(chunks) { for (const c of chunks) yield c; }
     assert.ok(!src.includes('guardRead('), 'Sync Now has no sign-in check');
     assert.ok(!src.includes('guardPages('), 'the full=1 re-sync has no PIN check');
   });
+  await t('/api/status and the local server cap cachedCount at 1000', async () => {
+    assert.ok(/cachedCount = Math\.min\(\(await readOrders\(\)\)\.length, 1000\)/.test(fs.readFileSync(path.join(__dirname, '..', 'api', 'status.js'), 'utf8')), 'api/status.js caps it');
+    assert.ok(/cachedCount: Math\.min\(STORE\.ordersArray\.length, 1000\)/.test(fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8')), 'server.js caps it');
+  });
   console.log(`\n${n} passed`);
 })().catch(e => { console.error('FAIL', e.message); process.exitCode = 1; });

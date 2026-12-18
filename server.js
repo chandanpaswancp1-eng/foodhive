@@ -1413,7 +1413,7 @@ http.createServer(async (req, res) => {
       // an auth blip made the poll look like an eternal "still running".
       const out = {
         configured: !!(CFG.email && CFG.password), connected: false,
-        lastSync: STORE.lastSync, cachedCount: STORE.ordersArray.length, syncing: syncBusy()
+        lastSync: STORE.lastSync, cachedCount: Math.min(STORE.ordersArray.length, 1000), syncing: syncBusy()
       };
       if (out.configured) {
         try {
