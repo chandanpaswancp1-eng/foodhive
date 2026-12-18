@@ -14,7 +14,6 @@
  * genuine trigger delivery. */
 import crypto from "crypto";
 import pg from "pg";
-import { attachDatabasePool } from "@neon/functions";
 import { parseTriggerDelivery } from "@neon/functions/triggers";
 import rowsLib from "../../api/_lib/rows.js";
 
@@ -26,7 +25,6 @@ const CHUNK = 5000;
 
 const dbUrl = (process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL || "").replace(/sslmode=(require|prefer|verify-ca)\b/, "sslmode=verify-full");
 const pool = new pg.Pool({ connectionString: dbUrl, max: 3 });
-attachDatabasePool(pool);
 
 const dubaiDay = (ms) => new Date(ms + 4 * 3600e3).toISOString().slice(0, 10);
 const addDays = (d, n) => { const t = new Date(d + "T12:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
