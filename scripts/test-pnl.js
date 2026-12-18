@@ -70,5 +70,13 @@ near(taxed.lines.ebitda, 600000, 'profitable build-up: EBITDA');
 near(taxed.lines.tax, 20250, 'profitable build-up: tax 9% above 375,000');
 near(taxed.lines.netResult, 579750, 'profitable build-up: net result after tax');
 ok(P.LINES.some(l => l.k === 'tax' && l.kind === 'cost'), 'tax is a cost line');
+// A flash month's card fees (known from the dashboard) move out of bank charges
+// into the card line, so the statement and the dashboard show the same card figure.
+{
+  const fl = P.fromStatements({ revenue: { total: 1000 }, cogs: { total: 300, packaging: 50 }, opex: { bank: 40, payroll: 200 }, orders: 10, depreciation: 5, cardFee: 25 });
+  near(fl.lines.card, 25, 'flash card fee on the card line');
+  near(fl.lines.ga, 15, 'card fee leaves bank charges in G&A');
+  near(fl.lines.netResult, fl.lines.ebitda - 5, 'card move keeps net result');
+}
 console.log(`${pass} passed${fail ? `, ${fail} failed` : ''}`);
 process.exit(fail ? 1 : 0);

@@ -54,7 +54,7 @@ const dubaiDOW = t => dubaiDate(t).getUTCDay();
 const minOf = a => { let m = Infinity; for (const v of a) if (v < m) m = v; return m; };
 const maxOf = a => { let m = -Infinity; for (const v of a) if (v > m) m = v; return m; };
 const isNum = n => n != null && n !== '' && typeof n !== 'boolean' && isFinite(+n);
-const money = n => { if (!isNum(n)) return '–'; n = +n; const s = n < 0 ? '-' : '', a = Math.abs(n); return s + (a >= 1e6 ? (a / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (a / 1e3).toFixed(2) + 'K' : a.toFixed(2)); };
+const money = n => { if (!isNum(n)) return '–'; n = +n; const a = Math.abs(n); const body = a >= 1e6 ? (a / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (a / 1e3).toFixed(2) + 'K' : a.toFixed(2); return (n < 0 && +body.replace(/[MK]$/, '') !== 0 ? '-' : '') + body; };
 // Counts: 8,964 (thousands separator up to 9,999), then 12.5K, 1.20M.
 // One number format for every figure: AED amounts and counts read the same on each page.
 const LOCALE = 'en-US';
@@ -986,7 +986,7 @@ function buildToggles() {
       add(top, 'Prep Time Brand | Cuisine', 'pgroup', [['brand', 'Brand'], ['cuisine', 'Cuisine Cluster']]);
       break;
     case 'ratings':
-      add(top, '- Ratings Brand | Cuisine', 'rgroup', [['brand', 'Brand'], ['cuisine', 'Cuisine Cluster']]);
+      add(top, 'Ratings Brand | Cuisine', 'rgroup', [['brand', 'Brand'], ['cuisine', 'Cuisine Cluster']]);
       add(top, 'Rating Mode', 'rmode', [['estimated', 'Operational (Live)'], ['strict', 'External Aggregator']]);
       break;
     case 'items':
@@ -1109,7 +1109,7 @@ const KITCHEN_CALC = {
   prep: loc => {
     // Same slider filter as the page tiles, so the Group column matches them.
     const O = base('prep', false, loc).filter(o => !o.cancelled).map(o => stageVals(o)).filter(rngPass);
-    return Object.fromEntries(STAGES.map(([k, l]) => [l, { v: kAvg(O.map(v => v[k]).filter(v => v != null)), f: x => x.toFixed(2) }]));
+    return Object.fromEntries(STAGES.map(([k, l]) => [l, { v: kAvg(O.map(v => v[k]).filter(v => v != null)), f: x => (x === 0 ? '–' : x.toFixed(2)) }]));
   },
   ratings: loc => {
     let R = base('ratings', false, loc).filter(o => !o.cancelled).map(o => ({ ...o, rating: orderRating(o) })).filter(o => o.rating != null);
@@ -1538,7 +1538,7 @@ function renderSales() {
   const effAvgDaily = stats && stats.projection.daysInMonth ? stats.projection.value / stats.projection.daysInMonth : 0;
   const projSubtitle = stats
     ? (liveMonth
-        ? `≈${money(effAvgDaily)}/day · MTD to ${shortDay(stats.latestDate)}: ${money(stats.projection.mtdNet)}`
+        ? `Net Sales ≈${money(effAvgDaily)}/day · MTD to ${shortDay(stats.latestDate)}: ${money(stats.projection.mtdNet)}`
         : `≈${money(effAvgDaily)}/day · final total for ${feMonthName(stats.projection.viewMonthStart.slice(0, 7))}`)
     : '';
   const projTooltip = !stats
@@ -1992,7 +1992,7 @@ function renderCancel() {
     ['Cancelled Orders Amount', money(amt), false, () => { S.ui.cmetric = 'value'; buildToggles(); renderCancel(); }, val, 'Amount paid (receipt less discount, VAT-inclusive) on cancelled orders, duplicated orders excluded. Click to view Cancelled Orders Value in AED across all charts'],
     ['Total Cancelled Orders', cnt(n) + (dupsExcluded ? `<div class="muted small">${cnt(dupsExcluded)} duplicate${dupsExcluded === 1 ? '' : 's'} excluded</div>` : ''), false, () => { S.ui.cmetric = 'orders'; buildToggles(); renderCancel(); }, !val, 'Cancelled orders, excluding "Duplicated order" (the same order entered twice and voided, not a lost sale); pick that reason in the Reason filter to see them. Click to view Cancelled Orders Count volume across all charts'],
     ['Cancel Rate %', rateBase ? pc(n / rateBase, 2) : '–', false, null, false, 'Cancelled orders / all orders for the same date, brand, branch and channel (the Reason and Post Cancelled filters narrow the cancellations only, not the order base). Duplicated orders are not counted as orders.'],
-    ['Cancelled AOV', n ? (amt / n).toFixed(2) : '0', false, null, false, 'Gross (VAT-inclusive) value per cancelled order: Cancelled Orders Amount / Total Cancelled Orders. Not comparable to the Net Sales AOV on Order Details. Use the "Post Cancelled" filter above to isolate direct kitchen food waste.'],
+    ['Cancelled AOV', n ? (amt / n).toFixed(2) : '–', false, null, false, 'Gross (VAT-inclusive) value per cancelled order: Cancelled Orders Amount / Total Cancelled Orders. Not comparable to the Net Sales AOV on Order Details. Use the "Post Cancelled" filter above to isolate direct kitchen food waste.'],
     ['Refund Amount', money(refund.amt), false, openRefundDrillModal, false, 'Gross (VAT-inclusive) value of cancelled orders paid by PREPAID or CARD only (money already captured at order time) — excludes CASH-on-delivery and FOC (free) orders, since no money changed hands for those, and duplicated orders. Click for the channel breakdown.', 'drill'],
     ['Reverted by Aggregator', money(reverted.amt), false, openAggregatorRevertDrillModal, false, 'Net Sales (ex-VAT, after discount) of cancelled orders attributed to the aggregator/delivery partner (platform-cancelled, rider not found, captain delay) — excludes "Duplicated order" and other non-aggregator reasons. Click for the channel breakdown.', 'drill']
   ]);
@@ -2969,7 +2969,7 @@ function renderDelayed() {
     const heat = r.d <= 0 ? '#eef7ee' : `hsl(4,85%,${Math.max(40, 94 - t * 40)}%)`;
     const isRowActive = curTargetKey === r.targetKey;
     // No delayed order: no average delay ("–"), not 0.00.
-    return `<tr data-key="${esc(r.targetKey)}" style="cursor:pointer;background:${isRowActive ? '#FFFDF2' : (i % 2 ? '#111' : '#fff')};color:${isRowActive ? '#000' : (i % 2 ? '#fff' : '#111')};outline:${isRowActive ? '2px solid #b38600' : 'none'}"><td>${isRowActive ? '✓ ' : ''}${esc(r.name)}</td><td>${r.count}</td><td>${r.late}</td><td style="background:${r.late ? heat : '#f4f6f6'};color:#111;font-weight:700">${r.late ? r.d.toFixed(2) : '–'}</td></tr>`;
+    return `<tr data-key="${esc(r.targetKey)}" style="cursor:pointer;background:${isRowActive ? '#FFFDF2' : (i % 2 ? '#f6f8f8' : '#fff')};color:#111;outline:${isRowActive ? '2px solid #b38600' : 'none'}"><td>${isRowActive ? '✓ ' : ''}${esc(r.name)}</td><td>${r.count}</td><td>${r.late}</td><td style="background:${r.late ? heat : '#f4f6f6'};color:#111;font-weight:700">${r.late ? r.d.toFixed(2) : '–'}</td></tr>`;
   }).join('')}</tbody>`;
   // Clicks are wired here: the inline handler built JS from the brand name and
   // broke on an apostrophe (D'leon Burger).
@@ -4186,9 +4186,10 @@ function fbFlashInput(m, through) {
   const inp = {
     through, revenue, orders: O.length,
     food: Math.max(0, (pf.cg.foodCogs || 0) - (pf.cg.estimated || 0)), packaging: pf.cg.packaging || 0,
-    // Card fees stay out: the statements carry them in bank charges, which
-    // the flash takes from the history (median), so they would count twice.
+    // Card fees stay out of platform: the statements carry them in bank charges,
+    // so flashMonth takes them from card (below), not twice.
     platform: pf.platform ? pf.platform.total - (pf.platform.card || 0) : null,
+    card: pf.platform ? pf.platform.card || 0 : null,
     payroll: act && act[m] != null && isFinite(act[m]) ? +act[m] : null,
     provision: prProvision(m),
     projectedNet: proj ? proj.value : null, projectedOrders: projO ? projO.value : null
@@ -4205,7 +4206,7 @@ function fbFlashWhy(hl) {
 }
 // Management accounts panel (P&L by month, reconciliation, break-even, balance sheet, cash flow) on Profit & Loss.
 // Management accounts live on Profit & Loss (#pnl).
-const fbScrollMgmt = () => { const go = () => { const el = $('#plMgmt'); if (el && !el.hidden) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }; if (S.page !== 'ebitda') { show('ebitda'); setTimeout(go, 500); } else go(); };
+const fbScrollMgmt = () => { const go = () => { const el = $('#page-ebitda'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }; if (S.page !== 'ebitda') { show('ebitda'); setTimeout(go, 500); } else go(); };
 // ---------- Zoho Books pieces (Accounting was retired, Dec 2026) ----------
 // Cash, owed and balance-sheet tiles as of today, and the aging charts and
 // bill / invoice tables, now on Cash & Receivables; the sync line on
@@ -4561,6 +4562,7 @@ function renderTargets() {
   const ach = FHGrowth.achievement({ achieved: achievedSel, target: tgt.sales, elapsedDays: planning ? 0 : elapsed, totalDays, partialDay, todaySoFar: sum(liveToday, o => o.netSales), projected: projSales });
   const ordAch = FHGrowth.achievement({ achieved: ordersSel, target: tgt.orders, elapsedDays: planning ? 0 : elapsed, totalDays, partialDay, todaySoFar: liveToday.length, projected: projOrders });
   const hasTarget = tgt.sales > 0;
+  const lowTarget = hasTarget && ach.projected > 0 && tgt.sales < 0.1 * ach.projected;
   const rag = hasTarget ? (planning ? FHGrowth.projectedRag(achievedSel, tgt.sales) : ach.rag) : 'none';
   const gapTxt = hasTarget ? (ach.gap > 0 ? money(ach.gap) : 'Ahead by ' + money(-ach.gap)) : '–';
   const pctTxt = hasTarget && ach.pct != null ? pc(ach.pct, 1) : '–';
@@ -4581,7 +4583,7 @@ function renderTargets() {
 
   const goSetup = () => { const el = document.getElementById('tgtSetup'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   const noop = () => {};
-  const targetCell = ['Net Sales Target', hasTarget ? money(tgt.sales) : '<span class="tgt-set">Set target →</span>', false, goSetup, false, hasTarget ? 'Monthly Net Sales target for the current selection. Click to edit targets in Target Setup.' : 'No target set for this month. Click to set one in Target Setup.', 'nav'];
+  const targetCell = ['Net Sales Target', hasTarget ? money(tgt.sales) + (lowTarget ? ' <small class="kv-note">check</small>' : '') : '<span class="tgt-set">Set target →</span>', false, goSetup, false, hasTarget ? 'Monthly Net Sales target for the current selection. Click to edit targets in Target Setup.' : 'No target set for this month. Click to set one in Target Setup.', 'nav'];
   const kpiList = planning ? [
     targetCell,
     ['Projected Net Sales', money(achievedSel), false, noop, false, 'Last 30 days of Net Sales per day, multiplied by the days in the month, for the current selection.', ''],
@@ -7451,7 +7453,7 @@ function renderExpenses() {
   const basisNote = bva.anyBudget ? 'Budget from ⚙ Set budget; categories without one use their baseline (median of the last 3 whole months).' : `No budget set yet: every category is compared with its baseline, the median of ${h.months.map(feMonthName).join(', ')}. Set a budget with ⚙ Set budget.`;
   kpis('kpi-expenses', [
     ['Expenses vs Budget', bva.budget ? pc(bva.actual / bva.budget, 1) : '–', false, feScroll('exBudget'), false, FHMetrics.tip('Expenses vs Budget') + ' ' + basisNote, 'nav'],
-    ['Budget Variance', bva.budget ? (bva.variance > 0 ? '+' : '') + money(bva.variance) : '–', false, feScroll('exBudget'), false, FHMetrics.tip('Budget Variance') + ' ' + basisNote, 'nav'],
+    ['Budget Variance', bva.budget ? (bva.variance > 0 ? '+' : '') + `<span>${money(bva.variance)}</span>` : '–', false, feScroll('exBudget'), false, FHMetrics.tip('Budget Variance') + ' ' + basisNote, 'nav'],
     ['Categories Over Budget', bva.budget ? `${over.length} / ${bva.rows.filter(r => r.budget != null).length}` : '–', false, feScroll('exBudget'), false, over.length ? 'Over: ' + over.map(r => `${r.category} ${money(r.variance)}`).join(', ') : 'No category is over its budget or baseline.', 'nav'],
     ['Total Expenses', money(f.expTotal) + (f.estExp ? ' <small class="kv-note">est.</small>' : ''), false, () => feDrillProfit(f), false, FHMetrics.tip('Total Expenses') + ` ${money(f.enteredExp)} typed${S.f.location === 'All' ? ' (Group / head-office rows included)' : ''}, ${money(f.zohoExpTotal)} from Zoho, ${money(f.payrollTotal)} payroll.`, 'drill'],
     ['Expense % of Net Sales', f.net ? pc(f.expTotal / f.net, 1) : '–', false, () => feDrillProfit(f), false, FHMetrics.tip('Expense % of Net Sales'), 'drill'],
@@ -7568,7 +7570,7 @@ function renderAcctSales() {
     (() => { const d = feDso(f); return ['Days Sales Outstanding', d.days == null ? '–' : `${d.days.toFixed(1)} days`, false, () => feDrillReceivables(f, false), false, FHMetrics.tip('Days Sales Outstanding') + (d.days == null ? ' No aggregator sales in the range.' : ` ${money(d.balance)} still to come (outstanding, due not recorded and not yet due) ÷ ${money(d.perDay)} of expected payouts a day over ${d.daysN} days. Contract payout cycles are weekly or fortnightly, so about 7–21 days is normal.`), 'drill']; })(),
     ['Collection %', f.recv.collection == null ? '–' : pc(f.recv.collection, 1), false, feScroll('fe-recv'), false, 'Payouts received ÷ expected payouts for the range, for sales up to each channel\'s last recorded payout. "–" when no payout is recorded for the range\'s sales.', 'nav'],
     ['Overdue Payouts', f.recv.expected ? money(f.recv.overdue) : '–', false, () => feDrillReceivables(f, true), false, `Recorded sales more than ${FHEntries.PAYOUT_GRACE_DAYS} days past their contract payout date that no payout has reached. Sales after the last recorded payout are "due, not recorded", never overdue. Click for each payout period.`, 'drill'],
-    ['Operating Profit', f.opProfit == null ? '–' : money(f.opProfit) + (f.cg.estimated || f.estExp ? ' <small class="kv-note">est.</small>' : ''), false, () => feDrillProfit(f.partial ? fAll : f), false, f.partial ? `Profit needs every cost, so it is not shown for one ${f.sel.tender ? 'tender' : 'expense category'}. Clear the selection to see it.` : `Net Sales ${money(f.net)} − aggregator costs ${money(f.commission)} (commission, Keeta subsidy, Careem marketing, fixed fees) − cost of goods ${money(f.goods)} (Procurement page, ${f.cg.basis} basis${f.cg.estimated ? `; ${money(f.cg.estimated)} estimated at ${pc(FE.settings.foodCostTarget, 0)} of sales where no purchases are entered` : ''}) − expenses ${money(f.expTotal)} (payroll included${f.estExp ? `; ${money(f.estExp)} of it estimated: regular monthly costs Zoho has not booked for the month, at the median of their last 3 bookings` : ''}).${(() => { const hq = sum(f.exp.filter(x => x.location === 'Group'), x => x.amount || 0); return hq && S.f.location === 'All' ? ` The MC | JD figures below leave out head-office (Group) costs of ${money(hq)}, which count only in the company total, so they do not add up to it.` : ''; })()} Click for the breakdown.`, 'drill'],
+    ['Operating Profit', f.opProfit == null ? '–' : money(f.opProfit) + (f.cg.estimated || f.estExp ? ' <small class="kv-note">est.</small>' : ''), false, () => feDrillProfit(f.partial ? fAll : f), false, f.partial ? `Profit needs every cost, so it is not shown for one ${f.sel.tender ? 'tender' : 'expense category'}. Clear the selection to see it.` : `Net Sales ${money(f.net)} − aggregator costs ${money(f.commission)} (commission, Keeta subsidy, Careem marketing, fixed fees) − cost of goods ${money(f.goods)} (Procurement page, ${f.cg.basis} basis${f.cg.estimated ? `; ${money(f.cg.estimated)} estimated at ${pc(FE.settings.foodCostTarget, 0)} of sales where no purchases are entered` : ''}) − expenses ${money(f.expTotal)} (payroll included${f.estExp ? `; ${money(f.estExp)} of it estimated: regular monthly costs Zoho has not booked for the month, at the median of their last 3 bookings` : ''}) This is the dashboard build-up; Management Accounts (next tile) uses the accounts' own basis, so the two can differ..${(() => { const hq = sum(f.exp.filter(x => x.location === 'Group'), x => x.amount || 0); return hq && S.f.location === 'All' ? ` The MC | JD figures below leave out head-office (Group) costs of ${money(hq)}, which count only in the company total, so they do not add up to it.` : ''; })()} Click for the breakdown.`, 'drill'],
     ...(() => {
       const h = !f.partial && pcAll(S.f.location) ? fbHeadline(f.from, f.to) : null;
       const wm = h && h.months, o = h && h.m;

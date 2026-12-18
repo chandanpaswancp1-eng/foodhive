@@ -748,6 +748,9 @@
         basis[k] = (hr ? 'HR salary sheet for the month' : `${monthLabel(hist[hist.length - 1])} statements`) + (share < 1 ? `, ${elapsed} of ${dim} days` : '');
         return;
       }
+      // Card acquiring fees (in bank charges) are known for the days so far from
+      // the dashboard's own-channel card sales, so use them instead of the history.
+      if (k === 'bank' && dash.card != null) { opex[k] = r2(dash.card * scale); basis[k] = (scale !== 1 ? 'card fees to date, scaled to the projection' : 'card fees on own-channel sales to date'); return; }
       opex[k] = r2(median(H.map(x => x.opex[k] || 0)) * share);
       basis[k] = `median of ${span}` + (share < 1 ? `, ${elapsed} of ${dim} days` : '');
     });
@@ -763,7 +766,7 @@
     basis.depreciation = `${monthLabel(hist[hist.length - 1])} statements` + (share < 1 ? `, ${elapsed} of ${dim} days` : '');
     const grossProfit = r2(revenue.total - cogs.total);
     const ebitda = r2(grossProfit - opex.total);
-    return { orders, revenue, cogs, grossProfit, opex, ebitda, depreciation, net: r2(ebitda - depreciation), months: [month], estimate: true, monthEnd: !!opts.monthEnd, partial: elapsed < dim, elapsed, dim, history: hist, basis };
+    return { orders, revenue, cogs, grossProfit, opex, ebitda, depreciation, net: r2(ebitda - depreciation), months: [month], estimate: true, monthEnd: !!opts.monthEnd, partial: elapsed < dim, elapsed, dim, history: hist, basis, cardFee: dash.card != null ? r2(dash.card * scale) : 0 };
   }
   // The statements with a flash month added, so monthsSum can sum official
   // months and the estimate together.
@@ -799,6 +802,7 @@
       z.orders += x.orders || 0; z.grossProfit += x.grossProfit; z.ebitda += x.ebitda; z.depreciation += x.depreciation; z.net += x.net;
       z.revenue = add(z.revenue, x.revenue); z.cogs = add(z.cogs, x.cogs); z.opex = add(z.opex, x.opex);
     });
+    z.cardFee = months.reduce((a, m) => a + (stm.months[m].cardFee || 0), 0);
     z.months = months.slice();
     z.monthly = months.map(m => ({ m, ebitda: stm.months[m].ebitda, depreciation: stm.months[m].depreciation || 0 }));
     return z;
