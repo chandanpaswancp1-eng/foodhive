@@ -3,7 +3,7 @@
  * meta blob (via store.js) and passed in/out explicitly instead of living
  * in a module-level variable, since nothing here can rely on surviving
  * between invocations other than what's written to the Blob store. */
-const { DUBAI_OFFSET_MS, pad2, monthRange } = require('./dubai-calendar.js');
+const { DUBAI_OFFSET_MS, dubaiDateKey, monthRange } = require('./dubai-calendar.js');
 const { readZoho, writeZoho, readZohoMeta, writeZohoMeta, readDoc, writeDoc, withLock } = require('./store');
 const ZohoFinance = require('./zoho-finance');
 
@@ -85,10 +85,7 @@ function flattenPL(rows, map) {
   return map;
 }
 
-function dubaiToday() {
-  const d = new Date(Date.now() + DUBAI_OFFSET_MS);
-  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
-}
+const dubaiToday = () => dubaiDateKey(Date.now());
 
 async function fetchPLTotals(from, to, session) {
   const j = await zget('/reports/profitandloss', { from_date: from, to_date: to }, session);

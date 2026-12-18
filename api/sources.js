@@ -6,6 +6,7 @@ const gmail = require('./_lib/gmail');
 const { mailSyncFacts } = require('./_lib/mail-sync');
 const { readUpMeta, readUpOrders, readUpConn, readZoho, readBrandRatings, readBrandStatus, readCompetitors, readEntriesIndex, readDoc, readZohoMeta, storeStatus } = require('./_lib/store');
 const { upFacts } = require('./_lib/atlas-sync');
+const { dubaiDateKey } = require('./_lib/dubai-calendar.js');
 const FHRatings = require('../public/ratings.js');
 const FHCompetitors = require('../public/competitors.js');
 const { describeSources, summarize, lineItemsNote, droppedBrandsNote } = require('../public/sources.js');
@@ -47,7 +48,7 @@ function posNote(pos) {
 function zohoBooksFacts(zohoOn, zoho, payouts) {
   if (!zohoOn) return { configured: false };
   if (!zoho || zoho.__error) return { configured: true, error: zoho && zoho.__error };
-  const today = new Date(Date.now() + 4 * 36e5).toISOString().slice(0, 10);
+  const today = dubaiDateKey(Date.now());
   const current = today.slice(0, 7);
   const books = FHZohoBooks.check({
     trend: zoho.trend, bankAccounts: zoho.bankAccounts,
