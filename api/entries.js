@@ -292,7 +292,7 @@ module.exports = async (req, res) => {
     if (req.method === 'POST') {
       try { body = await readJsonBody(req); } catch (_) { res.status(400).json({ ok: false, error: 'Body is not valid JSON' }); return; }
     }
-    const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || (req.socket && req.socket.remoteAddress) || '';
+    const ip = ipOf(req);
     // The page this request serves decides who may read or save it.
     if (!(await guardPages(req, res, entriesNeed(req.method, req.query || {}, body)))) return;
     const out = await handle({ method: req.method, query: req.query || {}, body, meta: { ip, ua: req.headers['user-agent'] || '' } }, io);
