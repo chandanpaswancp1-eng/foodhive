@@ -1,5 +1,6 @@
 const { readJsonBody } = require('./_lib/body.js');
 const { guardPages } = require('./_lib/team-guard.js');
+const { ipOf } = require('./_lib/pin.js');
 const { ENDPOINT_PAGES, entriesNeed } = require('./_lib/team.js');
 const FHEntries = require('../public/finance-entries.js');
 const FHBooks = require('../public/fin-workbooks.js');
