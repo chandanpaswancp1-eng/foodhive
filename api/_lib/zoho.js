@@ -309,10 +309,11 @@ async function syncOnceInner() {
     const io = { readDoc: k => readDoc(k, null), writeDoc: (k, d) => writeDoc(k, d), withLock };
     const zg = (p, q) => zget(p, q, session);
     const bills = await ZohoFinance.syncBillLines({ zget: zg, io, allBills, perRun: 25, deadline: startedAt + 35 * 1000 });
-    const payouts = await ZohoFinance.syncPayouts({ zget: zg, io, bankAccounts: bankResp.bankaccounts });
+    let payouts;
+    try { payouts = await ZohoFinance.syncPayouts({ zget: zg, io, bankAccounts: bankResp.bankaccounts }); } catch (e) { payouts = { error: e.message }; }
     let pos;
     try { pos = await ZohoFinance.syncPurchaseOrders({ zget: zg, io }); } catch (e) { pos = { error: e.message }; }
-    finance = { bills, payouts, pos };
+    finance = { bills, payouts, pos, error: payouts.error || null };
   } catch (e) {
     finance = { error: e.message };
   }

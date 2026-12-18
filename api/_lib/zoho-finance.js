@@ -23,6 +23,13 @@ const PER_RUN = 40;
 // stops the reading for the run, so the sync is never starved silently.
 const PER_DAY = 1000;
 const PAYOUT_EVERY_MS = 6 * 3600 * 1000;
+// Per aggregator account: up to 50,000 bank transactions (250 pages of 200). An account
+// that still has more is reported as truncated, not dropped silently. The whole read
+// must finish within PAYOUT_BUDGET_MS (the sync runs under Vercel's 60 s limit); if it
+// does not, it throws and the previous payouts document is kept.
+const PAYOUT_PAGE = 200, PAYOUT_MAX_TXNS = 50000;
+const PAYOUT_MAX_PAGES = Math.ceil(PAYOUT_MAX_TXNS / PAYOUT_PAGE);
+const PAYOUT_BUDGET_MS = 35000;
 const STATE_KEY = 'zoho_bills_state.json';
 const PAYOUTS_KEY = 'zoho_payouts.json';
 const monthDocKey = m => `zoho_proc_${m}.json`;
@@ -202,10 +209,12 @@ const PAYOUT_ACCOUNTS = [
   ['Talabat', /talabat|delivery hero/i], ['Keeta 2.0', /keeta/i], ['Deliveroo', /deliveroo/i], ['Careem', /careem/i], ['Noon', /\bnoon\b/i]
 ];
 // bankAccounts: the /bankaccounts list the sync already fetched.
-async function syncPayouts({ zget, io, bankAccounts, force = false, log = () => {} }) {
+async function syncPayouts({ zget, io, bankAccounts, force = false, log = () => {}, budgetMs = PAYOUT_BUDGET_MS }) {
   const doc = (await io.readDoc(PAYOUTS_KEY)) || { transfers: [], checkedAt: 0, lastActivity: {} };
   if (!force && Date.now() - (doc.checkedAt || 0) < PAYOUT_EVERY_MS) return { skipped: true };
   const accounts = (bankAccounts || []).filter(a => a.account_type === 'bank');
+  const started = Date.now();
+  const truncated = [];
   const transfers = [];
   const lastActivity = {};
   // Each day's sales as the bookkeeper recorded them ("customer payment" into
@@ -223,8 +232,10 @@ async function syncPayouts({ zget, io, bankAccounts, force = false, log = () => 
     .concat(cashAcc ? [['Cash', cashAcc]] : []);
   for (const [channel, acc] of sources) {
     if (!acc) continue;
-    for (let page = 1; page <= 5; page++) {
-      const j = await zget('/banktransactions', { account_id: acc.account_id, per_page: 200, page, sort_column: 'date', sort_order: 'A' });
+    let more = false;
+    for (let page = 1; page <= PAYOUT_MAX_PAGES; page++) {
+      if (Date.now() - started >= budgetMs) throw new Error(`Zoho payouts read passed ${Math.round(budgetMs / 1000)} s at ${channel}, page ${page}; the previous payouts are kept`);
+      const j = await zget('/banktransactions', { account_id: acc.account_id, per_page: PAYOUT_PAGE, page, sort_column: 'date', sort_order: 'A' });
       const rows = j.banktransactions || [];
       rows.forEach(t => {
         if (!t.date) return;
@@ -235,13 +246,15 @@ async function syncPayouts({ zget, io, bankAccounts, force = false, log = () => 
           transfers.push({ id: String(t.transaction_id || t.imported_transaction_id || `${channel}-${t.date}-${t.amount}`), channel, date: t.date, amount: Math.round((+t.amount || 0) * 100) / 100, to: t.offset_account_name || '', account: acc.account_name });
         }
       });
-      if (!j.page_context || !j.page_context.has_more_page) break;
+      more = !!(j.page_context && j.page_context.has_more_page);
+      if (!more) break;
     }
+    if (more) { truncated.push(channel); log(`[Zoho payouts] ${channel}: more than ${PAYOUT_MAX_TXNS} transactions, read stopped at the cap`); }
   }
   transfers.sort((a, b) => a.date.localeCompare(b.date) || a.channel.localeCompare(b.channel));
   const daily = [...declared.values()].map(d => ({ date: d.date, tender: d.tender, amount: Math.round(d.amount * 100) / 100, n: d.n }))
     .sort((a, b) => a.date.localeCompare(b.date) || a.tender.localeCompare(b.tender));
-  const out = { transfers, declared: daily, lastActivity, checkedAt: Date.now() };
+  const out = { transfers, declared: daily, lastActivity, truncated, checkedAt: Date.now() };
   await io.writeDoc(PAYOUTS_KEY, out);
   log(`[Zoho payouts] ${transfers.length} transfers, ${daily.length} daily sales records; last activity ${JSON.stringify(lastActivity)}`);
   return { transfers: transfers.length, declared: daily.length };
@@ -341,4 +354,4 @@ function staleTrendMonths(trend, bills, skip, max = 2) {
     .map(t => t.key).sort().reverse().slice(0, max);
 }
 
-module.exports = { staleTrendMonths, plAccounts, syncBillLines, syncPayouts, syncPurchaseOrders, slimPo, slimBill, STATE_KEY, PAYOUTS_KEY, POS_KEY, monthDocKey, PER_RUN, PER_DAY };
+module.exports = { PAYOUT_MAX_TXNS, PAYOUT_BUDGET_MS, staleTrendMonths, plAccounts, syncBillLines, syncPayouts, syncPurchaseOrders, slimPo, slimBill, STATE_KEY, PAYOUTS_KEY, POS_KEY, monthDocKey, PER_RUN, PER_DAY };
