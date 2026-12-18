@@ -86,8 +86,8 @@ ok('a signed-in person without the page gets 403, not 401', () => {
   assert.strictEqual(r.ok, false);
   assert.strictEqual(r.status, 403);
 });
-ok('no token and no PIN is 401; an expired token is 401', () => {
-  assert.strictEqual(T.authorize({ headers: {}, need: ['hr'], team: team(), secret: SECRET, now: NOW }).status, 401);
+ok('no token is the owner (the PIN is removed); an expired token is 401', () => {
+  assert.strictEqual(T.authorize({ headers: {}, need: ['hr'], team: team(), secret: SECRET, now: NOW }).ok, true);
   const tok = T.makeToken('buy', SECRET, NOW);
   assert.strictEqual(T.authorize({ headers: { 'x-team-token': tok }, need: ['procsales'], team: team(), secret: SECRET, now: NOW + T.TOKEN_MS + 1 }).status, 401);
 });
@@ -132,9 +132,8 @@ ok('the owner PIN keeps full access; a wrong PIN is refused', () => {
   const r = T.authorize({ headers: { 'x-hr-pin': OWNER }, need: ['hr'], team: team(), secret: SECRET, now: NOW, ip: '10.0.0.1' });
   assert.strictEqual(r.ok, true);
   assert.strictEqual(r.access.admin, true);
-  const bad = T.authorize({ headers: { 'x-hr-pin': 'wrong-pin-000' }, need: ['hr'], team: team(), secret: SECRET, now: NOW, ip: '10.0.0.2' });
-  assert.strictEqual(bad.ok, false);
-  assert.strictEqual(bad.status, 401);
+  const open = T.authorize({ headers: { 'x-hr-pin': 'wrong-pin-000' }, need: ['hr'], team: team(), secret: SECRET, now: NOW, ip: '10.0.0.2' });
+  assert.strictEqual(open.ok, true, 'the PIN is removed (18 Dec 2026): any request passes');
 });
 
 console.log('Changes');
@@ -224,10 +223,12 @@ const run = async (io, req) => { require('../api/_lib/team-guard.js').useTeamIo(
     r = await run(io, { method: 'POST', body: { signin: { name: 'Kim', pin: 'kim-pin-123' } } });
     assert.strictEqual(r.status, 401);
   });
-  await ok_async('a change needs the owner PIN or an admin token', async () => {
+  await ok_async('a team change with no sign-in is refused, even after the PIN removal (18 Dec 2026)', async () => {
     const io = memIo();
     const r = await run(io, { method: 'POST', body: { change: { op: 'addRole', name: 'X', pages: ['hr'] } } });
     assert.strictEqual(r.status, 401);
+    const withPin = await run(io, { method: 'POST', headers: { 'x-hr-pin': ENV.HR_PIN }, body: { change: { op: 'addRole', name: 'X', pages: ['hr'] } } });
+    assert.strictEqual(withPin.status, 200, 'the owner PIN still changes the team');
   });
   await ok_async('a new team starts with the default roles; a deleted default role stays deleted', async () => {
     const io = memIo();

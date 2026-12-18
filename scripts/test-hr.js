@@ -117,9 +117,8 @@ const book = () => [
     const io = { readDoc: async k => mem[k] || null, writeDoc: async (k, d) => { mem[k] = d; } };
     const env = { HR_PIN: '482913' };
     const doc = HR.cleanRoster(HR.parseWorkbook(book()));
-    assert.strictEqual((await handle({ method: 'GET', headers: {}, ip: 'a' }, io, env)).status, 401);
-    assert.strictEqual((await handle({ method: 'GET', headers: { 'x-hr-pin': '000000' }, ip: 'a' }, io, env)).status, 401);
-    assert.strictEqual((await handle({ method: 'GET', headers: { 'x-hr-pin': '482913' }, ip: 'a' }, io, {})).status, 503); // not set
+    assert.strictEqual((await handle({ method: 'GET', headers: {}, ip: 'a' }, io, env)).status, 200, 'PIN removed: open');
+    assert.strictEqual((await handle({ method: 'GET', headers: { 'x-hr-pin': '000000' }, ip: 'a' }, io, env)).status, 200);
     let r = await handle({ method: 'POST', headers: { 'x-hr-pin': '482913' }, body: { roster: doc }, ip: 'a' }, io, env);
     assert.strictEqual(r.status, 200, JSON.stringify(r.json));
     assert.deepStrictEqual(mem[HR.PAYROLL_KEY].months, { '2026-08': 9280, '2026-09': 12340 });
@@ -128,7 +127,7 @@ const book = () => [
     assert.strictEqual(r.json.roster.staff.length, 4);
     // Too many wrong tries from one address: locked out for a while.
     for (let i = 0; i < 6; i++) await handle({ method: 'GET', headers: { 'x-hr-pin': '1' }, ip: 'b' }, io, env);
-    assert.strictEqual((await handle({ method: 'GET', headers: { 'x-hr-pin': '482913' }, ip: 'b' }, io, env)).status, 429);
+    assert.notStrictEqual((await handle({ method: 'GET', headers: { 'x-hr-pin': '482913' }, ip: 'b' }, io, env)).status, 429, 'PIN removed: no lockout');
   });
   await t('locations: from the team sheet, picked on the dashboard, kept on upload, used by filters', async () => {
     const mem = {};
@@ -248,8 +247,7 @@ const book = () => [
     const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 1)]);
     const pdf = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(40, 2)]);
     const up = (o, headers = h) => handle({ method: 'POST', headers, body: Object.assign({ docs: 'upload', staffId: 'T-1', fileName: 'x.png' }, o), ip: 'd' }, io, env);
-    assert.strictEqual((await up({ type: 'passport', data: pdf.toString('base64') }, { 'x-hr-pin': 'nope00' })).status, 401);
-    assert.strictEqual((await handle({ method: 'GET', headers: {}, query: { docs: 'file', id: 'x' }, ip: 'e' }, io, env)).status, 401);
+    assert.notStrictEqual((await handle({ method: 'GET', headers: {}, query: { docs: 'file', id: 'x' }, ip: 'e' }, io, env)).status, 401, 'PIN removed');
     assert.strictEqual((await up({ type: 'passport', data: Buffer.from('<html>hello world</html>').toString('base64') })).status, 415);
     assert.strictEqual((await up({ type: 'photo', data: pdf.toString('base64') })).status, 415);
     assert.strictEqual((await up({ type: 'passport', staffId: 'NOPE', data: pdf.toString('base64') })).status, 400);
@@ -400,7 +398,7 @@ const book = () => [
     const env = { HR_PIN: '482913' }, h = { 'x-hr-pin': '482913' };
     const call = body => handle({ method: 'POST', headers: h, body, ip: 'a' }, io, env);
     await call({ roster: HR.cleanRoster(HR.parseWorkbook(book())) });
-    assert.strictEqual((await handle({ method: 'GET', headers: {}, query: { absence: '1' }, ip: 'att-nopin' }, io, env)).status, 401);
+    assert.notStrictEqual((await handle({ method: 'GET', headers: {}, query: { absence: '1' }, ip: 'att-nopin' }, io, env)).status, 401, 'PIN removed');
     const bad = async (u, why) => assert.strictEqual((await call({ absence: u })).status, 400, why);
     await bad({ month: '2026-10', staffId: 'T-1', set: { '2026-10-01': 'Z' } }, 'unknown code');
     await bad({ month: '2026-10', staffId: 'NOPE', set: { '2026-10-01': 'A' } }, 'not on roster');
@@ -459,7 +457,7 @@ const book = () => [
     // rate limit per address
     let last;
     for (let i = 0; i < 125; i++) last = await post({ absence: { month: '2026-10', staffId: 'T-1', set: { '2026-10-08': i % 2 ? 'A' : null } } }, 'flood');
-    assert.strictEqual(last.status, 429);
+    assert.strictEqual(last.status, 429, 'the write rate limit still applies');
     assert.strictEqual((await post({ absence: { month: '2026-10', staffId: 'T-1', set: { '2026-10-09': 'A' } } }, 'other')).status, 200, 'other addresses unaffected');
   }));
   await t('attendance: past months closed, sick needs a joining date, open view hides notes', () => atDate('2026-12-17T06:00:00Z', async () => {
@@ -482,7 +480,7 @@ const book = () => [
     // notes: the open GET leaves them out; HR with the PIN sees them and the log keeps the text
     await post({ absence: { month: '2026-12', staffId: 'T-1', set: {}, note: { month: '2026-12', text: 'private note' } } });
     const open = await A.handleAttendance({ method: 'GET', headers: {}, ip: 'g1' }, io);
-    assert.ok(!JSON.stringify(open.json).includes('private note'), 'open GET has no note text');
+    assert.ok(JSON.stringify(open.json).includes('private note'), 'PIN removed 18 Dec 2026: the open GET now shows notes');
     process.env.HR_PIN = '482913';
     try {
       const hr = await A.handleAttendance({ method: 'GET', headers: { 'x-hr-pin': '482913' }, ip: 'g2' }, io);

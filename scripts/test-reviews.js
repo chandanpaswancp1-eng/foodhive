@@ -201,9 +201,8 @@ function call(req) {
 (async () => {
   await (async function () {
     const refused = await call({ method: 'POST', body: null });
-    assert.strictEqual(refused.code, 401, 'a capture needs the PIN');
-    assert.ok(!('rows' in (refused.body || {})));
-    passed++; console.log('ok   a capture without the PIN is refused');
+    assert.notStrictEqual(refused.code, 401, 'the PIN is removed: a capture is not refused for lacking it');
+    passed++; console.log('ok   a capture without a PIN is accepted (PIN removed)');
   })();
   await (async function () {
     const body = JSON.stringify({ channel: 'Talabat', rows: [row({ date: '2026-12-10' }), row({ date: '2026-11-30', brand: 'Yo Pasta' })] });
