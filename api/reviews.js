@@ -3,6 +3,7 @@ const { serverError } = require('./_lib/errors.js');
 const { guardPages } = require('./_lib/team-guard.js');
 const { ENDPOINT_PAGES } = require('./_lib/team.js');
 const { readDoc, writeDoc, withLock } = require('./_lib/store');
+const { dubaiDateKey } = require('./_lib/dubai-calendar.js');
 const FHReviews = require('../public/reviews.js');
 
 // Daily review counts (reviews_YYYY-MM.json, kept for good) and individual
@@ -20,7 +21,8 @@ const MAX_LIST = 500;
 const countsKey = m => 'reviews_' + m + '.json';
 const itemsKey = m => 'review_items_' + m + '.json';
 const INDEX_KEY = 'review_items_months.json';
-const today = () => new Date().toISOString().slice(0, 10);
+// The Dubai day: between 00:00 and 04:00 Dubai time the UTC day is still yesterday.
+const today = () => dubaiDateKey(Date.now());
 
 async function readItems(from, to) {
   const all = [];

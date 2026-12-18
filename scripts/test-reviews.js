@@ -10,6 +10,13 @@ const t = (name, fn) => { fn(); passed++; console.log('ok   ' + name); };
 const row = (over = {}) => Object.assign({ date: '2026-12-10', channel: 'Talabat', brand: 'Bagel Bloom', location: 'Motor City', stars: { '5': 4, '4': 2, '3': 1, '2': 0, '1': 3 } }, over);
 const cap = (rows, channel = 'Talabat') => ({ channel, rows });
 
+t('the review purge day is the Dubai day (02:00 Dubai is the next day in UTC terms)', () => {
+  const { dubaiDateKey } = require('../api/_lib/dubai-calendar.js');
+  // 22:00 UTC on 14 Dec is 02:00 on 15 Dec in Dubai.
+  assert.strictEqual(dubaiDateKey(Date.parse('2026-12-14T22:00:00Z')), '2026-12-15');
+  assert.strictEqual(dubaiDateKey(Date.parse('2026-12-14T19:59:59Z')), '2026-12-14');
+});
+
 t('positive is 4 and 5 stars, negative is 1 to 3', () => {
   const s = R.summary([row()]);
   assert.strictEqual(s.positive, 6);
