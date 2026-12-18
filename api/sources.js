@@ -1,3 +1,4 @@
+const { guardRead } = require('./_lib/team-guard.js');
 const { configured, readMeta, readItemsMeta, readLiMeta } = require('./_lib/grubcenter');
 const FHBooks = require('../public/fin-workbooks.js');
 const FHGrpo = require('../public/grpo.js');
@@ -75,6 +76,7 @@ function ratingsFacts(doc) {
 }
 
 module.exports = async (req, res) => {
+  if (!(await guardRead(req, res))) return;
   const safe = p => p.catch(e => ({ __error: e.message }));
   const [meta, itemsMeta, upMeta, upOrders, upConn, zoho, ratings, entries, billState, hrDocs, posDoc, refIndex, liMeta, competitors, mailState, brandStatus] = await Promise.all([
     safe(readMeta()), safe(readItemsMeta()), safe(readUpMeta()), safe(readUpOrders()), safe(readUpConn()), safe(readZoho()), safe(readBrandRatings()), safe(readEntriesIndex()), safe(readDoc('zoho_bills_state.json', null)), safe(readDoc('hr_docs.json', null)), safe(readDoc('zoho_pos.json', null)), safe(readDoc('ref_index.json', null)), safe(readLiMeta()), safe(readCompetitors()), safe(readDoc('mail_sync.json', null))

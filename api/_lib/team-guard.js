@@ -1,6 +1,7 @@
 // The one check every guarded endpoint calls: the owner PIN (pin.js) or a
 // person's signed token (team.js). The team document is read from the store on
 // Vercel, or from data/team.json when server.js calls useTeamIo().
+const crypto = require('crypto');
 const T = require('./team.js');
 
 let io = null;
@@ -46,4 +47,27 @@ async function guardPages(req, res, need) {
   return false;
 }
 
-module.exports = { guardPages, checkRequest, checkAccess, secret, useTeamIo, active, storeIo };
+// Reading the dashboard's data needs any sign-in (the owner PIN or a person's
+// token). The Neon copy function (neon-sync) reads the same endpoints with
+// CRON_SECRET as a bearer token; a CRON_SECRET shorter than 16 characters never
+// counts. null when the read may go on, else the refusal.
+function machineOk(headers, env) {
+  const want = String(env.CRON_SECRET || '');
+  const h = headers && (headers.authorization || headers.Authorization);
+  if (want.length < 16 || !h) return false;
+  const a = Buffer.from(String(h)), b = Buffer.from('Bearer ' + want);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+async function readRefusal(headers, ip, env = process.env, team) {
+  if (machineOk(headers, env)) return null;
+  return checkRequest(headers, ip, undefined, env, team);
+}
+async function guardRead(req, res) {
+  const no = await readRefusal(req.headers, T.ipOf(req));
+  if (!no) return true;
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(no.status).json(no.json);
+  return false;
+}
+
+module.exports = { guardPages, guardRead, readRefusal, checkRequest, checkAccess, secret, useTeamIo, active, storeIo };
