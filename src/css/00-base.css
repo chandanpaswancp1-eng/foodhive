@@ -1,0 +1,20 @@
+:root {
+  --y: #FCD258;
+  --y2: #FDDC7D;
+  --k: #1d1d1d;
+  --g: #5f5f5f;
+  --bg: #EEF3F4;
+  --card: #fff;
+  --line: #d9dfe1;
+  --blue: #1b2a9b;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: 'Segoe UI', Inter, system-ui, -apple-system, Arial, sans-serif;
+  font-size: 13px;
+  color: var(--k);
+  background: var(--bg);
+}
+.app { display: flex; min-height: 100vh; }
+

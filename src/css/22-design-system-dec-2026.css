@@ -1,0 +1,167 @@
+/* ================= DESIGN SYSTEM (Dec 2026) =================
+   The professional, clean pass (owner's choice): keep the brand yellow, use
+   one set of line icons in the menu, one border colour, one radius scale and
+   one table style. This block comes last, so it wins over the passes above.
+   Looks only: no class names, ids, markup or logic change (the top buttons
+   keep their ids and handlers). */
+:root {
+  --line: #E3E8EC;
+  --line-strong: #CFD6DC;
+  --radius: 12px;
+  --radius-sm: 8px;
+  --y-soft: #FFF7D6;
+}
+body { font-variant-numeric: tabular-nums; }
+
+/* One radius and border for every card, filter box and logo card */
+.panel, .kpi, .kpis--clustered .kpi-cluster, .logo-card {
+  border-color: var(--line);
+  border-radius: var(--radius);
+}
+.logo-card { box-shadow: 0 1px 3px rgba(16, 24, 40, .10); }
+.fbox { border: 1px solid var(--line); border-radius: var(--radius-sm); background: #fff; }
+.msel-btn, .msel-panel { border-radius: var(--radius-sm); }
+
+/* Panel headers: one height and one alignment on every page */
+.ph { display: flex; align-items: center; min-height: 42px; padding: 0 14px; }
+
+/* Buttons and toggles share one radius and border */
+.btn-dark, .btn-sync, .tg {
+  border-radius: var(--radius-sm);
+  border-color: var(--line-strong);
+}
+.tg:hover:not(.on) { border-color: var(--k); }
+
+/* Sidebar: calm, clear selection, no heavy outline */
+.side { box-shadow: inset -1px 0 0 rgba(0, 0, 0, .06); }
+nav a { border: 0; border-radius: var(--radius-sm); padding: 8px 10px; margin-bottom: 2px; }
+nav a:hover { background: rgba(255, 255, 255, .5); }
+nav a.on { background: #fff; box-shadow: 0 1px 3px rgba(16, 24, 40, .16); }
+.nav-sec-h { margin-top: 12px; }
+nav a .ni { color: var(--k); }
+
+/* Line icons for the menu: one stroke, one size, follows the text colour */
+nav a .ni {
+  width: 19px;
+  height: 19px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Top buttons: labelled, quiet, same height and radius as the filters */
+.side-icons { gap: 6px; }
+.ico-btn {
+  flex: 1;
+  width: auto;
+  height: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 8px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+.ico-btn:hover { border-color: var(--line-strong); box-shadow: var(--shadow); }
+.ico-btn .ni { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Tables: one header, one row rule, one muted label colour */
+.kc-table th, .fe-table th, .proc-table th, .fe-proc-table th {
+  color: var(--muted);
+  font-weight: 600;
+  border-bottom: 1px solid var(--line);
+}
+.kc-table td, .fe-table td, .proc-table td, .fe-proc-table td {
+  border-bottom-color: #EEF2F5;
+}
+
+/* Laptop rail and phone menu use the same icons */
+@media (min-width: 761px) {
+  .side.side-rail nav a .ni { margin: 0 auto; }
+}
+@media (max-width: 760px) {
+  nav a .ni { width: 20px; height: 20px; }
+}
+
+/* Chart cards with a period switch (Daily / Weekly ...): the switch sits on
+   the title row, so every header lines up with its neighbours. */
+.panel:has(> .seg) { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.panel:has(> .seg) > .ph { grid-column: 1; grid-row: 1; border-bottom: 0; }
+.panel:has(> .seg) > .seg { grid-column: 2; grid-row: 1; align-self: center; margin: 0 10px 0 0; }
+.panel:has(> .seg) > .pb { grid-column: 1 / -1; grid-row: 2; border-top: 1px solid var(--line); }
+
+/* PIN-lock badge sits at the row's right edge, clear of the smaller icons */
+body.pin-locked #nav a.pin-page::after { left: auto; right: 8px; top: 50%; margin-top: -7px; font-size: 11px; }
+
+/* Channel filter on Aggregator Receivables (Cash & Receivables). */
+.fe-ch-filter { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; font-weight: 500; }
+.fe-ch-filter select { font: inherit; padding: 2px 6px; border: 1px solid #d9dfe1; border-radius: 6px; background: #fff; }
+
+/* Brand Status page (#brands): one cell per aggregator, the state as of its capture. */
+.bs-wrap { overflow-x: auto; }
+.bs-table { font-size: 12px; }
+.bs-table th, .bs-table td { white-space: nowrap; }
+.bs-table td.bs-on { color: #137a3a; font-weight: 600; }
+.bs-table td.bs-off { color: #b3261e; font-weight: 600; }
+.bs-table td.bs-pause { color: #9a6700; font-weight: 600; }
+.bs-table td.bs-na { color: #7a8187; font-weight: 400; }
+.bs-table td.bs-stale { opacity: .6; font-style: italic; }
+.bs-table tr.bs-row { cursor: pointer; }
+.bs-table tr.bs-row:hover td { background: #fff6d6; }
+.bs-sub { font-size: 10px; font-weight: 400; color: #7a8187; }
+.bs-flag { font-size: 10px; font-weight: 500; color: #9a6700; white-space: normal; }
+.bs-stale-txt { color: #9a6700; font-weight: 600; }
+.bs-up { color: #137a3a; }
+.bs-down { color: #b3261e; }
+
+/* Team & Access page (#team): compact controls, scrolls sideways rather than cut off. */
+#tm-main { overflow-x: auto; }
+#tm-main button { width: auto; padding: 5px 12px; font-size: 12px; }
+#tm-main .tm-acts { white-space: nowrap; }
+#tm-main .tm-acts input { margin: 0 6px; width: 110px; }
+#tm-main .kc-table { width: auto; min-width: 60%; }
+.tm-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 16px; }
+.tm-form input[type=text], .tm-form input:not([type]) { width: 200px; }
+.tm-form button { width: auto; }
+.tm-chk { display: inline-flex; gap: 4px; margin: 4px 10px 4px 0; font-size: 12px; white-space: nowrap; }
+.tm-role { border: 1px solid #d9dfe1; border-radius: 8px; padding: 10px 12px; margin: 8px 0; background: #fff; }
+.tm-role .tm-pages { margin: 6px 0; }
+
+/* Touch: the small row icons get a finger-sized target on phones and tablets. */
+@media (pointer: coarse) { .fe-ico, .cost-cat .btn-del-cost { min-width: 28px; min-height: 28px; } }
+
+/* Cash & Receivables (audit): panels grow to their tables and scroll sideways; the first column stays put */
+#page-acctsales .fe-tblp { height: auto; }
+#page-acctsales .fe-tblp .tbl-wrap { height: auto; max-height: 360px; overflow: auto; }
+#page-acctsales .fe-table th, #page-acctsales .fe-table td { white-space: nowrap; }
+#page-acctsales .fe-table th:first-child, #page-acctsales .fe-table td:first-child { position: sticky; left: 0; background: #fff; z-index: 1; }
+#page-acctsales .fe-table thead th:first-child { background: #fafbfb; z-index: 2; }
+#page-acctsales .ph .muted { margin-left: 6px; font-weight: 500; }
+#page-acctsales .fe-table td.small { white-space: normal; min-width: 180px; }
+#page-acctsales .fe-table td.rc-note, #page-acctsales .fe-table caption { white-space: normal; text-align: left; }
+
+/* Entries: payouts tab (audit) */
+#page-acctsales .fe-ph > span:first-child { margin-right: auto; }
+#page-acctsales .fe-ellip { display: block; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#page-acctsales #fe-refunds { margin-top: 12px; padding: 10px 14px; border-top: 1px solid var(--line); }
+
+/* Paid above approved price modal: wrap long names, no sideways scroll */
+#kpiModalBody .fe-drill th, #kpiModalBody .fe-drill td { white-space: normal; }
+
+/* Review fixes: panel headers, wrapping and overflow */
+.ph > .muted { margin-left: 6px; }
+.ph { flex-wrap: wrap; row-gap: 4px; }
+.panel .pb, .panel:has(table) { overflow-x: auto; }
+.tbl-wrap { overflow-x: auto; }
+/* The total beside the donut needs room: this rule beat the older .panel .pb padding. */
+/* Platform cost total: top-right corner, clear of the ring and the legend. */
+.panel.a-commchan .donut-total { top: 40px; bottom: auto; right: 14px; transform: none; text-align: right; }
