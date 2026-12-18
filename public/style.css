@@ -3415,3 +3415,13 @@ body.pin-locked #nav a.pin-page::after { left: auto; right: 8px; top: 50%; margi
 
 /* Touch: the small row icons get a finger-sized target on phones and tablets. */
 @media (pointer: coarse) { .fe-ico, .cost-cat .btn-del-cost { min-width: 28px; min-height: 28px; } }
+
+/* Cash & Receivables (audit): panels grow to their tables and scroll sideways; the first column stays put */
+#page-acctsales .fe-tblp { height: auto; }
+#page-acctsales .fe-tblp .tbl-wrap { height: auto; max-height: 360px; overflow: auto; }
+#page-acctsales .fe-table th, #page-acctsales .fe-table td { white-space: nowrap; }
+#page-acctsales .fe-table th:first-child, #page-acctsales .fe-table td:first-child { position: sticky; left: 0; background: #fff; z-index: 1; }
+#page-acctsales .fe-table thead th:first-child { background: #fafbfb; z-index: 2; }
+#page-acctsales .ph .muted { margin-left: 6px; font-weight: 500; }
+#page-acctsales .fe-table td.small { white-space: normal; min-width: 180px; }
+#page-acctsales .fe-table td.rc-note, #page-acctsales .fe-table caption { white-space: normal; text-align: left; }
