@@ -16,6 +16,7 @@
      listed non-test orders exactly; otherwise nothing is written. */
 const FHAtlas = require('../../public/atlas.js');
 const UpWebhooks = require('./up-webhooks');
+const { dubaiDateKey } = require('./dubai-calendar.js');
 
 const CONNECT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const RENEW_WARN_MS = 24 * 60 * 60 * 1000;
@@ -25,7 +26,8 @@ const MAX_WINDOW_DAYS = 45;
 const OVERLAP_DAYS = 2;
 const CATALOG_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
-const dubaiDay = ms => new Date(ms + 4 * 3600e3).toISOString().slice(0, 10);
+// Throws on a bad time: a silent drop in the order filters could save a partial list.
+const dubaiDay = ms => { const d = dubaiDateKey(ms); if (d.includes('NaN')) throw new RangeError('invalid time: ' + ms); return d; };
 const addDays = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -307,4 +309,4 @@ async function fetchOrderDetail(io, id) {
   } catch (_) { return null; }
 }
 
-module.exports = { fetchOrderDetail, syncAtlas, syncAtlasOnce, upFacts, syncCatalog, connect, connectionState, syncWindow, tokenClaims, claimTime, CONNECT_TTL_MS, RENEW_WARN_MS, EXPECTED_BIZ_ID };
+module.exports = { dubaiDay, fetchOrderDetail, syncAtlas, syncAtlasOnce, upFacts, syncCatalog, connect, connectionState, syncWindow, tokenClaims, claimTime, CONNECT_TTL_MS, RENEW_WARN_MS, EXPECTED_BIZ_ID };
