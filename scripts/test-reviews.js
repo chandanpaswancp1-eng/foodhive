@@ -96,6 +96,79 @@ t('monthsBetween lists each month in a range, across a year end', () => {
 });
 
 
+// ---- review items (names and comments) ----
+const crypto = require('crypto');
+const sha = x => crypto.createHash('sha256').update(x).digest('hex');
+const item = (over = {}) => Object.assign({ id: sha('portal-review-1'), date: '2026-12-10', channel: 'Talabat', brand: 'Bagel Bloom', location: 'Motor City', stars: 2, name: 'Sara A.', comment: 'Cold food' }, over);
+const icap = (items, channel = 'Talabat') => ({ channel, items });
+
+t('scrub blanks emails, phone numbers and long digit runs', () => {
+  assert.strictEqual(R.scrub('mail me at sara@example.com now'), 'mail me at [removed] now');
+  assert.strictEqual(R.scrub('call +971 50 123 4567 please'), 'call [removed] please');
+  assert.strictEqual(R.scrub('order 123456789012'), 'order [removed]');
+  assert.strictEqual(R.scrub('cold at 10:30 on 2026-12-10'), 'cold at 10:30 on 2026-12-10', 'times and dates stay');
+  assert.strictEqual(R.scrub('  a\n\tb  '), 'a b');
+});
+
+t('validateItems accepts a well formed capture', () => {
+  assert.strictEqual(R.validateItems(icap([item()])), null);
+});
+
+t('validateItems refuses fields outside the list, a bad id, stars out of range, long text', () => {
+  assert.ok(R.validateItems(icap([item({ phone: '0501234567' })])).includes('not allowed'));
+  assert.ok(R.validateItems(icap([item({ id: 'abc' })])).includes('id'));
+  assert.ok(R.validateItems(icap([item({ stars: 6 })])).includes('stars'));
+  assert.ok(R.validateItems(icap([item({ stars: 0 })])).includes('stars'));
+  assert.ok(R.validateItems(icap([item({ name: 'x'.repeat(81) })])).includes('name'));
+  assert.ok(R.validateItems(icap([item({ comment: 'x'.repeat(1001) })])).includes('comment'));
+});
+
+t('cleanItem scrubs name and comment and keeps only stored fields', () => {
+  const c = R.cleanItem(item({ name: 'Sara 971501234567', comment: 'ring me sara@x.io' }));
+  assert.strictEqual(c.name, 'Sara [removed]');
+  assert.strictEqual(c.comment, 'ring me [removed]');
+  assert.deepStrictEqual(Object.keys(c).sort(), ['brand', 'channel', 'comment', 'date', 'id', 'location', 'name', 'stars']);
+});
+
+t('mergeItems replaces the channel days a capture covers and dedupes by id', () => {
+  const old = [item({ id: sha('a'), date: '2026-12-09' }), item({ id: sha('b'), date: '2026-12-10' }), item({ id: sha('c'), channel: 'Deliveroo', date: '2026-12-10', brand: 'X' })];
+  const merged = R.mergeItems(old, icap([item({ id: sha('d'), date: '2026-12-10' }), item({ id: sha('d'), date: '2026-12-10', comment: 'newer' })]));
+  const ids = merged.map(r => r.id).sort();
+  assert.ok(!ids.includes(sha('b')), 'the replaced day loses its old review');
+  assert.ok(ids.includes(sha('a')) && ids.includes(sha('c')), 'other days and channels are kept');
+  assert.strictEqual(merged.filter(r => r.id === sha('d')).length, 1, 'a repeated id is kept once');
+  assert.strictEqual(merged.find(r => r.id === sha('d')).comment, 'newer', 'the later copy wins');
+});
+
+t('counts derived from items match the list exactly', () => {
+  const items = [item({ id: sha('1'), stars: 5 }), item({ id: sha('2'), stars: 1 }), item({ id: sha('3'), stars: 3 })];
+  const counts = R.countsFromItems(items.map(R.cleanItem));
+  const s = R.summary(counts);
+  assert.strictEqual(s.positive, 1);
+  assert.strictEqual(s.negative, 2);
+  assert.strictEqual(s.total, items.length);
+});
+
+t('retention: purgeItems keeps 365 days, monthExpired drops whole old months', () => {
+  const today = '2026-12-18';
+  assert.strictEqual(R.retainFrom(today), '2025-12-18');
+  const kept = R.purgeItems([item({ date: '2025-12-17' }), item({ date: '2025-12-18' })], today);
+  assert.deepStrictEqual(kept.map(r => r.date), ['2025-12-18']);
+  assert.strictEqual(R.monthExpired('2025-11', today), true);
+  assert.strictEqual(R.monthExpired('2025-12', today), false, 'December 2025 still holds days in the window');
+});
+
+t('filterItems narrows by range, channel, brand and negative, newest first', () => {
+  const items = [
+    item({ id: sha('1'), date: '2026-12-09', stars: 2 }),
+    item({ id: sha('2'), date: '2026-12-11', stars: 5 }),
+    item({ id: sha('3'), date: '2026-12-10', stars: 1, channel: 'Deliveroo', brand: 'Y' })
+  ];
+  assert.deepStrictEqual(R.filterItems(items, { from: '2026-12-10', to: '2026-12-31' }).map(r => r.date), ['2026-12-11', '2026-12-10']);
+  assert.deepStrictEqual(R.filterItems(items, { negative: true }).map(r => r.id), [sha('3'), sha('1')]);
+  assert.strictEqual(R.filterItems(items, { channel: 'Deliveroo' }).length, 1);
+});
+
 // The endpoint, with the store replaced by an in-memory one.
 const path = require('path');
 const docs = {};
@@ -148,6 +221,54 @@ function call(req) {
   const bad = await call({ method: 'GET', url: '/api/reviews?from=2026-12-31&to=2026-12-01' });
   assert.strictEqual(bad.code, 400, 'reversed range is refused');
   passed++; console.log('ok   a reversed range is refused');
+  // ---- items through the endpoint ----
+  const posted = await new Promise(resolve => {
+    const { Readable } = require('stream');
+    const body = JSON.stringify({ channel: 'Keeta 2.0', items: [
+      { id: sha('k1'), date: '2026-12-12', channel: 'Keeta 2.0', brand: 'Yo Pasta', location: 'Motor City', stars: 1, name: 'Omar K', comment: 'Late. call 0501234567' },
+      { id: sha('k2'), date: '2026-12-12', channel: 'Keeta 2.0', brand: 'Yo Pasta', location: 'Motor City', stars: 5, name: 'Lina', comment: 'Great' }
+    ] });
+    const stream = Readable.from([Buffer.from(body)]);
+    stream.headers = { 'x-hr-pin': process.env.HR_PIN, 'content-type': 'application/json' };
+    const res = { headers: {}, code: 200, setHeader() {}, status(c) { this.code = c; return this; }, json(b) { resolve({ code: this.code, body: b }); return this; } };
+    handler(Object.assign(stream, { method: 'POST', url: '/api/reviews', headers: stream.headers, socket: { remoteAddress: '10.1.1.3' } }), res);
+  });
+  assert.strictEqual(posted.code, 200, JSON.stringify(posted.body));
+  assert.strictEqual(posted.body.items, 2);
+  const stored = docs['review_items_2026-12.json'].items;
+  assert.strictEqual(stored.length, 2, 'both reviews stored');
+  assert.ok(stored.every(r => !('phone' in r)), 'no extra fields');
+  assert.ok(stored.find(r => r.stars === 1).comment.includes('[removed]'), 'phone number scrubbed from the comment');
+  const withItems = await call({ method: 'GET', url: '/api/reviews?from=2026-12-01&to=2026-12-31&negative=1' });
+  assert.strictEqual(withItems.code, 200);
+  assert.strictEqual(withItems.body.items.length, 1, 'negative filter keeps the 1-star review');
+  assert.strictEqual(withItems.body.items[0].name, 'Omar K');
+  assert.strictEqual(withItems.body.summary.total, 10 + 2, 'December: the Talabat row (10) plus the two Keeta reviews (2)');
+  passed++; console.log('ok   a review capture stores names, scrubs the comment and reads back with the negative filter');
+
+  // Retention: an item far in the past is dropped when a capture is saved.
+  const oldDate = '2020-03-04';
+  const { Readable: R2 } = require('stream');
+  const oldBody = JSON.stringify({ channel: 'Noon', items: [{ id: sha('old'), date: oldDate, channel: 'Noon', brand: 'Y', stars: 2, name: 'Old', comment: '' }] });
+  const s2 = R2.from([Buffer.from(oldBody)]); s2.headers = { 'x-hr-pin': process.env.HR_PIN, 'content-type': 'application/json' };
+  await new Promise(resolve => {
+    const res = { headers: {}, code: 200, setHeader() {}, status(c) { this.code = c; return this; }, json(b) { resolve(b); return this; } };
+    handler(Object.assign(s2, { method: 'POST', url: '/api/reviews', headers: s2.headers, socket: { remoteAddress: '10.1.1.4' } }), res);
+  });
+  assert.deepStrictEqual(docs['review_items_' + oldDate.slice(0, 7) + '.json'].items, [], 'a review past 12 months is not kept');
+  passed++; console.log('ok   a review past the 12-month window is not kept');
+
+  // A capture with both items and rows is refused.
+  const both = await new Promise(resolve => {
+    const { Readable: R3 } = require('stream');
+    const b = JSON.stringify({ channel: 'Noon', items: [{ id: sha('x'), date: '2026-12-01', channel: 'Noon', brand: 'Y', stars: 3 }], rows: [] });
+    const st = R3.from([Buffer.from(b)]); st.headers = { 'x-hr-pin': process.env.HR_PIN, 'content-type': 'application/json' };
+    const res = { headers: {}, code: 200, setHeader() {}, status(c) { this.code = c; return this; }, json(x) { resolve({ code: this.code, body: x }); return this; } };
+    handler(Object.assign(st, { method: 'POST', url: '/api/reviews', headers: st.headers, socket: { remoteAddress: '10.1.1.5' } }), res);
+  });
+  assert.strictEqual(both.code, 400);
+  passed++; console.log('ok   items and rows in one capture are refused');
+
   console.log(`\n${passed} passed`);
 })().catch(e => { console.error('FAIL', e.message); process.exitCode = 1; });
 
