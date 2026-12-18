@@ -4,6 +4,7 @@ const { guardPages } = require('./_lib/team-guard.js');
 const { ENDPOINT_PAGES } = require('./_lib/team.js');
 const blobIo = require('./_lib/up-blob-io');
 const FHAtlas = require('../public/atlas.js');
+const { refuseMethod } = require('./_lib/method.js');
 
 // Saves a capture from the Atlas bookmarklet (public/atlas-capture.js) for
 // the Jaddaf kitchen. Atlas has no read API and no webhook is registered, so
@@ -39,11 +40,7 @@ async function importCapture(body, io) {
 
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST');
-    res.status(405).json({ ok: false, error: 'Method not allowed' });
-    return;
-  }
+  if (refuseMethod(req, res, 'POST')) return;
   if (!(await guardPages(req, res, ENDPOINT_PAGES.data))) return;
   let body;
   try { body = await readJsonBody(req); } catch (_) {
