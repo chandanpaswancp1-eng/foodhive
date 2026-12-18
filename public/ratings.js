@@ -81,7 +81,8 @@
     d.byChannel = { ...d.byChannel, [p.channel]: { capturedAt, rows } };
     d.aliases = { ...d.aliases };
     for (const [k, v] of Object.entries(p.aliases || {})) if (typeof v === 'string' && v.trim()) d.aliases[norm(k)] = v.trim();
-    const day = new Date(capturedAt).toISOString().slice(0, 10);
+    // The Dubai day (UTC+4): a capture between 00:00 and 04:00 Dubai time is that day, not the one before.
+    const day = new Date(capturedAt + 4 * 3600e3).toISOString().slice(0, 10);
     const key = h => [h.date, h.channel, h.brand, h.location || ''].join('|');
     const fresh = rows.map(r => ({ date: day, channel: p.channel, brand: r.brand, location: r.location, rating: r.rating, count: r.count }));
     const freshKeys = new Set(fresh.map(key));

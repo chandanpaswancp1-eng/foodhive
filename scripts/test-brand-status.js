@@ -58,6 +58,12 @@ const CAP = { channel: 'Talabat', capturedAt: T0, rows: [
     assert.ok(S.validate({ ...CAP, rows: [{ brand: 'X', state: 'sleeping' }] }));
     assert.ok(S.validate({ ...CAP, rows: [{ brand: 'X', state: 'online', location: 'Dubai' }] }));
   });
+  await ok('a capture at 01:30 Dubai time is dated that Dubai day, not the day before', async () => {
+    // 21:30 UTC on 14 Dec is 01:30 on 15 Dec in Dubai.
+    const at = Date.parse('2026-12-14T21:30:00Z');
+    const d = R.merge(null, { channel: 'Talabat', capturedAt: at, rows: [{ brand: 'Bagel Bloom', location: 'Motor City', rating: 4.6, count: 10 }] }, at + 60000);
+    assert.strictEqual(d.history[0].date, '2026-12-15');
+  });
   await ok('a new capture replaces only that channel, and keeps the others', async () => {
     let d = S.merge(null, CAP, T0);
     d = S.merge(d, { channel: 'Deliveroo', capturedAt: T0, rows: [{ brand: 'Bagel Bloom', state: 'online' }] }, T0);
