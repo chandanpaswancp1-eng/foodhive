@@ -4,6 +4,10 @@
 const assert = require('assert');
 delete process.env.ATLAS_BIZ_ID; // exercise the default business id
 
+process.env.HR_PIN = 'test-pin-up-connect-123456'; // the route needs the PIN or a sign-in
+const teamDocs = {};
+const TG = require('../api/_lib/team-guard.js');
+TG.useTeamIo({ readDoc: async k => (teamDocs[k] === undefined ? null : JSON.parse(JSON.stringify(teamDocs[k]))), writeDoc: async (k, d) => { teamDocs[k] = JSON.parse(JSON.stringify(d)); }, withLock: async (_n, fn) => fn() });
 const AS = require('../api/_lib/atlas-sync.js');
 const handler = require('../api/up-connect.js');
 
@@ -219,7 +223,7 @@ function mockRes() {
 
   await t('the route answers 400 when the body is not JSON', async () => {
     const res = mockRes();
-    await handler({ method: 'POST', headers: {}, body: '{not json' }, res);
+    await handler({ method: 'POST', headers: { 'x-hr-pin': process.env.HR_PIN }, body: '{not json' }, res);
     assert.strictEqual(res.code, 400);
     assert.match(res.body.error, /not valid JSON/);
   });
@@ -227,7 +231,7 @@ function mockRes() {
   await t('the route refuses a POST with no token before touching the store', async () => {
     atlasAccepts();
     const res = mockRes();
-    await handler({ method: 'POST', headers: {}, body: { token: '' } }, res);
+    await handler({ method: 'POST', headers: { 'x-hr-pin': process.env.HR_PIN }, body: { token: '' } }, res);
     assert.strictEqual(res.code, 400);
     assert.strictEqual(res.body.ok, false);
     assert.strictEqual(fetchCalls, 0);

@@ -5112,7 +5112,7 @@ const ATLAS_ORIGIN = 'https://atlas.urbanpiper.com';
     handled = true;
     let j;
     try {
-      const r = await fetch('/api/up-connect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: e.data.token }) });
+      const r = await pinFetch('/api/up-connect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: e.data.token }) });
       j = await r.json().catch(() => ({ ok: false, error: 'HTTP ' + r.status }));
     } catch (err) { j = { ok: false, error: err.message }; }
     try { e.source.postMessage({ type: 'fh-atlas-connected', ok: !!j.ok, error: j.error || null, useUntil: j.useUntil || null }, ATLAS_ORIGIN); } catch (_) {}

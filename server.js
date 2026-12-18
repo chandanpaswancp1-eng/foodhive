@@ -1290,7 +1290,7 @@ http.createServer(async (req, res) => {
     }
 
     // Finance, report and data endpoints need the dashboard PIN (api/_lib/pin.js).
-    const PATH_PAGES = { '/api/ops-review': 'ops-review', '/api/entries': 'entries', '/api/accounting': 'accounting', '/api/accounting/refresh': 'accounting-refresh', '/api/up-import': 'data' };
+    const PATH_PAGES = { '/api/ops-review': 'ops-review', '/api/entries': 'entries', '/api/accounting': 'accounting', '/api/accounting/refresh': 'accounting-refresh', '/api/up-import': 'data', '/api/up-connect': 'data' };
     if (PATH_PAGES[u.pathname]) {
       const no = await checkRequest(req.headers, String(req.socket && req.socket.remoteAddress || ''), ENDPOINT_PAGES[PATH_PAGES[u.pathname]]);
       if (no) return sendGzip(req, res, no.status, no.json);
