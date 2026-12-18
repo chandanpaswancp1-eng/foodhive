@@ -30,3 +30,11 @@ node server.js
 ```
 Open **`http://localhost:3000`** in your browser.
 
+
+## Layout
+- `server.js`: local server (port 3000). On Vercel, `api/` holds the functions.
+- `public/app.js` is built from `src/app/*.js` by `npm run build:app`. Never edit `public/app.js` by hand; edit the part in `src/app/`, then rebuild.
+- `public/style.css` is edited directly (there is no `src/css/` on main).
+- `api/_lib/method.js` and `api/_lib/body.js`: shared helpers for HTTP method checks and request bodies. New handlers use them.
+- `api/_lib/store.js` and `api/_lib/db.js`: the Neon Postgres storage layer (see CLAUDE.md).
+- `npm run check` is the one command to run before a commit or merge: it checks the build, parses every script, runs `npm test`, and with `--smoke` hits a running server.
