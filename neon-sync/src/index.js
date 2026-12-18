@@ -31,8 +31,12 @@ attachDatabasePool(pool);
 const dubaiDay = (ms) => new Date(ms + 4 * 3600e3).toISOString().slice(0, 10);
 const addDays = (d, n) => { const t = new Date(d + "T12:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 
+// The dashboard's data endpoints need a sign-in; this copy signs in with the
+// dashboard's CRON_SECRET (set the same value in this function's environment).
 async function getJSON(path) {
-  const res = await fetch(BASE + path, { headers: { "user-agent": "foodhive-neon-sync/1" } });
+  const token = process.env.CRON_SECRET || "";
+  if (token.length < 16) throw new Error("CRON_SECRET is not set on this function (same value as the dashboard's)");
+  const res = await fetch(BASE + path, { headers: { "user-agent": "foodhive-neon-sync/1", authorization: `Bearer ${token}` } });
   if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
   return res.json();
 }

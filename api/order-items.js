@@ -1,3 +1,4 @@
+const { guardRead } = require('./_lib/team-guard.js');
 const { readMeta, dubaiDateKey } = require('./_lib/grubcenter');
 const { readAllOrderItems } = require('./_lib/store');
 const { lineItemsResponse } = require('./_lib/line-items-window');
@@ -6,6 +7,7 @@ const { lineItemsResponse } = require('./_lib/line-items-window');
 // (see _lib/line-items-window.js). The full history is backfilled into the
 // store by scripts/backfill-order-items.js and fetched on demand by the client.
 module.exports = async (req, res) => {
+  if (!(await guardRead(req, res))) return;
   const url = new URL(req.url, 'http://x');
   const from = url.searchParams.get('from'), to = url.searchParams.get('to');
 

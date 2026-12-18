@@ -1208,6 +1208,7 @@ http.createServer(async (req, res) => {
       return res.end(JSON.stringify(require('./api/auth-config').authConfig()));
     }
     if (u.pathname === '/api/sources') {
+      { const no = await TeamGuard.readRefusal(req.headers, String(req.socket && req.socket.remoteAddress || '')); if (no) return sendGzip(req, res, no.status, no.json); }
       const zohoConfigured = !!(CFG.zohoClientId && CFG.zohoClientSecret && CFG.zohoRefreshToken && CFG.zohoOrgId);
       const gcConfigured = !!(CFG.email && CFG.password);
       const sources = FHSources.describeSources({
@@ -1388,6 +1389,7 @@ http.createServer(async (req, res) => {
     }
 
     if (u.pathname === '/api/status') {
+      { const no = await TeamGuard.readRefusal(req.headers, String(req.socket && req.socket.remoteAddress || '')); if (no) return sendGzip(req, res, no.status, no.json); }
       // lastSync / syncing are reported even when the Cognito check fails:
       // the UI polls them to know when a sync finished, and dropping them on
       // an auth blip made the poll look like an eternal "still running".
@@ -1456,6 +1458,7 @@ http.createServer(async (req, res) => {
     }
 
     if (u.pathname === '/api/orders') {
+      { const no = await TeamGuard.readRefusal(req.headers, String(req.socket && req.socket.remoteAddress || '')); if (no) return sendGzip(req, res, no.status, no.json); }
       const from = u.searchParams.get('from'), to = u.searchParams.get('to');
       // GrubCENTER (Motor City) + UrbanPiper (Jaddaf), each tagged with `source`.
       const all = allOrders();
@@ -1494,6 +1497,7 @@ http.createServer(async (req, res) => {
     }
 
     if (u.pathname === '/api/order-items') {
+      { const no = await TeamGuard.readRefusal(req.headers, String(req.socket && req.socket.remoteAddress || '')); if (no) return sendGzip(req, res, no.status, no.json); }
       // Same date window as Vercel's api/order-items.js: last 35 days unless
       // a range is asked for; older history is fetched on demand.
       const from = u.searchParams.get('from'), to = u.searchParams.get('to');
@@ -1501,6 +1505,7 @@ http.createServer(async (req, res) => {
     }
 
     if (u.pathname === '/api/cached-exports') {
+      { const no = await TeamGuard.readRefusal(req.headers, String(req.socket && req.socket.remoteAddress || '')); if (no) return sendGzip(req, res, no.status, no.json); }
       return sendGzip(req, res, 200, {
         orders: STORE.ordersArray,
         items: STORE.itemsArray,
@@ -1511,6 +1516,7 @@ http.createServer(async (req, res) => {
     }
 
     if (u.pathname === '/api/live') {
+      { const no = await TeamGuard.readRefusal(req.headers, String(req.socket && req.socket.remoteAddress || '')); if (no) return sendGzip(req, res, no.status, no.json); }
       if (!CFG.email || !CFG.password) return sendGzip(req, res, 200, { ok: false, configured: false, orders: [] });
       try {
         const d = await liveToday();
@@ -1521,6 +1527,7 @@ http.createServer(async (req, res) => {
     }
 
     if (u.pathname === '/api/availability') {
+      { const no = await TeamGuard.readRefusal(req.headers, String(req.socket && req.socket.remoteAddress || '')); if (no) return sendGzip(req, res, no.status, no.json); }
       return sendGzip(req, res, 200, { items: STORE.itemsArray.concat(STORE.upItems || []), current: { keys: STORE.itemsCurrent || null, at: STORE.itemsLastSync || 0, atlasAt: (STORE.upMeta && STORE.upMeta.catalogAt) || 0 } });
     }
 
