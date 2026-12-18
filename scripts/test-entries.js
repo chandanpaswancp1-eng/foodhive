@@ -553,6 +553,31 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     assert.strictEqual(mem['zoho_payouts.json'].lastActivity.Careem, '2026-10-07');
     assert.ok((await ZF.syncPayouts({ zget, io, bankAccounts: [] })).skipped); // within 6 hours
   });
+  await t('zoho sync: payouts read every page up to the 50,000 cap (past the old 1,000)', async () => {
+    const mem = {}; const io = { readDoc: async k => mem[k] || null, writeDoc: async (k, d) => { mem[k] = d; } };
+    let calls = 0;
+    // Seven full pages of 200 for the Careem account, then no more.
+    const zget = async (p, q) => { if (q.account_id !== 'c') return { banktransactions: [], page_context: { has_more_page: false } }; calls++;
+      const rows = Array.from({ length: 200 }, (_, i) => ({ transaction_id: `t${q.page}-${i}`, date: '2026-10-07', transaction_type: 'customer_payment', debit_or_credit: 'debit', amount: 1 }));
+      return { banktransactions: rows, page_context: { has_more_page: q.page < 7 } }; };
+    await ZF.syncPayouts({ zget, io, force: true, budgetMs: 60000, bankAccounts: [{ account_id: 'c', account_name: 'Careem Deliveries A/c', account_type: 'bank' }] });
+    assert.strictEqual(calls, 7);
+    assert.deepStrictEqual(mem['zoho_payouts.json'].truncated, []);
+    assert.strictEqual(mem['zoho_payouts.json'].declared[0].n, 1400);
+  });
+  await t('zoho sync: an account with more than the cap is reported as truncated', async () => {
+    const mem = {}; const io = { readDoc: async k => mem[k] || null, writeDoc: async (k, d) => { mem[k] = d; } };
+    const zget = async (p, q) => ({ banktransactions: [{ transaction_id: 'x' + q.page, date: '2026-10-07', transaction_type: 'expense', debit_or_credit: 'credit', amount: 1 }], page_context: { has_more_page: true } });
+    await ZF.syncPayouts({ zget, io, force: true, budgetMs: 60000, bankAccounts: [{ account_id: 'c', account_name: 'Careem Deliveries A/c', account_type: 'bank' }] });
+    assert.deepStrictEqual(mem['zoho_payouts.json'].truncated, ['Careem']);
+  });
+  await t('zoho sync: a read that passes its time budget keeps the previous payouts', async () => {
+    const mem = { 'zoho_payouts.json': { transfers: [{ id: 'old' }], lastActivity: { Careem: '2026-09-01' }, checkedAt: 1 } };
+    const io = { readDoc: async k => mem[k] || null, writeDoc: async (k, d) => { mem[k] = d; } };
+    const zget = async () => ({ banktransactions: [], page_context: { has_more_page: false } });
+    await assert.rejects(() => ZF.syncPayouts({ zget, io, force: true, budgetMs: 0, bankAccounts: [{ account_id: 'c', account_name: 'Careem Deliveries A/c', account_type: 'bank' }] }), /passed 0 s/);
+    assert.deepStrictEqual(mem['zoho_payouts.json'].transfers, [{ id: 'old' }]);
+  });
   await t('zoho sync: daily sales booked per tender become declared reconciliation lines', async () => {
     const mem = {}; const io = { readDoc: async k => mem[k] || null, writeDoc: async (k, d) => { mem[k] = d; } };
     const tx = {

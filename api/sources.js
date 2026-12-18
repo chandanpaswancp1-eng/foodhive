@@ -51,7 +51,7 @@ function zohoBooksFacts(zohoOn, zoho, payouts) {
   const current = today.slice(0, 7);
   const books = FHZohoBooks.check({
     trend: zoho.trend, bankAccounts: zoho.bankAccounts,
-    lastActivity: payouts && payouts.lastActivity, today, current
+    lastActivity: payouts && payouts.lastActivity, truncated: payouts && payouts.truncated, today, current
   });
   return { configured: true, lastSync: zoho.lastSync, gap: books.status === 'incomplete', note: books.note };
 }

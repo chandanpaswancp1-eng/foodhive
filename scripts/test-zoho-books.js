@@ -21,6 +21,9 @@ t('a channel with no transfer for 14 days, or never, is stale; a recent one is n
   const s = Z.staleChannels({ Talabat: '2026-10-07', Noon: '2026-12-15', Keeta: null }, '2026-12-18');
   assert.deepStrictEqual(s.map(x => x.channel), ['Talabat', 'Keeta']);
   assert.strictEqual(Z.staleChannels({ Noon: '2026-12-05' }, '2026-12-18').length, 0, '13 days is still fine');
+  // A payout read cut off at its cap is a gap, not silent.
+  const cut = Z.check({ trend: [], bankAccounts: [], lastActivity: { Noon: '2026-12-15' }, orderNet: {}, today: '2026-12-18', current: '2026-12', truncated: ['Noon'] });
+  assert.strictEqual(cut.status, 'incomplete'); assert.ok(cut.gaps.some(g => /payout history cut off for Noon/.test(g)));
 });
 
 t('a month is booked when income is at least 80% of order net sales; the current month is left out', () => {
