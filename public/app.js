@@ -4963,6 +4963,7 @@ function renderSources() {
     </div>`).join('');
   $$('.src-atlas', grid || document).forEach(b => { b.onclick = () => openAtlasModal(); });
   renderFinBooks();
+  renderNoonPaste();
 }
 
 // ---------- Finance workbooks (public/fin-workbooks.js, FHBooks) ----------
@@ -5173,6 +5174,32 @@ $('#sourcesPill') && ($('#sourcesPill').onclick = () => show('sources'));
 refreshSources();
 setInterval(() => { if (document.visibilityState !== 'hidden') refreshSources(); }, 60 * 1000);
 
+// ---------- noon payouts: paste the portal capture (api/portal-capture.js) ----------
+function renderNoonPaste() {
+  const el = $('#finBooks');
+  if (!el || $('#noonPaste')) return;
+  const box = document.createElement('div');
+  box.id = 'noonPaste';
+  box.innerHTML = '<h3 style="margin:0 0 6px">noon payouts</h3>'
+    + '<p class="small">On noon\'s Payments page press the FoodHive portal capture bookmarklet, then paste the copied text here.</p>'
+    + '<textarea id="noonPasteText" rows="4" style="width:100%;font-family:monospace;font-size:12px" placeholder="Paste the copied capture text"></textarea>'
+    + '<div style="margin-top:6px"><button class="btn-dark" id="noonPasteSave" style="padding:4px 14px;font-size:12px">Save noon payouts</button> <span id="noonPasteMsg" class="small"></span></div>';
+  el.parentNode.insertBefore(box, el);
+  $('#noonPasteSave').onclick = saveNoonPaste;
+}
+async function saveNoonPaste() {
+  const msg = $('#noonPasteMsg');
+  let body;
+  try { body = JSON.parse($('#noonPasteText').value); } catch (e) { msg.textContent = 'Not valid JSON'; return; }
+  msg.textContent = 'Saving…';
+  try {
+    const res = await pinFetch('/api/portal-capture', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok || !j.ok) throw new Error(j.error || 'HTTP ' + res.status);
+    const p = j.payouts || { payouts: 0, months: [] };
+    msg.textContent = p.payouts ? `Saved ${p.payouts} noon payment line(s) for ${p.months.join(', ')}.` : 'Saved the capture; it held no noon payment lines.';
+  } catch (e) { msg.textContent = e.message; }
+}
 // ---------------- Executive Summary (#exec) ----------------
 // A monthly slide deck in the shape of the ops "Executive Summary": every
 // slide states the month's figure against the month before, charts the last
