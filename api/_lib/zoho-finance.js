@@ -33,8 +33,8 @@ const PAYOUT_BUDGET_MS = 35000;
 const STATE_KEY = 'zoho_bills_state.json';
 const PAYOUTS_KEY = 'zoho_payouts.json';
 const monthDocKey = m => `zoho_proc_${m}.json`;
-const DUBAI_OFFSET_MS = 4 * 3600 * 1000;
-const dubaiDay = (t = Date.now()) => new Date(t + DUBAI_OFFSET_MS).toISOString().slice(0, 10);
+const { dubaiDateKey } = require('./dubai-calendar.js');
+const dubaiDay = (t = Date.now()) => dubaiDateKey(t);
 
 // ---------- P&L accounts ----------
 function findSection(rows, name) {
