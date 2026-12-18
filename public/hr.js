@@ -535,7 +535,7 @@
       if (!p.joiningDate || d < p.joiningDate) return;
       onRoll++;
       const code = days[d];
-      if (!code || !ABSENCE[code]) return;
+      if (!code || !Object.prototype.hasOwnProperty.call(ABSENCE, code)) return;
       c[code]++;
       if (code === 'S') c['sick' + bands[d][0].toUpperCase() + bands[d].slice(1)]++;
     });
@@ -585,7 +585,7 @@
       if (p.joiningDate && d < p.joiningDate) return `${d} is before ${fullName(p)} joined`;
       if (set[d] === 'S' && !p.joiningDate) return `Sick leave needs ${fullName(p)}'s joining date on the roster`;
       if (d > limit) return `${d} is more than 60 days ahead`;
-      if (set[d] !== null && !ABSENCE[set[d]]) return `Unknown code ${set[d]}`;
+      if (set[d] !== null && !Object.prototype.hasOwnProperty.call(ABSENCE, set[d])) return `Unknown code ${set[d]}`;
     }
     if (u.note) {
       if (u.note.month !== u.month) return 'The note must be for the same month';
