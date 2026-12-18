@@ -38,6 +38,7 @@
     { id: 'grpo', name: 'PO & invoice trackers (GRPO)', kitchen: 'Group', staleAfter: 45 * DAY, what: 'The procurement team\'s monthly item-wise PO & invoice workbooks (POs & Invoices → Upload GRPO): PO lines, PO vs invoice prices, which PO each invoice settles; invoices Zoho lacks are added to purchases' },
     { id: 'zohoBills', name: 'Zoho bill lines & payouts', kitchen: 'Group', staleAfter: 2 * DAY, what: 'Bill items for Procurement & Sales, aggregator payouts for Accounts & Sales (read a few bills per Zoho sync)' },
     { id: 'zoho', name: 'Zoho Books', kitchen: 'Group', staleAfter: 30 * MIN, what: 'Accounting: income, expenses, bills, invoices' },
+    { id: 'zohoBooks', name: 'Zoho books complete', kitchen: 'Group', staleAfter: 30 * MIN, what: 'Whether Zoho has the sales, aggregator transfers and bank balances the dashboard shows. Amber when it does not, so its profit and bank figures are read with care' },
     { id: 'database', name: 'Database (Neon)', kitchen: 'Group', staleAfter: 0, what: 'Stores every source. While it is unreachable the dashboard shows a saved copy and nothing new is saved' }
   ];
 
@@ -51,6 +52,7 @@
       else if (!f.lastSync) status = 'waiting';
       else if ((f.staleAfter || def.staleAfter) && age > (f.staleAfter || def.staleAfter)) status = 'stale';
       else if (f.warn) status = 'renew';
+      else if (f.gap) status = 'stale';
       else status = 'ok';
       return { ...def, configured: !!f.configured, lastSync: f.lastSync || 0, ageMs: age, records: f.records == null ? null : f.records, error: f.error || null, note: f.note || null, status };
     });
