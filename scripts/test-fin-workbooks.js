@@ -311,5 +311,13 @@ if (real && real.st && real.se && real.ra) {
   near(dec.opex.utilities, 19778.99, 'Dec flash utilities = Sep–Nov median', 1);
 } else console.log('(real workbooks not in ~/Downloads: skipped)');
 
+// Revenue tie-out: September and October tie; November (statement ends early) does not.
+{
+  const sep = B.revenueTieOut(64505, 62939, '2026-09');
+  ok(sep && sep.ok, 'Sep 2026 statement revenue (+2.5%) is within the 3% tolerance');
+  const nov = B.revenueTieOut(245377.95, 323324.72, '2026-11');
+  ok(nov && !nov.ok && Math.abs(nov.pct - 0.2412) < 0.001, 'Nov 2026 gap of 24% is flagged');
+  ok(B.revenueTieOut(100, 0, '2026-11') === null, 'no orders means no tie-out');
+}
 console.log(`fin-workbooks: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

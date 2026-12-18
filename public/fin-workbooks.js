@@ -905,5 +905,12 @@
     return out;
   }
 
-  return { DOC_KEYS, PORTAL_INDEX_KEY, portalMonthKey, splitPortal, joinPortal, LABELS, asOfOf, summaryOf, sourceFacts, PLATFORM_OF, SETTLED_LOCATION, bankCost, cardFeeFor, adjustmentsIn, feeCountsFrom, feeCoverage, feeList, payoutRows, mailPayoutRows, portalPayoutRows, mergePayouts, cleanPortal,mailCharges, chargePart, CHARGE_PARTS, cleanMail, monthsSum, flashMonth, flashHistory, withFlash, withProvision, FLASH_HISTORY, reconcileLines, costStructure, contractsRegister, PLATFORMS, CHANNEL, OPEX_LABEL, sheetsFrom, detect, parse, parseStatements, parseSettlements, parseRates, clean, validate, serialDay, monthOf, runsOf, vatOnFees, cardFee, costRate, coveredTo, talabatBrands };
+  // Statement revenue against the orders for the same month (both kitchens, ex-VAT).
+  // A gap beyond the tolerance (3%) usually means the statement misses part of the month.
+  function revenueTieOut(statementRevenue, ordersNet, month, tol = 0.03) {
+    if (!isFinite(statementRevenue) || !isFinite(ordersNet) || ordersNet <= 0) return null;
+    const gap = r2(ordersNet - statementRevenue), pct = gap / ordersNet;
+    return { month, statement: r2(statementRevenue), orders: r2(ordersNet), gap, pct, ok: Math.abs(pct) <= tol };
+  }
+  return { revenueTieOut, DOC_KEYS, PORTAL_INDEX_KEY, portalMonthKey, splitPortal, joinPortal, LABELS, asOfOf, summaryOf, sourceFacts, PLATFORM_OF, SETTLED_LOCATION, bankCost, cardFeeFor, adjustmentsIn, feeCountsFrom, feeCoverage, feeList, payoutRows, mailPayoutRows, portalPayoutRows, mergePayouts, cleanPortal,mailCharges, chargePart, CHARGE_PARTS, cleanMail, monthsSum, flashMonth, flashHistory, withFlash, withProvision, FLASH_HISTORY, reconcileLines, costStructure, contractsRegister, PLATFORMS, CHANNEL, OPEX_LABEL, sheetsFrom, detect, parse, parseStatements, parseSettlements, parseRates, clean, validate, serialDay, monthOf, runsOf, vatOnFees, cardFee, costRate, coveredTo, talabatBrands };
 });
