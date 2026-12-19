@@ -15,7 +15,7 @@ function renderProcPage(page, title, sub) {
   f.kitchenList = feKitchens();
   const [from, to] = feRange();
   const prev = feProcPrev(from, to, S.f.location);
-  const groups = page === 'procpos' ? [FE.posView === 'inv' ? 'Invoices & PO matching' : 'Purchase orders'] : PROC_BOARD[page];
+  const groups = page === 'procpos' ? (FE.posView === 'inv' ? ['Invoices & PO matching', 'Bills & payables', 'Price check (trackers)', 'Tracker vs Zoho'] : ['Purchase orders']) : PROC_BOARD[page];
   const board = feProcBoard(f, prev, groups);
   const el = $('#proc-dash-' + page);
   if (el) {
