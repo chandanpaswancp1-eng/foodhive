@@ -43,6 +43,20 @@ async function* stream(chunks) { for (const c of chunks) yield c; }
   const shared = {}; const store = { readDoc: async k => (shared[k] === undefined ? null : JSON.parse(JSON.stringify(shared[k]))), writeDoc: async (k, d) => { shared[k] = JSON.parse(JSON.stringify(d)); }, withLock: async (_n, fn) => fn() };
   const env = { HR_PIN: 'owner-passphrase-123', TEAM_SECRET: 'team-secret-for-tests-only' };
   const freshInstance = () => { for (const m of ['team-guard', 'team', 'pin']) delete require.cache[require.resolve('../api/_lib/' + m + '.js')]; const g = require('../api/_lib/team-guard.js'); g.useTeamIo(store); return g; };
+  await t('wrong PINs locked across instances: a new instance refuses even the right PIN', async () => {
+    let g = freshInstance();
+    for (let i = 0; i < 5; i++) {
+      const r = await g.checkAccess({ 'x-hr-pin': 'wrong-pin-attempt' }, '198.51.100.9', undefined, env);
+      assert.strictEqual(r.refusal.status, 401);
+    }
+    const sixth = await g.checkAccess({ 'x-hr-pin': 'wrong-pin-attempt' }, '198.51.100.9', undefined, env);
+    assert.strictEqual(sixth.refusal.status, 429, 'locked after five');
+    g = freshInstance(); // a second instance, with no memory of the failures
+    const right = await g.checkAccess({ 'x-hr-pin': env.HR_PIN }, '198.51.100.9', undefined, env);
+    assert.strictEqual(right.refusal.status, 429, 'the lock is shared, so the right PIN is refused too');
+    const other = await g.checkAccess({ 'x-hr-pin': env.HR_PIN }, '203.0.113.50', undefined, env);
+    assert.strictEqual(other.refusal, null, 'other addresses are not locked');
+  });
   await t('a person-name lock is shared and ends after 15 minutes', async () => {
     const g = freshInstance();
     for (let i = 0; i < 5; i++) await g.noteFail('name:sam', 1000);
