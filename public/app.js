@@ -1544,7 +1544,7 @@ function renderSales() {
   const projTooltip = !stats
     ? 'Weekday-seasonal month-end Net Sales projection'
     : liveMonth
-      ? `Weekday-seasonal projection: Month-to-date Net Sales (${money(stats.projection.mtdNet)}) thru ${stats.latestDate} + ${stats.projection.remainingDays} remaining day${stats.projection.remainingDays === 1 ? '' : 's'} in ${stats.projection.daysInMonth}-day month, plus the rest of today, each projected from this month's complete days (weekday-adjusted) scaled by that weekday's historical share of the week (trailing 8 weeks), = ${money(stats.projection.value)} (~${effAvgDailyStr}/day avg). Not a true forecast.${monthTrendStr} Click to jump back to month-to-date (${stats.curMonthStart} → ${stats.latestDate}).`
+      ? `Weekday-seasonal projection: Month-to-date Net Sales (${money(stats.projection.mtdNet)}) through ${stats.latestDate} + ${stats.projection.remainingDays} remaining day${stats.projection.remainingDays === 1 ? '' : 's'} in ${stats.projection.daysInMonth}-day month, plus the rest of today, each projected from this month's complete days (weekday-adjusted) scaled by that weekday's historical share of the week (trailing 8 weeks), = ${money(stats.projection.value)} (~${effAvgDailyStr}/day avg). Not a true forecast.${monthTrendStr} Click to jump back to month-to-date (${stats.curMonthStart} → ${stats.latestDate}).`
       : `${stats.projection.viewMonthStart.slice(0, 7)} is a completed month: actual Net Sales for the full month (${stats.projection.viewMonthStart} → ${stats.projection.viewMonthEnd}) = ${money(stats.projection.value)}. No projection applied (month already elapsed).${monthTrendStr} Click to jump back to the live month-to-date (${stats.curMonthStart} → ${stats.latestDate}).`;
 
   const m = S.ui.metric;
@@ -3282,7 +3282,7 @@ function renderCommission() {
 const COSTS_KEY = 'fh_ebitda_costs';
 const COST_CATEGORIES = [
   { key: 'cogs', label: 'Cost of Goods Sold (Food & Beverage)', defaults: ['Food Cost', 'Beverage Cost / Packaging'] },
-  { key: 'labor', label: 'Labor Cost', defaults: ['Kitchen / Hourly Labor', 'Management & Admin Payroll', 'Payroll Taxes & Benefits'] },
+  { key: 'labor', label: 'Labour Cost', defaults: ['Kitchen / Hourly Labor', 'Management & Admin Payroll', 'Payroll Taxes & Benefits'] },
   { key: 'controllable', label: 'Other Controllable Expenses', defaults: ['Marketing (non-portal)', 'Repairs & Maintenance', 'Utilities', 'Supplies & Small Equipment'] },
   { key: 'occupancy', label: 'Occupancy Costs', defaults: ['Kitchen Rent / Lease', 'Insurance', 'Property Tax / CAM'] },
   { key: 'ga', label: 'General & Administrative (G&A)', defaults: ['Admin Salaries (HQ)', 'Professional Fees (Legal/Accounting)', 'Software & Subscriptions', 'Bank Charges'] }
@@ -3806,7 +3806,7 @@ function renderAccountingCashDrillBody(kind) {
 
 function openAccountingAgingDrillModal(kind) {
   renderAccountingAgingDrillBody(kind);
-  openKpiModal(kind === 'ar' ? 'Accounts Receivable — Aging & Outstanding Invoices' : 'Accounts Payable — Aging & Outstanding Bills', 'Bucketed by days outstanding, plus every record with a nonzero balance.');
+  openKpiModal(kind === 'ar' ? 'Accounts Receivable — Ageing & Outstanding Invoices' : 'Accounts Payable — Ageing & Outstanding Bills', 'Bucketed by days outstanding, plus every record with a nonzero balance.');
 }
 function renderAccountingAgingDrillBody(kind) {
   const body = $('#kpiModalBody');
@@ -3820,9 +3820,9 @@ function renderAccountingAgingDrillBody(kind) {
   body.innerHTML = `
     <div class="a-ratecard">
       <table>
-        <thead><tr><th scope="col">Aging Bucket</th><th scope="col" style="text-align:right">Amount</th></tr></thead>
+        <thead><tr><th scope="col">Ageing Bucket</th><th scope="col" style="text-align:right">Amount</th></tr></thead>
         <tbody>
-          ${buckets.length ? buckets.map(b => `<tr><td>${esc(b.label)}</td><td style="text-align:right">${money(b.amount)}</td></tr>`).join('') : '<tr><td colspan="2" class="rc-note">No aging data.</td></tr>'}
+          ${buckets.length ? buckets.map(b => `<tr><td>${esc(b.label)}</td><td style="text-align:right">${money(b.amount)}</td></tr>`).join('') : '<tr><td colspan="2" class="rc-note">No ageing data.</td></tr>'}
         </tbody>
       </table>
     </div>
@@ -3928,7 +3928,7 @@ function renderZohoOpenTable(el, all, kind, today, zohoTotal, zohoBuckets) {
   el.className = 'fe-table';
   if (!open.length) {
     const pendAll = FHEntries.zohoPendingItems(all);
-    const aged = zohoTotal > 0.005 ? ` Zoho's aging summary still shows ${feAmt(zohoTotal)} owed, which this list does not include. Check it in Zoho Books.` : '';
+    const aged = zohoTotal > 0.005 ? ` Zoho's ageing summary still shows ${feAmt(zohoTotal)} owed, which this list does not include. Check it in Zoho Books.` : '';
     el.innerHTML = `<tbody><tr><td class="rc-note">No open ${bill ? 'supplier bills' : 'customer invoices'} in Zoho Books today.${aged}${pendAll.length ? ` ${pendAll.length} pending approval (${feAmt(pendAll.reduce((s, x) => s + (+x.balance || 0), 0))}) are not in the tiles.` : ''}</td></tr></tbody>`;
     return;
   }
@@ -3936,13 +3936,13 @@ function renderZohoOpenTable(el, all, kind, today, zohoTotal, zohoBuckets) {
   const sumBal = open.reduce((s, x) => s + (+x.balance || 0), 0);
   const buckets = (zohoBuckets && zohoBuckets.length ? zohoBuckets : FHEntries.zohoAgingBuckets(open)).filter(b => Math.abs(b.amount) > 0.005);
   const agree = zohoTotal == null || !isFinite(zohoTotal) ? '' : (Math.abs(zohoTotal - sumBal) < 0.5
-    ? ' · agrees with the Zoho aging summary'
-    : ` · Zoho aging summary ${feAmt(zohoTotal)}, difference ${feAmt(sumBal - zohoTotal)} (items Zoho ages differently)`);
+    ? ' · agrees with the Zoho ageing summary'
+    : ` · Zoho ageing summary ${feAmt(zohoTotal)}, difference ${feAmt(sumBal - zohoTotal)} (items Zoho ages differently)`);
   const pend = FHEntries.zohoPendingItems(all);
   const pendNote = pend.length ? ` · ${pend.length} pending approval, not in the tiles: ${feAmt(pend.reduce((s, x) => s + (+x.balance || 0), 0))}` : '';
   const caption = `<caption class="fe-cap small muted">${open.length} open as of ${shortDay(today)} · ${buckets.map(b => `${esc(b.label)} ${feAmt(b.amount)}`).join(' · ')}${agree}${pendNote}</caption>`;
   el.innerHTML = `${caption}
-    <thead><tr><th scope="col">${name} #</th><th scope="col">${party}</th><th scope="col">${name} date</th><th scope="col">Due date</th><th scope="col" class="num">Days overdue</th><th scope="col">Aging</th><th scope="col">Status</th><th scope="col" class="num">Total</th><th scope="col" class="num">Balance</th></tr></thead>
+    <thead><tr><th scope="col">${name} #</th><th scope="col">${party}</th><th scope="col">${name} date</th><th scope="col">Due date</th><th scope="col" class="num">Days overdue</th><th scope="col">Ageing</th><th scope="col">Status</th><th scope="col" class="num">Total</th><th scope="col" class="num">Balance</th></tr></thead>
     <tbody>
       ${open.map((x, i) => `<tr data-idx="${i}">
         <td>${esc(x[numKey] || '')}</td>
@@ -4233,8 +4233,8 @@ function zohoCashTiles() {
   return [
     ['Bank Balance', has ? money(bankOnly) + (bankOnly < 0 ? '<div class="kv-sub">Negative: check in Zoho Books</div>' : '') : '–', false, drill(() => openAccountingCashDrillModal('bank')), false, 'Sum of all active bank account balances in Zoho Books, today. Click for each account.', 'drill'],
     ['Cash', has ? money(cashOnly) + (cashOnly < 0 ? '<div class="kv-sub">Negative: check in Zoho Books</div>' : '') : '–', false, drill(() => openAccountingCashDrillModal('cash')), false, 'Sum of all active cash account balances in Zoho Books, today. Click for each account.', 'drill'],
-    ['A/R Outstanding', has ? money(z.ar) : '–', false, drill(() => openAccountingAgingDrillModal('ar')), false, 'Unpaid customer invoices in Zoho Books today (aging summary). Aggregator payouts are tracked separately under Aggregator Outstanding. Click for the aging and the invoices.', 'drill'],
-    ['A/P Outstanding', has ? money(z.ap) : '–', false, drill(() => openAccountingAgingDrillModal('ap')), false, 'Unpaid supplier bills in Zoho Books today (aging summary). Click for the aging and the bills.', 'drill'],
+    ['A/R Outstanding', has ? money(z.ar) : '–', false, drill(() => openAccountingAgingDrillModal('ar')), false, 'Unpaid customer invoices in Zoho Books today (ageing summary). Aggregator payouts are tracked separately under Aggregator Outstanding. Click for the ageing and the invoices.', 'drill'],
+    ['A/P Outstanding', has ? money(z.ap) : '–', false, drill(() => openAccountingAgingDrillModal('ap')), false, 'Unpaid supplier bills in Zoho Books today (ageing summary). Click for the ageing and the bills.', 'drill'],
     ['Overdue Invoices', has ? (z.overdueInvoices.count ? `${z.overdueInvoices.count} · ${money(z.overdueInvoices.amount)}` : 'None') : '–', false, drill(() => openAccountingOverdueDrillModal('invoices')), false, 'Invoices past their due date: count and balance. Click to list them.', 'drill'],
     ['Overdue Bills', has ? money(z.overdueBills.amount) : '–', false, drill(() => openAccountingOverdueDrillModal('bills')), false, `Balance of ${has ? z.overdueBills.count : 0} supplier bill(s) past their due date. Click to list them.`, 'drill'],
     ['Top Vendor Owed', has ? topVendorOwedLabel(z) : '–', true, drill(() => openAccountingAgingDrillModal('ap')), false, 'The supplier with the largest unpaid balance. Click for the A/P breakdown.', 'drill'],
