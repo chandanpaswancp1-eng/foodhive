@@ -2,7 +2,7 @@ const { readBodyOr400 } = require('./_lib/body.js');
 const { serverError } = require('./_lib/errors.js');
 const { guardPages } = require('./_lib/team-guard.js');
 const { ENDPOINT_PAGES } = require('./_lib/team.js');
-const { readOpsReview, writeOpsReview } = require('./_lib/store');
+const { readOpsReview, writeOpsReview, withLock } = require("./_lib/store");
 const FHOpsReview = require('../public/ops-review.js');
 const { refuseMethod } = require('./_lib/method.js');
 
@@ -24,8 +24,7 @@ module.exports = async (req, res) => {
     if (body === undefined) return;
     const err = FHOpsReview.validate(body);
     if (err) { res.status(400).json({ ok: false, error: err }); return; }
-    const doc = FHOpsReview.merge(await readOpsReview(), body);
-    await writeOpsReview(doc);
+    const doc = await withLock("ops_review", async () => { const d = FHOpsReview.merge(await readOpsReview(), body); await writeOpsReview(d); return d; });
     res.status(200).json({ ok: true, doc });
   } catch (e) {
     res.status(500).json({ ok: false, error: serverError(e, 'ops-review') });

@@ -40,7 +40,7 @@ function exFig(all, perOrderCost) {
   // Per-order platform cost (Platform Costs' Net after Per-order Costs). The headline
   // periods pass the full figure; breakdowns fall back to the contract model per order.
   const comm = perOrderCost != null ? perOrderCost : sum(O, o => FHCommission.platformCostForOrder(o));
-  const dayKeys = new Set(O.map(oDay));
+  const dayKeys = new Set(all.map(oDay)); // a day counts when it had any order, cancelled too (as the Sales tile)
   // Whole days only, as Avg Orders / Day: today is left out while it is still trading.
   const today = dkey(Date.now()), partialToday = dayKeys.size > 1 && dayKeys.has(today);
   if (partialToday) dayKeys.delete(today);

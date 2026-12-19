@@ -119,7 +119,7 @@
     // A flash month's card fees are known from the dashboard: move them out of bank charges.
     const card = Math.min(m.cardFee || 0, v.ga); v.card = card; v.ga -= card;
     const s = compute(v, Object.assign({ orders: m.orders || 0, basis: 'statements', months: m.months }, meta || {}));
-    s.source = {}; LINES.forEach(l => { s.source[l.k] = 'mgmt accounts'; });
+    s.source = {}; const src = m.estimate ? "flash estimate" : "mgmt accounts"; LINES.forEach(l => { s.source[l.k] = src; });
     s.source.card = card ? 'card sales to date (flash)' : 'in bank charges (G&A)';
     s.source.tax = 'estimate (UAE 9% rule)';
     // Tax is worked out per calendar month and summed (the management table and
@@ -155,6 +155,12 @@
     ok.forEach(s => { orders += s.orders || 0; if (s.lines.depreciation == null) depKnown = false; else dep += s.lines.depreciation; });
     v.depreciation = depKnown ? dep : null;
     const out = compute(v, { orders, basis: uniqBasis(ok) });
+    // Tax is worked out per month (fromStatements) and summed, not once on the total.
+    if (ok.every(s => s.lines.tax != null) && out.lines.depreciation != null) {
+      out.lines.tax = r2(ok.reduce((a, s) => a + s.lines.tax, 0));
+      out.lines.netResult = r2(out.lines.ebitda - out.lines.depreciation - out.lines.tax);
+      out.ratios.netPct = out.lines.net ? out.lines.netResult / out.lines.net : null;
+    }
     out.source = ok[0].source;
     return out;
   }

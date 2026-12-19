@@ -96,7 +96,7 @@ const KITCHEN_CALC = {
   },
   cancel: loc => {
     const { C, rateBase } = cancelFigures(loc);
-    const amt = sum(C, o => o.receiptTotal), n = C.length;
+    const amt = sum(C, FHKpi.paidOf), n = C.length; // amount paid, as the headline tile
     return {
       'Cancelled Orders Amount': { v: amt, f: money, add: true }, 'Total Cancelled Orders': { v: n, f: cnt, add: true },
       'Cancel Rate %': { v: rateBase ? n / rateBase : null, f: x => pc(x, 2) }, 'Cancelled AOV': { v: n ? amt / n : null, f: x => x.toFixed(2) }

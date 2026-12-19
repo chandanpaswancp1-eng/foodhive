@@ -8,7 +8,7 @@ module.exports = async (req, res) => {
     try {
       const meta = await readMeta();
       const session = await ensureSession(meta.session);
-      if (session !== meta.session) await writeMeta({ ...meta, session });
+      if (session !== meta.session) await writeMeta({ ...(await readMeta()), session });
       out.connected = true;
       out.lastSync = meta.lastSync;
       // Capped: this endpoint is open, and the stored order count is not shared.

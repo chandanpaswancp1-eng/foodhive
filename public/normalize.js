@@ -157,7 +157,7 @@
       // netSales field differs from it by a few fils per order (AED 132 on
       // Motor City, 1–9 Dec 2026), so it is used only when the receipt is missing.
       const net = map.receiptTotal !== undefined
-        ? Math.max((receipt - discount) / (1 + VAT_RATE), 0)
+        ? (receipt - discount) / (1 + VAT_RATE)
         : (map.netSales !== undefined ? num(g('netSales')) : 0);
       const brandStr = str(g('brand')) || '(Blank)';
       const cuisineStr = inferCuisine(brandStr, str(g('cuisine')));

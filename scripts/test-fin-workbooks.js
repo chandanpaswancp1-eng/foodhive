@@ -122,6 +122,9 @@ ok(B.parse({ Sheet1: [[1]] }).error, 'an unrelated workbook is refused');
   const cs = B.costStructure(n);
   near(cs.variable, 600, 'variable = cost of sales + platform'); near(cs.fixed, 500, 'fixed = other expenses');
   near(cs.breakEven, 500 / 0.6, 'break-even = fixed ÷ contribution margin');
+  const cs2 = B.costStructure(Object.assign({}, n, { cardFee: 100 }));
+  near(cs2.variable, 700, 'card fees are variable'); near(cs2.fixed, 400, 'card fees leave the fixed costs');
+  near(cs2.breakEven, 400 / (800 / 1500), 'break-even uses the variable card fees');
 }
 
 // ---- contracts register ----

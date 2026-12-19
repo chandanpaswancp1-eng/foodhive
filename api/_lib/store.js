@@ -328,9 +328,10 @@ const writeUpWhKey = doc => writeDoc('up_wh_key.json', doc);
 // function that died and is taken over.
 async function withLock(name, fn, { ttlMs = 90 * 1000, waitMs = 20 * 1000 } = {}) {
   const t0 = Date.now();
+  let mine;
   for (;;) {
     try {
-      await db().lock.create({ data: { name } });
+      mine = await db().lock.create({ data: { name } });
       break;
     } catch (e) {
       if (e.code !== 'P2002') throw e;
@@ -341,7 +342,8 @@ async function withLock(name, fn, { ttlMs = 90 * 1000, waitMs = 20 * 1000 } = {}
       await new Promise(r => setTimeout(r, 1000));
     }
   }
-  try { return await fn(); } finally { await db().lock.deleteMany({ where: { name } }).catch(() => {}); }
+  // Release only our own row: after a takeover the row may belong to a newer holder.
+  try { return await fn(); } finally { await db().lock.deleteMany({ where: { name, acquiredAt: mine.acquiredAt } }).catch(() => {}); }
 }
 
 // Aggregator store ratings, captured from partner portals (public/ratings.js).

@@ -579,10 +579,14 @@ async function syncItems() {
   const session = await ensureSession(meta.session);
   const raw = await fetchItemsSnapshot(session);
   if (!raw.length) return { ok: false, reason: 'empty snapshot' };
-  const kept = (await readItems()).filter(x => x && x.source === N.SNAPSHOT_SOURCE);
   const now = N.snapshotToItemEvents(raw);
-  const items = N.mergeItemEvents(N.normalizeItems(SEED_ITEMS), kept, now);
-  await writeItems(items);
+  // Read, merge and write under one lock: another instance's snapshot must not be dropped.
+  const items = await withLock('items_sync', async () => {
+    const kept = (await readItems()).filter(x => x && x.source === N.SNAPSHOT_SOURCE);
+    const merged = N.mergeItemEvents(N.normalizeItems(SEED_ITEMS), kept, now);
+    await writeItems(merged);
+    return merged;
+  }, { ttlMs: 120 * 1000, waitMs: 1000 });
   // `current`: the events for items Unavailable in this snapshot, i.e. what is
   // switched off right now ("Currently 86'd" on the Items page).
   await writeBlobJson(ITEMS_META_KEY, { lastSync: Date.now(), rows: raw.length, events: items.length, current: [...new Set(now.map(N.itemEventKey))] });

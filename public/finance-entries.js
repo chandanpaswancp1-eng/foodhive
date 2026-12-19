@@ -338,7 +338,7 @@
     if (v == null || v === '') return '';
     if (typeof v === 'number' || /^\d{5}(\.\d+)?$/.test(String(v).trim())) {
       const n = +v;
-      if (n > 20000 && n < 80000) return new Date(Date.UTC(1899, 11, 30) + Math.floor(n) * DAY).toISOString().slice(0, 10);
+      if (n > 20000 && n < 80000) return new Date(Date.UTC(1899, 11, 30) + Math.round(n) * DAY).toISOString().slice(0, 10);
     }
     const s = String(v).trim();
     let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(s);
@@ -697,6 +697,13 @@
     for (const p of pays) {
       let left = +p.received || 0;
       const list = lists.get(p.channel + '|' + p.location) || [];
+      // A negative payout is a clawback: it undoes the newest matched payments, so
+      // those sales are owed again. Any part with nothing to undo is kept as extra.
+      if (left < 0) {
+        for (const x of [...list].reverse()) { if (left >= -0.005) break; const a = Math.min(-left, x.paid); if (a > 0) { x.paid -= a; left += a; } }
+        if (left < -0.005) extraBy.set(p.channel, (extraBy.get(p.channel) || 0) + left);
+        continue;
+      }
       const take = ok => { for (const x of list) { if (left <= 0.005) break; if (!ok(x)) continue; const a = Math.min(left, x.e - x.paid); if (a > 0) { x.paid += a; left -= a; } } };
       if (!p.fifo) take(x => x.d >= p.periodFrom && x.d <= p.periodTo);
       take(x => x.d <= p.periodTo);
@@ -1087,6 +1094,8 @@
   const localDay = d => { const t = new Date(Math.round(d.getTime() / 60e3) * 60e3); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
   const cellText = v => (v == null ? '' : v instanceof Date ? localDay(v) : String(v)).replace(/\s+/g, ' ').trim();
   const cellNum = v => { if (typeof v === 'number') return isFinite(v) ? v : null; const n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isFinite(n) ? n : null; };
+  // A count must be a plain number: "2x6" or "12 pcs" is not counted (null), never read as 2 or 12.
+  const countQty = v => { if (typeof v === "number") return isFinite(v) ? v : null; const s = String(v == null ? "" : v).replace(/,/g, "").trim(); return /^-?\d+(\.\d+)?$/.test(s) ? +s : null; };
   // The header row (the first holding every test) and a column finder.
   function headerOf(rows, tests) {
     const at = (rows || []).findIndex(r => Array.isArray(r) && tests.every(t => r.some(c => t.test(cellText(c)))));
@@ -1540,7 +1549,7 @@
       used.push(sh.name);
       for (const r of rows.slice(h + 1)) {
         const item = cellText(r[cols.item]);
-        const qty = cellNum(r[cols.count]);
+        const qty = countQty(r[cols.count]);
         if (!item || qty == null) continue;
         out.push({
           sheet: String(sh.name).slice(0, 60), item: item.slice(0, 160), qty,
@@ -2015,16 +2024,22 @@
         out.matched = it.name;
         // The purchase unit the count unit converts to; else the main unit when the count has none.
         const units = (it.units || []).map(u => u.unit);
-        let pick = null, factor = 1;
+        let pick = null, factor = 1, last = null;
         // A "unit" or "box" bought is a pack of unknown size: a count is
         // priced from it only in the same unit name.
         const same = a => String(a || '').toLowerCase().replace(/[^a-z]/g, '').replace(/s$/, '');
+        // The first purchase unit that converts AND has a price on or before the count;
+        // a unit bought in a different size with no price must not hide a priced one.
         for (const u of units) {
           const pu = invPurchaseUnit(u);
-          if (cu && pu && pu.dim === cu.dim) { pick = u; factor = cu.f / pu.f; break; }
-          if (r.uom && same(u.split(' \u00b7 ')[0]) === same(r.uom) && !u.includes(' \u00b7 ')) { pick = u; factor = 1; break; }
+          let f = null;
+          if (cu && pu && pu.dim === cu.dim) f = cu.f / pu.f;
+          else if (r.uom && same(u.split(' \u00b7 ')[0]) === same(r.uom) && !u.includes(' \u00b7 ')) f = 1;
+          if (f == null) continue;
+          if (!pick) { pick = u; factor = f; }
+          const l = lastBy(it, u);
+          if (l) { pick = u; factor = f; last = l; break; }
         }
-        const last = pick ? lastBy(it, pick) : null;
         if (last) Object.assign(out, { price: last.price, priceUnit: pick, priceDate: last.date, supplier: last.supplier, basis: 'last', value: round2(r.qty * factor * last.price), status: 'valued', qtyInUnit: round2(r.qty * factor * 1000) / 1000, catalogCategory: it.category });
         else Object.assign(out, { status: 'unit', catalogCategory: it.category, unitsBought: units.join(', ') });
       }
