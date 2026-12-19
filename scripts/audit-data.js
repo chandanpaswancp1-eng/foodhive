@@ -10,7 +10,9 @@ const r2 = n => Math.round(n * 100) / 100;
 
 (async () => {
   const today = day(Date.now());
-  const get = async p => { const r = await fetch(BASE + p + (p.includes('?') ? '&' : '?') + 'r=' + Date.now()); if (!r.ok) throw new Error(p + ' HTTP ' + r.status); return r.json(); };
+  // The owner PIN (env AUDIT_PIN) lets the audit read /api/sources, which needs a sign-in.
+  const pin = process.env.AUDIT_PIN ? { 'X-HR-Pin': process.env.AUDIT_PIN } : {};
+  const get = async p => { const r = await fetch(BASE + p + (p.includes('?') ? '&' : '?') + 'r=' + Date.now(), { headers: pin }); if (!r.ok) throw new Error(p + ' HTTP ' + r.status); return r.json(); };
   const [oj, lj, aj, sj] = await Promise.all([get(`/api/orders?from=${FROM}&to=${today}`), get(`/api/order-items?from=${FROM}&to=${today}`), get('/api/availability'), get('/api/sources')]);
   const O = oj.orders, L = lj.items, AV = aj.items;
   let fails = 0;
