@@ -87,6 +87,7 @@
       <a data-page="finance" href="#finance"><svg class="ni" aria-hidden="true"><use href="#i-finance"/></svg><span>Finance Overview</span></a>
       <a data-page="ebitda" href="#pnl"><svg class="ni" aria-hidden="true"><use href="#i-trend"/></svg><span>Profit &amp; Loss</span></a>
       <a data-page="commission" href="#commission"><svg class="ni" aria-hidden="true"><use href="#i-percent"/></svg><span>Platform Costs</span></a>
+      <a data-page="zoholive" href="#zoho"><svg class="ni" aria-hidden="true"><use href="#i-wallet"/></svg><span>Zoho Live</span></a>
       <a data-page="acctsales" href="#cash"><svg class="ni" aria-hidden="true"><use href="#i-wallet"/></svg><span>Cash &amp; Receivables</span></a>
       <a data-page="expenses" href="#expenses"><svg class="ni" aria-hidden="true"><use href="#i-pie"/></svg><span>Expenses &amp; Budget</span></a>
       </div>
@@ -491,6 +492,23 @@
     </section>
 
     <!-- PAGE : ACCOUNTS & SALES (typed entries vs order data; app.js renderAcctSales, public/finance-entries.js) -->
+    <section class="page" id="page-zoholive">
+      <div class="pg-head">
+        <h2 class="pg-title">Zoho Live</h2>
+        <p class="pg-sub">What Zoho Books holds right now: cash, what is owed to and by FoodHive, and this month's profit. Read from the last sync; this page sends nothing to Zoho.</p>
+      </div>
+      <div class="fe-sec-head"><p class="small muted" id="zl-strip"></p><span class="fe-tools"><button type="button" class="btn-yellow" id="btnZlSync" title="Pull the latest figures from Zoho Books">🔄 Sync Now</button></span></div>
+      <div class="sync-msg" id="zlSyncMsg"></div>
+      <div class="kpis" id="kpi-zoholive"></div>
+      <div class="grid fe-grid">
+        <div class="panel fe-half fe-chart"><div class="ph">Receivables Ageing <span class="muted small">(Zoho, today)</span></div><div class="pb"><canvas id="c-zl-ar"></canvas></div></div>
+        <div class="panel fe-half fe-chart"><div class="ph">Payables Ageing <span class="muted small">(Zoho, today)</span></div><div class="pb"><canvas id="c-zl-ap"></canvas></div></div>
+        <div class="panel fe-half fe-chart"><div class="ph">Income, Expenses and Profit by Month <span class="muted small">(Zoho P&amp;L)</span></div><div class="pb"><canvas id="c-zl-trend"></canvas></div></div>
+        <div class="panel fe-half fe-tblp"><div class="ph">This Month's Expense Accounts <span class="muted small">(Zoho)</span></div><div id="zl-expenses"></div></div>
+        <div class="panel fe-tblp" style="grid-column:1/-1"><div class="ph">Open Customer Invoices <span class="muted small">(Zoho; open today)</span></div><div id="zl-invoices"></div></div>
+        <div class="panel fe-tblp" style="grid-column:1/-1"><div class="ph">Open Supplier Bills <span class="muted small">(Zoho; open today)</span></div><div id="zl-bills"></div></div>
+      </div>
+    </section>
     <section class="page" id="page-acctsales">
       <div class="pg-head">
         <h2 class="pg-title">Cash & Receivables</h2>
@@ -952,7 +970,7 @@
 <script src="erp.js?v=1.06"></script>
 <script src="competitors.js?v=1.01"></script>
 <script src="brand-status.js?v=1.01"></script>
-<script src="finance-entries.js?v=2.37"></script>
+<script src="finance-entries.js?v=2.38"></script>
 <script src="fin-workbooks.js?v=2.5"></script>
 <script src="grpo.js?v=1.2"></script>
 <script src="pnl.js?v=1.5"></script>
@@ -966,6 +984,6 @@
 <script src="hr-deck.js?v=1.2"></script>
 <script src="hr-ocr.js?v=1.0"></script>
 <script src="hr-crop.js?v=1.2"></script>
-<script src="app.js?v=5.61"></script>
+<script src="app.js?v=5.62"></script>
 </body>
 </html>
