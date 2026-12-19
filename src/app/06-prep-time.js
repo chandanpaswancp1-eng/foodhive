@@ -396,7 +396,7 @@ function downloadAggCsv() {
     Brand: r.brand, Aggregator: aggChName(c), Branch: row.location || '', 'Portal store name': row.store || '',
     Rating: row.rating, Ratings: row.count == null ? '' : row.count, Captured: fmtDubaiTs(S.brandRatings.byChannel[c].capturedAt)
   }))));
-  downloadCSV(`brand_ratings_by_aggregator_${new Date().toISOString().slice(0, 10)}.csv`, ['Brand', 'Aggregator', 'Branch', 'Portal store name', 'Rating', 'Ratings', 'Captured'], out);
+  downloadCSV(`brand_ratings_by_aggregator_${dkey(Date.now())}.csv`, ['Brand', 'Aggregator', 'Branch', 'Portal store name', 'Rating', 'Ratings', 'Captured'], out);
 }
 
 // ---- Update ratings: capture paste, CSV paste, or manual edit ----
