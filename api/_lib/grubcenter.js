@@ -507,6 +507,10 @@ function closesDay(day, todayKey, yesterdayKey, nowMs = Date.now()) {
 // One line-item pull at a time across instances. The run reads and rewrites
 // li_meta and the stored lines, so two overlapping runs could restore an older
 // copy of a day. A run that finds the lock held is skipped, not failed.
+// An empty pull for a day that already has stored lines is not a pull: the day
+// would be closed and never fetched again, so the stored lines are kept.
+const emptyPullKeepsLines = (fresh, existing, day) => !fresh.length && existing.some(x => dubaiDateKey(x.at) === day);
+
 async function syncLineItems(opts = {}) {
   if (!configured()) return { skipped: true, reason: 'not configured' };
   try {
@@ -547,6 +551,11 @@ async function syncLineItemsInner(opts = {}) {
   // GrubCENTER's sandbox fixture is left out here too, as in syncOnce.
   const fresh = N.normalizeOrderItems(raw).filter(x => hasValidDate(x) && dubaiDateKey(x.at) === day && x.brand !== 'TEST BRAND' && x.channel !== 'Grubtech Test');
   const existing = await readOrderItems();
+  if (emptyPullKeepsLines(fresh, existing, day)) {
+    const error = `GrubCENTER returned no lines for ${day}`;
+    await writeBlobJson(LI_META_KEY, { ...li, lastAttempt: Date.now(), lastError: `${error}; stored lines kept` });
+    return { ok: false, day, error: `${error}; stored lines kept` };
+  }
   const next = existing.filter(x => hasValidDate(x) && dubaiDateKey(x.at) !== day).concat(fresh);
   await writeOrderItems(next);
   const closed = closesDay(day, todayKey, yesterday) && day > (li.liClosedThrough || '') ? day : li.liClosedThrough;
@@ -681,4 +690,4 @@ function liveNormalize(rawSales, rawCancels, official) {
   return out;
 }
 
-module.exports = { CFG, LIMITS, pageKeys, droppedBrandsOf, withDeadline, fetchOnePage, closesDay, configured, ensureSession, findPartnerId, fetchPaged, syncOnce, syncLineItems, readLiMeta, syncItems, readItemsMeta, liveToday, liveNormalize, readOrders, writeOrders, readItems, readOrderItems, writeOrderItems, readMeta, dubaiDateKey };
+module.exports = { emptyPullKeepsLines, CFG, LIMITS, pageKeys, droppedBrandsOf, withDeadline, fetchOnePage, closesDay, configured, ensureSession, findPartnerId, fetchPaged, syncOnce, syncLineItems, readLiMeta, syncItems, readItemsMeta, liveToday, liveNormalize, readOrders, writeOrders, readItems, readOrderItems, writeOrderItems, readMeta, dubaiDateKey };

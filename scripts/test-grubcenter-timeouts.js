@@ -80,6 +80,13 @@ async function t(name, fn) { try { await fn(); pass++; console.log('ok  ', name)
     const list = require('../data/official_foodhive_brands.json').map(b => b.toLowerCase());
     ['the healthy society', 'house of healthy bowl', 'smash & stack'].forEach(b => assert.ok(list.includes(b), b));
   });
+  await t('an empty line pull keeps a day that already has lines', async () => {
+    const at = Date.parse('2026-12-17T10:00:00Z');
+    assert.strictEqual(G.emptyPullKeepsLines([], [{ at }], '2026-12-17'), true);
+    assert.strictEqual(G.emptyPullKeepsLines([], [{ at }], '2026-12-18'), false, 'other days are not kept');
+    assert.strictEqual(G.emptyPullKeepsLines([{ at }], [{ at }], '2026-12-17'), false, 'a real pull replaces the day');
+    assert.strictEqual(G.emptyPullKeepsLines([], [], '2026-12-17'), false, 'nothing stored: an empty day is fine');
+  });
   console.log(`\n${pass} passed${fail ? `, ${fail} failed` : ''}`);
   process.exit(fail ? 1 : 0);
 })();
