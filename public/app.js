@@ -10099,18 +10099,28 @@ const hrSetPin = p => { hrPinMem = p ? String(p) : ''; };
 // not only on screen.
 const PIN_PAGES = new Set(['finance', 'commission', 'ebitda', 'acctsales', 'zoholive', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs']);
 // ---------- Team access (per-person sign-in; the owner PIN still works) ----------
-// accessNow(): the owner PIN (full access) or a signed-in person's access. Memory
-// only, like the PIN: a reload asks again.
+// accessNow(): the owner PIN (full access) or a signed-in person's access.
+// A person's sign-in is kept in this browser (user, 19 Dec 2026: no PIN every
+// visit) until Lock, a 401 or the token's 12 h expiry; the owner PIN never is.
+const TEAM_SESSION_KEY = 'fh_team_session_v1';
 let teamTok = '';
-const accessNow = () => (hrPin() ? { owner: true, admin: true, pages: null, name: 'Owner' } : (teamTok && S.access) || null);
+try {
+  const saved = JSON.parse(localStorage.getItem(TEAM_SESSION_KEY) || 'null');
+  if (saved && saved.token && saved.who) { teamTok = saved.token; S.access = saved.who; }
+} catch (_) { /* storage blocked or bad JSON: sign in again */ }
+const teamSave = (token, who) => { try { if (token) localStorage.setItem(TEAM_SESSION_KEY, JSON.stringify({ token, who })); else localStorage.removeItem(TEAM_SESSION_KEY); } catch (_) {} };
+// Resolved once someone is signed in; boot waits for it before loading data.
+let signedIn;
+const whenSignedIn = new Promise(r => { signedIn = r; });
+const accessNow = () => (hrPin() ? { owner: true, admin: true, superadmin: true, pages: null, name: 'Owner' } : (teamTok && S.access) || null);
 // Whether the person may read the HR roster (the /api/hr pages).
-const hrAllowed = () => { const a = accessNow(); return !!a && (a.admin || (a.pages || []).some(p => ['hr', 'hrdocs', 'hrdeck'].includes(p))); };
+const hrAllowed = () => { const a = accessNow(); return !!a && (a.superadmin || (a.pages || []).some(p => ['hr', 'hrdocs', 'hrdeck'].includes(p))); };
 const pinLocked = page => {
   const a = accessNow();
-  if (page === 'team') return !(a && a.admin);
+  if (!a) return true; // signed out: every page shows the sign-in screen
+  if (page === 'team') return !a.admin;
   if (!PIN_PAGES.has(page)) return false;
-  if (!a) return true;
-  return !(a.admin || (a.pages || []).includes(page));
+  return !(a.superadmin || (a.pages || []).includes(page));
 };
 // Headers for locked requests: the owner PIN and/or a person's token.
 const pinHeaders = () => {
@@ -10122,6 +10132,14 @@ const pinHeaders = () => {
 // fetch with the sign-in headers. Nothing signed in: rejects without a request.
 // A 401 means the sign-in is no longer valid: it is forgotten and the page locks.
 // A 403 means the role does not include this page: the caller shows it.
+// The dashboard's own data (orders, items, live, status, sync, attendance):
+// sent with the sign-in headers; a 401 signs out like pinFetch.
+function dataFetch(url, opts = {}) {
+  return fetch(url, Object.assign({}, opts, { headers: Object.assign({}, opts.headers || {}, pinHeaders()) })).then(r => {
+    if (r.status === 401 && accessNow()) pinLock();
+    return r;
+  });
+}
 function pinFetch(url, opts = {}) {
   if (!accessNow()) return Promise.reject(new Error('Locked: sign in'));
   return fetch(url, Object.assign({}, opts, { headers: Object.assign({}, opts.headers || {}, pinHeaders()) })).then(r => {
@@ -10133,21 +10151,32 @@ function pinFetch(url, opts = {}) {
 function pinUi() {
   const a = accessNow();
   document.body.classList.toggle('pin-locked', !a);
+  document.body.classList.toggle('signed-out', !a);
   const b = $('#navLock');
   if (b) b.hidden = !a;
   $$('#nav a[data-page]').forEach(l => {
     const p = l.dataset.page;
-    const hide = p === 'team' ? !(a && a.admin) : !!a && !a.admin && PIN_PAGES.has(p) && !(a.pages || []).includes(p);
+    const hide = p === 'team' ? !(a && a.admin) : !!a && !a.superadmin && PIN_PAGES.has(p) && !(a.pages || []).includes(p);
     l.hidden = hide;
   });
 }
+// A saved sign-in is checked once on load: a token the server no longer
+// accepts (expired, PIN reset, person removed) signs out. Offline keeps it.
+if (teamTok) {
+  fetch('/api/team?whoami=1', { cache: 'no-store', headers: { 'X-Team-Token': teamTok } }).then(async r => {
+    if (r.status === 401 || r.status === 403) { pinLock(); return; }
+    const j = await r.json().catch(() => null);
+    if (r.ok && j && j.who) { S.access = j.who; teamSave(teamTok, j.who); pinUi(); }
+  }).catch(() => {});
+  signedIn();
+}
 function pinLock() {
   hrSetPin('');
-  teamTok = ''; S.access = null; S.team = null;
+  teamTok = ''; S.access = null; S.team = null; teamSave('');
   HR.roster = null; HR.state = 'locked'; HR.error = '';
   S.zoho = null;
   pinUi();
-  if (PIN_PAGES.has(S.page) || S.page === 'hrattend' || S.page === 'team') show(S.page);
+  show(S.page);
 }
 // After an unlock: go to the person's first allowed page when the current one is
 // not theirs, drop anything a locked request cached as empty, and load the Zoho
@@ -10156,10 +10185,11 @@ function pinUnlocked() {
   feSettingsReq = null; feIndexReq = null; S.opsReview = null; wkLoading = null;
   if (FE.zoho.pos && FE.zoho.pos.error) FE.zoho.pos = null;
   const a = accessNow();
-  if (a && !a.admin && pinLocked(S.page)) {
+  if (a && !a.superadmin && pinLocked(S.page)) {
     const first = [...PIN_PAGES].find(p => (a.pages || []).includes(p));
-    if (first) S.page = first;
+    S.page = first || 'sales'; // sales and operations pages are open to everyone signed in
   }
+  if (a) signedIn();
   if (accessNow()) pinFetch('/api/accounting').then(r => r.json()).then(z => { S.zoho = z; FE.ver++; if (PIN_PAGES.has(S.page)) render(); }).catch(() => {});
   pinUi();
   show(S.page);
@@ -10171,16 +10201,18 @@ function renderPinGate() {
   if (!g) return;
   // Signed in as a person whose role does not include this page: say so, and
   // offer another sign-in instead of the PIN box.
-  if (teamTok && S.access && !S.access.admin) {
+  if (teamTok && S.access && !S.access.superadmin) {
     g.innerHTML = `<div class="pin-card"><div class="pin-ico" aria-hidden="true">🔒</div><h3>No access to ${esc(PIN_TITLES[S.page] || 'this page')}</h3>
       <p class="muted small">You are signed in as ${esc(S.access.name || '')}, but your role does not include this page. Ask an admin to change your role, or sign in as someone else.</p>
       <p><button class="btn-yellow" id="pinOther" type="button">Sign in as someone else</button></p></div>`;
     $('#pinOther').onclick = () => pinLock();
     return;
   }
-  g.innerHTML = `<div class="pin-card"><div class="pin-ico" aria-hidden="true">🔒</div><h3>${esc(PIN_TITLES[S.page] || 'This page')} is locked</h3>
-    <p class="muted small">Sign in with your name and personal PIN. The dashboard PIN (leave the name empty) opens every page. Sign-in is asked again after every refresh; <b>Lock</b> in the menu locks at once.</p>
-    <form class="hr-pin" id="pinForm"><input type="text" autocomplete="username" placeholder="Name (team member)" aria-label="Name" maxlength="60" style="min-width:160px"><input type="password" inputmode="numeric" autocomplete="off" placeholder="PIN" aria-label="PIN" required minlength="6"><button type="submit" class="btn-yellow">Unlock</button></form>
+  // Signed out: the start screen. Nothing else of the dashboard shows (body.signed-out).
+  g.innerHTML = `<div class="pin-card login-card"><img class="login-logo" src="assets/logo.png" alt="FoodHive">
+    <h2>Sign in to FoodHive</h2>
+    <p class="muted small">Your name and personal PIN. You stay signed in on this browser until you press <b>Lock</b>. Owner: leave the name empty and use the dashboard PIN (asked again after every refresh).</p>
+    <form class="hr-pin login-form" id="pinForm"><input type="text" autocomplete="username" placeholder="Name" aria-label="Name" maxlength="60"><input type="password" inputmode="numeric" autocomplete="off" placeholder="PIN" aria-label="PIN" required minlength="6"><button type="submit" class="btn-yellow">Sign in</button></form>
     <p class="small" id="pinMsg" role="alert"></p></div>`;
   const f = $('#pinForm'), msg = $('#pinMsg');
   const nameIn = f.querySelector('input[type=text]'), pinIn = f.querySelector('input[type=password]');
@@ -10193,7 +10225,7 @@ function renderPinGate() {
       if (name) {
         const r = await fetch('/api/team', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ signin: { name, pin } }) });
         const j = await r.json().catch(() => ({}));
-        if (r.ok && j.token) { teamTok = j.token; S.access = j.who; S.team = null; pinUnlocked(); return; }
+        if (r.ok && j.token) { teamTok = j.token; S.access = j.who; S.team = null; teamSave(j.token, j.who); pinUnlocked(); return; }
         msg.textContent = j.error || (r.status === 429 ? 'Too many wrong PINs. Try again later.' : 'Could not sign in (HTTP ' + r.status + ')');
       } else {
         const r = await fetch('/api/hr?ping=1', { cache: 'no-store', headers: { 'X-HR-Pin': pin } });
@@ -10240,17 +10272,25 @@ function renderTeam() {
   if (S.team.error) { main.innerHTML = `<p class="fe-bad">${esc(S.team.error)}</p>`; return; }
   const t = S.team, roles = t.roles || {}, people = t.people || [], pages = t.pages || [];
   const roleOpts = sel => '<option value="">– none –</option>' + Object.keys(roles).map(r => `<option${r === sel ? ' selected' : ''}>${esc(r)}</option>`).join('');
-  const pageBoxes = (checked, name) => pages.map(p => `<label class="tm-chk"><input type="checkbox" name="${name}" value="${p}"${checked.includes(p) ? ' checked' : ''}> ${esc(PIN_TITLES[p] || p)}</label>`).join('');
+  // Each page: no access, view only, or edit. Grouped by menu section (catalogue from the server).
+  const cat = t.catalogue || { pages };
+  const title = p => PIN_TITLES[p] || (($(`#nav a[data-page="${p}"]`) || {}).textContent || p).trim();
+  const lvl = (perms, p, v) => (perms[p] || '') === v ? ' selected' : '';
+  const pageBoxes = (perms, name) => Object.entries(cat).map(([sec, ps]) => `<div class="tm-sec"><span class="muted small">${esc(sec)}</span> ${ps.map(p => `<label class="tm-chk">${esc(title(p))} <select name="${name}" data-page="${p}"><option value=""${lvl(perms, p, '')}>–</option><option value="view"${lvl(perms, p, 'view')}>View</option><option value="edit"${lvl(perms, p, 'edit')}>Edit</option></select></label>`).join('')}</div>`).join('');
+  const permsIn = (el, name) => Object.fromEntries([...el.querySelectorAll(`select[name=${name}]`)].filter(x => x.value).map(x => [x.dataset.page, x.value]));
+  // Admins and roles are a superadmin's to change (the server checks too).
+  const sup = !!(a.owner || a.superadmin);
   const rows = people.map(p => `<tr data-id="${esc(p.id)}">
       <td><b>${esc(p.name)}</b>${p.disabled ? ' <span class="fe-bad">disabled</span>' : ''}</td>
       <td><select data-tm="role">${roleOpts(p.role)}</select></td>
-      <td><label><input type="checkbox" data-tm="admin"${p.admin ? ' checked' : ''}> Admin</label></td>
+      <td><label><input type="checkbox" data-tm="admin"${p.admin ? ' checked' : ''}${sup ? '' : ' disabled'}> Admin</label>
+        <label><input type="checkbox" data-tm="super"${p.superadmin ? ' checked' : ''}${sup ? '' : ' disabled'}> Superadmin</label></td>
       <td class="muted small">${p.pinSetAt ? 'PIN set ' + new Date(p.pinSetAt).toLocaleDateString('en-GB') : ''}</td>
       <td class="tm-acts"><button class="btn-dark" data-act="disable">${p.disabled ? 'Enable' : 'Disable'}</button>
         <input type="text" placeholder="New PIN" data-tm="pin" minlength="6" maxlength="64" style="width:110px"><button class="btn-dark" data-act="reset">Set PIN</button>
         <button class="btn-dark" data-act="remove">Remove</button></td></tr>`).join('');
   const roleRows = Object.keys(roles).map(r => `<div class="tm-role" data-role="${esc(r)}"><b>${esc(r)}</b>
-      <div class="tm-pages">${pageBoxes(roles[r].pages || [], 'rp')}</div>
+      <div class="tm-pages">${pageBoxes(roles[r].perms || Object.fromEntries((roles[r].pages || []).map(p => [p, 'edit'])), 'rp')}</div>
       <button class="btn-dark" data-act="saveRole">Save pages</button> <button class="btn-dark" data-act="deleteRole">Delete role</button></div>`).join('');
   const logRows = (t.log || []).map(l => `<tr><td class="muted small">${new Date(l.at).toLocaleString('en-GB', { timeZone: 'Asia/Dubai' })}</td><td>${esc(l.who || '')}</td><td>${esc(l.what || '')}</td><td>${esc(l.target || '')}</td></tr>`).join('');
   main.innerHTML = `<p class="fe-ok small" id="tmMsg">${esc(tmMsg)}</p>
@@ -10259,18 +10299,18 @@ function renderTeam() {
     <h3>Add a person</h3>
     <form class="tm-form" id="tmAdd"><input type="text" name="name" placeholder="Name" maxlength="60" required>
       <select name="role">${roleOpts('')}</select>
-      <label><input type="checkbox" name="admin"> Admin</label>
+      ${sup ? '<label><input type="checkbox" name="admin"> Admin</label> <label><input type="checkbox" name="superadmin"> Superadmin</label>' : ''}
       <input type="text" name="pin" placeholder="PIN (6+ characters)" minlength="6" maxlength="64" required>
       <button type="button" class="btn-dark" data-act="genAdd">Generate PIN</button>
       <button type="submit" class="btn-yellow">Add</button></form>
     <h3>Roles</h3>
-    <p class="muted small">A role is the set of locked pages a person may open. Their page access is re-read on every request.</p>
+    <p class="muted small">A role gives each page no access, View (read only) or Edit (read and change). Access is re-read on every request. Superadmins see and change everything; admins manage people without admin rights.</p>
     ${roleRows || '<p class="muted small">No roles yet.</p>'}
     <form class="tm-form" id="tmRole"><input type="text" name="name" placeholder="New role name" maxlength="40" required>
-      <div class="tm-pages">${pageBoxes([], 'np')}</div>
+      <div class="tm-pages">${pageBoxes({}, 'np')}</div>
       <button type="submit" class="btn-yellow">Add role</button></form>
-    ${a.owner || a.admin ? `<h3>Reset team</h3>
-    <p class="muted small">${a.owner ? 'Removes every person and custom role, signs everyone out, and brings back the four default roles.' : 'Removes everyone except you, and every custom role, then brings back the four default roles. You stay signed in.'} Recorded in the activity list.</p>
+    ${sup ? `<h3>Reset team</h3>
+    <p class="muted small">${a.owner ? 'Removes every person and custom role, signs everyone out, and brings back the default roles.' : 'Removes everyone except you, and every custom role, then brings back the default roles. You stay signed in.'} Recorded in the activity list.</p>
     <button class="btn-dark" data-act="resetTeam">Reset team</button>` : ''}
     <h3>Recent activity</h3>
     <table class="kc-table"><thead><tr><th scope="col" class="ex-tl">When (Dubai)</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Target</th></tr></thead><tbody>${logRows || '<tr><td colspan="4" class="muted">Nothing yet.</td></tr>'}</tbody></table>`;
@@ -10279,13 +10319,12 @@ function renderTeam() {
     e.preventDefault();
     const f = e.target;
     const pin = f.pin.value.trim();
-    tmSend({ op: 'addPerson', name: f.name.value.trim(), role: f.role.value || null, admin: f.admin.checked, pin }, () => `Added ${f.name.value.trim()}. PIN ${pin} is shown once: give it to them now.`);
+    tmSend({ op: 'addPerson', name: f.name.value.trim(), role: f.role.value || null, admin: !!(f.admin && f.admin.checked), superadmin: !!(f.superadmin && f.superadmin.checked), pin }, () => `Added ${f.name.value.trim()}. PIN ${pin} is shown once: give it to them now.`);
   };
   $('#tmRole').onsubmit = e => {
     e.preventDefault();
     const f = e.target;
-    const pages = [...f.querySelectorAll('input[name=np]:checked')].map(x => x.value);
-    tmSend({ op: 'addRole', name: f.name.value.trim(), pages }, 'Role added.');
+    tmSend({ op: 'addRole', name: f.name.value.trim(), perms: permsIn(f, 'np') }, 'Role added.');
   };
   cur().onclick = e => {
     const b = e.target.closest('button[data-act]');
@@ -10294,14 +10333,13 @@ function renderTeam() {
     if (act === 'genAdd') { const pin = tmGenPin(); $('#tmAdd').pin.value = pin; tmMsg = 'Generated PIN ' + pin + '. It is shown once when you add the person.'; render(); return; }
     if (act === 'saveRole') {
       const role = b.closest('.tm-role').dataset.role;
-      const pages = [...b.closest('.tm-role').querySelectorAll('input[name=rp]:checked')].map(x => x.value);
-      tmSend({ op: 'setRolePages', name: role, pages }, 'Pages saved for ' + role + '.'); return;
+      tmSend({ op: 'setRolePerms', name: role, perms: permsIn(b.closest('.tm-role'), 'rp') }, 'Pages saved for ' + role + '.'); return;
     }
     if (act === 'deleteRole') { tmSend({ op: 'deleteRole', name: b.closest('.tm-role').dataset.role }, 'Role deleted.'); return; }
     if (act === 'resetTeam') {
       const everyone = !!a.owner;
       if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = everyone ? 'Confirm: remove all people and roles' : 'Confirm: remove everyone except you'; return; }
-      tmSend({ op: 'resetTeam' }, everyone ? 'Team reset. Everyone is signed out; the four default roles are back.' : 'Team reset. Everyone else is removed; you stay signed in.'); return;
+      tmSend({ op: 'resetTeam' }, everyone ? 'Team reset. Everyone is signed out; the default roles are back.' : 'Team reset. Everyone else is removed; you stay signed in.'); return;
     }
     const row = b.closest('tr[data-id]');
     if (!row) return;
@@ -10324,6 +10362,7 @@ function renderTeam() {
     const id = row.dataset.id;
     if (e.target.dataset.tm === 'role') tmSend({ op: 'setRole', id, role: e.target.value || null }, 'Role changed.');
     if (e.target.dataset.tm === 'admin') tmSend({ op: 'setAdmin', id, admin: e.target.checked }, 'Admin changed.');
+    if (e.target.dataset.tm === 'super') tmSend({ op: 'setSuperadmin', id, superadmin: e.target.checked }, 'Superadmin changed.');
   };
 }
 
@@ -11424,7 +11463,7 @@ const haPay = () => HR.state === 'open' && !!HR.roster;
 const haPerson = id => (haPay() && HR.roster.staff.find(x => x.id === id)) || (HA.staff || []).find(x => x.id === id) || null;
 async function haApi(method, body) {
   // keepalive lets a save queued just before the page closes still go out.
-  const r = await fetch('/api/attendance', { method, cache: 'no-store', keepalive: !!body, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  const r = await dataFetch('/api/attendance', { method, cache: 'no-store', keepalive: !!body, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
   return { status: r.status, j: await r.json().catch(() => ({})) };
 }
 const HA_CODES = ['A', 'H', 'U', 'L', 'S', 'O'];
@@ -13374,7 +13413,7 @@ function ensureLineItems(want = S.f.from) {
   const to = new Date(Date.parse(S.liFrom + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
   if (from > to) return;
   log(`Loading item sales ${from} → ${to}…`);
-  liFetch = fetch(`/api/order-items?from=${from}&to=${to}`).then(r => r.json()).then(j => {
+  liFetch = dataFetch(`/api/order-items?from=${from}&to=${to}`).then(r => r.json()).then(j => {
     S.lineItems = alignLineBrands(mergeLineItemsByDay(S.lineItems, j));
     if (!S.liFrom || from < S.liFrom) S.liFrom = from;
     log(`Loaded ${j.count} item lines (${from} → ${to}).`);
@@ -13385,7 +13424,7 @@ function ensureLineItems(want = S.f.from) {
 // GrubCENTER line items sync in their own function call (api/sync-line-items),
 // started in the background on load and refresh; the server runs it at most
 // every 10 minutes. Nothing waits on it.
-function kickLineItemSync() { fetch('/api/sync-line-items').catch(() => {}); }
+function kickLineItemSync() { dataFetch('/api/sync-line-items').catch(() => {}); }
 
 async function loadLive(from, to) {
   log('Contacting GrubCENTER…');
@@ -13393,9 +13432,9 @@ async function loadLive(from, to) {
     const q = from && to ? `?from=${from}&to=${to}` : '';
     kickLineItemSync();
     const [ordRes, availRes, oiRes] = await Promise.all([
-      fetch('/api/orders' + q),
-      fetch('/api/availability' + q),
-      fetch('/api/order-items' + q)
+      dataFetch('/api/orders' + q),
+      dataFetch('/api/availability' + q),
+      dataFetch('/api/order-items' + q)
     ]);
     const j = await ordRes.json();
     if (!ordRes.ok) throw new Error(j.error || 'Failed to fetch orders');
@@ -13738,7 +13777,7 @@ async function syncNow(full = false) {
     feRefresh().catch(() => {});
   };
   try {
-    const before = await fetch('/api/status').then(r => r.json()).then(j => j.lastSync || 0).catch(() => 0);
+    const before = await dataFetch('/api/status').then(r => r.json()).then(j => j.lastSync || 0).catch(() => 0);
 
     // The server caps an on-demand pull at 3 days (today only when no range
     // is given). Send the visible range only when it is that short; wider
@@ -13752,7 +13791,7 @@ async function syncNow(full = false) {
     const qs = full ? '?full=1' : range;
     if (msg) msg.textContent = 'Syncing Motor City (Grubtech) and Jaddaf (UrbanPiper)…';
     // Sync Now needs no sign-in (server and browser agree since PR #225 / #239), so no pinFetch here.
-    const res = await fetch('/api/refresh' + qs).then(r => r.json());
+    const res = await dataFetch('/api/refresh' + qs).then(r => r.json());
     // Jaddaf's result is final when /api/refresh answers; Motor City's
     // GrubCENTER pull keeps running and is polled below.
     const jd0 = atlasSyncText(res.atlas);
@@ -13776,7 +13815,7 @@ async function syncNow(full = false) {
     const ok = await pollForSync(before, { timeoutMs: 5 * 60 * 1000, intervalMs: 3000, allowHidden: true });
     if (ok) { done(`✓ Motor City: ${syncedSummary(res)} · ${jd.text}`, jd.ok ? 'ok' : 'err'); return; }
 
-    const st = await fetch('/api/status').then(r => r.json()).catch(() => null);
+    const st = await dataFetch('/api/status').then(r => r.json()).catch(() => null);
     if (st && st.lastSync > before) {
       await fetchOrdersAndRender({ force: true });
       done(`✓ Motor City: ${syncedSummary(res)} · ${jd.text}`, jd.ok ? 'ok' : 'err');
@@ -13909,9 +13948,9 @@ async function fetchOrdersAndRender(opts = {}) {
   const { initial = false, force = false } = opts;
   kickLineItemSync();
   const [ordRes, availRes, oiRes] = await Promise.all([
-    fetch('/api/orders'),
-    fetch('/api/availability'),
-    fetch('/api/order-items')
+    dataFetch('/api/orders'),
+    dataFetch('/api/availability'),
+    dataFetch('/api/order-items')
   ]);
   if (!ordRes.ok) throw new Error('orders HTTP ' + ordRes.status);
   const ordData = await ordRes.json();
@@ -13965,7 +14004,7 @@ async function pollForSync(since, opts = {}) {
     // The background/boot poll can stop when the tab is hidden; a manual
     // Sync Now must keep waiting even if the user switches tabs.
     if (!opts.allowHidden && document.visibilityState === 'hidden') return false;
-    const st = await fetch('/api/status').then(r => r.json()).catch(() => null);
+    const st = await dataFetch('/api/status').then(r => r.json()).catch(() => null);
     if (st && st.lastSync > since) {
       try { await fetchOrdersAndRender({ force: true }); } catch (_) {}
       return true;
@@ -13989,7 +14028,10 @@ async function waitForBackgroundSync(since, opts = {}) {
 
 // ---------------- instant parallel boot ----------------
 (async function boot() {
-  const initialPage = RENDER[pageOfHash(location.hash.slice(1))] ? pageOfHash(location.hash.slice(1)) : 'sales';
+  const pageNow = () => (RENDER[pageOfHash(location.hash.slice(1))] ? pageOfHash(location.hash.slice(1)) : 'sales');
+  // Signed out: show the sign-in screen and load nothing until someone signs in.
+  if (!accessNow()) { show(pageNow()); await whenSignedIn; }
+  const initialPage = pageNow();
 
   // 1. Immediately fetch pre-warmed FoodHive master orders in parallel (<15ms)
   let first = null;
@@ -14019,7 +14061,7 @@ async function waitForBackgroundSync(since, opts = {}) {
   if (first && first.stale && first.lastSync != null) waitForBackgroundSync(first.lastSync);
 
   // 2c. Check live status non-blockingly in the background
-  fetch('/api/status').then(r => r.json()).then(st => {
+  dataFetch('/api/status').then(r => r.json()).then(st => {
     if (st && st.connected) {
       const badge = $('#srcBadge');
       if (badge) {
@@ -14059,7 +14101,7 @@ async function waitForBackgroundSync(since, opts = {}) {
     if (liveBusy || document.visibilityState === 'hidden' || S.source !== 'live') return;
     liveBusy = true;
     try {
-      const d = await fetch('/api/live').then(r => r.json());
+      const d = await dataFetch('/api/live').then(r => r.json());
       if (!d || !d.ok || !Array.isArray(d.orders) || !d.orders.length) return;
       const byId = new Map(S.orders.map(o => [String(o.id), o]));
       let changed = false;
@@ -14101,7 +14143,8 @@ function updateLastSyncIndicator(lastSync) {
   el.classList.toggle('stale', mins >= 10);
 }
 async function tickLastSync() {
-  try { const st = await fetch('/api/status').then(r => r.json()); updateLastSyncIndicator(st.lastSync); } catch (_) {}
+  if (!accessNow()) return;
+  try { const st = await dataFetch('/api/status').then(r => r.json()); updateLastSyncIndicator(st.lastSync); } catch (_) {}
 }
 tickLastSync();
 setInterval(tickLastSync, 20000);

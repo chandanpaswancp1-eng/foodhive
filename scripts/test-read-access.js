@@ -1,6 +1,6 @@
-// Sign-in guards what the dashboard holds back: Data Sources, Sync Now and the
-// local export list. The order, availability, live and status reads are open
-// again for the Sales and Operations pages (the owner's choice, 18 Dec 2026).
+// Every data read needs a sign-in (RBAC, 19 Dec 2026: the owner chose sign-in
+// for everything): Data Sources, orders, items, availability, live, status and
+// the syncs. Attendance has its own page check (api/_lib/attendance.js).
 // The Neon copy function sends CRON_SECRET as a bearer token to the dashboard.
 const assert = require('assert');
 const fs = require('fs');
@@ -14,9 +14,7 @@ TG.useTeamIo({ readDoc: async k => (docs[k] === undefined ? null : JSON.parse(JS
 const env = { HR_PIN: 'owner-passphrase-123', TEAM_SECRET: 'team-secret-for-tests-only', CRON_SECRET: 'cron-secret-of-16-chars-or-more' };
 const IP = '203.0.113.7';
 // Still behind sign-in. Adding one here means a sign-in check must be in its handler.
-const GUARDED_ENDPOINTS = ['sources'];
-// Open on purpose: the Sales and Operations pages read them without a sign-in.
-const OPEN_ENDPOINTS = ['orders', 'order-items', 'availability', 'live', 'status', 'sync-line-items', 'refresh'];
+const GUARDED_ENDPOINTS = ['sources', 'orders', 'order-items', 'availability', 'live', 'status', 'sync-line-items', 'refresh'];
 
 (async () => {
   let passed = 0;
@@ -52,12 +50,6 @@ const OPEN_ENDPOINTS = ['orders', 'order-items', 'availability', 'live', 'status
       assert.ok(guard > 0, name + ' has no sign-in check');
       const handler = src.indexOf('module.exports = async (req, res) => {');
       assert.ok(handler >= 0 && guard > handler, name + ': the check must be inside the handler');
-    }
-  });
-  await t('the open endpoints do not check sign-in, so the Sales and Operations pages load', () => {
-    for (const name of OPEN_ENDPOINTS) {
-      const src = fs.readFileSync(path.join(__dirname, '..', 'api', name + '.js'), 'utf8');
-      assert.ok(!src.includes('guardRead'), name + ' must not require a sign-in');
     }
   });
   console.log(`\n${passed} passed`);

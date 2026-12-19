@@ -8,9 +8,9 @@ async function fetchOrdersAndRender(opts = {}) {
   const { initial = false, force = false } = opts;
   kickLineItemSync();
   const [ordRes, availRes, oiRes] = await Promise.all([
-    fetch('/api/orders'),
-    fetch('/api/availability'),
-    fetch('/api/order-items')
+    dataFetch('/api/orders'),
+    dataFetch('/api/availability'),
+    dataFetch('/api/order-items')
   ]);
   if (!ordRes.ok) throw new Error('orders HTTP ' + ordRes.status);
   const ordData = await ordRes.json();
@@ -64,7 +64,7 @@ async function pollForSync(since, opts = {}) {
     // The background/boot poll can stop when the tab is hidden; a manual
     // Sync Now must keep waiting even if the user switches tabs.
     if (!opts.allowHidden && document.visibilityState === 'hidden') return false;
-    const st = await fetch('/api/status').then(r => r.json()).catch(() => null);
+    const st = await dataFetch('/api/status').then(r => r.json()).catch(() => null);
     if (st && st.lastSync > since) {
       try { await fetchOrdersAndRender({ force: true }); } catch (_) {}
       return true;
@@ -88,7 +88,10 @@ async function waitForBackgroundSync(since, opts = {}) {
 
 // ---------------- instant parallel boot ----------------
 (async function boot() {
-  const initialPage = RENDER[pageOfHash(location.hash.slice(1))] ? pageOfHash(location.hash.slice(1)) : 'sales';
+  const pageNow = () => (RENDER[pageOfHash(location.hash.slice(1))] ? pageOfHash(location.hash.slice(1)) : 'sales');
+  // Signed out: show the sign-in screen and load nothing until someone signs in.
+  if (!accessNow()) { show(pageNow()); await whenSignedIn; }
+  const initialPage = pageNow();
 
   // 1. Immediately fetch pre-warmed FoodHive master orders in parallel (<15ms)
   let first = null;
@@ -118,7 +121,7 @@ async function waitForBackgroundSync(since, opts = {}) {
   if (first && first.stale && first.lastSync != null) waitForBackgroundSync(first.lastSync);
 
   // 2c. Check live status non-blockingly in the background
-  fetch('/api/status').then(r => r.json()).then(st => {
+  dataFetch('/api/status').then(r => r.json()).then(st => {
     if (st && st.connected) {
       const badge = $('#srcBadge');
       if (badge) {
@@ -158,7 +161,7 @@ async function waitForBackgroundSync(since, opts = {}) {
     if (liveBusy || document.visibilityState === 'hidden' || S.source !== 'live') return;
     liveBusy = true;
     try {
-      const d = await fetch('/api/live').then(r => r.json());
+      const d = await dataFetch('/api/live').then(r => r.json());
       if (!d || !d.ok || !Array.isArray(d.orders) || !d.orders.length) return;
       const byId = new Map(S.orders.map(o => [String(o.id), o]));
       let changed = false;
@@ -200,7 +203,8 @@ function updateLastSyncIndicator(lastSync) {
   el.classList.toggle('stale', mins >= 10);
 }
 async function tickLastSync() {
-  try { const st = await fetch('/api/status').then(r => r.json()); updateLastSyncIndicator(st.lastSync); } catch (_) {}
+  if (!accessNow()) return;
+  try { const st = await dataFetch('/api/status').then(r => r.json()); updateLastSyncIndicator(st.lastSync); } catch (_) {}
 }
 tickLastSync();
 setInterval(tickLastSync, 20000);

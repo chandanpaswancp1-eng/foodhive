@@ -139,16 +139,16 @@ ok('the owner PIN keeps full access; a wrong PIN is refused', () => {
 
 console.log('Changes');
 ok('adding a role and a person; the new PIN works only for that person', () => {
-  const ctx = { now: NOW, ownerPin: OWNER };
+  const ctx = { now: NOW, ownerPin: OWNER, owner: true };
   let tm = T.applyChange(team(), 'addRole', { name: 'Data', pages: ['sources', 'bogus'] }, ctx);
-  assert.deepStrictEqual(tm.roles.Data.pages, ['sources'], 'unknown pages dropped');
+  assert.deepStrictEqual(tm.roles.Data.perms, { sources: 'edit' }, 'unknown pages dropped; a page list means edit');
   tm = T.applyChange(tm, 'addPerson', { name: 'Sam', role: 'Data', pin: 'sam-pin-99' }, ctx);
   const sam = tm.people.find(p => p.name === 'Sam');
   assert.ok(T.verifyPin('sam-pin-99', sam.pinHash));
   assert.ok(!sam.admin);
 });
 ok('the last admin cannot be demoted, disabled or removed', () => {
-  const ctx = { now: NOW, ownerPin: OWNER };
+  const ctx = { now: NOW, ownerPin: OWNER, owner: true };
   assert.throws(() => T.applyChange(team(), 'setAdmin', { id: 'adm', admin: false }, ctx), e => e.status === 400);
   assert.throws(() => T.applyChange(team(), 'setDisabled', { id: 'adm', disabled: true }, ctx), e => e.status === 400);
   assert.throws(() => T.applyChange(team(), 'remove', { id: 'adm' }, ctx), e => e.status === 400);
@@ -157,7 +157,7 @@ ok('the last admin cannot be demoted, disabled or removed', () => {
   assert.strictEqual(tm.people.find(p => p.id === 'adm').admin, false);
 });
 ok('a role still held by someone cannot be deleted; a PIN reset replaces the hash', () => {
-  const ctx = { now: NOW, ownerPin: OWNER };
+  const ctx = { now: NOW, ownerPin: OWNER, owner: true };
   assert.throws(() => T.applyChange(team(), 'deleteRole', { name: 'Buyer' }, ctx), e => e.status === 400);
   const tm = T.applyChange(team(), 'resetPin', { id: 'buy', pin: 'new-buyer-1' }, ctx);
   assert.ok(T.verifyPin('new-buyer-1', tm.people[1].pinHash));
@@ -165,8 +165,112 @@ ok('a role still held by someone cannot be deleted; a PIN reset replaces the has
 });
 ok('a change never edits the team it was given', () => {
   const before = team();
-  T.applyChange(before, 'setRole', { id: 'buy', role: 'Accountant' }, { now: NOW, ownerPin: OWNER });
+  T.applyChange(before, 'setRole', { id: 'buy', role: 'Accountant' }, { now: NOW, ownerPin: OWNER, owner: true });
   assert.strictEqual(before.people[1].role, 'Buyer');
+});
+
+console.log('Roles: view vs edit, superadmin');
+// Viewer can read finance but not change it; Clerk edits expenses; Boss is superadmin.
+function rbacTeam() {
+  return {
+    roles: { Viewer: { perms: { finance: 'view', expenses: 'view' } }, Clerk: { perms: { expenses: 'edit' } }, Old: { pages: ['hr'] } },
+    people: [
+      { id: 'boss', name: 'Boss', admin: true, superadmin: true, pinHash: T.hashPin('boss-pin-1') },
+      { id: 'adm', name: 'Admin', admin: true, role: 'Viewer', pinHash: T.hashPin('admin-pin-1') },
+      { id: 'vw', name: 'Vee', role: 'Viewer', pinHash: T.hashPin('vee-pin-1') },
+      { id: 'clk', name: 'Clerk', role: 'Clerk', pinHash: T.hashPin('clerk-pin-1') },
+      { id: 'old', name: 'Olu', role: 'Old', pinHash: T.hashPin('olu-pin-1') },
+    ],
+  };
+}
+const as = (id, need, action, tm = rbacTeam()) => T.authorize({ headers: { 'x-team-token': T.makeToken(id, SECRET, NOW) }, need, action, team: tm, secret: SECRET, now: NOW });
+ok('a view-only page can be read but not changed; edit can do both', () => {
+  assert.strictEqual(as('vw', ['finance'], 'view').ok, true);
+  const w = as('vw', ['expenses'], 'edit');
+  assert.strictEqual(w.status, 403);
+  assert.match(w.error, /view this page but not change it/);
+  assert.strictEqual(as('clk', ['expenses'], 'edit').ok, true);
+  assert.strictEqual(as('clk', ['expenses'], 'view').ok, true);
+  assert.strictEqual(as('clk', ['finance'], 'view').status, 403);
+});
+ok('a role saved as a page list keeps full use (edit) of those pages', () => {
+  assert.strictEqual(as('old', ['hr'], 'edit').ok, true);
+  assert.deepStrictEqual(T.rolePerms({ pages: ['hr', 'bogus'] }), { hr: 'edit' });
+  assert.deepStrictEqual(T.rolePerms({ perms: { hr: 'view', finance: 'own', nope: 'edit' } }), { hr: 'view' });
+});
+ok('a superadmin passes every check; a plain admin only reaches their role\'s pages', () => {
+  for (const need of [['hr'], ['finance'], null]) for (const action of ['view', 'edit']) assert.strictEqual(as('boss', need, action).ok, true);
+  assert.strictEqual(as('adm', null).ok, true, 'admins manage the team');
+  assert.strictEqual(as('adm', ['finance'], 'view').ok, true);
+  assert.strictEqual(as('adm', ['finance'], 'edit').status, 403);
+  assert.strictEqual(as('adm', ['hr'], 'view').status, 403);
+});
+ok('until a superadmin is named, admins count as superadmins', () => {
+  const tm = rbacTeam();
+  tm.people[0].superadmin = false;
+  assert.strictEqual(as('adm', ['hr'], 'edit', tm).ok, true);
+  assert.strictEqual(T.accessFor(tm, 'adm').superadmin, true);
+  tm.people[0].disabled = true; tm.people[0].superadmin = true;
+  assert.strictEqual(T.accessFor(tm, 'adm').superadmin, true, 'a disabled superadmin does not count');
+});
+ok('actions follow the method: reads are view, writes are edit', () => {
+  assert.strictEqual(T.actionOf('GET'), 'view');
+  assert.strictEqual(T.actionOf('head'), 'view');
+  assert.strictEqual(T.actionOf('POST'), 'edit');
+  assert.strictEqual(T.actionOf('DELETE'), 'edit');
+});
+ok('an admin manages ordinary staff only; roles and admins are a superadmin\'s', () => {
+  const ctx = { now: NOW, ownerPin: OWNER, actorId: 'adm' };
+  const no = (op, args) => assert.throws(() => T.applyChange(rbacTeam(), op, args, ctx), e => e.status === 403, op);
+  no('addRole', { name: 'X', perms: { hr: 'view' } });
+  no('setRolePerms', { name: 'Viewer', perms: { hr: 'edit' } });
+  no('deleteRole', { name: 'Old' });
+  no('setAdmin', { id: 'vw', admin: true });
+  no('setSuperadmin', { id: 'adm', superadmin: true });
+  no('resetTeam', {});
+  no('addPerson', { name: 'Neo', admin: true, pin: 'neo-pin-123' });
+  no('remove', { id: 'boss' });
+  no('resetPin', { id: 'boss', pin: 'take-over-1' });
+  let tm = T.applyChange(rbacTeam(), 'addPerson', { name: 'Neo', role: 'Clerk', pin: 'neo-pin-123' }, ctx);
+  tm = T.applyChange(tm, 'setRole', { id: 'vw', role: 'Clerk' }, ctx);
+  tm = T.applyChange(tm, 'resetPin', { id: 'clk', pin: 'clerk-pin-2' }, ctx);
+  tm = T.applyChange(tm, 'setDisabled', { id: 'old', disabled: true }, ctx);
+  assert.strictEqual(tm.people.find(p => p.id === 'vw').role, 'Clerk');
+  assert.throws(() => T.applyChange(rbacTeam(), 'setRole', { id: 'clk', role: 'Viewer' }, { now: NOW, actorId: 'vw' }), e => e.status === 403, 'not an admin');
+});
+ok('a superadmin edits roles by page and level, and names other superadmins', () => {
+  const ctx = { now: NOW, ownerPin: OWNER, actorId: 'boss' };
+  let tm = T.applyChange(rbacTeam(), 'setRolePerms', { name: 'Viewer', perms: { finance: 'edit', team: 'edit', hr: 'admin' } }, ctx);
+  assert.deepStrictEqual(tm.roles.Viewer.perms, { finance: 'edit' }, 'Team & Access and unknown levels are never role pages');
+  tm = T.applyChange(tm, 'setSuperadmin', { id: 'adm', superadmin: true }, ctx);
+  assert.strictEqual(T.accessFor(tm, 'adm').superadmin, true);
+  tm = T.applyChange(tm, 'setSuperadmin', { id: 'boss', superadmin: false }, ctx);
+  assert.strictEqual(T.accessFor(tm, 'boss').superadmin, false, 'demoted, now an admin');
+});
+ok('the last superadmin cannot be demoted, disabled or removed', () => {
+  const ctx = { now: NOW, ownerPin: OWNER, owner: true };
+  for (const [op, args] of [['setSuperadmin', { id: 'boss', superadmin: false }], ['setAdmin', { id: 'boss', admin: false }], ['setDisabled', { id: 'boss', disabled: true }], ['remove', { id: 'boss' }]]) {
+    assert.throws(() => T.applyChange(rbacTeam(), op, args, ctx), e => e.status === 400 && /superadmin/.test(e.error), op);
+  }
+});
+ok('in recovery mode the owner PIN opens only Team & Access', () => {
+  const env = { HR_PIN: OWNER, FH_OWNER_RECOVERY: '1' };
+  const r = (need, action) => T.authorize({ headers: { 'x-hr-pin': OWNER }, need, action, team: rbacTeam(), secret: SECRET, env, now: NOW, ip: '10.0.0.9' });
+  assert.strictEqual(r(['hr']).status, 403);
+  assert.strictEqual(r(['finance'], 'view').status, 403);
+  assert.strictEqual(r(null).ok, true, 'can manage the team');
+  assert.strictEqual(r(undefined).ok, true, 'who am I');
+  assert.strictEqual(r(null).access.recovery, true);
+  const full = T.authorize({ headers: { 'x-hr-pin': OWNER }, need: ['hr'], action: 'edit', team: rbacTeam(), secret: SECRET, env: { HR_PIN: OWNER }, now: NOW, ip: '10.0.0.9' });
+  assert.strictEqual(full.ok, true, 'without the flag the owner keeps full access');
+});
+ok('the guard passes the action through: a view-only role cannot save', async () => {
+  const G = require('../api/_lib/team-guard.js');
+  const env = { HR_PIN: OWNER, TEAM_SECRET: SECRET };
+  const h = { 'x-team-token': T.makeToken('vw', SECRET, Date.now()) };
+  const no = await G.checkRequest(h, '10.0.0.7', ['expenses'], env, rbacTeam(), 'edit');
+  assert.strictEqual(no && no.status, 403);
+  assert.strictEqual(await G.checkRequest(h, '10.0.0.7', ['expenses'], env, rbacTeam(), 'view'), null);
 });
 
 console.log('Lockout by name');
@@ -232,8 +336,8 @@ const run = async (io, req) => { require('../api/_lib/team-guard.js').useTeamIo(
   await ok_async('a new team starts with the default roles; a deleted default role stays deleted', async () => {
     const io = memIo();
     let r = await run(io, { method: 'GET', headers: { 'x-hr-pin': OWNER } });
-    assert.deepStrictEqual(Object.keys(r.json.roles).sort(), ['Accountant', 'Buyer', 'HR', 'Manager']);
-    for (const role of Object.values(T.DEFAULT_ROLES)) for (const p of role.pages) assert.ok(T.LOCKED_PAGES.includes(p), p);
+    assert.deepStrictEqual(Object.keys(r.json.roles).sort(), Object.keys(T.DEFAULT_ROLES).sort());
+    for (const role of Object.values(T.DEFAULT_ROLES)) for (const p of Object.keys(role.perms)) assert.ok(T.ALL_PAGES.includes(p), p);
     r = await run(io, { method: 'POST', headers: { 'x-hr-pin': OWNER }, body: { change: { op: 'addPerson', name: 'Ama', role: 'Buyer', admin: false, pin: 'ama-pin-123' } } });
     assert.strictEqual(r.status, 200);
     r = await run(io, { method: 'POST', headers: { 'x-hr-pin': OWNER }, body: { change: { op: 'deleteRole', name: 'Manager' } } });
@@ -249,8 +353,8 @@ const run = async (io, req) => { require('../api/_lib/team-guard.js').useTeamIo(
     assert.ok(pages.includes('procsales') && !pages.includes('hr'), 'Buyer gets its pages only');
   });
   await ok_async('each request needs a page of the right set: finance-only data is refused to procurement', async () => {
-    const buyer = { admin: false, pages: T.DEFAULT_ROLES.Buyer.pages };
-    const acct = { admin: false, pages: T.DEFAULT_ROLES.Accountant.pages };
+    const buyer = { admin: false, perms: T.DEFAULT_ROLES.Buyer.perms };
+    const acct = { admin: false, perms: T.DEFAULT_ROLES.Accountant.perms };
     const can = (access, method, query, body) => T.canUse(access, T.entriesNeed(method, query, body));
     // Finance-only data
     assert.ok(!can(buyer, 'GET', { book: 'acct', from: '2026-11', to: '2026-11' }), 'book=acct');
@@ -271,15 +375,16 @@ const run = async (io, req) => { require('../api/_lib/team-guard.js').useTeamIo(
     assert.ok(can(buyer, 'POST', {}, { inv: { month: '2026-11' } }), 'inv write');
     // A role with neither set is refused everything
     assert.ok(!can({ admin: false, pages: ['hr'] }, 'GET', { index: '1' }), 'hr only');
-    // The owner (admin) can do everything
-    assert.ok(can({ admin: true, pages: [] }, 'GET', { book: 'acct' }), 'owner');
+    // The owner and superadmins can do everything; a plain admin only what their role gives
+    assert.ok(can({ admin: true, superadmin: true, pages: [] }, 'GET', { book: 'acct' }), 'owner');
+    assert.ok(!can({ admin: true, pages: [] }, 'GET', { book: 'acct' }), 'a plain admin reads only what their role gives');
     assert.ok(!can(buyer, 'GET', { zoho: 'credits' }), 'vendor credits are finance-only');
     assert.ok(can(acct, 'GET', { zoho: 'credits' }), 'accountant reads vendor credits');
   });
   await ok_async('the procurement Zoho view has bills only; finance gets the whole document', async () => {
     const zoho = { lastSync: 5, bills: [{ id: 1 }], trend: [{ m: 1 }], balanceSheet: {}, invoices: [] };
-    const buyer = { admin: false, pages: T.DEFAULT_ROLES.Buyer.pages };
-    const acct = { admin: false, pages: T.DEFAULT_ROLES.Accountant.pages };
+    const buyer = { admin: false, perms: T.DEFAULT_ROLES.Buyer.perms };
+    const acct = { admin: false, perms: T.DEFAULT_ROLES.Accountant.perms };
     const b = T.zohoView(buyer, zoho, true);
     assert.deepStrictEqual(Object.keys(b).sort(), ['bills', 'configured', 'lastSync']);
     assert.deepStrictEqual(b.bills, [{ id: 1 }]);
@@ -305,7 +410,7 @@ const run = async (io, req) => { require('../api/_lib/team-guard.js').useTeamIo(
     r = await run(io, { method: 'POST', headers: { 'x-team-token': adm.json.token }, body: { change: { op: 'resetTeam' } } });
     assert.strictEqual(r.status, 200, JSON.stringify(r.json));
     assert.deepStrictEqual(r.json.people.map(p => p.name), ['Adm']);
-    assert.deepStrictEqual(Object.keys(r.json.roles).sort(), ['Accountant', 'Buyer', 'HR', 'Manager']);
+    assert.deepStrictEqual(Object.keys(r.json.roles).sort(), Object.keys(T.DEFAULT_ROLES).sort());
     const still = await run(io, { method: 'GET', headers: { 'x-team-token': adm.json.token }, query: { whoami: '1' } });
     assert.strictEqual(still.status, 200, 'the admin who reset stays signed in');
     const olaAfter = await run(io, { method: 'GET', headers: { 'x-team-token': ola.json.token }, query: { whoami: '1' } });

@@ -23,9 +23,9 @@ const { ENDPOINT_PAGES } = require('./_lib/team.js');
 const { ipOf } = require('./_lib/pin.js');
 
 // Who is calling, from the team document in the same store (tests pass an in-memory io).
-async function callerOf(headers, ip, need, env, io) {
+async function callerOf(headers, ip, need, env, io, action = 'view') {
   const team = headers && headers['x-team-token'] ? (await io.readDoc('team.json')) || undefined : undefined;
-  return checkAccess(headers, ip, need, env, team);
+  return checkAccess(headers, ip, need, env, team, action);
 }
 
 // HR changes are written to hr_log.json: who, when, what. Pay values are not
@@ -66,12 +66,12 @@ async function route({ method, headers = {}, body, query = {}, ip = '' }, io, en
   if (pinging) return { status: 200, json: { ok: true } };
   // Each action needs its own page: documents need Staff Documents, changes need
   // Staff & Payroll, so a role with only the deck cannot read scans or edit pay.
-  if (docs) { const d = await callerOf(headers, ip, ['hrdocs'], env, io); if (d.refusal) return d.refusal; }
-  else if (method === 'POST' && !isAbsence(body)) { const d = await callerOf(headers, ip, ['hr'], env, io); if (d.refusal) return d.refusal; }
+  if (docs) { const d = await callerOf(headers, ip, ['hrdocs'], env, io, method === 'POST' ? 'edit' : 'view'); if (d.refusal) return d.refusal; }
+  else if (method === 'POST' && !isAbsence(body)) { const d = await callerOf(headers, ip, ['hr'], env, io, 'edit'); if (d.refusal) return d.refusal; }
   if (docs) return HRDocs.handleDocs({ method, query, body }, io);
   // Attendance: the same code as the open /api/attendance (api/_lib/attendance.js).
   if (method === 'GET' && query.absence) return { status: 200, json: { ok: true, months: await Attendance.readMonths(io) } };
-  if (method === 'POST' && body && (body.absence || body.absenceUndo)) return Attendance.handleAttendance({ method, body: body.absenceUndo ? { undo: body.absenceUndo } : body, ip, headers }, io);
+  if (method === 'POST' && body && (body.absence || body.absenceUndo)) return Attendance.handleAttendance({ method, body: body.absenceUndo ? { undo: body.absenceUndo } : body, ip, headers, env }, io);
   if (method === 'GET') return { status: 200, json: { ok: true, roster: FHHR.applyLocations(FHHR.applyEdits(FHHR.applyScans(await io.readDoc(FHHR.DOC_KEY)))) } };
   if (method !== 'POST') return { status: 405, allow: 'GET, POST', json: { ok: false, error: 'Method not allowed' } };
   // Roster changes HR confirmed from a document scan (Staff Documents).

@@ -38,8 +38,8 @@ step('npm test', t.status === 0, t.status === 0 ? '' : 'see npm test output');
 // 4. (optional) a running server answers its main routes
 if (process.argv.includes('--smoke')) {
   const base = process.env.BASE_URL || 'http://localhost:3000';
-  // route -> statuses that count as healthy (sign-in pages answer 401 when signed out)
-  const routes = { '/': [200], '/api/status': [200], '/api/orders': [200], '/api/availability': [200], '/api/sources': [200, 401], '/api/order-items': [200] };
+  // route -> statuses that count as healthy (data routes answer 401 when signed out)
+  const routes = { '/': [200], '/api/status': [200, 401], '/api/orders': [200, 401], '/api/availability': [200, 401], '/api/sources': [200, 401], '/api/order-items': [200, 401] };
   return (async () => {
     for (const [route, okCodes] of Object.entries(routes)) {
       let code = 'no response';

@@ -1,3 +1,4 @@
+const { guardRead } = require('./_lib/team-guard.js');
 const { waitUntil } = require('@vercel/functions');
 const { configured, syncOnce, dubaiDateKey } = require('./_lib/grubcenter');
 const { syncAtlasOnce } = require('./_lib/atlas-sync');
@@ -48,6 +49,8 @@ let lastStart = 0;
 let running = null;
 
 module.exports = async (req, res) => {
+  // Signed in (the owner PIN, a person's token) or CRON_SECRET for the Neon copy job.
+  if (!(await guardRead(req, res))) return;
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   const url = new URL(req.url, 'http://x');
   // atlasFrom=YYYY-MM-DD re-reads Jaddaf from that day (at most 44 days

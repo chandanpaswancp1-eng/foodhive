@@ -103,7 +103,7 @@ function ensureLineItems(want = S.f.from) {
   const to = new Date(Date.parse(S.liFrom + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
   if (from > to) return;
   log(`Loading item sales ${from} → ${to}…`);
-  liFetch = fetch(`/api/order-items?from=${from}&to=${to}`).then(r => r.json()).then(j => {
+  liFetch = dataFetch(`/api/order-items?from=${from}&to=${to}`).then(r => r.json()).then(j => {
     S.lineItems = alignLineBrands(mergeLineItemsByDay(S.lineItems, j));
     if (!S.liFrom || from < S.liFrom) S.liFrom = from;
     log(`Loaded ${j.count} item lines (${from} → ${to}).`);
@@ -114,7 +114,7 @@ function ensureLineItems(want = S.f.from) {
 // GrubCENTER line items sync in their own function call (api/sync-line-items),
 // started in the background on load and refresh; the server runs it at most
 // every 10 minutes. Nothing waits on it.
-function kickLineItemSync() { fetch('/api/sync-line-items').catch(() => {}); }
+function kickLineItemSync() { dataFetch('/api/sync-line-items').catch(() => {}); }
 
 async function loadLive(from, to) {
   log('Contacting GrubCENTER…');
@@ -122,9 +122,9 @@ async function loadLive(from, to) {
     const q = from && to ? `?from=${from}&to=${to}` : '';
     kickLineItemSync();
     const [ordRes, availRes, oiRes] = await Promise.all([
-      fetch('/api/orders' + q),
-      fetch('/api/availability' + q),
-      fetch('/api/order-items' + q)
+      dataFetch('/api/orders' + q),
+      dataFetch('/api/availability' + q),
+      dataFetch('/api/order-items' + q)
     ]);
     const j = await ordRes.json();
     if (!ordRes.ok) throw new Error(j.error || 'Failed to fetch orders');

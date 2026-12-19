@@ -3415,6 +3415,8 @@ body.pin-locked #nav a.pin-page::after { left: auto; right: 8px; top: 50%; margi
 .tm-chk { display: inline-flex; gap: 4px; margin: 4px 10px 4px 0; font-size: 12px; white-space: nowrap; }
 .tm-role { border: 1px solid #d9dfe1; border-radius: 8px; padding: 10px 12px; margin: 8px 0; background: #fff; }
 .tm-role .tm-pages { margin: 6px 0; }
+.tm-sec { margin: 2px 0 6px; }
+.tm-sec > .muted { display: inline-block; min-width: 92px; text-transform: uppercase; font-size: 11px; }
 
 /* Touch: the small row icons get a finger-sized target on phones and tablets. */
 @media (pointer: coarse) { .fe-ico, .cost-cat .btn-del-cost { min-width: 28px; min-height: 28px; } }
@@ -3445,3 +3447,12 @@ body.pin-locked #nav a.pin-page::after { left: auto; right: 8px; top: 50%; margi
 /* The total beside the donut needs room: this rule beat the older .panel .pb padding. */
 /* Platform cost total: top-right corner, clear of the ring and the legend. */
 .panel.a-commchan .donut-total { top: 40px; bottom: auto; right: 14px; transform: none; text-align: right; }
+/* Sign-in start screen: nothing of the dashboard shows until someone signs in. */
+body.signed-out .side { display: none; }
+body.signed-out .main { display: flex; align-items: center; justify-content: center; min-height: 100vh; background: #f5f6f7; }
+body.signed-out #page-pinlock { width: 100%; }
+.login-card { max-width: 400px; padding: 32px 32px 24px; box-shadow: 0 8px 30px rgba(29, 29, 29, .08); text-align: center; }
+.login-card .login-logo { height: 56px; width: auto; margin: 0 auto 8px; display: block; }
+.login-card h2 { margin: 4px 0 6px; font-size: 20px; }
+.login-card .login-form { flex-direction: column; align-items: stretch; gap: 10px; }
+.login-card .login-form input, .login-card .login-form button { width: 100%; min-height: 40px; font-size: 15px; }
