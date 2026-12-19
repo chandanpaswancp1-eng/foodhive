@@ -118,7 +118,7 @@
     ['Bank Balance', 'Cash & receivables', 'Σ bank account balances today', 'AED', 1, 'Zoho Books', 'acctsales'],
     ['Cash', 'Cash & receivables', 'Σ cash account balances today', 'AED', 1, 'Zoho Books', 'acctsales'],
     ['A/R Outstanding', 'Cash & receivables', 'Unpaid customer invoices today (drafts and void left out)', 'AED', -1, 'Zoho Books', 'acctsales'],
-    ['A/P Outstanding', 'Cash & receivables', 'Unpaid supplier bills today from Zoho\'s aging summary (drafts, void, rejected and bills pending approval left out; those are on Open Payables)', 'AED', -1, 'Zoho Books', 'acctsales'],
+    ['A/P Outstanding', 'Cash & receivables', 'Unpaid supplier bills today from Zoho\'s ageing summary (drafts, void, rejected and bills pending approval left out; those are on Open Payables)', 'AED', -1, 'Zoho Books', 'acctsales'],
     ['Overdue Invoices', 'Cash & receivables', 'Unpaid invoices past their due date', 'AED', -1, 'Zoho Books', 'acctsales'],
     ['Overdue Bills', 'Cash & receivables', 'Unpaid bills past their due date', 'AED', -1, 'Zoho Books', 'acctsales'],
     ['Top Vendor Owed', 'Cash & receivables', 'Supplier with the largest unpaid balance', 'name', 0, 'Zoho Books', 'acctsales'],
