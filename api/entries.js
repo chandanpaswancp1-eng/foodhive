@@ -118,6 +118,7 @@ async function handle({ method, query, body, meta }, io) {
     // Zoho Books data for the finance pages (written by the Zoho sync,
     // api/_lib/zoho-finance.js): bill lines by month, payouts, progress.
     if (query.zoho === 'payouts') return { status: 200, json: (await io.readZoho('zoho_payouts.json')) || { transfers: [], checkedAt: 0, lastActivity: {} } };
+    if (query.zoho === 'credits') return { status: 200, json: (await io.readZoho('zoho_vendor_credits.json')) || { credits: [], checkedAt: 0, error: null } };
     if (query.zoho === 'pos') return { status: 200, json: (await io.readZoho('zoho_pos.json')) || { pos: [], checkedAt: 0, error: null } };
     if (query.zoho === 'state') {
       const [st, pay, pos] = await Promise.all([io.readZoho('zoho_bills_state.json'), io.readZoho('zoho_payouts.json'), io.readZoho('zoho_pos.json')]);

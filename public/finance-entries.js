@@ -50,6 +50,9 @@
   // Field specs drive the forms, the CSV template, upload mapping and
   // validation. `aliases` are header names accepted on upload.
   const F = (key, label, type, extra) => Object.assign({ key, label, type, required: false, aliases: [] }, extra || {});
+  // Refund register: what money is owed, to or from whom, and where it stands.
+  const REFUND_KINDS = ['Customer', 'Aggregator owes us', 'We owe aggregator', 'Supplier'];
+  const REFUND_STATUS = ['Due', 'Requested', 'Refunded', 'Rejected'];
   const SECTIONS = {
     acct: {
       recon: {
@@ -98,6 +101,22 @@
           F('received', 'Amount received (AED)', 'num', { required: true, aliases: ['amount', 'payout', 'settled', 'net payout'] }),
           F('receivedOn', 'Received on', 'date', { aliases: ['payment date', 'paid on', 'settlement date'] }),
           F('ref', 'Reference', 'text', { aliases: ['reference', 'statement', 'utr'] })
+        ]
+      },
+      refunds: {
+        label: 'Refunds', dateKey: 'date',
+        help: 'Money to be refunded: to a customer, owed by an aggregator or a supplier, or owed to an aggregator. Record it when it arises, then set its status and what was refunded. Suggested items come from the dashboard and are added only when you choose them.',
+        fields: [
+          F('date', 'Date raised', 'date', { required: true, aliases: ['date', 'day', 'order date'] }),
+          F('location', 'Branch', 'branch', { required: true, aliases: ['kitchen', 'location', 'outlet'] }),
+          F('kind', 'Kind', 'enum', { required: true, options: REFUND_KINDS, aliases: ['type', 'owed by', 'owed to'] }),
+          F('party', 'Party', 'text', { required: true, aliases: ['customer', 'supplier', 'aggregator', 'channel', 'vendor'] }),
+          F('ref', 'Reference', 'text', { aliases: ['order', 'order id', 'claim', 'credit note', 'invoice', 'number'] }),
+          F('amount', 'Amount (AED)', 'num', { required: true, aliases: ['amount', 'value', 'due'] }),
+          F('status', 'Status', 'enum', { required: true, options: REFUND_STATUS, aliases: ['state'] }),
+          F('refundedOn', 'Refunded on', 'date', { aliases: ['paid on', 'settled on'] }),
+          F('refunded', 'Refunded amount (AED)', 'num', { aliases: ['paid', 'settled', 'refunded amount'] }),
+          F('note', 'Note', 'text', { aliases: ['remarks', 'comment'] })
         ]
       }
     },
@@ -403,6 +422,7 @@
       float: ['2026-12-01', 'Motor City', '500', '', ''],
       expenses: ['2026-12-01', 'Motor City', 'Utilities', 'DEWA', '2400', '120', 'November bill'],
       payouts: ['Talabat', 'Motor City', '2026-11-16', '2026-11-30', '18500', '2026-12-05', 'TLB-1130'],
+      refunds: ['2026-12-01', 'Motor City', 'Customer', 'Talabat', 'TLB-88213', '85.50', 'Requested', '', '', 'Cancelled before prep'],
       purchases: ['2026-12-01', 'Motor City', 'Al Ain Farms', 'INV-1042', 'Dairy', 'Fresh milk', '24', 'L', '4.75', '5.70'],
       stock: ['2026-11-30', 'Motor City', 'Meat & Poultry', '6400']
     }[section];
@@ -416,6 +436,7 @@
     if (section === 'recon') return [r.date, r.location, r.tender].join('|');
     if (section === 'payouts') return [r.channel, r.location, r.periodFrom, r.periodTo].join('|');
     if (section === 'stock') return [r.location, r.category, String(r.countedOn).slice(0, 7)].join('|');
+    if (section === 'refunds') return [r.kind, norm(r.party), r.ref || '', r.amount].join('|');
     return [r.date, r.location, r.category, norm(r.vendor), r.amount].join('|');
   }
 
@@ -512,6 +533,61 @@
   }
   // Orders cancelled after payment, own channels only: the amount that was
   // paid and may need refunding, by day, branch and tender.
+  // Refund register suggestions, from data already on the dashboard. A
+  // suggestion is not saved: it becomes a row only when added, and drops out
+  // once a row with the same kind and reference exists.
+  //   orders: normalised orders in the range; dayOf: receivedAt -> 'YYYY-MM-DD'.
+  //   claims: settlement claims (fbDoc('settlements').cancels.claims), kitchen
+  //   claimsBranch (the workbook covers Motor City only).
+  //   credits: Zoho vendor credits (zoho_vendor_credits.json credits).
+  function refundKey(r) { return `${r.kind}|${String(r.ref || '').trim().toLowerCase()}`; }
+  function refundSuggestions({ orders = [], dayOf, claims = [], credits = [], claimsBranch = 'Motor City', register = [] }) {
+    const out = [];
+    for (const o of orders) {
+      if (!o.cancelled || AGGREGATORS.includes(o.channel) || o.reason === 'Duplicated order') continue;
+      if (o.payment !== 'PREPAID' && o.payment !== 'CARD') continue;
+      const amount = round2(paidOf(o));
+      if (!(amount > 0) || o.id == null) continue;
+      out.push({ kind: 'Customer', date: dayOf(o.receivedAt), location: o.location, party: o.channel, ref: String(o.id), amount, status: 'Due', suggested: true });
+    }
+    for (const c of claims) {
+      if (!(c.claim > 0) || !c.order) continue;
+      out.push({ kind: 'Aggregator owes us', date: c.date, location: claimsBranch, party: c.platform, ref: String(c.order), amount: round2(c.claim), status: 'Due', suggested: true });
+    }
+    for (const v of credits) {
+      if (!(v.balance > 0) || !(v.number || v.id)) continue;
+      out.push({ kind: 'Supplier', date: v.date, location: null, party: v.vendor, ref: String(v.number || v.id), amount: round2(v.balance), status: 'Due', suggested: true });
+    }
+    const have = new Set(register.map(refundKey));
+    return out.filter(s => !have.has(refundKey(s)));
+  }
+  // Totals per kind. open: still to be refunded (Due, Requested, and what a
+  // Refunded row has not yet returned); refunded; rejected; suggested: not
+  // yet recorded. Suggestions are never counted as recorded debts.
+  function refundSummary(register = [], suggested = []) {
+    const kinds = {};
+    REFUND_KINDS.forEach(k => { kinds[k] = { n: 0, recorded: 0, open: 0, refunded: 0, rejected: 0, suggested: 0, oldestOpen: null }; });
+    for (const r of register) {
+      const k = kinds[r.kind];
+      if (!k) continue;
+      const amt = +r.amount || 0;
+      k.n++; k.recorded += amt;
+      if (r.status === 'Rejected') { k.rejected += amt; continue; }
+      const back = r.status === 'Refunded' ? Math.min(+r.refunded > 0 ? +r.refunded : amt, amt) : 0;
+      k.refunded += back;
+      const still = amt - back;
+      k.open += still;
+      if (still > 0 && (!k.oldestOpen || r.date < k.oldestOpen)) k.oldestOpen = r.date;
+    }
+    for (const s of suggested) { const k = kinds[s.kind]; if (k) k.suggested += +s.amount || 0; }
+    const totals = { open: 0, refunded: 0, rejected: 0, suggested: 0 };
+    for (const k of REFUND_KINDS) {
+      for (const f of ['recorded', 'open', 'refunded', 'rejected', 'suggested']) kinds[k][f] = round2(kinds[k][f]);
+      totals.open += kinds[k].open; totals.refunded += kinds[k].refunded; totals.rejected += kinds[k].rejected; totals.suggested += kinds[k].suggested;
+    }
+    for (const f of Object.keys(totals)) totals[f] = round2(totals[f]);
+    return { kinds, totals };
+  }
   function cancelledPaid(orders, dayOf) {
     const m = new Map();
     for (const o of orders) {
@@ -2639,7 +2715,7 @@
     isMonth, isDate, docKey, monthOf, addMonths, monthsBetween, daysInMonth,
     emptyDoc, emptyIndex, cleanRow, validate, merge, changedFields, touchIndex, rowCount, newId,
     parseTable, parseDate, parseNum, matchOption, mapHeaders, rowsFromTable, templateCsv, dupKey,
-    daysPayable, tenderOf, paidOf, systemByTender, reconcile, cancelledPaid, expectedPayout, VAT_ON_FEES, receivables, cogs, priceChanges, itemKey, isGenericLine, itemCatalog, packOf, supplierMatrix, supplierKey, recurringEstimates, isRecurringAccount, CONTRACT_COSTS,
+    daysPayable, tenderOf, paidOf, systemByTender, reconcile, cancelledPaid, refundSuggestions, refundSummary, REFUND_KINDS, REFUND_STATUS, expectedPayout, VAT_ON_FEES, receivables, cogs, priceChanges, itemKey, isGenericLine, itemCatalog, packOf, supplierMatrix, supplierKey, recurringEstimates, isRecurringAccount, CONTRACT_COSTS,
     REF_KEYS, REF_INDEX_KEY, partyKey, sameParty, parseSupplierTerms, parsePriceList, validateRef, cleanRef, payables, liveBill, billLate, priceIndex, approvedFor, priceCheck, ABOVE_TOL,
     invPackMath, inventoryMasterIndex, inventoryMasterFor, inventoryMasterPack, parseInventoryMaster,
     invUomPack, invNameIndex, invPackText, invCountPack, inventoryValuation, INV_CAT_CODE, INV_CAT_ORDER

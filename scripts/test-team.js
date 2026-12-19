@@ -273,6 +273,8 @@ const run = async (io, req) => { require('../api/_lib/team-guard.js').useTeamIo(
     assert.ok(!can({ admin: false, pages: ['hr'] }, 'GET', { index: '1' }), 'hr only');
     // The owner (admin) can do everything
     assert.ok(can({ admin: true, pages: [] }, 'GET', { book: 'acct' }), 'owner');
+    assert.ok(!can(buyer, 'GET', { zoho: 'credits' }), 'vendor credits are finance-only');
+    assert.ok(can(acct, 'GET', { zoho: 'credits' }), 'accountant reads vendor credits');
   });
   await ok_async('the procurement Zoho view has bills only; finance gets the whole document', async () => {
     const zoho = { lastSync: 5, bills: [{ id: 1 }], trend: [{ m: 1 }], balanceSheet: {}, invoices: [] };
