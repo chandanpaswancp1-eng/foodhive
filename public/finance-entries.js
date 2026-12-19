@@ -467,8 +467,8 @@
   }
   // Declared rows against the system, per day, branch and tender.
   // variance = declared − system (negative = short). A system amount with no
-  // declared line is a line too (declared 0, "Not declared"), so it counts in
-  // the variance. Two declared lines for one key are flagged as duplicates.
+  // declared line is shown as "Not declared" and kept out of the variance (it is
+  // the Not Declared figure). Two declared lines for one key are flagged as duplicates.
   // Cancelled orders that carry a receipt are listed apart: they are not sales,
   // but the money may have been taken and refunded.
   function reconcile(reconRows, orders, dayOf, floatRows = []) {

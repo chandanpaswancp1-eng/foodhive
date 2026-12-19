@@ -16,10 +16,10 @@
   // [label, area, formula, unit, better (+1 higher, -1 lower, 0 neutral), source, pages]
   const M = [
     // ---- Finance overview ----
-    ['Net Sales vs Target', 'Finance overview', 'Net Sales ÷ the company target for the dates (monthly target × days ÷ days in month, Targets & Growth)', '%', 1, 'Orders, targets', 'finance'],
+    ['Net Sales vs Target', 'Finance overview', 'Net Sales ÷ the company target for the dates, up to today (monthly target × days ÷ days in month, Targets & Growth)', '%', 1, 'Orders, targets', 'finance'],
     ['Break-even Gap', 'Finance overview', 'Break-even sales − Net Sales for the dates (negative = above break-even)', 'AED', -1, 'As EBITDA', 'finance'],
     ['Cash at Bank', 'Finance overview', 'Σ bank and cash account balances in Zoho Books today', 'AED', 1, 'Zoho Books', 'finance'],
-    ['Aggregator Receivable', 'Finance overview', 'Aggregator payouts still to come for the dates: outstanding + due, not recorded + not yet due', 'AED', 0, 'Orders, settlements, contracts', 'finance'],
+    ['Aggregator Receivable', 'Finance overview', 'Aggregator payouts still owed as of today, whole history (not changed by the date filter): outstanding (tracked, due or not) + due, not recorded + not yet due and untracked. Same balance as Days Sales Outstanding, so each sale counts once', 'AED', 0, 'Orders, settlements, contracts', 'finance'],
     ['Days Sales Outstanding', 'Cash & receivables', 'Aggregator receivable as of today (whole history) ÷ expected aggregator payouts per day over the last 30 days; not changed by the date filter', 'days', -1, 'Orders, settlements, contracts', 'finance acctsales'],
     ['Stock on Hand', 'Finance overview', 'Closing stock from the latest month-end count on or before the end of the dates (a count before the start is used when none falls inside); shown as 0 when counted at zero', 'AED', 0, 'Inventory counts', 'finance'],
     // ---- Expenses & budget ----
@@ -133,7 +133,7 @@
     ['Days Reconciled', 'Cash & receivables', 'Branch-days that traded and have a declaration ÷ branch-days that traded', 'count', 1, 'Entries', 'acctsales'],
     ['Expense % of Net Sales', 'Expenses & budget', 'Total expenses ÷ Net Sales', '%', -1, 'Zoho, entries, payroll', 'expenses'],
     ['Staff Provisions', 'Expenses & budget', 'Gratuity and leave accrued in the dates from the HR roster (needs the HR PIN; left out without it). Part of Total Expenses and Operating Profit', 'AED', -1, 'HR roster', 'expenses'],
-    ['Payroll', 'Expenses & budget', 'Monthly payroll × days in range ÷ days in month, split by each kitchen\'s share of Net Sales (salary sheet actual where uploaded). Includes the gratuity and leave provisions from the HR roster, which needs the HR PIN: without it the provisions are left out, so unlock HR before reading EBITDA', 'AED', -1, 'HR sheet, settings', 'expenses'],
+    ['Payroll', 'Expenses & budget', 'Monthly payroll × days in range ÷ days in month, split by each kitchen\'s share of Net Sales (salary sheet actual where uploaded). Excludes the gratuity and leave provisions, which are shown on Staff Provisions (both are in Total Expenses, so they are not counted twice). Those need the HR PIN: unlock HR before reading EBITDA', 'AED', -1, 'HR sheet, settings', 'expenses'],
     ['Top Expense Category', 'Expenses & budget', 'Largest expense category in the range', 'name', 0, 'Zoho, entries', 'expenses'],
     ['Aggregator Payout (incl. VAT)', 'Cash & receivables', 'Sum over every aggregator of the expected payout for each sale in the range, VAT-inclusive: customer paid incl. VAT − platform costs − VAT on fees (5% on fees); bank-settled cost where a settlement covers the sale. Before payouts received', 'AED', 0, 'Orders, bank settlements', 'acctsales'],
     ['Aggregator Outstanding', 'Cash & receivables', 'Expected payouts (customer-paid − platform cost, with 5% VAT added to the fees) − payouts received, up to the last recorded payout', 'AED', -1, 'Orders, bank settlements, Zoho', 'acctsales'],
