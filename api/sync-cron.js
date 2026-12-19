@@ -18,8 +18,9 @@ module.exports = async (req, res) => {
     res.status(503).json({ error: 'CRON_SECRET is not set' });
     return;
   }
-  const auth = req.headers['authorization'] || '';
-  if (auth !== `Bearer ${process.env.CRON_SECRET}`) {
+  // Constant-time compare, as api/sync-mail.js does.
+  const want = Buffer.from(`Bearer ${process.env.CRON_SECRET}`), got = Buffer.from(String(req.headers['authorization'] || ''));
+  if (got.length !== want.length || !require('crypto').timingSafeEqual(got, want)) {
     res.status(401).json({ error: 'Unauthorized' });
     return;
   }

@@ -5,6 +5,7 @@ const { ENDPOINT_PAGES } = require('./_lib/team.js');
 const { refuseMethod } = require('./_lib/method.js');
 const { saveCapture } = require('./_lib/portal-capture.js');
 const { applyNoonCaptures } = require('./_lib/portal-paste.js');
+const store = require('./_lib/store.js');
 
 // Receives the page responses from the portal capture bookmarklet. Needs the
 // dashboard PIN or a sign-in, like the other data-source writes.
@@ -17,7 +18,7 @@ module.exports = async (req, res) => {
   try {
     const r = await saveCapture(body);
     // noon's payment lines go straight into the payout months (the capture itself is kept too).
-    if (r.status === 200 && body.portal === 'noon') r.json.payouts = await applyNoonCaptures(body.captures);
+    if (r.status === 200 && body.portal === 'noon') r.json.payouts = await store.withLock('entries', () => applyNoonCaptures(body.captures));
     res.status(r.status).json(r.json);
   } catch (e) {
     res.status(500).json({ ok: false, error: serverError(e, 'portal-capture') });

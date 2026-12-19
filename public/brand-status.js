@@ -123,7 +123,7 @@
       if (listed.length && !off && known.length === cells.length) liveEverywhere++;
     }
     const caps = m.channels.filter(c => c.captured).map(c => c.capturedAt);
-    return { liveEverywhere, withOffline, offlineListings, listings, unknown, oldestCapture: caps.length ? Math.min(...caps) : null };
+    return { liveEverywhere, withOffline, offlineListings, listings, unknown, oldestCapture: caps.length ? caps.reduce((a, b) => Math.min(a, b)) : null };
   }
 
   // Talabat outlets that trade from Jaddaf and carry no kitchen in their name
