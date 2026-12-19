@@ -136,7 +136,7 @@ const feOrders = loc => S.orders.filter(o => dateOk(o.receivedAt) && eq(o.locati
 // Zoho Books data for these pages (api/_lib/zoho-finance.js, read through
 // /api/entries?zoho=...): bill lines by month become purchases, transfers
 // from the aggregator accounts become payouts. Read-only on the pages.
-FE.zoho = { proc: {}, payouts: null, state: null, pos: null, pending: new Set() };
+FE.zoho = { proc: {}, payouts: null, state: null, pos: null, credits: null, pending: new Set() };
 // Open purchase orders from Zoho (zoho_pos.json), loaded once and again when
 // the sync's checkedAt moves (feRefresh).
 function feLoadPos() {
@@ -145,6 +145,14 @@ function feLoadPos() {
   pinFetch('/api/entries?zoho=pos', { cache: 'no-store' }).then(r => r.json()).then(j => { FE.zoho.pos = j || { pos: [] }; })
     .catch(() => { FE.zoho.pos = { pos: [], error: 'Could not load open POs' }; })
     .finally(() => { FE.zoho.pending.delete('pos'); FE.ver++; if (PROC_PAGES.includes(S.page)) render(); });
+}
+// Zoho vendor credits (zoho_vendor_credits.json) for the refund register, loaded once.
+function feLoadCredits() {
+  if (FE.zoho.credits || FE.zoho.pending.has('credits')) return;
+  FE.zoho.pending.add('credits');
+  pinFetch('/api/entries?zoho=credits', { cache: 'no-store' }).then(r => r.json()).then(j => { FE.zoho.credits = j || { credits: [] }; })
+    .catch(() => { FE.zoho.credits = { credits: [], error: 'Could not load vendor credits' }; })
+    .finally(() => { FE.zoho.pending.delete('credits'); FE.ver++; if (S.page === 'acctsales' || PROC_PAGES.includes(S.page)) render(); });
 }
 FE.ver = 0;
 function feLoadZoho(months) {

@@ -1560,5 +1560,39 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     assert.strictEqual(E.zohoBillToPurchases(Object.assign({}, base, { adjustment: 0 })).length, 1, 'no adjustment, no line');
     assert.strictEqual(E.zohoBillToPurchases({ id: 'n', date: '2026-11-05', vendor: 'V', number: 'N', adjustment: 5, lines: [{ name: 'Oven', qty: 1, unit: '', total: 500, account: 'Furniture and Equipment' }] }).length, 0, 'no purchase lines, no purchase adjustment');
   });
+  await t('refund register: suggestions from orders, claims and vendor credits', () => {
+    const orders = [
+      { id: 1, cancelled: true, channel: 'Website', payment: 'CARD', receiptTotal: 115, discount: 0, location: 'Motor City', receivedAt: 0 },
+      { id: 2, cancelled: true, channel: 'Website', payment: 'CASH', receiptTotal: 50, discount: 0, location: 'Motor City', receivedAt: 0 },
+      { id: 3, cancelled: true, channel: 'Talabat', payment: 'CARD', receiptTotal: 80, discount: 0, location: 'Motor City', receivedAt: 0 },
+      { id: 4, cancelled: true, channel: 'Website', payment: 'CARD', receiptTotal: 60, discount: 0, reason: 'Duplicated order', location: 'Motor City', receivedAt: 0 },
+      { id: 5, cancelled: false, channel: 'Website', payment: 'CARD', receiptTotal: 99, discount: 0, location: 'Motor City', receivedAt: 0 }
+    ];
+    const s = E.refundSuggestions({ orders, dayOf: () => '2026-12-01', claims: [{ platform: 'Talabat', order: 'T1', claim: 40, date: '2026-12-02' }], credits: [{ vendor: 'A', number: 'VC-1', balance: 12, date: '2026-12-03' }] });
+    assert.deepStrictEqual(s.map(x => x.kind + ':' + x.ref + ':' + x.amount), ['Customer:1:115', 'Aggregator owes us:T1:40', 'Supplier:VC-1:12'], 'card own-channel cancels, duplicates, cash and aggregator orders left out');
+    const kept = E.refundSuggestions({ orders, dayOf: () => '2026-12-01', credits: [{ vendor: 'A', number: 'VC-1', balance: 12 }], register: [{ kind: 'Supplier', ref: 'vc-1' }] });
+    assert.ok(!kept.some(x => x.kind === 'Supplier'), 'a recorded row hides its suggestion (ref matched case-insensitively)');
+    assert.ok(E.refundSuggestions({ orders: [], claims: [{ platform: 'Noon', order: '', claim: 5 }] }).length === 0, 'claims without an order number are skipped');
+  });
+  await t('refund register: totals per kind', () => {
+    const reg = [
+      { kind: 'Customer', status: 'Due', amount: 100, date: '2026-12-02' },
+      { kind: 'Customer', status: 'Refunded', amount: 50, refunded: 30, date: '2026-12-01' },
+      { kind: 'Supplier', status: 'Rejected', amount: 20, date: '2026-12-03' }
+    ];
+    const s = E.refundSummary(reg, [{ kind: 'Customer', amount: 30 }]);
+    assert.strictEqual(s.kinds.Customer.recorded, 150);
+    assert.strictEqual(s.kinds.Customer.refunded, 30, 'partial refund counted');
+    assert.strictEqual(s.kinds.Customer.open, 120, 'open = Due 100 plus the 20 a partial refund has not returned');
+    assert.strictEqual(s.kinds.Customer.suggested, 30, 'suggestions are shown apart');
+    assert.strictEqual(s.kinds.Supplier.rejected, 20);
+    assert.strictEqual(s.kinds.Customer.oldestOpen, '2026-12-01', 'oldest open date counts the partly refunded row');
+    assert.strictEqual(s.totals.open, 120);
+  });
+  await t('refund register: template row and duplicate key', () => {
+    const csv = E.templateCsv('acct', 'refunds');
+    assert.ok(csv.includes('Amount (AED)') && csv.includes('Customer'), 'template has the fields and an example');
+    assert.ok(E.dupKey('refunds', { kind: 'Customer', party: 'Website', ref: '1', amount: 115 }) === E.dupKey('refunds', { kind: 'Customer', party: ' website ', ref: '1', amount: 115 }), 'same kind, party and reference is a duplicate');
+  });
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
 })();

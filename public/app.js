@@ -6479,7 +6479,7 @@ const feOrders = loc => S.orders.filter(o => dateOk(o.receivedAt) && eq(o.locati
 // Zoho Books data for these pages (api/_lib/zoho-finance.js, read through
 // /api/entries?zoho=...): bill lines by month become purchases, transfers
 // from the aggregator accounts become payouts. Read-only on the pages.
-FE.zoho = { proc: {}, payouts: null, state: null, pos: null, pending: new Set() };
+FE.zoho = { proc: {}, payouts: null, state: null, pos: null, credits: null, pending: new Set() };
 // Open purchase orders from Zoho (zoho_pos.json), loaded once and again when
 // the sync's checkedAt moves (feRefresh).
 function feLoadPos() {
@@ -6488,6 +6488,14 @@ function feLoadPos() {
   pinFetch('/api/entries?zoho=pos', { cache: 'no-store' }).then(r => r.json()).then(j => { FE.zoho.pos = j || { pos: [] }; })
     .catch(() => { FE.zoho.pos = { pos: [], error: 'Could not load open POs' }; })
     .finally(() => { FE.zoho.pending.delete('pos'); FE.ver++; if (PROC_PAGES.includes(S.page)) render(); });
+}
+// Zoho vendor credits (zoho_vendor_credits.json) for the refund register, loaded once.
+function feLoadCredits() {
+  if (FE.zoho.credits || FE.zoho.pending.has('credits')) return;
+  FE.zoho.pending.add('credits');
+  pinFetch('/api/entries?zoho=credits', { cache: 'no-store' }).then(r => r.json()).then(j => { FE.zoho.credits = j || { credits: [] }; })
+    .catch(() => { FE.zoho.credits = { credits: [], error: 'Could not load vendor credits' }; })
+    .finally(() => { FE.zoho.pending.delete('credits'); FE.ver++; if (S.page === 'acctsales' || PROC_PAGES.includes(S.page)) render(); });
 }
 FE.ver = 0;
 function feLoadZoho(months) {
@@ -7593,13 +7601,49 @@ function expOpenBudget(bva) {
   };
 }
 
+// Refund register on Cash & Receivables: the saved refunds for the dates, the
+// suggestions from the dashboard (cancelled card orders, settlement claims,
+// Zoho vendor credits) and totals per kind (FHEntries.refundSummary). A
+// suggestion is saved only when its button is pressed.
+function feRefundRegister() {
+  feLoadCredits();
+  const sec = $('#fe-sec-acct-refunds');
+  if (!sec) return;
+  const [a, b] = feRange();
+  const rows = feRows('acct', 'refunds', { from: a, to: b });
+  feSection('acct', 'refunds', rows, [], {});
+  const saved = Object.values(FE.docs.acct || {}).reduce((x, d) => x.concat((d && d.refunds) || []), []);
+  const cl = (fbDoc('settlements') || {}).cancels || {};
+  const claims = (cl.claims || []).filter(c => c.date >= a && c.date <= b);
+  const credits = ((FE.zoho.credits && FE.zoho.credits.credits) || []).filter(v => v.date >= a && v.date <= b);
+  const orders = S.orders.filter(o => dateOk(o.receivedAt) && eq(o.location, S.f.location));
+  const sugg = FHEntries.refundSuggestions({ orders, dayOf: dkey, claims: eq('Motor City', S.f.location) ? claims : [], credits, register: saved });
+  FE.refundSugg = sugg;
+  const sum = FHEntries.refundSummary(rows, sugg);
+  const t = sum.totals;
+  const kindRows = FHEntries.REFUND_KINDS.map(k => { const x = sum.kinds[k]; return `<tr><td>${esc(k)}</td><td class="num">${feAmt(x.recorded)}</td><td class="num">${feAmt(x.open)}</td><td class="num">${feAmt(x.refunded)}</td><td class="num">${feAmt(x.rejected)}</td><td class="num">${feAmt(x.suggested)}</td><td>${x.oldestOpen ? esc(x.oldestOpen) : '–'}</td></tr>`; }).join('');
+  const sugHtml = sugg.length
+    ? `<table class="fe-table"><thead><tr><th scope="col">Kind</th><th scope="col">Party</th><th scope="col">Reference</th><th scope="col">Date</th><th scope="col" class="num">Amount</th><th scope="col"></th></tr></thead><tbody>${sugg.slice(0, 60).map((s, i) => `<tr><td>${esc(s.kind)}</td><td>${esc(s.party || '')}</td><td>${esc(s.ref)}</td><td>${esc(s.date || '')}</td><td class="num">${feAmt(s.amount)}</td><td><button type="button" class="fe-link" data-sug="${i}">Add to register</button></td></tr>`).join('')}</tbody></table>${sugg.length > 60 ? `<p class="muted small">${sugg.length - 60} more not shown.</p>` : ''}`
+    : '<p class="muted small">No suggestions for these dates.</p>';
+  const box = document.createElement('div');
+  box.className = 'fe-refund-box';
+  box.innerHTML = `<p class="muted small"><b>Still to be refunded AED ${feAmt(t.open)}</b> · refunded ${feAmt(t.refunded)} · rejected ${feAmt(t.rejected)} · suggested, not yet recorded ${feAmt(t.suggested)}. A suggestion counts only once it is added.</p>
+    <table class="fe-table"><thead><tr><th scope="col">Kind</th><th scope="col" class="num">Recorded</th><th scope="col" class="num">Still to refund</th><th scope="col" class="num">Refunded</th><th scope="col" class="num">Rejected</th><th scope="col" class="num">Suggested</th><th scope="col">Oldest open</th></tr></thead><tbody>${kindRows}</tbody></table>
+    <h4 class="fe-sub">Suggested from the dashboard</h4>${sugHtml}`;
+  box.onclick = e => {
+    const btn = e.target.closest('[data-sug]');
+    const s = btn && FE.refundSugg[+btn.dataset.sug];
+    if (s) feOpenForm('acct', 'refunds', null, { date: s.date, location: s.location || '', kind: s.kind, party: s.party || '', ref: s.ref, amount: s.amount, status: 'Due' });
+  };
+  sec.prepend(box);
+}
 function renderAcctSales() {
   const ready = feEnsure(['acct', 'proc']);
   feStatus('acctsales', ['acct'], ready);
   feChips('acctsales');
   {
     const [a, b] = feRange();
-    feTabs('acct', { recon: feRows('acct', 'recon', { from: a, to: b }).length, float: feRows('acct', 'float', { from: a, to: b }).length, payouts: feRows('acct', 'payouts', {}).filter(p => p.periodTo >= a && p.periodTo <= b).length });
+    feTabs('acct', { recon: feRows('acct', 'recon', { from: a, to: b }).length, float: feRows('acct', 'float', { from: a, to: b }).length, payouts: feRows('acct', 'payouts', {}).filter(p => p.periodTo >= a && p.periodTo <= b).length, refunds: feRows('acct', 'refunds', { from: a, to: b }).length });
   }
   const sel = FE.sel.acctsales;
   // Tiles follow the selection (f); charts and tables use the whole range
@@ -7775,6 +7819,7 @@ function renderAcctSales() {
     { label: 'Expected', val: p => feAmt(expectedFor(p)), tip: 'Expected payout for the sales period: sales after platform costs, ex-VAT' },
     { label: 'Difference', val: p => feVar(p.received - expectedFor(p)), tip: 'Received − Expected. Negative: less received than expected; positive: more' }
   ], { onRow: p => feSelect('acctsales', 'tender', p.channel), rowTitle: 'Click to show only this aggregator' });
+  feRefundRegister();
   const psec = $('#fe-sec-acct-payouts');
   if (psec) {
     const n = ch => payRows.filter(p => p.channel === ch).length;
