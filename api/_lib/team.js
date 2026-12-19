@@ -8,6 +8,21 @@ const { checkPin, ipOf } = require('./pin.js');
 // Pages a role can open. Must match PIN_PAGES in public/app.js (test-team.js checks).
 const LOCKED_PAGES = ['finance', 'commission', 'ebitda', 'acctsales', 'zoholive', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs'];
 
+// Every page a role may hold, by menu section (index.html .nav-sec). 'team' is
+// left out: Team & Access belongs to admins and superadmins, never to a role.
+const PAGES = {
+  sales: ['sales', 'comparison', 'targets'],
+  operations: ['cancel', 'prep', 'delayed', 'ratings', 'brandstatus'],
+  menu: ['items', 'itemcost', 'competitors'],
+  finance: ['finance', 'ebitda', 'commission', 'zoholive', 'acctsales', 'expenses'],
+  procurement: ['procsales', 'procpos', 'payables', 'inventory'],
+  hr: ['hr', 'hrdocs', 'hrattend'],
+  reports: ['pnlreport', 'exec', 'weekly', 'hrdeck'],
+  data: ['sources', 'export', 'defs'],
+};
+const ALL_PAGES = Object.values(PAGES).flat();
+const LEVELS = ['view', 'edit'];
+
 // Finance and procurement page sets, for the shared data endpoints.
 const FIN_PAGES = ['finance', 'commission', 'ebitda', 'acctsales', 'zoholive', 'expenses', 'exec', 'pnlreport'];
 const PROC_PAGES = ['procsales', 'procpos', 'payables', 'inventory', 'itemcost'];
@@ -77,22 +92,44 @@ function readToken(token, secret, now = Date.now()) {
   return p ? p.id : null;
 }
 
+// A role's permissions: { page: 'view' | 'edit' }. Roles saved before view/edit
+// existed hold { pages: [...] }, which meant full use, so they read as 'edit'.
+function rolePerms(role) {
+  if (!role) return {};
+  if (role.perms) return Object.fromEntries(Object.entries(role.perms).filter(([p, l]) => ALL_PAGES.includes(p) && LEVELS.includes(l)));
+  return Object.fromEntries((role.pages || []).filter(p => ALL_PAGES.includes(p)).map(p => [p, 'edit']));
+}
+
+// Superadmins can do everything. Until the first superadmin is named, every
+// admin counts as one, so a team saved before superadmins existed keeps working.
+const live = p => p && !p.disabled;
+function isSuper(team, p) {
+  if (!live(p)) return false;
+  if (p.superadmin) return true;
+  return !!p.admin && !((team && team.people) || []).some(x => x.superadmin && live(x));
+}
+
 // What a signed-in person may do right now, from the stored team. null when the
 // person is gone or disabled, so their token stops working at once.
 function accessFor(team, id) {
   const p = (team.people || []).find(x => x.id === id);
-  if (!p || p.disabled) return null;
-  const role = p.role && team.roles && team.roles[p.role];
-  return { id: p.id, name: p.name, admin: !!p.admin, pages: role ? role.pages.slice() : [] };
+  if (!live(p)) return null;
+  const superadmin = isSuper(team, p);
+  const perms = superadmin ? Object.fromEntries(ALL_PAGES.map(x => [x, 'edit'])) : rolePerms(p.role && team.roles && team.roles[p.role]);
+  return { id: p.id, name: p.name, admin: !!p.admin || superadmin, superadmin, perms, pages: Object.keys(perms) };
 }
 
-// True when the access may use an endpoint that needs `need` pages (null = admins only).
-function canUse(access, need) {
+// True when the access may use an endpoint that needs `need` pages (null = admins
+// only) for `action`: 'view' passes on view or edit, 'edit' needs edit.
+function canUse(access, need, action = 'view') {
   if (!access) return false;
-  if (access.admin) return true;
-  if (need == null) return false;
-  return need.some(p => access.pages.includes(p));
+  if (access.superadmin) return true;
+  if (need == null) return !!access.admin;
+  const perms = access.perms || Object.fromEntries((access.pages || []).map(p => [p, 'edit']));
+  return need.some(p => perms[p] === 'edit' || (action === 'view' && perms[p] === 'view'));
 }
+// The action a request needs, from its method: reading is 'view', anything else 'edit'.
+const actionOf = method => (['GET', 'HEAD', 'OPTIONS'].includes(String(method || 'GET').toUpperCase()) ? 'view' : 'edit');
 
 // The pages that may make one /api/entries request (any one of them is enough).
 // Finance-only data (finance books, payouts, workbooks, the P&L report) needs a
@@ -130,15 +167,25 @@ function failSignIn(name, now = Date.now()) {
 function clearFails(name) { failsByName.delete(String(name).toLowerCase()); }
 
 // Request check. Returns { ok: true, access } or { ok: false, status, error }.
-//   - X-HR-Pin with the owner's PIN: full access (exactly as before).
-//   - X-Team-Token: the person's own access; 403 when their role lacks the page.
+//   - X-HR-Pin with the owner's PIN: full access, or, with env FH_OWNER_RECOVERY=1,
+//     only Team & Access (to name or restore a superadmin), never the data.
+//   - X-Team-Token: the person's own access; 403 when their role lacks the page
+//     or holds it as view only for a change.
 //   - neither: 401.
-function authorize({ headers = {}, ip, need, team, secret, env = process.env, now = Date.now() }) {
+function ownerAccess(env) {
+  if (env.FH_OWNER_RECOVERY === '1') return { id: 'owner', name: 'Owner', admin: true, superadmin: false, recovery: true, perms: {}, pages: [] };
+  return { id: 'owner', name: 'Owner', admin: true, superadmin: true, perms: Object.fromEntries(ALL_PAGES.map(p => [p, 'edit'])), pages: LOCKED_PAGES.slice() };
+}
+function authorize({ headers = {}, ip, need, action = 'view', team, secret, env = process.env, now = Date.now() }) {
   const pin = headers['x-hr-pin'];
   const tok = headers['x-team-token'];
   if (pin) {
     const r = checkPin(headers, ip, env);
-    if (!r) return { ok: true, access: { id: 'owner', name: 'Owner', admin: true, pages: LOCKED_PAGES.slice() } };
+    if (!r) {
+      const access = ownerAccess(env);
+      if (need !== undefined && !canUse(access, need, action)) return { ok: false, status: 403, error: 'The owner PIN is for recovery only: sign in as a superadmin' };
+      return { ok: true, access };
+    }
     if (!tok) return { ok: false, status: r.status, error: r.json.error };
   }
   if (!tok) return { ok: false, status: 401, error: 'PIN required' };
@@ -149,79 +196,106 @@ function authorize({ headers = {}, ip, need, team, secret, env = process.env, no
   const access = id && accessFor(team || {}, id);
   if (!access) return { ok: false, status: 401, error: 'Sign in again' };
   // need undefined: signed in is enough ("who am I"); need null: admins only.
-  if (need !== undefined && !canUse(access, need)) return { ok: false, status: 403, error: 'Your role does not include this page' };
+  if (need !== undefined && !canUse(access, need, action)) {
+    const viewOnly = action === 'edit' && need && canUse(access, need, 'view');
+    return { ok: false, status: 403, error: viewOnly ? 'Your role can view this page but not change it' : 'Your role does not include this page' };
+  }
   return { ok: true, access };
 }
 
 // Roles a new team starts with (only while team.json does not exist yet: once
 // the team is saved, the roles as they are then are kept, edits and deletions too).
+const edit = pages => Object.fromEntries(pages.map(p => [p, 'edit']));
+const view = pages => Object.fromEntries(pages.map(p => [p, 'view']));
 const DEFAULT_ROLES = {
-  Buyer: { pages: ['procsales', 'procpos', 'payables', 'inventory', 'itemcost'] },
-  Accountant: { pages: ['finance', 'ebitda', 'commission', 'acctsales', 'expenses', 'exec', 'weekly'] },
-  HR: { pages: ['hr', 'hrdocs', 'hrdeck'] },
-  Manager: { pages: ['exec', 'weekly', 'finance'] },
+  Buyer: { perms: edit(['procsales', 'procpos', 'payables', 'inventory', 'itemcost']) },
+  Accountant: { perms: edit(['finance', 'ebitda', 'commission', 'acctsales', 'expenses', 'exec', 'weekly']) },
+  HR: { perms: edit(['hr', 'hrdocs', 'hrattend', 'hrdeck']) },
+  Manager: { perms: { ...view(['finance']), ...edit(['exec', 'weekly']) } },
+  // Read-only across the dashboard, except HR (personal data).
+  Viewer: { perms: view(ALL_PAGES.filter(p => !PAGES.hr.includes(p) && p !== 'hrdeck')) },
+  // Kitchen tablets: sales and operations to read, attendance to mark.
+  'Kitchen staff': { perms: { ...view([...PAGES.sales, ...PAGES.operations, 'items']), hrattend: 'edit' } },
 };
 const freshTeam = () => ({ roles: JSON.parse(JSON.stringify(DEFAULT_ROLES)), people: [] });
 
-// Admin changes. Pure: returns the new team or throws { status, error }.
+// Permissions from a request: { page: 'view'|'edit' }, or the older list of
+// pages (each 'edit'). Unknown pages and levels are dropped.
+function permsFrom(args) {
+  return rolePerms(args.perms ? { perms: args.perms } : { pages: args.pages || [] });
+}
+
+// Team changes. Pure: returns the new team or throws { status, error }.
+// Who may do what:
+//   - superadmin (or the owner PIN): everything, roles and admins included.
+//   - admin: people without admin rights only (add, role, disable, PIN, remove).
+//   - anyone else: nothing.
+// After every change at least one live admin, and (once one is named) one live
+// superadmin, must remain.
+const SUPER_OPS = ['addRole', 'setRolePages', 'setRolePerms', 'deleteRole', 'setAdmin', 'setSuperadmin', 'resetTeam'];
 function applyChange(team, op, args, ctx) {
+  const fail = (status, error) => { throw { status, error }; };
+  const me = !ctx.owner && ctx.actorId && ((team && team.people) || []).find(p => p.id === ctx.actorId);
+  const tier = ctx.owner ? 'super' : isSuper(team, me) ? 'super' : live(me) && me.admin ? 'admin' : null;
+  if (!tier) fail(403, 'Only an admin can change the team');
+  if (tier !== 'super' && SUPER_OPS.includes(op)) fail(403, 'Only a superadmin can do that');
+
   // The owner PIN clears the whole team: people, custom roles, and any token
-  // issued before (a token names a person, who no longer exists).
-  // An admin resets too, but keeps their own place (name, PIN, admin) so they are
-  // not locked out of the page they pressed it on.
+  // issued before (a token names a person, who no longer exists). A superadmin
+  // resets too, but keeps their own place so they are not locked out.
   if (op === 'resetTeam') {
     if (ctx.owner) return freshTeam();
-    const me = ctx.actorId && (team && team.people || []).find(p => p.id === ctx.actorId);
-    if (!me || !me.admin || me.disabled) throw { status: 403, error: 'Only an admin can reset the team' };
     const t = freshTeam();
     t.people = [me];
     return t;
   }
   const t = JSON.parse(JSON.stringify(team || freshTeam()));
-  const find = id => { const p = t.people.find(x => x.id === id); if (!p) throw { status: 404, error: 'No such person' }; return p; };
-  const adminsLeft = () => t.people.filter(p => p.admin && !p.disabled).length;
-  const fail = (status, error) => { throw { status, error }; };
+  const find = id => { const p = t.people.find(x => x.id === id); if (!p) fail(404, 'No such person'); return p; };
+  // An admin may not touch another admin or a superadmin.
+  const target = id => { const p = find(id); if (tier !== 'super' && (p.admin || p.superadmin)) fail(403, 'Only a superadmin can change an admin'); return p; };
   if (op === 'addRole') {
     const name = String(args.name || '').trim();
     if (!name || name.length > 40) fail(400, 'Role name is required (40 characters at most)');
     if (t.roles[name]) fail(400, 'That role already exists');
-    const pages = (args.pages || []).filter(p => LOCKED_PAGES.includes(p));
-    if (!pages.length) fail(400, 'Choose at least one page');
-    t.roles[name] = { pages: [...new Set(pages)] };
-  } else if (op === 'setRolePages') {
+    const perms = permsFrom(args);
+    if (!Object.keys(perms).length) fail(400, 'Choose at least one page');
+    t.roles[name] = { perms };
+  } else if (op === 'setRolePages' || op === 'setRolePerms') {
     if (!t.roles[args.name]) fail(404, 'No such role');
-    const pages = (args.pages || []).filter(p => LOCKED_PAGES.includes(p));
-    if (!pages.length) fail(400, 'Choose at least one page');
-    t.roles[args.name] = { pages: [...new Set(pages)] };
+    const perms = permsFrom(args);
+    if (!Object.keys(perms).length) fail(400, 'Choose at least one page');
+    t.roles[args.name] = { perms };
   } else if (op === 'addPerson') {
     const name = String(args.name || '').trim();
     if (!name || name.length > 60) fail(400, 'Name is required (60 characters at most)');
     if (t.people.some(p => p.name.toLowerCase() === name.toLowerCase())) fail(400, 'A person with that name already exists');
     if (args.role && !t.roles[args.role]) fail(400, 'No such role');
+    if (tier !== 'super' && (args.admin || args.superadmin)) fail(403, 'Only a superadmin can add an admin');
     const err = checkNewPin(args.pin, ctx.ownerPin, t.people, null);
     if (err) fail(400, err);
     const id = crypto.randomBytes(6).toString('hex');
-    t.people.push({ id, name, role: args.role || null, admin: !!args.admin, disabled: false, pinHash: hashPin(args.pin), createdAt: ctx.now, pinSetAt: ctx.now });
+    t.people.push({ id, name, role: args.role || null, admin: !!args.admin || !!args.superadmin, superadmin: !!args.superadmin, disabled: false, pinHash: hashPin(args.pin), createdAt: ctx.now, pinSetAt: ctx.now });
   } else if (op === 'setRole') {
-    const p = find(args.id);
+    const p = target(args.id);
     if (args.role && !t.roles[args.role]) fail(400, 'No such role');
     p.role = args.role || null;
   } else if (op === 'setAdmin') {
     const p = find(args.id);
-    if (p.admin && !p.disabled && !args.admin && adminsLeft() <= 1) fail(400, 'Keep at least one admin');
     p.admin = !!args.admin;
+    if (!p.admin) p.superadmin = false;
+  } else if (op === 'setSuperadmin') {
+    const p = find(args.id);
+    p.superadmin = !!args.superadmin;
+    if (p.superadmin) p.admin = true;
   } else if (op === 'setDisabled') {
-    const p = find(args.id);
-    if (args.disabled && p.admin && !p.disabled && adminsLeft() <= 1) fail(400, 'Keep at least one admin');
-    p.disabled = !!args.disabled;
+    target(args.id).disabled = !!args.disabled;
   } else if (op === 'resetPin') {
-    const p = find(args.id);
+    const p = target(args.id);
     const err = checkNewPin(args.pin, ctx.ownerPin, t.people, p.id);
     if (err) fail(400, err);
     p.pinHash = hashPin(args.pin); p.pinSetAt = ctx.now;
   } else if (op === 'remove') {
-    const p = find(args.id);
-    if (p.admin && !p.disabled && adminsLeft() <= 1) fail(400, 'Keep at least one admin');
+    target(args.id);
     t.people = t.people.filter(x => x.id !== args.id);
   } else if (op === 'deleteRole') {
     if (!t.roles[args.name]) fail(404, 'No such role');
@@ -230,7 +304,11 @@ function applyChange(team, op, args, ctx) {
   } else {
     fail(400, 'Unknown change');
   }
+  const before = (team && team.people) || [];
+  const count = (people, f) => people.filter(p => live(p) && f(p)).length;
+  if (count(before, p => p.admin || p.superadmin) && !count(t.people, p => p.admin || p.superadmin)) fail(400, 'Keep at least one admin');
+  if (count(before, p => p.superadmin) && !count(t.people, p => p.superadmin)) fail(400, 'Keep at least one superadmin');
   return t;
 }
 
-module.exports = { LOCKED_PAGES, ENDPOINT_PAGES, DEFAULT_ROLES, freshTeam, FIN_PAGES, PROC_PAGES, entriesNeed, zohoView, hashPin, verifyPin, checkNewPin, makeToken, readToken, readPayload, accessFor, canUse, authorize, applyChange, nameLocked, failSignIn, clearFails, ipOf, TOKEN_MS };
+module.exports = { PAGES, ALL_PAGES, rolePerms, isSuper, actionOf, LOCKED_PAGES, ENDPOINT_PAGES, DEFAULT_ROLES, freshTeam, FIN_PAGES, PROC_PAGES, entriesNeed, zohoView, hashPin, verifyPin, checkNewPin, makeToken, readToken, readPayload, accessFor, canUse, authorize, applyChange, nameLocked, failSignIn, clearFails, ipOf, TOKEN_MS };

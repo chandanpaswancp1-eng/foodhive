@@ -10,10 +10,14 @@ const LOG_MAX = 500;
 // The people list for admins: never the PIN hash.
 function publicTeam(t) {
   return {
-    people: (t.people || []).map(p => ({ id: p.id, name: p.name, role: p.role, admin: !!p.admin, disabled: !!p.disabled, createdAt: p.createdAt, pinSetAt: p.pinSetAt })),
-    roles: t.roles || {},
+    people: (t.people || []).map(p => ({ id: p.id, name: p.name, role: p.role, admin: !!p.admin, superadmin: T.isSuper(t, p), disabled: !!p.disabled, createdAt: p.createdAt, pinSetAt: p.pinSetAt })),
+    // perms per role, plus the page list older screens read (any level).
+    roles: Object.fromEntries(Object.entries(t.roles || {}).map(([k, r]) => { const perms = T.rolePerms(r); return [k, { perms, pages: Object.keys(perms) }]; })),
   };
 }
+
+// What the browser needs about the person signed in.
+const whoOf = a => ({ name: a.name, admin: !!a.admin, superadmin: !!a.superadmin, recovery: !!a.recovery, perms: a.perms, pages: a.pages, owner: a.id === 'owner' });
 
 // Serialised, so two requests cannot drop each other's entries.
 async function appendLog(io, entry) {
@@ -36,13 +40,13 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
       const r = T.authorize({ headers, ip, need: undefined, team: await readTeam(), secret: sec, now: Date.now() });
       if (!r.ok) return { status: r.status, json: { ok: false, error: r.error } };
       const a = r.access;
-      return { status: 200, json: { ok: true, who: { name: a.name, admin: a.admin, pages: a.admin ? T.LOCKED_PAGES : a.pages, owner: a.id === 'owner' } } };
+      return { status: 200, json: { ok: true, who: whoOf(a) } };
     }
     // The admin view: people (no PIN hashes), roles, and the recent log.
     const r = T.authorize({ headers, ip, need: null, team: await readTeam(), secret: sec, now: Date.now() });
     if (!r.ok) return { status: r.status, json: { ok: false, error: r.error } };
     const log = ((await io.readDoc('team_log.json')) || []).slice(-100).reverse();
-    return { status: 200, json: { ok: true, ...publicTeam(await readTeam()), pages: T.LOCKED_PAGES, log } };
+    return { status: 200, json: { ok: true, ...publicTeam(await readTeam()), pages: T.LOCKED_PAGES, catalogue: T.PAGES, log } };
   }
 
   if (method !== 'POST') return { status: 405, allow: 'GET, POST', json: { ok: false, error: 'Method not allowed' } };
@@ -69,7 +73,7 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
     await G.clearKey(nameKey);
     await appendLog(io, { at: Date.now(), who: p.name, what: 'signed in' });
     const a = T.accessFor(t, p.id);
-    return { status: 200, json: { ok: true, token: T.makeToken(p.id, sec, Date.now(), p.pinSetAt || 0), who: { name: a.name, admin: a.admin, pages: a.admin ? T.LOCKED_PAGES : a.pages } } };
+    return { status: 200, json: { ok: true, token: T.makeToken(p.id, sec, Date.now(), p.pinSetAt || 0), who: whoOf(a) } };
   }
 
   if (b.change) {

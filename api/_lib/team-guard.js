@@ -66,7 +66,8 @@ async function clearKey(key) {
   lockCache = { at: 0, doc: {} };
 }
 
-async function checkAccess(headers, ip, need, env = process.env, team) {
+// action: 'view' (default) or 'edit'; see T.canUse.
+async function checkAccess(headers, ip, need, env = process.env, team, action = 'view') {
   const sec = secret(env);
   if (!env.HR_PIN) return { refusal: { status: 503, json: { ok: false, error: 'The PIN is not set on the server (env HR_PIN, at least 6 characters).' } }, access: null };
   // The team is read only for a person's token: the owner PIN needs no storage.
@@ -75,20 +76,21 @@ async function checkAccess(headers, ip, need, env = process.env, team) {
   const pinKey = 'pin:' + ip;
   const pinGiven = !!(headers && headers['x-hr-pin']);
   if (pinGiven && (await lockedUntil(pinKey))) return { refusal: { status: 429, json: { ok: false, error: 'Too many wrong PINs. Try again in 15 minutes.' } }, access: null };
-  const r = T.authorize({ headers: headers || {}, ip, need, team: t, secret: sec, env, now: Date.now() });
+  const r = T.authorize({ headers: headers || {}, ip, need, action, team: t, secret: sec, env, now: Date.now() });
   if (r.ok) return { refusal: null, access: r.access };
   if (pinGiven && r.status === 401 && r.error === 'Wrong PIN') await noteFail(pinKey);
   return { refusal: { status: r.status, json: { ok: false, error: r.error } }, access: null };
 }
 
-async function checkRequest(headers, ip, need, env = process.env, team) {
-  return (await checkAccess(headers, ip, need, env, team)).refusal;
+async function checkRequest(headers, ip, need, env = process.env, team, action = 'view') {
+  return (await checkAccess(headers, ip, need, env, team, action)).refusal;
 }
 
 // Vercel handlers: true when the request may go on (req.teamAccess is set);
 // otherwise the refusal is sent and false is returned.
-async function guardPages(req, res, need) {
-  const r = await checkAccess(req.headers, T.ipOf(req), need);
+// A write (any method but GET/HEAD) needs 'edit' on one of the pages.
+async function guardPages(req, res, need, action = T.actionOf(req.method)) {
+  const r = await checkAccess(req.headers, T.ipOf(req), need, process.env, undefined, action);
   if (!r.refusal) { req.teamAccess = r.access; return true; }
   res.setHeader('Cache-Control', 'no-store');
   res.status(r.refusal.status).json(r.refusal.json);

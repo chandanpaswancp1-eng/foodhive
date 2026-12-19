@@ -11,7 +11,7 @@ const haPay = () => HR.state === 'open' && !!HR.roster;
 const haPerson = id => (haPay() && HR.roster.staff.find(x => x.id === id)) || (HA.staff || []).find(x => x.id === id) || null;
 async function haApi(method, body) {
   // keepalive lets a save queued just before the page closes still go out.
-  const r = await fetch('/api/attendance', { method, cache: 'no-store', keepalive: !!body, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  const r = await dataFetch('/api/attendance', { method, cache: 'no-store', keepalive: !!body, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
   return { status: r.status, j: await r.json().catch(() => ({})) };
 }
 const HA_CODES = ['A', 'H', 'U', 'L', 'S', 'O'];

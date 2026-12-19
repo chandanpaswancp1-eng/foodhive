@@ -1251,7 +1251,7 @@ http.createServer(async (req, res) => {
     if (u.pathname === '/api/competitors') {
       if (req.method === 'GET') return sendGzip(req, res, 200, STORE.competitors || FHCompetitors.empty());
       if (req.method !== 'POST') return sendGzip(req, res, 405, { ok: false, error: 'Method not allowed' });
-      { const no = await checkRequest(req.headers, String(req.socket && req.socket.remoteAddress || ''), ENDPOINT_PAGES.data); if (no) return sendGzip(req, res, no.status, no.json); }
+      { const no = await checkRequest(req.headers, String(req.socket && req.socket.remoteAddress || ''), ENDPOINT_PAGES.data, undefined, undefined, TeamAccess.actionOf(req.method)); if (no) return sendGzip(req, res, no.status, no.json); }
       let body;
       try { body = JSON.parse(await readRequestBody(req) || '{}'); } catch (_) { return sendGzip(req, res, 400, { ok: false, error: 'Body is not valid JSON' }); }
       if (body && body.confirm) {
@@ -1270,7 +1270,7 @@ http.createServer(async (req, res) => {
     if (u.pathname === '/api/brand-status') {
       if (req.method === 'GET') return sendGzip(req, res, 200, STORE.brandStatus || FHBrandStatus.empty());
       if (req.method !== 'POST') return sendGzip(req, res, 405, { ok: false, error: 'Method not allowed' });
-      { const no = await checkRequest(req.headers, String(req.socket && req.socket.remoteAddress || ''), ENDPOINT_PAGES.data); if (no) return sendGzip(req, res, no.status, no.json); }
+      { const no = await checkRequest(req.headers, String(req.socket && req.socket.remoteAddress || ''), ENDPOINT_PAGES.data, undefined, undefined, TeamAccess.actionOf(req.method)); if (no) return sendGzip(req, res, no.status, no.json); }
       let body;
       try { body = JSON.parse(await readRequestBody(req) || '{}'); } catch (_) { return sendGzip(req, res, 400, { ok: false, error: 'Body is not valid JSON' }); }
       const err = FHBrandStatus.validate(body);
@@ -1283,7 +1283,7 @@ http.createServer(async (req, res) => {
     if (u.pathname === '/api/brand-ratings') {
       if (req.method === 'GET') return sendGzip(req, res, 200, STORE.brandRatings || FHRatings.empty());
       if (req.method !== 'POST') return sendGzip(req, res, 405, { ok: false, error: 'Method not allowed' });
-      { const no = await checkRequest(req.headers, String(req.socket && req.socket.remoteAddress || ''), ENDPOINT_PAGES.data); if (no) return sendGzip(req, res, no.status, no.json); }
+      { const no = await checkRequest(req.headers, String(req.socket && req.socket.remoteAddress || ''), ENDPOINT_PAGES.data, undefined, undefined, TeamAccess.actionOf(req.method)); if (no) return sendGzip(req, res, no.status, no.json); }
       let body;
       try { body = JSON.parse(await readRequestBody(req) || '{}'); } catch (_) { return sendGzip(req, res, 400, { ok: false, error: 'Body is not valid JSON' }); }
       const err = FHRatings.validate(body);
@@ -1296,7 +1296,7 @@ http.createServer(async (req, res) => {
     // Finance, report and data endpoints need the dashboard PIN (api/_lib/pin.js).
     const PATH_PAGES = { '/api/ops-review': 'ops-review', '/api/entries': 'entries', '/api/accounting': 'accounting', '/api/accounting/refresh': 'accounting-refresh', '/api/up-import': 'data', '/api/up-connect': 'data' };
     if (PATH_PAGES[u.pathname]) {
-      const no = await checkRequest(req.headers, String(req.socket && req.socket.remoteAddress || ''), ENDPOINT_PAGES[PATH_PAGES[u.pathname]]);
+      const no = await checkRequest(req.headers, String(req.socket && req.socket.remoteAddress || ''), ENDPOINT_PAGES[PATH_PAGES[u.pathname]], undefined, undefined, TeamAccess.actionOf(req.method));
       if (no) return sendGzip(req, res, no.status, no.json);
     }
     if (u.pathname === '/api/team') {
@@ -1362,7 +1362,7 @@ http.createServer(async (req, res) => {
       }
       try {
         const query = Object.fromEntries(u.searchParams);
-        const no = await checkRequest(req.headers, String(req.socket && req.socket.remoteAddress || ''), TeamAccess.entriesNeed(req.method, query, body));
+        const no = await checkRequest(req.headers, String(req.socket && req.socket.remoteAddress || ''), TeamAccess.entriesNeed(req.method, query, body), undefined, undefined, TeamAccess.actionOf(req.method));
         if (no) return sendGzip(req, res, no.status, no.json);
         const out = await handleEntries({ method: req.method, query, body, meta: { ip: req.socket && req.socket.remoteAddress || '', ua: req.headers['user-agent'] || '' } }, entriesFileIo);
         return sendGzip(req, res, out.status, out.json);
@@ -1384,6 +1384,11 @@ http.createServer(async (req, res) => {
 
     // Line items sync inside runSync locally; the Vercel-only background
     // endpoint has nothing to do here.
+    // Orders, items, live, status and syncs need a sign-in (or CRON_SECRET), as on Vercel.
+    if (['/api/orders', '/api/order-items', '/api/availability', '/api/live', '/api/status', '/api/sync-line-items', '/api/refresh'].includes(u.pathname)) {
+      const no = await TeamGuard.readRefusal(req.headers, String(req.socket && req.socket.remoteAddress || ''));
+      if (no) return sendGzip(req, res, no.status, no.json);
+    }
     if (u.pathname === '/api/sync-line-items') return sendGzip(req, res, 200, { ok: true, local: true });
 
     if (u.pathname === '/api/up-webhook') {

@@ -25,7 +25,7 @@ async function netSalesByMonth(months) {
   for (const m of months) {
     const [y, mo] = m.split('-').map(Number);
     const to = new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10);
-    const r = await fetch(`${BASE}/api/orders?from=${m}-01&to=${to}`);
+    const r = await fetch(`${BASE}/api/orders?from=${m}-01&to=${to}`, { headers: process.env.AUDIT_PIN ? { 'X-HR-Pin': process.env.AUDIT_PIN } : {} }); // needs a sign-in: env AUDIT_PIN
     if (!r.ok) throw new Error(`/api/orders ${m}: HTTP ${r.status}`);
     const j = await r.json();
     const orders = (j.orders || []).filter(o => !o.cancelled);

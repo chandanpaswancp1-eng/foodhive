@@ -72,22 +72,23 @@ async function save(io, { p, u, dev, undoOf, prevCheck }) {
   return { saved, conflict };
 }
 
-async function handleAttendance({ method, body, ip = '', headers = {} }, io) {
+async function handleAttendance({ method, body, ip = '', headers = {}, env = process.env }, io) {
+  // Reading needs the Attendance page (view), marking it needs edit; the owner and superadmins pass.
+  const { refusal, access } = await checkAccess(headers, ip, ['hrattend'], env, undefined, method === 'GET' ? 'view' : 'edit');
+  if (refusal) return refusal;
   const roster = await io.readDoc(FHHR.DOC_KEY);
   const staff = ((roster && FHHR.applyLocations(roster)) || {}).staff || [];
   if (method === 'GET') {
     const log = (await io.readDoc(LOG_KEY)) || { entries: [] };
-    // HR's notes and note text are shown only to someone with the PIN or a team token.
-    const { access } = await checkAccess(headers, ip, undefined);
     const months = await readMonths(io);
-    if (!access) for (const m of Object.keys(months)) months[m] = Object.assign({}, months[m], { notes: {} });
-    const entries = (log.entries || []).slice(-LOG_SHOW).reverse().map(e => { if (access) return e; const { noteBefore, noteAfter, ...rest } = e; return rest; });
+    const entries = (log.entries || []).slice(-LOG_SHOW).reverse();
     return { status: 200, json: { ok: true, staff: staff.map(FHHR.publicStaff), months, log: entries } };
   }
   if (method !== 'POST') return { status: 405, allow: 'GET, POST', json: { ok: false, error: 'Method not allowed' } };
   if (!body || typeof body !== 'object') return { status: 400, json: { ok: false, error: 'Expected the changes' } };
   if (limited(ip)) return { status: 429, json: { ok: false, error: 'Too many changes from this device. Try again in a few minutes.' } };
-  const dev = device(ip, String(headers['user-agent'] || ''));
+  // Who, then which device: the change log names the signed-in person.
+  const dev = `${access.name} · ${device(ip, String(headers['user-agent'] || ''))}`;
 
   if (body.undo) {
     const log = (await io.readDoc(LOG_KEY)) || { entries: [] };

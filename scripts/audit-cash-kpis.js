@@ -25,7 +25,8 @@ const AG = FHEntries.AGGREGATORS;
 const dkey = ms => day(new Date(ms).getTime());
 
 (async () => {
-  const r = await fetch(`${BASE}/api/orders?from=${FROM}&to=${TO}&r=${Date.now()}`);
+  // /api/orders needs a sign-in: the owner PIN from env AUDIT_PIN.
+  const r = await fetch(`${BASE}/api/orders?from=${FROM}&to=${TO}&r=${Date.now()}`, { headers: process.env.AUDIT_PIN ? { 'X-HR-Pin': process.env.AUDIT_PIN } : {} });
   if (!r.ok) throw new Error(`/api/orders HTTP ${r.status}`);
   const orders = (await r.json()).orders.map(o => Object.assign(o, { receivedAt: new Date(o.receivedAt).getTime() }));
   const live = orders.filter(o => !o.cancelled && AG.includes(o.channel));

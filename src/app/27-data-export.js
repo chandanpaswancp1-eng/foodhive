@@ -301,7 +301,7 @@ async function syncNow(full = false) {
     feRefresh().catch(() => {});
   };
   try {
-    const before = await fetch('/api/status').then(r => r.json()).then(j => j.lastSync || 0).catch(() => 0);
+    const before = await dataFetch('/api/status').then(r => r.json()).then(j => j.lastSync || 0).catch(() => 0);
 
     // The server caps an on-demand pull at 3 days (today only when no range
     // is given). Send the visible range only when it is that short; wider
@@ -315,7 +315,7 @@ async function syncNow(full = false) {
     const qs = full ? '?full=1' : range;
     if (msg) msg.textContent = 'Syncing Motor City (Grubtech) and Jaddaf (UrbanPiper)…';
     // Sync Now needs no sign-in (server and browser agree since PR #225 / #239), so no pinFetch here.
-    const res = await fetch('/api/refresh' + qs).then(r => r.json());
+    const res = await dataFetch('/api/refresh' + qs).then(r => r.json());
     // Jaddaf's result is final when /api/refresh answers; Motor City's
     // GrubCENTER pull keeps running and is polled below.
     const jd0 = atlasSyncText(res.atlas);
@@ -339,7 +339,7 @@ async function syncNow(full = false) {
     const ok = await pollForSync(before, { timeoutMs: 5 * 60 * 1000, intervalMs: 3000, allowHidden: true });
     if (ok) { done(`✓ Motor City: ${syncedSummary(res)} · ${jd.text}`, jd.ok ? 'ok' : 'err'); return; }
 
-    const st = await fetch('/api/status').then(r => r.json()).catch(() => null);
+    const st = await dataFetch('/api/status').then(r => r.json()).catch(() => null);
     if (st && st.lastSync > before) {
       await fetchOrdersAndRender({ force: true });
       done(`✓ Motor City: ${syncedSummary(res)} · ${jd.text}`, jd.ok ? 'ok' : 'err');

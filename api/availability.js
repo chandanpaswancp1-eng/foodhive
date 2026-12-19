@@ -1,3 +1,4 @@
+const { guardRead } = require('./_lib/team-guard.js');
 const { timed } = require('./_lib/timing.js');
 const { waitUntil } = require('@vercel/functions');
 const { configured, readItems, syncItems, readItemsMeta } = require('./_lib/grubcenter');
@@ -12,6 +13,8 @@ let running = null;
 // runs in this function's own invocation, not inside syncOnce, so the
 // orders sync keeps its full 60 s (see syncItems in _lib/grubcenter.js).
 module.exports = async (req, res) => {
+  // Signed in (the owner PIN, a person's token) or CRON_SECRET for the Neon copy job.
+  if (!(await guardRead(req, res))) return;
   // Motor City 86 log from GrubCENTER, plus Jaddaf items switched off in
   // Atlas (from catalogue captures, see api/up-import.js).
   const [gcItems, meta, upItems, upMeta] = await Promise.all([timed('availability: readItems', readItems()), timed('availability: readItemsMeta', readItemsMeta()), timed('availability: readUpItems', readUpItems()).catch(() => []), timed('availability: readBlobJson', readBlobJson('up_meta.json', null)).catch(() => null)]);

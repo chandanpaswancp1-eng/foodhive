@@ -1,3 +1,4 @@
+const { guardRead } = require('./_lib/team-guard.js');
 const { waitUntil } = require('@vercel/functions');
 const { configured, syncOnce, readMeta, dubaiDateKey } = require('./_lib/grubcenter');
 const { readAllOrders, readUpMeta, readUpConn, storeStatus } = require('./_lib/store');
@@ -9,6 +10,8 @@ const { timed } = require('./_lib/timing.js');
 const SYNC_INTERVAL_MS = 10 * 60 * 1000;
 
 module.exports = async (req, res) => {
+  // Signed in (the owner PIN, a person's token) or CRON_SECRET for the Neon copy job.
+  if (!(await guardRead(req, res))) return;
   const url = new URL(req.url, 'http://x');
   const from = url.searchParams.get('from'), to = url.searchParams.get('to');
 
