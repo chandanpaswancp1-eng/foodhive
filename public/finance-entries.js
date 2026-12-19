@@ -1255,8 +1255,10 @@
   // supplier invoice report and the Zoho tiles all use these.
   const liveBill = b => !/draft|void|rejected/i.test((b && b.status) || '');
   const billLate = (b, today) => liveBill(b) && (+b.balance || 0) > 0 && !!(b.due_date || b.date) && (b.due_date || b.date) < today && !isPendingBill(b);
-  function payables(bills, terms, today, locs) {
+  // range: optional { from, to } on the bill date; credit limits still count every open bill.
+  function payables(bills, terms, today, locs, range) {
     const soon = addDays(today, 7);
+    const inRange = b => !range || ((!range.from || (b.date || '') >= range.from) && (!range.to || (b.date || '') <= range.to));
     const bySup = new Map();
     const t = (terms && terms.rows) || [];
     // A credit limit is per supplier, not per kitchen: credit used counts the
@@ -1273,6 +1275,7 @@
       if (bal <= 0 || /draft|void|rejected/i.test(b.status || '')) return;
       const branch = billBranch(b);
       if (locs && !locs.includes(branch)) return;
+      if (!inRange(b)) return;
       const name = b.vendor_name || '(no supplier)';
       const key = partyKey(name) || name.toLowerCase();
       let s = bySup.get(key);

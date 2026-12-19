@@ -65,10 +65,10 @@ function feLoadRef(kind) {
     .finally(() => { feRefReq[kind] = null; FE.priceIx = null; FE.ver++; if (PROC_PAGES.includes(S.page)) render(); });
 }
 // Open Zoho bills per supplier (Branch filter applies), or null until Zoho loads.
-function fePayables(locs) {
+function fePayables(locs, range) {
   feLoadRef('terms');
   if (!S.zoho || !Array.isArray(S.zoho.bills)) return null;
-  return FHEntries.payables(feBillsK(), FE.ref.terms, feToday(), locs || feKitchens());
+  return FHEntries.payables(feBillsK(), FE.ref.terms, feToday(), locs || feKitchens(), range);
 }
 function fePriceIx() {
   feLoadRef('prices');
@@ -100,9 +100,10 @@ function feOpenPayables() { feOpenTab('payables')(); }
 function feRenderPayables() {
   const el = $('#fe-sec-proc-payables');
   if (!el) return;
-  const pay = fePayables(), terms = FE.ref.terms, prices = FE.ref.prices;
+  const range = FE.payDates, pay = fePayables(null, range), terms = FE.ref.terms, prices = FE.ref.prices;
   const saved = d => (d && d.savedAt ? `${esc(d.fileName || 'sheet')}, saved ${hrDate(dkey(d.savedAt))}` : 'none uploaded');
-  const head = `<div class="fe-sec-head"><p class="muted small">Open Zoho bills per supplier as of today (drafts and void left out; Branch filter applies), with each supplier's terms and credit limit from the procurement team's terms sheet. <b>Overdue</b> = past Zoho's due date. <b>Credit used</b> = open balance ÷ credit limit (amber from 80%, red over 100%). Click a supplier for its open bills.<br>Terms sheet: ${saved(terms)}${terms && terms.rows ? ` (${cnt(terms.rows.length)} suppliers)` : ''}. Approved price list: ${saved(prices)}${prices && prices.rows ? ` (${cnt(prices.rows.length)} items, ${cnt(prices.rows.filter(r => r.lowest > 0).length)} with a price)` : ''}.</p>
+  const head = `<div class="fe-sec-head"><p class="muted small">${range ? `Open Zoho bills dated ${esc(range.from || 'the first bill')} to ${esc(range.to || 'today')}, balances as of today` : 'Open Zoho bills per supplier as of today'} (drafts and void left out; Branch filter applies), with each supplier's terms and credit limit from the procurement team's terms sheet. <b>Overdue</b> = past Zoho's due date. <b>Credit used</b> = open balance ÷ credit limit (amber from 80%, red over 100%). Click a supplier for its open bills.<br>Terms sheet: ${saved(terms)}${terms && terms.rows ? ` (${cnt(terms.rows.length)} suppliers)` : ''}. Approved price list: ${saved(prices)}${prices && prices.rows ? ` (${cnt(prices.rows.length)} items, ${cnt(prices.rows.filter(r => r.lowest > 0).length)} with a price)` : ''}.</p>
+    <span class="fe-tools"><label class="small">Bill date from <input type="date" id="fePayFrom" value="${esc(range && range.from || '')}"></label> <label class="small">to <input type="date" id="fePayTo" value="${esc(range && range.to || '')}"></label>${range ? ' <button class="fe-btn ghost" id="fePayAll" type="button">All dates</button>' : ''}</span>
     <span class="fe-tools"><label class="fe-btn ghost" title="The Supplier Payment Tracker .xlsx: its Supplier Terms Master sheet">⤒ Terms sheet<input type="file" accept=".xlsx,.xls" hidden data-ref="terms"></label><label class="fe-btn ghost" title="The Master Price List .xlsx: its Price List sheet">⤒ Price list<input type="file" accept=".xlsx,.xls" hidden data-ref="prices"></label></span></div><p class="small" id="fe-ref-msg"></p>`;
   if (!pay) { el.innerHTML = head + '<p class="muted">Loading Zoho bills…</p>'; feWireRefUpload(el); return; }
   const used = r => (r.creditUsed == null ? '<span class="muted">–</span>' : `<span class="${r.creditUsed > 1 ? 'fe-bad' : r.creditUsed >= 0.8 ? 'fe-warn' : ''}">${pc(r.creditUsed, 0)}</span>`);
@@ -111,6 +112,9 @@ function feRenderPayables() {
   const unused = pay.unused.length ? `<p class="muted small">On the terms sheet with nothing open: ${pay.unused.map(t => `${esc(t.supplier)}${t.creditLimit ? ` (limit ${feAmt(t.creditLimit)})` : ''}`).join(' · ')}.</p>` : '';
   el.innerHTML = head + `<div class="tbl-wrap"><table class="fe-table fe-pay" id="fePayT"><thead><tr><th scope="col">Supplier</th><th scope="col">Terms</th><th scope="col" class="num">Credit limit</th><th scope="col" class="num">Open balance</th><th scope="col" class="num">Overdue</th><th scope="col" class="num">Due ≤ 7 days</th><th scope="col" class="num">Credit used</th><th scope="col">Oldest due</th><th scope="col" class="num">Security cheque</th></tr></thead><tbody>${pay.rows.length ? body + tot : '<tr><td colspan="9" class="fe-empty">No open bills in Zoho for this Branch.</td></tr>'}</tbody></table></div>${unused}`;
   $$('#fePayT tr.fe-click').forEach(tr => { tr.onclick = () => feDrillSupplierBills(pay.rows[+tr.dataset.i]); });
+  const setRange = () => { const f = $('#fePayFrom').value, t = $('#fePayTo').value; FE.payDates = f || t ? { from: f, to: t } : null; render(); };
+  $('#fePayFrom').onchange = setRange; $('#fePayTo').onchange = setRange;
+  const allDates = $('#fePayAll'); if (allDates) allDates.onclick = () => { FE.payDates = null; render(); };
   feWireRefUpload(el);
 }
 function feDrillSupplierBills(r) {

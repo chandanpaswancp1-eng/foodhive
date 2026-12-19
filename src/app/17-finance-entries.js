@@ -7,7 +7,7 @@
 // month. Only the date and Branch filters apply: reconciliation and food cost
 // are whole-kitchen figures, so the orders used here ignore brand, channel
 // and the other order filters.
-const FE = { docs: { acct: {}, proc: {} }, pending: new Set(), error: null, failedAt: 0 };
+const FE = { docs: { acct: {}, proc: {} }, pending: new Set(), error: null, failedAt: 0, payDates: null };
 // Procurement group (restructure part 3): Purchasing (page id procsales,
 // address #purchasing), POs & Invoices, Payables & Terms, Inventory & COGS.
 const PROC_PAGES = ['procsales', 'procpos', 'payables', 'inventory'];
