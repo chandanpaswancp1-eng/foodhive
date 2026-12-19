@@ -66,11 +66,19 @@ async function clearKey(key) {
   lockCache = { at: 0, doc: {} };
 }
 
-// The dashboard is open: no PIN or sign-in is checked (owner decision, 19 Dec
-// 2026). Every caller still gets the same { refusal, access } shape.
-const OPEN = { id: 'owner', name: 'Owner', admin: true, owner: true, pages: null };
-async function checkAccess() {
-  return { refusal: null, access: OPEN };
+async function checkAccess(headers, ip, need, env = process.env, team) {
+  const sec = secret(env);
+  if (!env.HR_PIN) return { refusal: { status: 503, json: { ok: false, error: 'The PIN is not set on the server (env HR_PIN, at least 6 characters).' } }, access: null };
+  // The team is read only for a person's token: the owner PIN needs no storage.
+  const hasToken = !!(headers && headers['x-team-token']);
+  const t = team || (hasToken && (await active().readDoc('team.json'))) || T.freshTeam();
+  const pinKey = 'pin:' + ip;
+  const pinGiven = !!(headers && headers['x-hr-pin']);
+  if (pinGiven && (await lockedUntil(pinKey))) return { refusal: { status: 429, json: { ok: false, error: 'Too many wrong PINs. Try again in 15 minutes.' } }, access: null };
+  const r = T.authorize({ headers: headers || {}, ip, need, team: t, secret: sec, env, now: Date.now() });
+  if (r.ok) return { refusal: null, access: r.access };
+  if (pinGiven && r.status === 401 && r.error === 'Wrong PIN') await noteFail(pinKey);
+  return { refusal: { status: r.status, json: { ok: false, error: r.error } }, access: null };
 }
 
 async function checkRequest(headers, ip, need, env = process.env, team) {
@@ -110,4 +118,4 @@ async function guardRead(req, res) {
   return false;
 }
 
-module.exports = { OPEN, guardPages, guardRead, readRefusal, checkRequest, checkAccess, secret, useTeamIo, active, storeIo, lockedUntil, noteFail, clearKey };
+module.exports = { guardPages, guardRead, readRefusal, checkRequest, checkAccess, secret, useTeamIo, active, storeIo, lockedUntil, noteFail, clearKey };

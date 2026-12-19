@@ -158,9 +158,11 @@ const CAP = { channel: 'Talabat', capturedAt: T0, rows: [
     assert.strictEqual(r.code, 200);
     assert.deepStrictEqual(r.body.byChannel, {});
   });
-  await ok('POST needs no PIN (the dashboard is open) and saves', async () => {
+  await ok('POST without the PIN is refused and nothing is saved', async () => {
+    const before = mem.status;
     const r = await call({ method: 'POST', body: CAP });
-    assert.strictEqual(r.code, 200, JSON.stringify(r.body));
+    assert.strictEqual(r.code, 401);
+    assert.strictEqual(mem.status, before);
   });
   await ok('POST with the PIN saves the capture', async () => {
     const r = await call({ method: 'POST', headers: { 'x-hr-pin': PIN }, body: CAP });

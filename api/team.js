@@ -27,18 +27,19 @@ async function appendLog(io, entry) {
 
 async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, env = process.env) {
   const sec = G.secret(env);
+  if (!env.HR_PIN) return { status: 503, json: { ok: false, error: 'The PIN is not set on the server (env HR_PIN, at least 6 characters).' } };
   const readTeam = async () => (await io.readDoc('team.json')) || T.freshTeam();
 
   if (method === 'GET') {
     // Who is signed in: the owner PIN, or a person's token. Any role counts.
     if (query.whoami) {
-      const r = { ok: true, access: G.OPEN };
+      const r = T.authorize({ headers, ip, need: undefined, team: await readTeam(), secret: sec, now: Date.now() });
       if (!r.ok) return { status: r.status, json: { ok: false, error: r.error } };
       const a = r.access;
       return { status: 200, json: { ok: true, who: { name: a.name, admin: a.admin, pages: a.admin ? T.LOCKED_PAGES : a.pages, owner: a.id === 'owner' } } };
     }
     // The admin view: people (no PIN hashes), roles, and the recent log.
-    const r = { ok: true, access: G.OPEN };
+    const r = T.authorize({ headers, ip, need: null, team: await readTeam(), secret: sec, now: Date.now() });
     if (!r.ok) return { status: r.status, json: { ok: false, error: r.error } };
     const log = ((await io.readDoc('team_log.json')) || []).slice(-100).reverse();
     return { status: 200, json: { ok: true, ...publicTeam(await readTeam()), pages: T.LOCKED_PAGES, log } };
@@ -72,7 +73,7 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
   }
 
   if (b.change) {
-    const r = { ok: true, access: G.OPEN };
+    const r = T.authorize({ headers, ip, need: null, team: await readTeam(), secret: sec, now: Date.now() });
     if (!r.ok) return { status: r.status, json: { ok: false, error: r.error } };
     const { op, ...args } = b.change;
     const actor = r.access.name;
