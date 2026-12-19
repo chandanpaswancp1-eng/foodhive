@@ -116,6 +116,7 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     // No payout recorded for the channel at all: not tracked, never "overdue".
     let r = E.receivables(orders, [], dayOf, com, '2026-12-01', '2026-12-31', '2026-12-20');
     close(r.expected, 0); close(r.untracked, exp); close(r.overdue, 0); assert.strictEqual(r.collection, null);
+    close(r.channels.reduce((a, c) => a + c.expectedAll, 0), exp, 'Aggregator Payout (incl. VAT) tile = every sale, tracked or not');
     // Payouts known up to 18 Dec but none for the 1 Dec sale: overdue (over 14 days before 18 Dec).
     r = E.receivables(orders, [{ channel: 'Talabat', location: 'Motor City', periodFrom: '2026-12-10', periodTo: '2026-12-18', received: 0, receivedOn: '2026-12-18' }], dayOf, com, '2026-12-01', '2026-12-31', '2026-12-30');
     close(r.expected, exp); close(r.outstanding, exp); close(r.overdue, exp); close(r.untracked, 0);

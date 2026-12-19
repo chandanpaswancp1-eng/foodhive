@@ -582,6 +582,7 @@ KITCHEN_CALC.acctsales = loc => {
     'Total Expenses': { v: f.byTender ? null : f.expTotal, f: money, add: true },
     'Payroll': { v: f.byTender ? null : (f.payrollTotal - f.provisionTotal) || null, f: money, add: true },
     'Staff Provisions': { v: f.byTender ? null : f.provisionTotal || null, f: money, add: true },
+    'Aggregator Payout (incl. VAT)': { v: f.recv.channels && f.recv.channels.length ? f.recv.channels.reduce((a, c) => a + (c.expectedAll || 0), 0) : null, f: money, add: true },
     'Aggregator Outstanding': { v: f.recv.expected ? f.recv.outstanding : null, f: money, add: true },
     'Next Aggregator Payout': { v: f.recv.nextDue ? f.recv.nextDue.amount : null, f: money },
     'Collection %': { v: f.recv.collection, f: x => pc(x, 1) },
