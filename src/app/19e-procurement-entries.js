@@ -1,12 +1,11 @@
 // ---------- entry tables, form and upload ----------
-const FE_LIMIT = 300;
 function feSection(book, section, rows, extra = [], { onRow, rowTitle, cells = {} } = {}) {
   const el = $(`#fe-sec-${book}-${section}`);
   if (!el) return;
   const spec = FHEntries.SECTIONS[book][section];
   const dk = spec.dateKey;
   const sorted = rows.slice().sort((a, b) => String(b[dk]).localeCompare(String(a[dk])) || (b.updatedAt || 0) - (a.updatedAt || 0));
-  const shown = sorted.slice(0, FE_LIMIT);
+  const shown = sorted;
   const head = l => l.replace(/ \(AED\)/, '').replace(/ ex-VAT/, '');
   const cell = (fd, r) => (cells[fd.key] ? cells[fd.key](r) : fd.key === 'category' && r.catBy === 'supplier' ? `<td title="A lump-sum Zoho line with no item: category taken from what this supplier usually sells">${esc(r.category)} <span class="muted small">(by supplier)</span></td>` : fd.type === 'num' ? `<td class="num">${feAmt(r[fd.key])}</td>` : fd.key === 'ref' && r.ref ? `<td title="${esc(String(r.ref).replace(/<[^>]*>/g, ''))}"><span class="fe-ellip">${esc(String(r.ref).replace(/<[^>]*>/g, ''))}</span></td>` : `<td>${esc(r[fd.key] == null ? '' : r[fd.key])}</td>`);
   const total = spec.fields.filter(fd => fd.type === 'num' && fd.key !== 'qty' && fd.key !== 'unitCost');
@@ -25,7 +24,7 @@ function feSection(book, section, rows, extra = [], { onRow, rowTitle, cells = {
       <tbody>${shown.length ? shown.map(r => `<tr data-id="${esc(r.id)}"${onRow ? ` class="fe-click" title="${esc(rowTitle || '')}"` : ''}>${spec.fields.map(fd => cell(fd, r)).join('')}${extra.map(x => `<td class="num">${x.val(r)}</td>`).join('')}<td class="fe-act">${r.readOnly ? (r.source === 'grpo' ? `<span class="fe-ro fe-ro-z" title="${esc('From the team\u2019s PO & invoice tracker (not booked in Zoho)' + (r.invoiceNo ? ': invoice ' + r.invoiceNo : ''))}">GRPO</span>` : r.source === 'zoho' ? `<span class="fe-ro fe-ro-z" title="${esc('From Zoho Books' + (r.invoiceNo ? ': bill ' + r.invoiceNo : r.account ? ': ' + r.account : ''))}">Zoho</span>` : r.source === 'inventory' ? `<span class="fe-ro" title="${esc('From the inventory count' + (r.fileName ? ' ' + r.fileName : '') + ' (Inventory tab)')}">count</span>` : r.source === 'email' ? `<span class="fe-ro fe-ro-z" title="${esc('From the platform\u2019s payment email (company mailbox)' + (r.ref ? ': ' + r.ref : ''))}">Email</span>` : r.source === 'portal' ? `<span class="fe-ro fe-ro-z" title="${esc('From the platform\u2019s partner portal' + (r.ref ? ': ' + r.ref : ''))}">Portal</span>` : r.source === 'bank' ? `<span class="fe-ro fe-ro-z" title="${esc('Bank (EIB) credit in the settlements workbook' + (r.ref ? ': ' + r.ref : ''))}">Bank</span>` : '<span class="fe-ro" title="Set under ⚙ Targets &amp; payroll">auto</span>') : '<button type="button" class="fe-ico" data-act="edit" title="Edit" aria-label="Edit">✎</button><button type="button" class="fe-ico" data-act="del" title="Delete" aria-label="Delete">✕</button>'}</td></tr>`).join('')
         + (rows.length > 1 && total.length ? `<tr class="fe-total">${spec.fields.map((fd, i) => (total.includes(fd) ? `<td class="num">${feAmt(sum(rows, x => x[fd.key] || 0))}</td>` : `<td>${i === 0 ? 'Total' : ''}</td>`)).join('')}${extra.map(x => (x.sum ? `<td class="num">${feAmt(sum(rows, x.sum))}</td>` : '<td></td>')).join('')}<td></td></tr>` : '')
         : `<tr><td colspan="${spec.fields.length + extra.length + 1}" class="fe-empty">${narrowed ? 'Nothing matches the selection. Clear it above the tiles.' : 'Nothing entered for this range yet. Use + Add, or Upload / paste from Excel.'}</td></tr>`}</tbody>
-    </table>${rows.length > FE_LIMIT ? `<p class="muted small fe-more">Showing the latest ${FE_LIMIT} of ${cnt(rows.length)}. Export CSV for all of them.</p>` : ''}</div>`;
+    </table></div>`;
   const byId = new Map(rows.map(r => [r.id, r]));
   $$('.fe-ilink', el).forEach(a => { a.onclick = e => { e.preventDefault(); e.stopPropagation(); feDrillItem(a.dataset.item); }; });
   pageRows($('table', el), { key: `fe-${book}-${section}` });

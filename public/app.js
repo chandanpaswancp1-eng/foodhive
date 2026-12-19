@@ -9240,7 +9240,7 @@ function feInvValuation() {
 }
 // The master the count sheet and count valuation use: the dashboard's valuation, else the upload.
 const feInvMaster = () => { const v = feInvValuation(); return v ? v.rows : ((FE.ref.items && FE.ref.items.rows) || []); };
-const IV = { q: '', cat: 'All', view: 'all', limit: 200 };
+const IV = { q: '', cat: 'All', view: 'all' };
 // A saved-at stamp (ms or ISO) as "7 Dec 2026".
 const fbDate = t => { const d = new Date(typeof t === 'number' || /^\d+$/.test(String(t)) ? +t : t); return isNaN(d) ? '' : d.toLocaleDateString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', year: 'numeric' }); };
 function feRenderInvValuation(host) {
@@ -9273,15 +9273,13 @@ function feRenderInvValuation(host) {
       <div class="fe-subtabs" style="margin:0">${[['all', 'All', S2.items], ['review', 'Needs review', S2.review], ['team', 'Corrected by team', S2.team], ['above', 'Above approved', S2.aboveApproved]].map(([k, l, n]) => `<button type="button" class="fe-subtab${IV.view === k ? ' on' : ''}" data-iv="${k}">${l} <span class="fe-tab-n">${cnt(n)}</span></button>`).join('')}</div>
     </div>
     <div class="tbl-wrap iv-tbl"><table class="fe-table"><thead><tr><th scope="col">SKU</th><th scope="col">Item</th><th scope="col">Category</th><th scope="col">Bought as</th><th scope="col">Count unit</th><th scope="col" class="num">Qty / pack</th><th scope="col" class="num">Last price / pack</th><th scope="col" class="num">Cost / count unit</th><th scope="col">Last bought</th><th scope="col">Supplier</th>${brs.map(b => `<th scope="col" class="num">${esc(b)} last count</th>`).join('')}<th scope="col">Flags</th></tr></thead><tbody>${
-      list.slice(0, IV.limit).map((r, i) => `<tr class="fe-click${r.review ? ' iv-review' : ''}" data-ivi="${i}"><td class="small">${esc(r.sku)}</td><td><b>${esc(r.item)}</b></td><td class="small">${esc(r.cat)}</td><td class="small">${esc(r.purchaseUom || '')}${r.purchasePack ? ' · ' + esc(r.purchasePack) : ''}</td><td><b>${esc(r.countUnit)}</b></td><td class="num">${r.qtyPerPack != null ? feQty(r.qtyPerPack) : '–'}</td><td class="num">${r.pricePerPack != null ? fePrice(r.pricePerPack) : '–'}</td><td class="num">${r.pricePerCount != null ? fePrice(r.pricePerCount) : '–'}</td><td class="small">${r.lastPurchase ? hrDate(r.lastPurchase) : ''}</td><td class="small">${esc(r.supplier || '')}</td>${brs.map(b => `<td class="num small">${cnt1(r, b)}</td>`).join('')}<td class="small iv-flags" title="${esc(r.flags)}">${r.overrides.length ? '<span class="fe-ok">team</span> ' : ''}${esc(r.flags)}</td></tr>`).join('') || `<tr><td colspan="${11 + brs.length}" class="fe-empty-cell">No items match.</td></tr>`
+      list.map((r, i) => `<tr class="fe-click${r.review ? ' iv-review' : ''}" data-ivi="${i}"><td class="small">${esc(r.sku)}</td><td><b>${esc(r.item)}</b></td><td class="small">${esc(r.cat)}</td><td class="small">${esc(r.purchaseUom || '')}${r.purchasePack ? ' · ' + esc(r.purchasePack) : ''}</td><td><b>${esc(r.countUnit)}</b></td><td class="num">${r.qtyPerPack != null ? feQty(r.qtyPerPack) : '–'}</td><td class="num">${r.pricePerPack != null ? fePrice(r.pricePerPack) : '–'}</td><td class="num">${r.pricePerCount != null ? fePrice(r.pricePerCount) : '–'}</td><td class="small">${r.lastPurchase ? hrDate(r.lastPurchase) : ''}</td><td class="small">${esc(r.supplier || '')}</td>${brs.map(b => `<td class="num small">${cnt1(r, b)}</td>`).join('')}<td class="small iv-flags" title="${esc(r.flags)}">${r.overrides.length ? '<span class="fe-ok">team</span> ' : ''}${esc(r.flags)}</td></tr>`).join('') || `<tr><td colspan="${11 + brs.length}" class="fe-empty-cell">No items match.</td></tr>`
     }</tbody></table></div>
-    ${list.length > IV.limit ? `<p class="small muted">Showing ${cnt(IV.limit)} of ${cnt(list.length)}. <a href="#" id="iv-more">Show all</a> · the download has every item.</p>` : ''}
     <p class="small muted">To correct a pack: download the Inventory Valuation, change Count unit / Qty per pack in the yellow cells and upload it with ⤒ Item master above. Your values win from then on; new items keep being added.</p>`;
   $('#iv-cat', host).onchange = e => { IV.cat = e.target.value; feRenderInvValuation(host); };
   const qi = $('#iv-q', host);
   qi.oninput = () => { clearTimeout(IV.t); IV.t = setTimeout(() => { IV.q = qi.value; feRenderInvValuation(host); const n = $('#iv-q', host); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
   $$('[data-iv]', host).forEach(b => { b.onclick = () => { IV.view = b.dataset.iv; feRenderInvValuation(host); }; });
-  const more = $('#iv-more', host); if (more) more.onclick = e => { e.preventDefault(); IV.limit = 5000; feRenderInvValuation(host); };
   $$('tr[data-ivi]', host).forEach(tr => { tr.onclick = () => { const r = list[+tr.dataset.ivi]; if (r && r.source !== 'team') feDrillItem(r.key); }; });
   $('#iv-dl', host).onclick = () => feInvValSheet();
   pageRows($('.iv-tbl table', host), { key: 'fe-iv' });
@@ -9739,7 +9737,7 @@ function feRenderItems() {
   const gb = $('#fe-items-generic');
   if (gb) gb.onclick = () => feLinesModal('Bill lines with no item name', `${shortDay(from)} – ${shortDay(to)} · Zoho bills that give a total without listing items; each is counted under the supplier's usual food group, or Other Food when the supplier has no itemised bills`, feRows('proc', 'purchases', { from, to, loc: S.f.location }).filter(p => FHEntries.isGenericLine(p)));
   const th = (key, label, num) => `<th scope="col" class="fe-sort${num ? ' num' : ''}${k === key ? ' fe-sorted' : ''}" data-s="${key}" title="Sort">${label}${k === key ? (dir < 0 ? ' ▾' : ' ▴') : ''}</th>`;
-  const shown = list.slice(0, 1000);
+  const shown = list;
   const pix = fePriceIx();
   tb.innerHTML = `<thead><tr>${th('name', 'Item')}${th('category', 'Category')}${th('supplierCount', 'Suppliers', 1)}${th('qtyRange', 'Qty · selected dates', 1)}${th('qtyAll', 'Qty · all time', 1)}${th('spendAll', 'Spend · all time', 1)}${th('latest', 'Latest price', 1)}${th('change', 'First → latest', 1)}<th scope="col">Cheapest now</th>${pix ? '<th scope="col" class="num" title="Lowest price on the approved price list, and its recommended supplier">Approved price</th>' : ''}</tr></thead><tbody>${
     shown.length ? shown.map(it => {
@@ -9749,7 +9747,6 @@ function feRenderItems() {
       return `<tr class="fe-click" data-key="${esc(it.key)}" title="Open ${esc(it.name)}"><td>${esc(it.name)}${it.names.length > 1 ? ` <span class="muted small" title="${esc(it.names.map(n => n.name).join(' / '))}">(${it.names.length} names)</span>` : ''}</td><td>${esc(it.category || '')}</td><td class="num">${it.supplierCount}</td><td class="num">${feQtyUnits(it.units, 'qtyRange')}</td><td class="num">${feQtyUnits(it.units, 'qtyAll')}</td><td class="num">${feAmt(it.spendAll)}</td><td class="num">${fePrice(u.latest.price)} <span class="muted small">/${esc(u.unit)}</span>${multiUnit}</td><td class="num">${feChg(u.change)}</td><td>${cheap}</td>${pix ? (() => { const ap = feApprovedOf(it, pix); return ap ? `<td class="num" title="${esc('Price list: ' + ap.item + (ap.pack ? ' (' + ap.pack + ')' : ''))}">${fePrice(ap.lowest)} ${feVsApproved(u.latest.price, ap)}<div class="small muted">${esc(ap.recommended)}</div></td>` : '<td class="num muted">–</td>'; })() : ''}</tr>`;
     }).join('') : `<tr><td colspan="${pix ? 10 : 9}" class="fe-empty">${q ? 'No item or supplier matches the search.' : 'No purchases with an item name yet.'}</td></tr>`
   }</tbody>`;
-  if (list.length > shown.length) note.innerHTML += ` Showing the first ${shown.length}; search to find the rest.`;
   $$('th.fe-sort', tb).forEach(h => { h.onclick = () => { const s = h.dataset.s; FE.itemSort = { k: s, dir: FE.itemSort.k === s ? -FE.itemSort.dir : (s === 'name' || s === 'category' ? 1 : -1) }; feRenderItems(); }; });
   $$('tbody tr.fe-click', tb).forEach(tr => { tr.onclick = () => feDrillItem(tr.dataset.key); });
   pageRows(tb);
@@ -9805,14 +9802,13 @@ function feDrillItem(keyOrName) {
 }
 
 // ---------- entry tables, form and upload ----------
-const FE_LIMIT = 300;
 function feSection(book, section, rows, extra = [], { onRow, rowTitle, cells = {} } = {}) {
   const el = $(`#fe-sec-${book}-${section}`);
   if (!el) return;
   const spec = FHEntries.SECTIONS[book][section];
   const dk = spec.dateKey;
   const sorted = rows.slice().sort((a, b) => String(b[dk]).localeCompare(String(a[dk])) || (b.updatedAt || 0) - (a.updatedAt || 0));
-  const shown = sorted.slice(0, FE_LIMIT);
+  const shown = sorted;
   const head = l => l.replace(/ \(AED\)/, '').replace(/ ex-VAT/, '');
   const cell = (fd, r) => (cells[fd.key] ? cells[fd.key](r) : fd.key === 'category' && r.catBy === 'supplier' ? `<td title="A lump-sum Zoho line with no item: category taken from what this supplier usually sells">${esc(r.category)} <span class="muted small">(by supplier)</span></td>` : fd.type === 'num' ? `<td class="num">${feAmt(r[fd.key])}</td>` : fd.key === 'ref' && r.ref ? `<td title="${esc(String(r.ref).replace(/<[^>]*>/g, ''))}"><span class="fe-ellip">${esc(String(r.ref).replace(/<[^>]*>/g, ''))}</span></td>` : `<td>${esc(r[fd.key] == null ? '' : r[fd.key])}</td>`);
   const total = spec.fields.filter(fd => fd.type === 'num' && fd.key !== 'qty' && fd.key !== 'unitCost');
@@ -9831,7 +9827,7 @@ function feSection(book, section, rows, extra = [], { onRow, rowTitle, cells = {
       <tbody>${shown.length ? shown.map(r => `<tr data-id="${esc(r.id)}"${onRow ? ` class="fe-click" title="${esc(rowTitle || '')}"` : ''}>${spec.fields.map(fd => cell(fd, r)).join('')}${extra.map(x => `<td class="num">${x.val(r)}</td>`).join('')}<td class="fe-act">${r.readOnly ? (r.source === 'grpo' ? `<span class="fe-ro fe-ro-z" title="${esc('From the team\u2019s PO & invoice tracker (not booked in Zoho)' + (r.invoiceNo ? ': invoice ' + r.invoiceNo : ''))}">GRPO</span>` : r.source === 'zoho' ? `<span class="fe-ro fe-ro-z" title="${esc('From Zoho Books' + (r.invoiceNo ? ': bill ' + r.invoiceNo : r.account ? ': ' + r.account : ''))}">Zoho</span>` : r.source === 'inventory' ? `<span class="fe-ro" title="${esc('From the inventory count' + (r.fileName ? ' ' + r.fileName : '') + ' (Inventory tab)')}">count</span>` : r.source === 'email' ? `<span class="fe-ro fe-ro-z" title="${esc('From the platform\u2019s payment email (company mailbox)' + (r.ref ? ': ' + r.ref : ''))}">Email</span>` : r.source === 'portal' ? `<span class="fe-ro fe-ro-z" title="${esc('From the platform\u2019s partner portal' + (r.ref ? ': ' + r.ref : ''))}">Portal</span>` : r.source === 'bank' ? `<span class="fe-ro fe-ro-z" title="${esc('Bank (EIB) credit in the settlements workbook' + (r.ref ? ': ' + r.ref : ''))}">Bank</span>` : '<span class="fe-ro" title="Set under ⚙ Targets &amp; payroll">auto</span>') : '<button type="button" class="fe-ico" data-act="edit" title="Edit" aria-label="Edit">✎</button><button type="button" class="fe-ico" data-act="del" title="Delete" aria-label="Delete">✕</button>'}</td></tr>`).join('')
         + (rows.length > 1 && total.length ? `<tr class="fe-total">${spec.fields.map((fd, i) => (total.includes(fd) ? `<td class="num">${feAmt(sum(rows, x => x[fd.key] || 0))}</td>` : `<td>${i === 0 ? 'Total' : ''}</td>`)).join('')}${extra.map(x => (x.sum ? `<td class="num">${feAmt(sum(rows, x.sum))}</td>` : '<td></td>')).join('')}<td></td></tr>` : '')
         : `<tr><td colspan="${spec.fields.length + extra.length + 1}" class="fe-empty">${narrowed ? 'Nothing matches the selection. Clear it above the tiles.' : 'Nothing entered for this range yet. Use + Add, or Upload / paste from Excel.'}</td></tr>`}</tbody>
-    </table>${rows.length > FE_LIMIT ? `<p class="muted small fe-more">Showing the latest ${FE_LIMIT} of ${cnt(rows.length)}. Export CSV for all of them.</p>` : ''}</div>`;
+    </table></div>`;
   const byId = new Map(rows.map(r => [r.id, r]));
   $$('.fe-ilink', el).forEach(a => { a.onclick = e => { e.preventDefault(); e.stopPropagation(); feDrillItem(a.dataset.item); }; });
   pageRows($('table', el), { key: `fe-${book}-${section}` });
