@@ -28,6 +28,7 @@ function feSection(book, section, rows, extra = [], { onRow, rowTitle, cells = {
     </table>${rows.length > FE_LIMIT ? `<p class="muted small fe-more">Showing the latest ${FE_LIMIT} of ${cnt(rows.length)}. Export CSV for all of them.</p>` : ''}</div>`;
   const byId = new Map(rows.map(r => [r.id, r]));
   $$('.fe-ilink', el).forEach(a => { a.onclick = e => { e.preventDefault(); e.stopPropagation(); feDrillItem(a.dataset.item); }; });
+  pageRows($('table', el), { key: `fe-${book}-${section}` });
   if (onRow) $$('tbody tr.fe-click', el).forEach(tr => { tr.onclick = e => { if (e.target.closest('.fe-act')) return; const r = byId.get(tr.dataset.id); if (r) onRow(r); }; });
   $$('.fe-btn', el).forEach(b => {
     b.onclick = () => {

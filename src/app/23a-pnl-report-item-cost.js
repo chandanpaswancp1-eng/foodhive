@@ -310,6 +310,8 @@ document.addEventListener('click', e => {
     return dir === 'asc' ? c : -c;
   });
   rows.forEach(r => tb.appendChild(r));
+  const host = table.closest('[id]');
+  if (host) { delete PAGER[host.id]; pageRows(table, { key: host.id }); } // sorted: back to page 1
 });
 // Cost of Item: each dish sold costed from its recipe (food cost % against its
 // sales), and the cost of each recipe ingredient, at the last price paid per unit.
@@ -398,4 +400,5 @@ function renderItemCost() {
     <td${r.status === 'priced' ? '' : ' title="No purchase price for this name. It may be a prep item made in-house, or named differently on the card."'}>${r.status === 'priced' ? 'Priced' : 'No purchase price'}</td></tr>`).join('')}</tbody></table>`;
     }
   }
+  [dtbl, tbl].forEach(c => c && pageRows($('table', c), { key: c.id }));
 }

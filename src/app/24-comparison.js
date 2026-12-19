@@ -380,6 +380,7 @@ function renderBrandDeltaTable() {
     syncFilterUI();
     render();
   });
+  pageRows(el);
 }
 
 // The Comparison page's own filter bar (FILTERS.comparison) only exposes a

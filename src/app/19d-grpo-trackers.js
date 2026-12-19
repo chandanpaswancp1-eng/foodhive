@@ -326,6 +326,7 @@ function feRenderInvValuation(host) {
   const more = $('#iv-more', host); if (more) more.onclick = e => { e.preventDefault(); IV.limit = 5000; feRenderInvValuation(host); };
   $$('tr[data-ivi]', host).forEach(tr => { tr.onclick = () => { const r = list[+tr.dataset.ivi]; if (r && r.source !== 'team') feDrillItem(r.key); }; });
   $('#iv-dl', host).onclick = () => feInvValSheet();
+  pageRows($('.iv-tbl table', host), { key: 'fe-iv' });
 }
 async function feInvValSheet() {
   const msg = feInvMsg;
@@ -497,6 +498,7 @@ function feRenderInventory() {
   $('#fe-inv-recipes', el).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) feUploadRef('recipes', f); };
   el.insertAdjacentHTML('beforeend', feLiveStockHtml());
   feRenderInvValuation($('#fe-iv', el));
+  $$('.fe-table', el).forEach((t, i) => { if (!t.closest('#fe-iv')) pageRows(t, { key: 'fe-inv-' + i }); });
   $$('#fe-inv-saved tr[data-i]', el).forEach(tr => { tr.onclick = e => { if (e.target.closest('[data-del]')) return; const x = saved[+tr.dataset.i]; I.month = x.month; I.monthPicked = true; I.loc = x.loc; feRenderInventory(); }; });
   $$('[data-del]', el).forEach(b => { b.onclick = () => feInvDelete(saved[+b.dataset.del], b); });
   $$('.fe-subtab[data-v]', el).forEach(b => { b.onclick = () => { I.view = b.dataset.v; feRenderInventory(); }; });
@@ -792,6 +794,7 @@ function feRenderItems() {
   if (list.length > shown.length) note.innerHTML += ` Showing the first ${shown.length}; search to find the rest.`;
   $$('th.fe-sort', tb).forEach(h => { h.onclick = () => { const s = h.dataset.s; FE.itemSort = { k: s, dir: FE.itemSort.k === s ? -FE.itemSort.dir : (s === 'name' || s === 'category' ? 1 : -1) }; feRenderItems(); }; });
   $$('tbody tr.fe-click', tb).forEach(tr => { tr.onclick = () => feDrillItem(tr.dataset.key); });
+  pageRows(tb);
 }
 const feMonthLabel = m => { const d = new Date(m + '-01T00:00:00Z'); return d.toLocaleString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }); };
 // The item's full detail, in one click.

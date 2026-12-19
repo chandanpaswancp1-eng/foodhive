@@ -149,6 +149,7 @@ function feRenderProcConsolidated() {
       tr.onclick = () => { const d = list.find(x => x.id === tr.dataset.id); if (d) open(d); };
       tr.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tr.onclick(); } };
     });
+    pageRows(sec.querySelector('table'), { key: secId });
   };
   const counts = { pos: poErr === 'not-authorised' ? null : pos.length, invs: invs.length };
   if (inv) {

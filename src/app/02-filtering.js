@@ -454,6 +454,47 @@ function buildFilters() {
   initDateSlider();
 }
 
+// Pages a long table after it is drawn: shows `size` rows at a time with a Prev / Next
+// bar under it. Rows are only hidden, so click handlers, <tfoot> totals and CSV exports
+// keep every row. An expanded detail row (class fe-sup-items) stays with the row above.
+// The page is kept per table (key, else its id) and goes back to page 1 when the row
+// count changes (a new filter or date). Call it again after each redraw.
+const PAGER = {};
+function pageRows(table, { size = 25, key } = {}) {
+  if (!table || !table.tBodies[0]) return;
+  const k = key || table.id;
+  const groups = [];
+  [...table.tBodies[0].rows].forEach(r => {
+    if (r.classList.contains('fe-sup-items') && groups.length) groups[groups.length - 1].push(r);
+    else groups.push([r]);
+  });
+  const par = table.parentElement;
+  const holder = par && /auto|scroll/.test(getComputedStyle(par).overflow) ? par : table;
+  const old = holder.nextElementSibling;
+  if (old && old.classList.contains('tbl-pager')) old.remove();
+  if (groups.length <= size) { groups.flat().forEach(r => { r.hidden = false; }); return; }
+  const st = PAGER[k] && PAGER[k].n === groups.length ? PAGER[k] : (PAGER[k] = { pg: 0, n: groups.length });
+  const pages = Math.ceil(groups.length / size);
+  st.pg = Math.min(Math.max(st.pg, 0), pages - 1);
+  const from = st.pg * size;
+  groups.forEach((g, i) => g.forEach(r => { r.hidden = i < from || i >= from + size; }));
+  const n = x => x.toLocaleString('en-GB');
+  const bar = document.createElement('div');
+  bar.className = 'tbl-pager';
+  bar.innerHTML = `<button type="button" class="btn-dark" data-pg="-1"${st.pg ? '' : ' disabled'}>‹ Prev</button>
+    <span class="small muted" aria-live="polite">${n(from + 1)}–${n(Math.min(from + size, groups.length))} of ${n(groups.length)} · page ${st.pg + 1} of ${pages}</span>
+    <button type="button" class="btn-dark" data-pg="1"${st.pg < pages - 1 ? '' : ' disabled'}>Next ›</button>`;
+  bar.onclick = e => {
+    const b = e.target.closest('button[data-pg]');
+    if (!b || b.disabled) return;
+    st.pg += +b.dataset.pg;
+    pageRows(table, { size, key: k });
+    if (holder !== table) holder.scrollTop = 0;
+    table.scrollIntoView({ block: 'nearest' });
+  };
+  holder.after(bar);
+}
+
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let dateTimer;
 function dateChanged() {
