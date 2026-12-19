@@ -2005,7 +2005,11 @@ select.hr-edited, td.hr-edited { box-shadow: inset 3px 0 0 #1b2a9b; }
 .fe-table td.num, .fe-table th.num { white-space: nowrap; }
 /* Full-width donut panel: keep donut, legend and total together instead of
    spread across the whole row. */
-@media (min-width: 901px) { .a-disc .pb { max-width: 860px; margin: 0 auto; } }
+@media (min-width: 901px) { #page-sales .a-disc .pb { width: 100%; max-width: 860px; margin: 0 auto; } }
+/* Room on the right for the Total Discount box. #page-sales so the Sales panel
+   padding (18-page-headers) does not take it back; without it the total sat on the donut. */
+@media (min-width: 721px) { #page-sales .a-disc .pb { padding-right: 190px; } }
+@media (max-width: 720px) { #page-sales .a-disc .pb { padding-right: 6px; padding-bottom: 64px; } }
 /* Receivables table: one line per cell, scrolls sideways, aggregator column in view. */
 #fe-recv th, #fe-recv td { white-space: nowrap; }
 #fe-recv td.fe-recv-note { white-space: normal; }
