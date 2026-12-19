@@ -1,0 +1,70 @@
+# FoodHive: dashboard + its own Postgres (replaces Neon).
+#
+# First start restores the newest *.sql in DB_BACKUP_DIR (default ../database_backup,
+# a plain pg_dump of the Neon database) into an empty volume (docker/db-init/10-restore.sh). Later starts keep
+# the volume and skip the restore; `docker compose down -v` wipes it.
+#
+# Local:   BLOB_READ_WRITE_TOKEN= BLOB_STORE_ID= FH_CRON=0 docker compose up -d --build
+#          (blank Blob token so local writes never refresh production's Blob copies)
+# Coolify: deploy this file as a Docker Compose resource and set the variables
+#          below in its Environment Variables page.
+#
+# Variables come from the shell, else from .env in this folder (Compose reads it
+# for ${...} only). DATABASE_URL is always the local db service, whatever .env says.
+
+services:
+  db:
+    image: postgres:18-alpine          # 18+: the dump uses psql's \restrict
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: neondb_owner      # owner named in the dump
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-foodhive-local}
+      POSTGRES_DB: foodhive
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./docker/db-init:/docker-entrypoint-initdb.d:ro
+      - ${DB_BACKUP_DIR:-../database_backup}:/backup:ro
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"   # local tools only; remove on Coolify
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U neondb_owner -d foodhive"]  # TCP: not ready during the restore
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 120s               # the first restore takes a while
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    environment:
+      DATABASE_URL: postgresql://neondb_owner:${POSTGRES_PASSWORD:-foodhive-local}@db:5432/foodhive
+      HR_PIN: ${HR_PIN:-}
+      TEAM_SECRET: ${TEAM_SECRET:-}
+      CRON_SECRET: ${CRON_SECRET:-}
+      FH_CRON: ${FH_CRON:-1}
+      GRUBCENTER_EMAIL: ${GRUBCENTER_EMAIL:-}
+      GRUBCENTER_PASSWORD: ${GRUBCENTER_PASSWORD:-}
+      GRUBCENTER_PARTNER_ID: ${GRUBCENTER_PARTNER_ID:-}
+      ZOHO_CLIENT_ID: ${ZOHO_CLIENT_ID:-}
+      ZOHO_CLIENT_SECRET: ${ZOHO_CLIENT_SECRET:-}
+      ZOHO_REFRESH_TOKEN: ${ZOHO_REFRESH_TOKEN:-}
+      ZOHO_ORG_ID: ${ZOHO_ORG_ID:-}
+      UP_WEBHOOK_SECRET: ${UP_WEBHOOK_SECRET:-}
+      UP_API_USERNAME: ${UP_API_USERNAME:-}
+      UP_API_KEY: ${UP_API_KEY:-}
+      ATLAS_BIZ_ID: ${ATLAS_BIZ_ID:-}
+      GMAIL_CLIENT_ID: ${GMAIL_CLIENT_ID:-}
+      GMAIL_CLIENT_SECRET: ${GMAIL_CLIENT_SECRET:-}
+      GMAIL_REFRESH_TOKEN: ${GMAIL_REFRESH_TOKEN:-}
+      NEON_AUTH_BASE_URL: ${NEON_AUTH_BASE_URL:-}
+      # Vercel Blob: HR document files and the database's fallback copy.
+      BLOB_READ_WRITE_TOKEN: ${BLOB_READ_WRITE_TOKEN:-}
+      BLOB_STORE_ID: ${BLOB_STORE_ID:-}
+
+volumes:
+  pgdata:
