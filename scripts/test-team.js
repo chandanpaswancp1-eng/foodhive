@@ -397,6 +397,35 @@ const run = async (io, req) => { require('../api/_lib/team-guard.js').useTeamIo(
     const r = await run(io, { method: 'POST', body: { signin: { name: 'Sam', pin: OWNER } } });
     assert.strictEqual(r.status, 401);
   });
+  await ok_async('owner sign-in gives a token that keeps full access, never holds the PIN, and dies when HR_PIN changes', async () => {
+    const io = memIo();
+    let r = await run(io, { method: 'POST', body: { signin: { owner: true, pin: OWNER } } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    const tok = r.json.token;
+    assert.ok(tok && !tok.includes(OWNER) && !Buffer.from(tok.split('.')[0], 'base64url').toString().includes(OWNER), 'the PIN is not in the token');
+    assert.strictEqual(r.json.who.owner, true);
+    r = await run(io, { method: 'GET', headers: { 'x-team-token': tok }, query: { whoami: 1 } });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.json.who.superadmin, true);
+    // Full access through the shared check, for reads and edits.
+    assert.ok(T.authorize({ headers: { 'x-team-token': tok }, need: ['finance'], action: 'edit', team: T.freshTeam(), secret: SECRET, env: ENV }).ok);
+    // A new owner PIN, another TEAM_SECRET, or a forged owner token: signed out.
+    assert.strictEqual(T.authorize({ headers: { 'x-team-token': tok }, need: undefined, team: T.freshTeam(), secret: SECRET, env: { HR_PIN: 'another-pin-777' } }).status, 401);
+    assert.strictEqual(T.authorize({ headers: { 'x-team-token': tok }, need: undefined, team: T.freshTeam(), secret: 'other-secret-xyz', env: ENV }).status, 401);
+    assert.strictEqual(T.authorize({ headers: { 'x-team-token': T.makeToken('owner', SECRET, Date.now(), 0) }, need: undefined, team: T.freshTeam(), secret: SECRET, env: ENV }).status, 401);
+    // Recovery mode: the owner token opens Team & Access only, like the PIN.
+    const rec = { ...ENV, FH_OWNER_RECOVERY: '1' };
+    assert.strictEqual(T.authorize({ headers: { 'x-team-token': tok }, need: ['finance'], team: T.freshTeam(), secret: SECRET, env: rec }).status, 403);
+    assert.ok(T.authorize({ headers: { 'x-team-token': tok }, need: null, team: T.freshTeam(), secret: SECRET, env: rec }).ok);
+    // A wrong owner PIN gets no token; the log never holds a PIN.
+    r = await require('../api/team.js').handle({ ip: '10.9.9.77', method: 'POST', headers: {}, query: {}, body: { signin: { owner: true, pin: 'wrong-pin-000' } } }, io, ENV);
+    assert.strictEqual(r.status, 401);
+    assert.ok(!r.json.token);
+    assert.ok(!JSON.stringify(io.docs['team_log.json'] || []).includes(OWNER));
+    // Without TEAM_SECRET the browser falls back to the PIN in memory (503 here).
+    r = await require('../api/team.js').handle({ ip: '10.9.9.78', method: 'POST', headers: {}, query: {}, body: { signin: { owner: true, pin: OWNER } } }, io, { HR_PIN: OWNER });
+    assert.strictEqual(r.status, 503);
+  });
   await ok_async('the owner PIN resets the team; an admin keeps only themselves; others are refused afterwards', async () => {
     const io = memIo();
     await run(io, { method: 'POST', headers: { 'x-hr-pin': OWNER }, body: { change: { op: 'addPerson', name: 'Adm', role: null, admin: true, pin: 'adm-pin-123' } } });

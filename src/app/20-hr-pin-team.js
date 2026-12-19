@@ -21,8 +21,9 @@ const hrSetPin = p => { hrPinMem = p ? String(p) : ''; };
 const PIN_PAGES = new Set(['finance', 'commission', 'ebitda', 'acctsales', 'zoholive', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs']);
 // ---------- Team access (per-person sign-in; the owner PIN still works) ----------
 // accessNow(): the owner PIN (full access) or a signed-in person's access.
-// A person's sign-in is kept in this browser (user, 19 Dec 2026: no PIN every
-// visit) until Lock, a 401 or the token's 12 h expiry; the owner PIN never is.
+// A sign-in (a person's, or the owner's since 19 Dec 2026) is kept in this browser
+// as a signed token (user: no PIN every visit) until Lock, a 401 or its 12 h
+// expiry. The owner PIN itself is never stored.
 const TEAM_SESSION_KEY = 'fh_team_session_v1';
 let teamTok = '';
 try {
@@ -132,7 +133,7 @@ function renderPinGate() {
   // Signed out: the start screen. Nothing else of the dashboard shows (body.signed-out).
   g.innerHTML = `<div class="pin-card login-card"><img class="login-logo" src="assets/logo.png" alt="FoodHive">
     <h2>Sign in to FoodHive</h2>
-    <p class="muted small">Your name and personal PIN. You stay signed in on this browser until you press <b>Lock</b>. Owner: leave the name empty and use the dashboard PIN (asked again after every refresh).</p>
+    <p class="muted small">Your name and personal PIN. You stay signed in on this browser until you press <b>Lock</b>. Owner: leave the name empty and use the dashboard PIN.</p>
     <form class="hr-pin login-form" id="pinForm"><input type="text" autocomplete="username" placeholder="Name" aria-label="Name" maxlength="60"><input type="password" inputmode="numeric" autocomplete="off" placeholder="PIN" aria-label="PIN" required minlength="6"><button type="submit" class="btn-yellow">Sign in</button></form>
     <p class="small" id="pinMsg" role="alert"></p></div>`;
   const f = $('#pinForm'), msg = $('#pinMsg');
@@ -149,9 +150,15 @@ function renderPinGate() {
         if (r.ok && j.token) { teamTok = j.token; S.access = j.who; S.team = null; teamSave(j.token, j.who); pinUnlocked(); return; }
         msg.textContent = j.error || (r.status === 429 ? 'Too many wrong PINs. Try again later.' : 'Could not sign in (HTTP ' + r.status + ')');
       } else {
-        const r = await fetch('/api/hr?ping=1', { cache: 'no-store', headers: { 'X-HR-Pin': pin } });
+        // Owner: a signed token kept like a person's (never the PIN). Without
+        // TEAM_SECRET on the server (503) the PIN is held in memory as before.
+        const r = await fetch('/api/team', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ signin: { owner: true, pin } }) });
         const j = await r.json().catch(() => ({}));
-        if (r.ok) { hrSetPin(pin); pinUnlocked(); return; }
+        if (r.ok && j.token) { teamTok = j.token; S.access = j.who; S.team = null; teamSave(j.token, j.who); pinUnlocked(); return; }
+        if (r.status === 503) {
+          const p = await fetch('/api/hr?ping=1', { cache: 'no-store', headers: { 'X-HR-Pin': pin } });
+          if (p.ok) { hrSetPin(pin); pinUnlocked(); return; }
+        }
         msg.textContent = r.status === 401 ? 'Wrong PIN' : (j.error || 'Could not check the PIN (HTTP ' + r.status + ')');
       }
     } catch (_) { msg.textContent = 'Could not reach the server'; }

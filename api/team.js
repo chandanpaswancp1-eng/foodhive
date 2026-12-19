@@ -52,6 +52,22 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
   if (method !== 'POST') return { status: 405, allow: 'GET, POST', json: { ok: false, error: 'Method not allowed' } };
   const b = body || {};
 
+  // The owner signs in with the owner PIN and gets a token like a person's, so the
+  // browser keeps the sign-in (user, 19 Dec 2026) and never stores the PIN itself.
+  if (b.signin && b.signin.owner) {
+    if (!sec) return { status: 503, json: { ok: false, error: 'Owner sign-in needs TEAM_SECRET on the server.' } };
+    const pinKey = 'pin:' + ip;
+    if (await G.lockedUntil(pinKey)) return { status: 429, json: { ok: false, error: 'Too many wrong PINs. Try again in 15 minutes.' } };
+    const r = T.authorize({ headers: { 'x-hr-pin': String(b.signin.pin || '') }, ip, need: undefined, team: T.freshTeam(), secret: sec, env, now: Date.now() });
+    if (!r.ok) {
+      if (r.error === 'Wrong PIN') await G.noteFail(pinKey); // an empty PIN is refused, not counted
+      return { status: r.status, json: { ok: false, error: r.error } };
+    }
+    await G.clearKey(pinKey);
+    await appendLog(io, { at: Date.now(), who: 'Owner', what: 'signed in' });
+    return { status: 200, json: { ok: true, token: T.makeOwnerToken(sec, env, Date.now()), who: whoOf(r.access) } };
+  }
+
   if (b.signin) {
     const name = String(b.signin.name || '').trim();
     const pin = String(b.signin.pin || '');

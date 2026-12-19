@@ -87,6 +87,13 @@ function readPayload(token, secret, now = Date.now()) {
   if (!p || typeof p.id !== 'string' || !(p.exp > now)) return null;
   return p;
 }
+// The owner's token (id 'owner') carries a stamp of the owner PIN instead of a
+// pinSetAt: changing env HR_PIN (or TEAM_SECRET) signs every owner token out.
+function ownerStamp(secret, pin) { return crypto.createHmac('sha256', tokenKey(secret)).update('owner:' + String(pin)).digest('base64url').slice(0, 22); }
+function makeOwnerToken(secret, env = process.env, now = Date.now()) {
+  if (!env.HR_PIN) throw new Error('HR_PIN is not set');
+  return makeToken('owner', secret, now, ownerStamp(secret, env.HR_PIN));
+}
 function readToken(token, secret, now = Date.now()) {
   const p = readPayload(token, secret, now);
   return p ? p.id : null;
@@ -189,8 +196,15 @@ function authorize({ headers = {}, ip, need, action = 'view', team, secret, env 
     if (!tok) return { ok: false, status: r.status, error: r.json.error };
   }
   if (!tok) return { ok: false, status: 401, error: 'PIN required' };
-  // The token must name a person whose PIN has not been set since it was issued.
   const p = readPayload(tok, secret, now);
+  if (p && p.id === 'owner') {
+    // The owner's token: valid while the owner PIN is the one it was issued for.
+    if (!env.HR_PIN || typeof p.ps !== 'string' || p.ps !== ownerStamp(secret, env.HR_PIN)) return { ok: false, status: 401, error: 'Sign in again' };
+    const access = ownerAccess(env);
+    if (need !== undefined && !canUse(access, need, action)) return { ok: false, status: 403, error: 'The owner PIN is for recovery only: sign in as a superadmin' };
+    return { ok: true, access };
+  }
+  // The token must name a person whose PIN has not been set since it was issued.
   const person = p && ((team && team.people) || []).find(x => x.id === p.id);
   const id = person && (person.pinSetAt || 0) === (p.ps || 0) ? p.id : null;
   const access = id && accessFor(team || {}, id);
@@ -311,4 +325,4 @@ function applyChange(team, op, args, ctx) {
   return t;
 }
 
-module.exports = { PAGES, ALL_PAGES, rolePerms, isSuper, actionOf, LOCKED_PAGES, ENDPOINT_PAGES, DEFAULT_ROLES, freshTeam, FIN_PAGES, PROC_PAGES, entriesNeed, zohoView, hashPin, verifyPin, checkNewPin, makeToken, readToken, readPayload, accessFor, canUse, authorize, applyChange, nameLocked, failSignIn, clearFails, ipOf, TOKEN_MS };
+module.exports = { makeOwnerToken, PAGES, ALL_PAGES, rolePerms, isSuper, actionOf, LOCKED_PAGES, ENDPOINT_PAGES, DEFAULT_ROLES, freshTeam, FIN_PAGES, PROC_PAGES, entriesNeed, zohoView, hashPin, verifyPin, checkNewPin, makeToken, readToken, readPayload, accessFor, canUse, authorize, applyChange, nameLocked, failSignIn, clearFails, ipOf, TOKEN_MS };
