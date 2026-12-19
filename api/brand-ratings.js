@@ -2,7 +2,7 @@ const { readJsonBody } = require('./_lib/body.js');
 const { serverError } = require('./_lib/errors.js');
 const { guardPages } = require('./_lib/team-guard.js');
 const { ENDPOINT_PAGES } = require('./_lib/team.js');
-const { readBrandRatings, writeBrandRatings } = require('./_lib/store');
+const { readBrandRatings, writeBrandRatings, withLock } = require("./_lib/store");
 const FHRatings = require('../public/ratings.js');
 const { refuseMethod } = require('./_lib/method.js');
 
@@ -26,8 +26,7 @@ module.exports = async (req, res) => {
     }
     const err = FHRatings.validate(body);
     if (err) { res.status(400).json({ ok: false, error: err }); return; }
-    const doc = FHRatings.merge(await readBrandRatings(), body);
-    await writeBrandRatings(doc);
+    const doc = await withLock("brand_ratings", async () => { const d = FHRatings.merge(await readBrandRatings(), body); await writeBrandRatings(d); return d; });
     res.status(200).json({ ok: true, doc });
   } catch (e) {
     res.status(500).json({ ok: false, error: serverError(e, 'brand-ratings') });

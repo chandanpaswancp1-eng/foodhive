@@ -11,7 +11,9 @@ function fmtDubaiTs(ms) {
 function csvCell(v) {
   if (v == null) return '';
   if (typeof v === 'boolean') return v ? 'true' : 'false';
-  const s = String(v);
+  let s = String(v);
+  // Typed text such as =HYPERLINK(...) would run as a formula in Excel: prefix it. Negative numbers stay.
+  if (typeof v === 'string' && /^[=+\-@]/.test(s) && !/^-?\d/.test(s)) s = "'" + s;
   return /["\n\r,]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 function toCSV(headers, rows) {
@@ -251,7 +253,7 @@ function parseCSV(text) {
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
-    else if (c === '"') q = true;
+    else if (c === '"' && cur === '') q = true; // a quote inside an unquoted cell (12" Pizza) is text
     else if (c === ',') { row.push(cur); cur = ''; }
     else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cur); cur = ''; if (row.length > 1 || row[0] !== '') rows.push(row); row = []; }
     else cur += c;

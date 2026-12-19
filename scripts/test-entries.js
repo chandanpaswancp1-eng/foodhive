@@ -110,6 +110,13 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     close(r.variance, -5); close(r.cashVariance, -5);
     assert.strictEqual(r.daysReconciled, 2);
   });
+  await t('receivables: a clawback (negative payout) undoes the newest matched payment', () => {
+    const com = o => (o.channel === 'Talabat' ? o.netSales * 0.28 : 0);
+    const exp = 210 - 200 * 0.28 * 1.05;
+    const pays = [{ channel: 'Talabat', location: 'Motor City', periodFrom: '2026-12-01', periodTo: '2026-12-07', received: exp, receivedOn: '2026-12-18' }, { channel: 'Talabat', location: 'Motor City', periodFrom: '2026-12-01', periodTo: '2026-12-07', received: -50, receivedOn: '2026-12-20' }];
+    const r = E.receivables(orders, pays, dayOf, com, '2026-12-01', '2026-12-31', '2026-12-30');
+    close(r.outstanding, 50, 'the 50 clawed back is owed again');
+  });
   await t('receivables: expected payout, received, overdue when uncovered', () => {
     const com = o => (o.channel === 'Talabat' ? o.netSales * 0.28 : 0);
     const exp = 210 - 200 * 0.28 * 1.05; // 151.2: Talabat adds 5% VAT on its fees (its tax invoices)

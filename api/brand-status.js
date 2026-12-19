@@ -2,7 +2,7 @@ const { readBodyOr400 } = require('./_lib/body.js');
 const { serverError } = require('./_lib/errors.js');
 const { guardPages } = require('./_lib/team-guard.js');
 const { ENDPOINT_PAGES } = require('./_lib/team.js');
-const { readBrandStatus, writeBrandStatus } = require('./_lib/store');
+const { readBrandStatus, writeBrandStatus, withLock } = require("./_lib/store");
 const FHBrandStatus = require('../public/brand-status.js');
 const { refuseMethod } = require('./_lib/method.js');
 
@@ -24,8 +24,7 @@ module.exports = async (req, res) => {
     if (body === undefined) return;
     const err = FHBrandStatus.validate(body);
     if (err) { res.status(400).json({ ok: false, error: err }); return; }
-    const doc = FHBrandStatus.merge(await readBrandStatus(), body);
-    await writeBrandStatus(doc);
+    const doc = await withLock("brand_status", async () => { const d = FHBrandStatus.merge(await readBrandStatus(), body); await writeBrandStatus(d); return d; });
     res.status(200).json({ ok: true, doc });
   } catch (e) {
     res.status(500).json({ ok: false, error: serverError(e, 'brand-status') });

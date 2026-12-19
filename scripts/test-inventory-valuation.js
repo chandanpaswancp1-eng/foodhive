@@ -97,3 +97,10 @@ t('summary by category', () => {
 });
 console.log(`\n${pass} passed${fail ? `, ${fail} FAILED` : ''}`);
 process.exit(fail ? 1 : 0);
+// A count's unit with no price on or before the count must not hide a priced purchase unit.
+t('a count is priced from the first purchase unit that has a price, not the first that converts', () => {
+  const items = [{ name: 'MIXED PACK', category: 'Test', units: [{ unit: 'kg' }, { unit: 'bag 5kg' }], history: [{ unit: 'bag 5kg', date: '2026-11-01', price: 10, supplier: 'S' }] }];
+  const [r] = E.valueInventory([{ item: 'MIXED PACK', qty: 2, uom: 'kg' }], items, '2026-11-30', null);
+  assert.strictEqual(r.status, 'valued', JSON.stringify(r));
+  assert.strictEqual(r.priceUnit, 'bag 5kg');
+});

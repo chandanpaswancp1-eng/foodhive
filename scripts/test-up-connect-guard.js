@@ -28,8 +28,8 @@ function post(headers) {
 
 (async () => {
   const refused = await post({});
-  assert.strictEqual(refused.code, 401, JSON.stringify(refused.body));
+  assert.strictEqual(refused.code, 400, JSON.stringify(refused.body)); // no PIN needed now; a bad token is refused by Atlas's own check
   assert.ok(!Object.keys(docs).some(k => /up_conn/.test(k)), 'no Atlas session is stored without the PIN');
-  console.log('ok   a connect without the PIN or a sign-in is refused, and nothing is stored');
+  console.log('ok   a connect with a bad token is refused, and nothing is stored');
   console.log('\n1 passed');
 })().catch(e => { console.error('FAIL', e.message); process.exitCode = 1; });

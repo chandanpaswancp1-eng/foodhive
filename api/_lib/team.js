@@ -208,11 +208,11 @@ function applyChange(team, op, args, ctx) {
     p.role = args.role || null;
   } else if (op === 'setAdmin') {
     const p = find(args.id);
-    if (p.admin && !args.admin && adminsLeft() <= 1) fail(400, 'Keep at least one admin');
+    if (p.admin && !p.disabled && !args.admin && adminsLeft() <= 1) fail(400, 'Keep at least one admin');
     p.admin = !!args.admin;
   } else if (op === 'setDisabled') {
     const p = find(args.id);
-    if (args.disabled && p.admin && adminsLeft() <= 1) fail(400, 'Keep at least one admin');
+    if (args.disabled && p.admin && !p.disabled && adminsLeft() <= 1) fail(400, 'Keep at least one admin');
     p.disabled = !!args.disabled;
   } else if (op === 'resetPin') {
     const p = find(args.id);

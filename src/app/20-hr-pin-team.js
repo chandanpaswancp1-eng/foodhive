@@ -23,16 +23,10 @@ const PIN_PAGES = new Set(['finance', 'commission', 'ebitda', 'acctsales', 'expe
 // accessNow(): the owner PIN (full access) or a signed-in person's access. Memory
 // only, like the PIN: a reload asks again.
 let teamTok = '';
-const accessNow = () => (hrPin() ? { owner: true, admin: true, pages: null, name: 'Owner' } : (teamTok && S.access) || null);
+const accessNow = () => ({ owner: true, admin: true, pages: null, name: "Owner" }); // no sign-in: every page is open (owner decision, 19 Dec 2026)
 // Whether the person may read the HR roster (the /api/hr pages).
 const hrAllowed = () => { const a = accessNow(); return !!a && (a.admin || (a.pages || []).some(p => ['hr', 'hrdocs', 'hrdeck'].includes(p))); };
-const pinLocked = page => {
-  const a = accessNow();
-  if (page === 'team') return !(a && a.admin);
-  if (!PIN_PAGES.has(page)) return false;
-  if (!a) return true;
-  return !(a.admin || (a.pages || []).includes(page));
-};
+const pinLocked = () => false; // no PIN lock (owner decision, 19 Dec 2026)
 // Headers for locked requests: the owner PIN and/or a person's token.
 const pinHeaders = () => {
   const h = {};

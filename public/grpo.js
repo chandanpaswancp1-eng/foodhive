@@ -72,7 +72,16 @@
     if (m && +m[2] >= 1 && +m[2] <= 12 && +m[1] >= 1 && +m[1] <= 31) return `${m[3]}-${pad(m[2])}-${pad(m[1])}`;
     return null;
   }
-  const num = v => { if (typeof v === 'number') return isFinite(v) ? v : null; if (v == null) return null; const n = parseFloat(String(v).replace(/,/g, '').trim()); return isFinite(n) ? n : null; };
+  // Text numbers: "(38.00)" and a Unicode minus are negative, as in finance-entries.js.
+  const num = v => {
+    if (typeof v === 'number') return isFinite(v) ? v : null;
+    if (v == null) return null;
+    let s = String(v).replace(/−/g, '-').replace(/,/g, '').trim();
+    const neg = /^\(.*\)$/.test(s);
+    if (neg) s = s.slice(1, -1).trim();
+    const n = parseFloat(s);
+    return isFinite(n) ? (neg ? -Math.abs(n) : n) : null;
+  };;
   const text = v => (v == null ? '' : (v instanceof Date ? day(v) : String(v))).replace(/\s+/g, ' ').trim().slice(0, 200);
   const cellLabel = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
 

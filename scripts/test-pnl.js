@@ -42,6 +42,10 @@ near(t.lines.labour, 320, 'payroll + visa = labour');
 near(t.lines.platform, 150, 'aggregator charges = platform');
 ok(Object.keys(B.OPEX_LABEL).every(k => P.STATEMENT_LINE[k]), 'every statement opex line has a P&L line');
 
+// add(): tax is the sum of each month's tax, not one tax on the summed profit.
+const big = P.fromStatements(Object.assign({}, m, { revenue: { total: 1000000 }, cogs: { food: 100000, packaging: 0, total: 100000 }, grossProfit: 900000, opex: { payroll: 300000, total: 300000 }, ebitda: 600000, depreciation: 0, net: 600000 }));
+near(P.add([big, big]).lines.tax, 2 * big.lines.tax, 'two months: tax is the sum of each month tax');
+ok(big.lines.tax > 0, 'a profitable month carries tax');
 // add(): months sum, depreciation only when every part knows it.
 const a = P.add([t, t]);
 near(a.lines.ebitda, 326, 'two months add');

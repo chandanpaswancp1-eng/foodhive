@@ -252,7 +252,7 @@ function feInvCountPlan(loc, month) {
     .sort((a, b) => catOrder.indexOf(a.cat) - catOrder.indexOf(b.cat) || a.cat.localeCompare(b.cat));
   return { categories, totalItems: items.length, totalReceived: Math.round(totalReceived * 1000) / 1000 };
 }
-const feInvBasis = r => r.basis === 'last' ? `last paid ${r.priceDate ? shortDay(r.priceDate) : ''}${r.supplier ? ' · ' + esc(r.supplier) : ''}` : r.basis === 'approved' ? 'approved price list' : r.basis === 'sheet' ? 'unit cost in the sheet' : '';
+const feInvBasis = r => r.basis === 'last' ? `last paid ${r.priceDate ? shortDay(r.priceDate) : ''}${r.supplier ? ' · ' + esc(r.supplier) : ''}` : r.basis === 'approved' ? 'approved price list (lowest quote, not paid)' : r.basis === 'sheet' ? 'unit cost in the sheet' : '';
 const feInvStatus = r => r.status === 'valued' ? '' : r.status === 'unit' ? `<span class="fe-warn" title="Bought as ${esc(r.unitsBought || '')}">unit differs</span>` : '<span class="fe-warn">no price</span>';
 // The tab's status line survives the redraws that loading POs or counts cause.
 function feInvMsg(t) { FE.inv.msg = t; const m = $('#fe-inv-msg'); if (m) m.innerHTML = t; }

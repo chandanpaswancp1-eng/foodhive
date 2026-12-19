@@ -32,7 +32,15 @@ for (const f of ['.env', '.env.local']) {
     });
   } catch (_) {}
 }
-const G = require('../api/_lib/grubcenter');
+const G = require("../api/_lib/grubcenter");
+const { withLock } = require("../api/_lib/store");
+// The read-modify-write runs under the same lock as the dashboard line pull (li_sync).
+const replaceLines = (keepOut, fresh) => withLock("li_sync", async () => {
+  const current = await G.readOrderItems();
+  const next = current.filter(x => !keepOut.has(day(x.at))).concat(fresh);
+  await G.writeOrderItems(next);
+  return next;
+}, { ttlMs: 120 * 1000, waitMs: 60 * 1000 });
 const N = require('../public/normalize.js');
 
 const arg = k => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : null; };
@@ -62,7 +70,7 @@ async function pushLocal() {
   const current = await G.readOrderItems();
   const next = current.filter(x => !days.has(day(x.at))).concat(local);
   console.log(`Pushing ${local.length} lines for ${days.size} day(s). Store ${current.length} → ${next.length} lines.${DRY ? ' DRY RUN' : ''}`);
-  if (!DRY) await G.writeOrderItems(next);
+  if (!DRY) await replaceLines(days, local);
   const check = DRY ? next : await G.readOrderItems();
   const after = new Set(check.map(x => day(x.at)));
   console.log(`Store now covers ${after.size} days, ${[...after].sort()[0]} → ${[...after].sort().pop()}, ${check.length} lines.`);
@@ -113,9 +121,7 @@ async function main() {
       const fresh = good.flatMap(d => byDay[d] || []);
       let note = '';
       if (!LOCAL_ONLY) {
-        const current = await G.readOrderItems();
-        const next = current.filter(x => !keep.has(day(x.at))).concat(fresh);
-        await G.writeOrderItems(next);
+        const next = await replaceLines(keep, fresh);
         note += ` store now ${next.length} lines;`;
       }
       if (LOCAL) {

@@ -748,11 +748,11 @@
         basis[k] = (hr ? 'HR salary sheet for the month' : `${monthLabel(hist[hist.length - 1])} statements`) + (share < 1 ? `, ${elapsed} of ${dim} days` : '');
         return;
       }
-      // Card acquiring fees (in bank charges) are known for the days so far from
-      // the dashboard's own-channel card sales, so use them instead of the history.
-      if (k === 'bank' && dash.card != null) { opex[k] = r2(dash.card * scale); basis[k] = (scale !== 1 ? 'card fees to date, scaled to the projection' : 'card fees on own-channel sales to date'); return; }
+      // The history line already holds card fees and bank charges, so it stays the
+      // estimate; the card fees to date are only a floor (they must not drop the rest).
       opex[k] = r2(median(H.map(x => x.opex[k] || 0)) * share);
-      basis[k] = `median of ${span}` + (share < 1 ? `, ${elapsed} of ${dim} days` : '');
+      if (k === "bank" && dash.card != null && dash.card * scale > opex[k]) { opex[k] = r2(dash.card * scale); basis[k] = "card fees to date, above the usual share"; return; }
+      basis[k] = `median of ${span}` + (share < 1 ? `, ${elapsed} of ${dim} days` : "");
     });
     // HR estimate of gratuity and annual leave earned (roster, FHHR.provisionSplit):
     // the month's amount × the share of the month covered.
@@ -804,6 +804,7 @@
     });
     z.cardFee = months.reduce((a, m) => a + (stm.months[m].cardFee || 0), 0);
     z.months = months.slice();
+    z.estimate = months.some(m => !!stm.months[m].estimate); // a flash month inside the range
     z.monthly = months.map(m => ({ m, ebitda: stm.months[m].ebitda, depreciation: stm.months[m].depreciation || 0 }));
     return z;
   }
@@ -846,8 +847,10 @@
   function costStructure(m) {
     if (!m || !m.revenue.total) return null;
     const rev = m.revenue.total;
-    const variable = m.cogs.total + m.opex.aggregator;
-    const fixed = m.opex.total - m.opex.aggregator;
+    // Card acquiring fees (inside bank charges) move with card sales, so they are variable.
+    const card = Math.min(m.cardFee || 0, m.opex.total - m.opex.aggregator);
+    const variable = m.cogs.total + m.opex.aggregator + card;
+    const fixed = m.opex.total - m.opex.aggregator - card;
     const cm = (rev - variable) / rev;
     return { revenue: r2(rev), variable: r2(variable), fixed: r2(fixed), cmRate: cm, contribution: r2(rev - variable), breakEven: cm > 0 ? r2(fixed / cm) : null, perOrderVariable: m.orders ? r2(variable / m.orders) : null, aov: m.orders ? r2(rev / m.orders) : null };
   }

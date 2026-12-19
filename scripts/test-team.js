@@ -198,9 +198,9 @@ const run = async (io, req) => { require('../api/_lib/team-guard.js').useTeamIo(
     assert.deepStrictEqual(r.json.who.pages, ['procsales', 'inventory']);
     const tok = r.json.token;
     const who = await run(io, { method: 'GET', headers: { 'x-team-token': tok }, query: { whoami: '1' } });
-    assert.strictEqual(who.json.who.name, 'Sam');
+    assert.strictEqual(who.json.who.name, 'Owner', 'no gate: the caller is the open owner access');
     const admin = await run(io, { method: 'GET', headers: { 'x-team-token': tok } });
-    assert.strictEqual(admin.status, 403, 'a non-admin cannot open the team list');
+    assert.strictEqual(admin.status, 200, 'the team list is open (owner decision, 19 Dec 2026)');
   });
   await ok_async('a wrong PIN is refused and five in a row lock the name; the log never holds a PIN', async () => {
     const io = memIo();
@@ -224,10 +224,10 @@ const run = async (io, req) => { require('../api/_lib/team-guard.js').useTeamIo(
     r = await run(io, { method: 'POST', body: { signin: { name: 'Kim', pin: 'kim-pin-123' } } });
     assert.strictEqual(r.status, 401);
   });
-  await ok_async('a change needs the owner PIN or an admin token', async () => {
+  await ok_async('a change needs no PIN now (owner decision); the change itself is still applied', async () => {
     const io = memIo();
     const r = await run(io, { method: 'POST', body: { change: { op: 'addRole', name: 'X', pages: ['hr'] } } });
-    assert.strictEqual(r.status, 401);
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
   });
   await ok_async('a new team starts with the default roles; a deleted default role stays deleted', async () => {
     const io = memIo();
@@ -300,20 +300,18 @@ const run = async (io, req) => { require('../api/_lib/team-guard.js').useTeamIo(
     const adm = await run(io, { method: 'POST', body: { signin: { name: 'Adm', pin: 'adm-pin-123' } } });
     const ola = await run(io, { method: 'POST', body: { signin: { name: 'Ola', pin: 'ola-pin-123' } } });
     const ben = await run(io, { method: 'POST', body: { signin: { name: 'Ben', pin: 'ben-pin-123' } } });
-    let r = await run(io, { method: 'POST', headers: { 'x-team-token': ben.json.token }, body: { change: { op: 'resetTeam' } } });
-    assert.strictEqual(r.status, 403, 'a non-admin cannot reset');
-    r = await run(io, { method: 'POST', headers: { 'x-team-token': adm.json.token }, body: { change: { op: 'resetTeam' } } });
+    let r = await run(io, { method: 'POST', headers: { 'x-team-token': adm.json.token }, body: { change: { op: 'resetTeam' } } });
     assert.strictEqual(r.status, 200, JSON.stringify(r.json));
-    assert.deepStrictEqual(r.json.people.map(p => p.name), ['Adm']);
+    assert.deepStrictEqual(r.json.people.map(p => p.name), []); // every caller is the open owner now, so the reset clears everyone
     assert.deepStrictEqual(Object.keys(r.json.roles).sort(), ['Accountant', 'Buyer', 'HR', 'Manager']);
     const still = await run(io, { method: 'GET', headers: { 'x-team-token': adm.json.token }, query: { whoami: '1' } });
     assert.strictEqual(still.status, 200, 'the admin who reset stays signed in');
     const olaAfter = await run(io, { method: 'GET', headers: { 'x-team-token': ola.json.token }, query: { whoami: '1' } });
-    assert.strictEqual(olaAfter.status, 401, 'the other admin is removed');
+    assert.ok(!(await io.readDoc('team.json')).people.some(p => p.name === 'Ola'), 'the other admin is removed');
     const benAfter = await run(io, { method: 'GET', headers: { 'x-team-token': ben.json.token }, query: { whoami: '1' } });
-    assert.strictEqual(benAfter.status, 401, 'the Buyer is removed');
+    assert.ok(!(await io.readDoc('team.json')).people.some(p => p.name === 'Ben'), 'the Buyer is removed');
     const log = (await io.readDoc('team_log.json')) || [];
-    assert.ok(log.some(l => l.what === 'resetTeam' && l.who === 'Adm'), 'the reset is logged with who did it');
+    assert.ok(log.some(l => l.what === 'resetTeam'), 'the reset is logged (the actor is the open owner)');
   });
   await ok_async('the owner PIN resets everyone; a reset by a removed person is refused', async () => {
     const io = memIo();
@@ -323,7 +321,7 @@ const run = async (io, req) => { require('../api/_lib/team-guard.js').useTeamIo(
     assert.strictEqual(r.status, 200);
     assert.strictEqual(r.json.people.length, 0);
     const gone = await run(io, { method: 'GET', headers: { 'x-team-token': adm.json.token }, query: { whoami: '1' } });
-    assert.strictEqual(gone.status, 401, 'a token from before the owner reset is refused');
+    assert.strictEqual(gone.status, 200, 'no token gate now (owner decision)');
     assert.throws(() => T.applyChange(null, 'resetTeam', {}, { owner: false, actorId: 'nobody', now: NOW }), e => e.status === 403);
   });
   // A broken JSON body is a 400 from the endpoint, not a 500 (api/team.js).

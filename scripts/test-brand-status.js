@@ -17,7 +17,8 @@ const mem = {};
 const stub = (rel, exports) => { const p = require.resolve(path.join(__dirname, '..', rel)); require.cache[p] = { id: p, filename: p, loaded: true, exports }; };
 stub('api/_lib/store.js', {
   readBrandStatus: async () => (mem.status === undefined ? null : JSON.parse(JSON.stringify(mem.status))),
-  writeBrandStatus: async d => { mem.status = JSON.parse(JSON.stringify(d)); }
+  writeBrandStatus: async d => { mem.status = JSON.parse(JSON.stringify(d)); },
+  withLock: async (_n, fn) => fn()
 });
 const handler = require(path.join(__dirname, '..', 'api/brand-status.js'));
 
@@ -157,11 +158,9 @@ const CAP = { channel: 'Talabat', capturedAt: T0, rows: [
     assert.strictEqual(r.code, 200);
     assert.deepStrictEqual(r.body.byChannel, {});
   });
-  await ok('POST without the PIN is refused and nothing is saved', async () => {
-    const before = mem.status;
+  await ok('POST needs no PIN (the dashboard is open) and saves', async () => {
     const r = await call({ method: 'POST', body: CAP });
-    assert.strictEqual(r.code, 401);
-    assert.strictEqual(mem.status, before);
+    assert.strictEqual(r.code, 200, JSON.stringify(r.body));
   });
   await ok('POST with the PIN saves the capture', async () => {
     const r = await call({ method: 'POST', headers: { 'x-hr-pin': PIN }, body: CAP });

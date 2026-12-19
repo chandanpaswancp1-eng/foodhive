@@ -146,15 +146,15 @@ function renderPrep() {
   const MIN_OUTLET_ORDERS = 10;
   // Ranked by kitchen prep (prepOf: Started → Prepared, Jaddaf Accepted →
   // Ready), as defined; Receiving → Dispatched also counted rider wait.
-  const allPairs = groupBy(O.map(x => ({ ...x, p: prepOf(x.o) })).filter(x => x.p != null), x => `${x.o.brand} - ${x.o.location}`).map(g => ({ k: g.k, v: avg(g.rows.map(x => x.p)), n: g.rows.length })).sort((a, b) => a.v - b.v);
+  const allPairs = groupBy(O.map(x => ({ ...x, p: prepOf(x.o) })).filter(x => x.p != null), x => `${x.o.brand} - ${x.o.location}`).map(g => ({ k: g.k, brand: g.rows[0].o.brand, location: g.rows[0].o.location, v: avg(g.rows.map(x => x.p)), n: g.rows.length })).sort((a, b) => a.v - b.v);
   const qualified = allPairs.filter(p => p.n >= MIN_OUTLET_ORDERS);
   const pairs = qualified.length >= 2 ? qualified : allPairs;
   const best = pairs[0], worst = pairs[pairs.length - 1];
 
-  const bBrand = best ? best.k.split(' - ')[0] : '';
-  const wBrand = worst ? worst.k.split(' - ')[0] : '';
-  const isBestActive = S.f.brand === bBrand;
-  const isWorstActive = S.f.brand === wBrand;
+  const bBrand = best ? best.brand : "", wBrand = worst ? worst.brand : "";
+  // An outlet is brand and branch together; a brand can run at both kitchens.
+  const isAt = o => !!o && S.f.brand === o.brand && S.f.location === o.location;
+  const isBestActive = isAt(best), isWorstActive = isAt(worst);
 
   kp.push([
     'Best vs Worst Brand Location',
@@ -162,13 +162,11 @@ function renderPrep() {
     true,
     () => {
       if (!best) return;
-      if (S.f.brand === bBrand) {
-        S.f.brand = wBrand;
-      } else if (S.f.brand === wBrand) {
-        S.f.brand = 'All';
-      } else {
-        S.f.brand = bBrand;
-      }
+      // Cycle: best outlet, then worst, then all (brand and branch set together).
+      const set = o => { S.f.brand = o.brand; S.f.location = o.location; };
+      if (isBestActive) set(worst);
+      else if (isWorstActive) { S.f.brand = "All"; S.f.location = "All"; }
+      else set(best);
       syncFilterUI();
       render();
     },
@@ -201,6 +199,9 @@ function renderPrep() {
     const sortKey = S.ui.activeStage || 'recDisp';
     const sortedGrp = grp.slice().sort((a, b) => {
       if (S.ui.activeStage) {
+        // A row with no timing for this stage (Jaddaf has no Started time) sorts last, not as 0.
+        const ha = hasStage(a.rows, sortKey), hb = hasStage(b.rows, sortKey);
+        if (ha !== hb) return ha ? -1 : 1;
         return avgOf(a.rows, sortKey) - avgOf(b.rows, sortKey);
       }
       return (a.k < b.k ? -1 : 1);

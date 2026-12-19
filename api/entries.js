@@ -1,5 +1,6 @@
 const { readJsonBody } = require('./_lib/body.js');
 const { guardPages } = require('./_lib/team-guard.js');
+const { serverError } = require("./_lib/errors.js");
 const { ipOf } = require('./_lib/pin.js');
 const { ENDPOINT_PAGES, entriesNeed } = require('./_lib/team.js');
 const FHEntries = require('../public/finance-entries.js');
@@ -51,6 +52,8 @@ function pnlLimited(ip) {
   const list = (pnlHits.get(key) || []).filter(t => now - t < PNL_WINDOW);
   list.push(now);
   pnlHits.set(key, list);
+  // Keys are never removed otherwise: once the map is large, drop addresses whose last write is over the window.
+  if (pnlHits.size > 1000) for (const [k, v] of pnlHits) if (now - v[v.length - 1] >= PNL_WINDOW) pnlHits.delete(k);
   return list.length > PNL_MAX;
 }
 
@@ -301,7 +304,7 @@ module.exports = async (req, res) => {
     if (out.allow) res.setHeader('Allow', out.allow);
     res.status(out.status).json(out.json);
   } catch (e) {
-    const msg = /being updated by another request/.test(e.message) ? 'Someone else is saving entries; try again in a minute' : e.message;
+    const msg = /being updated by another request/.test(e.message) ? "Someone else is saving entries; try again in a minute" : serverError(e, "entries");
     res.status(500).json({ ok: false, error: msg });
   }
 };

@@ -1100,7 +1100,7 @@ const KITCHEN_CALC = {
   },
   cancel: loc => {
     const { C, rateBase } = cancelFigures(loc);
-    const amt = sum(C, o => o.receiptTotal), n = C.length;
+    const amt = sum(C, FHKpi.paidOf), n = C.length; // amount paid, as the headline tile
     return {
       'Cancelled Orders Amount': { v: amt, f: money, add: true }, 'Total Cancelled Orders': { v: n, f: cnt, add: true },
       'Cancel Rate %': { v: rateBase ? n / rateBase : null, f: x => pc(x, 2) }, 'Cancelled AOV': { v: n ? amt / n : null, f: x => x.toFixed(2) }
@@ -2217,15 +2217,15 @@ function renderPrep() {
   const MIN_OUTLET_ORDERS = 10;
   // Ranked by kitchen prep (prepOf: Started → Prepared, Jaddaf Accepted →
   // Ready), as defined; Receiving → Dispatched also counted rider wait.
-  const allPairs = groupBy(O.map(x => ({ ...x, p: prepOf(x.o) })).filter(x => x.p != null), x => `${x.o.brand} - ${x.o.location}`).map(g => ({ k: g.k, v: avg(g.rows.map(x => x.p)), n: g.rows.length })).sort((a, b) => a.v - b.v);
+  const allPairs = groupBy(O.map(x => ({ ...x, p: prepOf(x.o) })).filter(x => x.p != null), x => `${x.o.brand} - ${x.o.location}`).map(g => ({ k: g.k, brand: g.rows[0].o.brand, location: g.rows[0].o.location, v: avg(g.rows.map(x => x.p)), n: g.rows.length })).sort((a, b) => a.v - b.v);
   const qualified = allPairs.filter(p => p.n >= MIN_OUTLET_ORDERS);
   const pairs = qualified.length >= 2 ? qualified : allPairs;
   const best = pairs[0], worst = pairs[pairs.length - 1];
 
-  const bBrand = best ? best.k.split(' - ')[0] : '';
-  const wBrand = worst ? worst.k.split(' - ')[0] : '';
-  const isBestActive = S.f.brand === bBrand;
-  const isWorstActive = S.f.brand === wBrand;
+  const bBrand = best ? best.brand : "", wBrand = worst ? worst.brand : "";
+  // An outlet is brand and branch together; a brand can run at both kitchens.
+  const isAt = o => !!o && S.f.brand === o.brand && S.f.location === o.location;
+  const isBestActive = isAt(best), isWorstActive = isAt(worst);
 
   kp.push([
     'Best vs Worst Brand Location',
@@ -2233,13 +2233,11 @@ function renderPrep() {
     true,
     () => {
       if (!best) return;
-      if (S.f.brand === bBrand) {
-        S.f.brand = wBrand;
-      } else if (S.f.brand === wBrand) {
-        S.f.brand = 'All';
-      } else {
-        S.f.brand = bBrand;
-      }
+      // Cycle: best outlet, then worst, then all (brand and branch set together).
+      const set = o => { S.f.brand = o.brand; S.f.location = o.location; };
+      if (isBestActive) set(worst);
+      else if (isWorstActive) { S.f.brand = "All"; S.f.location = "All"; }
+      else set(best);
       syncFilterUI();
       render();
     },
@@ -2272,6 +2270,9 @@ function renderPrep() {
     const sortKey = S.ui.activeStage || 'recDisp';
     const sortedGrp = grp.slice().sort((a, b) => {
       if (S.ui.activeStage) {
+        // A row with no timing for this stage (Jaddaf has no Started time) sorts last, not as 0.
+        const ha = hasStage(a.rows, sortKey), hb = hasStage(b.rows, sortKey);
+        if (ha !== hb) return ha ? -1 : 1;
         return avgOf(a.rows, sortKey) - avgOf(b.rows, sortKey);
       }
       return (a.k < b.k ? -1 : 1);
@@ -5242,7 +5243,7 @@ function exFig(all, perOrderCost) {
   // Per-order platform cost (Platform Costs' Net after Per-order Costs). The headline
   // periods pass the full figure; breakdowns fall back to the contract model per order.
   const comm = perOrderCost != null ? perOrderCost : sum(O, o => FHCommission.platformCostForOrder(o));
-  const dayKeys = new Set(O.map(oDay));
+  const dayKeys = new Set(all.map(oDay)); // a day counts when it had any order, cancelled too (as the Sales tile)
   // Whole days only, as Avg Orders / Day: today is left out while it is still trading.
   const today = dkey(Date.now()), partialToday = dayKeys.size > 1 && dayKeys.has(today);
   if (partialToday) dayKeys.delete(today);
@@ -9082,7 +9083,7 @@ function feInvCountPlan(loc, month) {
     .sort((a, b) => catOrder.indexOf(a.cat) - catOrder.indexOf(b.cat) || a.cat.localeCompare(b.cat));
   return { categories, totalItems: items.length, totalReceived: Math.round(totalReceived * 1000) / 1000 };
 }
-const feInvBasis = r => r.basis === 'last' ? `last paid ${r.priceDate ? shortDay(r.priceDate) : ''}${r.supplier ? ' · ' + esc(r.supplier) : ''}` : r.basis === 'approved' ? 'approved price list' : r.basis === 'sheet' ? 'unit cost in the sheet' : '';
+const feInvBasis = r => r.basis === 'last' ? `last paid ${r.priceDate ? shortDay(r.priceDate) : ''}${r.supplier ? ' · ' + esc(r.supplier) : ''}` : r.basis === 'approved' ? 'approved price list (lowest quote, not paid)' : r.basis === 'sheet' ? 'unit cost in the sheet' : '';
 const feInvStatus = r => r.status === 'valued' ? '' : r.status === 'unit' ? `<span class="fe-warn" title="Bought as ${esc(r.unitsBought || '')}">unit differs</span>` : '<span class="fe-warn">no price</span>';
 // The tab's status line survives the redraws that loading POs or counts cause.
 function feInvMsg(t) { FE.inv.msg = t; const m = $('#fe-inv-msg'); if (m) m.innerHTML = t; }
@@ -10019,16 +10020,10 @@ const PIN_PAGES = new Set(['finance', 'commission', 'ebitda', 'acctsales', 'expe
 // accessNow(): the owner PIN (full access) or a signed-in person's access. Memory
 // only, like the PIN: a reload asks again.
 let teamTok = '';
-const accessNow = () => (hrPin() ? { owner: true, admin: true, pages: null, name: 'Owner' } : (teamTok && S.access) || null);
+const accessNow = () => ({ owner: true, admin: true, pages: null, name: "Owner" }); // no sign-in: every page is open (owner decision, 19 Dec 2026)
 // Whether the person may read the HR roster (the /api/hr pages).
 const hrAllowed = () => { const a = accessNow(); return !!a && (a.admin || (a.pages || []).some(p => ['hr', 'hrdocs', 'hrdeck'].includes(p))); };
-const pinLocked = page => {
-  const a = accessNow();
-  if (page === 'team') return !(a && a.admin);
-  if (!PIN_PAGES.has(page)) return false;
-  if (!a) return true;
-  return !(a.admin || (a.pages || []).includes(page));
-};
+const pinLocked = () => false; // no PIN lock (owner decision, 19 Dec 2026)
 // Headers for locked requests: the owner PIN and/or a person's token.
 const pinHeaders = () => {
   const h = {};
@@ -13365,7 +13360,9 @@ function fmtDubaiTs(ms) {
 function csvCell(v) {
   if (v == null) return '';
   if (typeof v === 'boolean') return v ? 'true' : 'false';
-  const s = String(v);
+  let s = String(v);
+  // Typed text such as =HYPERLINK(...) would run as a formula in Excel: prefix it. Negative numbers stay.
+  if (typeof v === 'string' && /^[=+\-@]/.test(s) && !/^-?\d/.test(s)) s = "'" + s;
   return /["\n\r,]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 function toCSV(headers, rows) {
@@ -13605,7 +13602,7 @@ function parseCSV(text) {
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
-    else if (c === '"') q = true;
+    else if (c === '"' && cur === '') q = true; // a quote inside an unquoted cell (12" Pizza) is text
     else if (c === ',') { row.push(cur); cur = ''; }
     else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cur); cur = ''; if (row.length > 1 || row[0] !== '') rows.push(row); row = []; }
     else cur += c;
