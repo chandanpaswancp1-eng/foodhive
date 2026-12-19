@@ -31,17 +31,17 @@ const avg = a => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0);
 const uniq = a => [...new Set(a)];
 const pad = n => String(n).padStart(2, '0');
 // The business runs on Asia/Dubai time (UTC+4, no DST). Using the raw
-// Date getters here would bucket every chart by whatever timezone the
+// Date getters here would bucket every chart by whatever time zone the
 // *viewer's browser* happens to be set to, not Dubai's -- two people
-// looking at the same dashboard from different timezones would see
+// looking at the same dashboard from different time zones would see
 // different day/hour groupings. Shifting by the fixed Dubai offset and
-// reading back with the UTC getters makes this viewer-timezone-independent.
+// reading back with the UTC getters makes this viewer-time zone-independent.
 const DUBAI_OFFSET_MS = 4 * 3600 * 1000;
 const dubaiDate = t => new Date(new Date(t).getTime() + DUBAI_OFFSET_MS);
 const dkey = t => { const d = dubaiDate(t); return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`; };
 const dubaiHour = t => dubaiDate(t).getUTCHours();
 // Calendar-day arithmetic on 'YYYY-MM-DD' keys, done in UTC so the result never
-// depends on the viewer's timezone (local-midnight Date math shifted a day back
+// depends on the viewer's time zone (local-midnight Date math shifted a day back
 // for viewers ahead of Dubai).
 const addDays = (key, n) => { const d = new Date(key + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const weekdayOf = key => new Date(key + 'T00:00:00Z').getUTCDay();

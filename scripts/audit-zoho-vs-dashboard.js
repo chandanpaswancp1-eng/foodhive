@@ -12,7 +12,7 @@
  *            purpose (platform charges, depreciation) are listed, not counted.
  *   Bills    Zoho live bill totals (ex-VAT) vs the purchase rows the pages use
  *            (FHEntries.zohoBillToPurchases), with the differences listed.
- *   Aging    Zoho receivables and payables aging totals as of the snapshot
+ *   Ageing    Zoho receivables and payables ageing totals as of the snapshot
  *            vs the open amounts the dashboard tiles use.
  *   Cash     Zoho bank and cash balances as of the snapshot.
  * Exits 1 when a booked expense account or a bill total differs.
@@ -105,7 +105,7 @@ let bad = 0;
     if (Object.keys(otherBy).length) console.log(`      non-purchase accounts: ${Object.entries(otherBy).map(([k, v]) => `${k} ${f2(v)}`).join('; ')}`);
   }
 
-  // ---- Payables: dashboard payables total vs Zoho AP aging ----
+  // ---- Payables: dashboard payables total vs Zoho AP ageing ----
   console.log('\nPayables · dashboard payables (FHEntries.payables) vs Zoho AP aging');
   // The payables tile covers every bill with a balance, whatever the date filter.
   const allLive = (z.bills || []).filter(b => b.status !== 'void' && b.status !== 'draft' && /^\d{4}-\d{2}-\d{2}$/.test(b.date || ''));
@@ -117,13 +117,13 @@ let bad = 0;
   const rejected = (z.bills || []).filter(b => /rejected/i.test(b.status || '')).reduce((s, b) => s + money(+b.balance), 0);
   console.log(`  Dashboard open payables ${f2(dashTotal)}; Zoho AP aging ${f2(aging)}; difference ${f2(dashTotal - aging)}`);
   if (rejected) console.log(`      rejected bills in the bill list ${f2(rejected)} (now left out of payables)`);
-  // Bills dated today are kept in the dashboard (accrual); Zoho's aging starts
+  // Bills dated today are kept in the dashboard (accrual); Zoho's ageing starts
   // at 1-15 days, so they are the known difference. Anything else is a bug.
   const todayBills = allLive.filter(b => b.date === todayKey && (+b.balance || 0) > 0 && !/rejected/i.test(b.status || '')).reduce((s, b) => s + (+b.balance || 0), 0);
   if (todayBills) console.log(`      bills dated today (kept, Zoho aging leaves them out) ${f2(todayBills)}`);
   if (Math.abs(dashTotal - aging - todayBills) > TOL) { bad++; console.log('      UNEXPLAINED difference ' + f2(dashTotal - aging - todayBills)); }
 
-  // ---- Aging and cash: snapshot values ----
+  // ---- Ageing and cash: snapshot values ----
   console.log('\nAging and cash · Zoho snapshot');
   const sum = (arr, k) => (arr || []).reduce((s, r) => s + money(r[k]), 0);
   console.log(`  Receivables (AR aging total): ${f2(sum(z.arAging, 'amount'))}`);

@@ -2546,17 +2546,17 @@
   }
 
   // Zoho invoices and bills that are open today: balance above zero, not a
-  // draft, void or rejected bill (Zoho's aging summary leaves rejected out). This is the set the Cash & Receivables tiles count (the
-  // overdue rule, the aging summary). Days overdue follow the overdue rule:
+  // draft, void or rejected bill (Zoho's ageing summary leaves rejected out). This is the set the Cash & Receivables tiles count (the
+  // overdue rule, the ageing summary). Days overdue follow the overdue rule:
   // a pending bill is goods received and never overdue.
   const ZOHO_STATUS = { partially_paid: 'Partly paid', unpaid: 'Unpaid', sent: 'Sent', overdue: 'Overdue', open: 'Open', paid: 'Paid', pending_approval: 'Pending approval', 'pending approval': 'Pending approval' };
   const zohoStatusLabel = s => ZOHO_STATUS[String(s || '').toLowerCase()] || (s ? String(s).replace(/_/g, ' ') : '–');
-  // Aging buckets as Zoho's aging summary groups days past due: 1–15, 16–30,
-  // 31–45 and above 45 (the labels in Zoho's own aging report).
+  // Ageing buckets as Zoho's ageing summary groups days past due: 1–15, 16–30,
+  // 31–45 and above 45 (the labels in Zoho's own ageing report).
   const AGE_BUCKETS = ['Current', '1–15 days', '16–30 days', '31–45 days', 'Above 45 days'];
   const ageBucket = d => (d <= 0 ? 0 : d <= 15 ? 1 : d <= 30 ? 2 : d <= 45 ? 3 : 4);
   const dayDiff = (a, b) => Math.round((Date.parse(a + 'T00:00:00Z') - Date.parse(b + 'T00:00:00Z')) / 86400000);
-  // Pending approval items are left out, as Zoho's aging summary leaves them
+  // Pending approval items are left out, as Zoho's ageing summary leaves them
   // out: they are shown on their own (zohoPendingItems), not in the tiles.
   const isPending = x => /pending/i.test(x.status || '');
   const isRejected = x => /rejected/i.test(x.status || '');
@@ -2570,11 +2570,11 @@
       })
       .sort((a, b) => (b._days - a._days) || String(a._due).localeCompare(String(b._due)));
   }
-  // Pending approval items with a balance, not in the aging summary or the tiles.
+  // Pending approval items with a balance, not in the ageing summary or the tiles.
   function zohoPendingItems(list) {
     return (list || []).filter(x => (+x.balance || 0) > 0.005 && x.status !== 'draft' && x.status !== 'void' && isPending(x));
   }
-  // Open items split by aging bucket: [{ label, amount }] in Zoho's order.
+  // Open items split by ageing bucket: [{ label, amount }] in Zoho's order.
   function zohoAgingBuckets(open) {
     const b = AGE_BUCKETS.map(label => ({ label, amount: 0 }));
     open.forEach(x => { b[x._bucket].amount += +x.balance || 0; });

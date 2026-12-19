@@ -319,7 +319,7 @@ async function fetchPaged(pathPart, from, to, maxPages, session) {
 }
 
 // The business runs on Asia/Dubai time (UTC+4, no DST). .toISOString() is
-// always UTC regardless of the runtime's own local timezone -- and on
+// always UTC regardless of the runtime's own local time zone -- and on
 // Vercel that runtime defaults to UTC, so this isn't just a theoretical
 // 4-hour edge case, it's the normal case there. dubaiDateKey() computes the
 // correct Dubai-local calendar date for any timestamp regardless of host TZ.

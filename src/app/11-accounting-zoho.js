@@ -105,7 +105,7 @@ function renderAccountingOverdueDrillBody(kind) {
   // Balance + due-date based, not status-based: Zoho relabels an invoice/bill
   // 'partially_paid' once any payment lands, even if it's still outstanding
   // and past due, so a status==='overdue' filter alone silently drops those
-  // records. This mirrors the aging drill-down's own balance-based
+  // records. This mirrors the ageing drill-down's own balance-based
   // "outstanding" filter just above.
   const todayKey = dkey(Date.now());
   const records = ((kind === 'invoices' ? z.invoices : z.bills) || [])
@@ -473,7 +473,7 @@ function fbFlashWhy(hl) {
 // Management accounts live on Profit & Loss (#pnl).
 const fbScrollMgmt = () => { const go = () => { const el = $('#page-ebitda'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }; if (S.page !== 'ebitda') { show('ebitda'); setTimeout(go, 500); } else go(); };
 // ---------- Zoho Books pieces (Accounting was retired, Dec 2026) ----------
-// Cash, owed and balance-sheet tiles as of today, and the aging charts and
+// Cash, owed and balance-sheet tiles as of today, and the ageing charts and
 // bill / invoice tables, now on Cash & Receivables; the sync line on
 // Finance Overview. Profit lives on Profit & Loss (one statement, FHPnl).
 function zohoCashTiles() {
