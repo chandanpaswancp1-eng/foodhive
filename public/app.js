@@ -873,6 +873,47 @@ function buildFilters() {
   initDateSlider();
 }
 
+// Pages a long table after it is drawn: shows `size` rows at a time with a Prev / Next
+// bar under it. Rows are only hidden, so click handlers, <tfoot> totals and CSV exports
+// keep every row. An expanded detail row (class fe-sup-items) stays with the row above.
+// The page is kept per table (key, else its id) and goes back to page 1 when the row
+// count changes (a new filter or date). Call it again after each redraw.
+const PAGER = {};
+function pageRows(table, { size = 25, key } = {}) {
+  if (!table || !table.tBodies[0]) return;
+  const k = key || table.id;
+  const groups = [];
+  [...table.tBodies[0].rows].forEach(r => {
+    if (r.classList.contains('fe-sup-items') && groups.length) groups[groups.length - 1].push(r);
+    else groups.push([r]);
+  });
+  const par = table.parentElement;
+  const holder = par && /auto|scroll/.test(getComputedStyle(par).overflow) ? par : table;
+  const old = holder.nextElementSibling;
+  if (old && old.classList.contains('tbl-pager')) old.remove();
+  if (groups.length <= size) { groups.flat().forEach(r => { r.hidden = false; }); return; }
+  const st = PAGER[k] && PAGER[k].n === groups.length ? PAGER[k] : (PAGER[k] = { pg: 0, n: groups.length });
+  const pages = Math.ceil(groups.length / size);
+  st.pg = Math.min(Math.max(st.pg, 0), pages - 1);
+  const from = st.pg * size;
+  groups.forEach((g, i) => g.forEach(r => { r.hidden = i < from || i >= from + size; }));
+  const n = x => x.toLocaleString('en-GB');
+  const bar = document.createElement('div');
+  bar.className = 'tbl-pager';
+  bar.innerHTML = `<button type="button" class="btn-dark" data-pg="-1"${st.pg ? '' : ' disabled'}>‹ Prev</button>
+    <span class="small muted" aria-live="polite">${n(from + 1)}–${n(Math.min(from + size, groups.length))} of ${n(groups.length)} · page ${st.pg + 1} of ${pages}</span>
+    <button type="button" class="btn-dark" data-pg="1"${st.pg < pages - 1 ? '' : ' disabled'}>Next ›</button>`;
+  bar.onclick = e => {
+    const b = e.target.closest('button[data-pg]');
+    if (!b || b.disabled) return;
+    st.pg += +b.dataset.pg;
+    pageRows(table, { size, key: k });
+    if (holder !== table) holder.scrollTop = 0;
+    table.scrollIntoView({ block: 'nearest' });
+  };
+  holder.after(bar);
+}
+
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let dateTimer;
 function dateChanged() {
@@ -2421,6 +2462,7 @@ function renderAggRatings() {
     <tbody>${rows.map(r => `<tr><td>${esc(r.brand)}</td>${chs.map(c => cell(r.per[c], r.brand, c)).join('')}${r.overall ? `<td class="${FHRatings.band(r.overall.rating)}"><span class="r">${r.overall.rating.toFixed(2)}★</span><span class="c">${r.overall.count ? cnt(r.overall.count) + ' ratings' : '&nbsp;'}</span></td>` : '<td>–</td>'}</tr>`).join('')}</tbody>
     <tfoot><tr><td>Average · captured</td>${chs.map(c => { const t = totals[c]; return t.avg ? `<td>${t.avg.rating.toFixed(2)}★<span class="c${t.stale ? ' stale' : ''}">${fmtDay(t.capturedAt)}${t.stale ? ' · stale' : ''}</span></td>` : '<td>–</td>'; }).join('')}<td></td></tr></tfoot>`;
   $$('td.agg-cell', el).forEach(td => { td.onclick = () => openAggCellModal(td.dataset.b, td.dataset.c); });
+  pageRows(el);
 }
 
 // KPI tiles for the Ratings page (the "Aggregator ratings" cluster).
@@ -3962,6 +4004,7 @@ function renderZohoOpenTable(el, all, kind, today, zohoTotal, zohoBuckets) {
     const r = open[+tr.dataset.idx];
     tr.onclick = () => openRecordDetailModal(kind, r);
   });
+  pageRows(el);
 }
 function liveCurrentMonthKey() {
   const now = dubaiDate(Date.now());
@@ -8573,6 +8616,7 @@ function feRenderPos() {
   }).join('') + (drafts.length ? `<div class="hr-h">Draft POs · ${cnt(drafts.length)} · not sent to the supplier, not counted above</div><div class="tbl-wrap"><table class="fe-table fe-pos">${thead}<tbody>${rowsOf(sort(drafts))}</tbody></table></div>` : '');
   el.innerHTML = `<p class="muted small">Every purchase order still open in Zoho Books (not billed, closed or cancelled), whatever the date filter; the Branch filter applies. Read-only, refreshed hourly (last ${new Date(d.checkedAt).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}).${d.error ? ` <span class="fe-bad">Last read failed: ${esc(d.error)}</span>` : ''}</p><p class="muted small"><b>Purchase orders are commitments; invoices (Zoho bills) are what count as purchases.</b> POs never add to Total Purchases, food cost or payables. "Not yet invoiced" leaves out the part of a PO already billed, so nothing is counted twice.</p>${head}${all.length || ks.length ? table : ''}`;
   $$('[data-po]', el).forEach(tr => { tr.onclick = () => { FE.poOpen = FE.poOpen === tr.dataset.po ? null : tr.dataset.po; feRenderPos(); }; });
+  $$('table', el).forEach((t, i) => pageRows(t, { key: 'fe-openpo-' + i }));
 }
 
 // ---------- items bought: one item across suppliers, all time ----------
@@ -8895,6 +8939,7 @@ function feRenderProcConsolidated() {
       tr.onclick = () => { const d = list.find(x => x.id === tr.dataset.id); if (d) open(d); };
       tr.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tr.onclick(); } };
     });
+    pageRows(sec.querySelector('table'), { key: secId });
   };
   const counts = { pos: poErr === 'not-authorised' ? null : pos.length, invs: invs.length };
   if (inv) {
@@ -9239,6 +9284,7 @@ function feRenderInvValuation(host) {
   const more = $('#iv-more', host); if (more) more.onclick = e => { e.preventDefault(); IV.limit = 5000; feRenderInvValuation(host); };
   $$('tr[data-ivi]', host).forEach(tr => { tr.onclick = () => { const r = list[+tr.dataset.ivi]; if (r && r.source !== 'team') feDrillItem(r.key); }; });
   $('#iv-dl', host).onclick = () => feInvValSheet();
+  pageRows($('.iv-tbl table', host), { key: 'fe-iv' });
 }
 async function feInvValSheet() {
   const msg = feInvMsg;
@@ -9410,6 +9456,7 @@ function feRenderInventory() {
   $('#fe-inv-recipes', el).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) feUploadRef('recipes', f); };
   el.insertAdjacentHTML('beforeend', feLiveStockHtml());
   feRenderInvValuation($('#fe-iv', el));
+  $$('.fe-table', el).forEach((t, i) => { if (!t.closest('#fe-iv')) pageRows(t, { key: 'fe-inv-' + i }); });
   $$('#fe-inv-saved tr[data-i]', el).forEach(tr => { tr.onclick = e => { if (e.target.closest('[data-del]')) return; const x = saved[+tr.dataset.i]; I.month = x.month; I.monthPicked = true; I.loc = x.loc; feRenderInventory(); }; });
   $$('[data-del]', el).forEach(b => { b.onclick = () => feInvDelete(saved[+b.dataset.del], b); });
   $$('.fe-subtab[data-v]', el).forEach(b => { b.onclick = () => { I.view = b.dataset.v; feRenderInventory(); }; });
@@ -9705,6 +9752,7 @@ function feRenderItems() {
   if (list.length > shown.length) note.innerHTML += ` Showing the first ${shown.length}; search to find the rest.`;
   $$('th.fe-sort', tb).forEach(h => { h.onclick = () => { const s = h.dataset.s; FE.itemSort = { k: s, dir: FE.itemSort.k === s ? -FE.itemSort.dir : (s === 'name' || s === 'category' ? 1 : -1) }; feRenderItems(); }; });
   $$('tbody tr.fe-click', tb).forEach(tr => { tr.onclick = () => feDrillItem(tr.dataset.key); });
+  pageRows(tb);
 }
 const feMonthLabel = m => { const d = new Date(m + '-01T00:00:00Z'); return d.toLocaleString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }); };
 // The item's full detail, in one click.
@@ -9786,6 +9834,7 @@ function feSection(book, section, rows, extra = [], { onRow, rowTitle, cells = {
     </table>${rows.length > FE_LIMIT ? `<p class="muted small fe-more">Showing the latest ${FE_LIMIT} of ${cnt(rows.length)}. Export CSV for all of them.</p>` : ''}</div>`;
   const byId = new Map(rows.map(r => [r.id, r]));
   $$('.fe-ilink', el).forEach(a => { a.onclick = e => { e.preventDefault(); e.stopPropagation(); feDrillItem(a.dataset.item); }; });
+  pageRows($('table', el), { key: `fe-${book}-${section}` });
   if (onRow) $$('tbody tr.fe-click', el).forEach(tr => { tr.onclick = e => { if (e.target.closest('.fe-act')) return; const r = byId.get(tr.dataset.id); if (r) onRow(r); }; });
   $$('.fe-btn', el).forEach(b => {
     b.onclick = () => {
@@ -12272,6 +12321,8 @@ document.addEventListener('click', e => {
     return dir === 'asc' ? c : -c;
   });
   rows.forEach(r => tb.appendChild(r));
+  const host = table.closest('[id]');
+  if (host) { delete PAGER[host.id]; pageRows(table, { key: host.id }); } // sorted: back to page 1
 });
 // Cost of Item: each dish sold costed from its recipe (food cost % against its
 // sales), and the cost of each recipe ingredient, at the last price paid per unit.
@@ -12360,6 +12411,7 @@ function renderItemCost() {
     <td${r.status === 'priced' ? '' : ' title="No purchase price for this name. It may be a prep item made in-house, or named differently on the card."'}>${r.status === 'priced' ? 'Priced' : 'No purchase price'}</td></tr>`).join('')}</tbody></table>`;
     }
   }
+  [dtbl, tbl].forEach(c => c && pageRows($('table', c), { key: c.id }));
 }
 // Competitor menus: our dishes (sales under the filters) against the menus
 // captured from delivery apps (public/competitors.js holds the rules).
@@ -12905,6 +12957,7 @@ function renderBrandDeltaTable() {
     syncFilterUI();
     render();
   });
+  pageRows(el);
 }
 
 // The Comparison page's own filter bar (FILTERS.comparison) only exposes a
@@ -13110,6 +13163,7 @@ function renderBrandStatus() {
   main.innerHTML = `<div class="bs-wrap"><table class="bs-table kc-table"><thead><tr><th scope="col" class="ex-tl">Brand</th><th scope="col">Kitchen</th>${heads}`
     + `<th scope="col">Net Sales 7 d</th><th scope="col">vs prior 7 d</th><th scope="col">Cancel 7 d</th><th scope="col">Delayed 7 d</th><th scope="col">Rating</th><th scope="col">Last order</th></tr></thead><tbody>${body}</tbody></table></div>`
     + `<p class="muted small">Health figures use the dashboard's own orders (last 7 days, cancelled orders excluded from sales). Rating is the brand's average across the aggregators. Click a row for its stores and the pages for that brand.</p>`;
+  pageRows($('table', main), { key: 'bs-main' });
   main.onclick = e => {
     const tr = e.target.closest('tr[data-key]');
     if (tr) { const [brand, location] = tr.dataset.key.split('|'); openBrandPanel(brand, location, doc, now); }

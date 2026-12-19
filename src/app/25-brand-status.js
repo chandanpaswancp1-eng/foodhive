@@ -106,6 +106,7 @@ function renderBrandStatus() {
   main.innerHTML = `<div class="bs-wrap"><table class="bs-table kc-table"><thead><tr><th scope="col" class="ex-tl">Brand</th><th scope="col">Kitchen</th>${heads}`
     + `<th scope="col">Net Sales 7 d</th><th scope="col">vs prior 7 d</th><th scope="col">Cancel 7 d</th><th scope="col">Delayed 7 d</th><th scope="col">Rating</th><th scope="col">Last order</th></tr></thead><tbody>${body}</tbody></table></div>`
     + `<p class="muted small">Health figures use the dashboard's own orders (last 7 days, cancelled orders excluded from sales). Rating is the brand's average across the aggregators. Click a row for its stores and the pages for that brand.</p>`;
+  pageRows($('table', main), { key: 'bs-main' });
   main.onclick = e => {
     const tr = e.target.closest('tr[data-key]');
     if (tr) { const [brand, location] = tr.dataset.key.split('|'); openBrandPanel(brand, location, doc, now); }

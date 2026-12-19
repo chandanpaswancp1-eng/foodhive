@@ -214,6 +214,7 @@ function renderZohoOpenTable(el, all, kind, today, zohoTotal, zohoBuckets) {
     const r = open[+tr.dataset.idx];
     tr.onclick = () => openRecordDetailModal(kind, r);
   });
+  pageRows(el);
 }
 function liveCurrentMonthKey() {
   const now = dubaiDate(Date.now());
