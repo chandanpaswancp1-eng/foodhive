@@ -180,7 +180,7 @@
   function sourceFacts(doc) {
     const caps = Object.values((doc && doc.competitors) || {}).map(c => +c.capturedAt || 0);
     const records = Object.values((doc && doc.competitors) || {}).reduce((t, c) => t + c.items.length, 0);
-    return { configured: true, lastSync: caps.length ? Math.max(...caps) : null, records: caps.length ? records : null, note: caps.length ? null : 'No competitor menu captured yet' };
+    return { configured: true, lastSync: caps.length ? caps.reduce((a, b) => Math.max(a, b)) : null, records: caps.length ? records : null, note: caps.length ? null : 'No competitor menu captured yet' };
   }
 
   return { VAT, MAX_ITEMS, SUGGEST_MIN, categoryOf, sourceFacts, empty, ik, validate, merge, confirm, matchItems, comparePrices, positioning, coverage, gaps, lastCapture };

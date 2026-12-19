@@ -270,7 +270,7 @@ function hourlyOverlayRows() {
   const sdlw = O.filter(o => dkey(o.receivedAt) === w.sameDayLastWeekKey);
   const hoursPresent = uniq([...today, ...sdlw].map(o => dubaiHour(o.receivedAt)));
   if (!hoursPresent.length) return null;
-  const lo = Math.min(...hoursPresent), hi = Math.max(...hoursPresent);
+  const lo = hoursPresent.reduce((a, b) => Math.min(a, b), Infinity), hi = hoursPresent.reduce((a, b) => Math.max(a, b), -Infinity);
   const hours = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
   const isOrders = S.ui.cmpMetric === 'orders';
   const byHour = (arr, h) => { const inHour = arr.filter(o => dubaiHour(o.receivedAt) === h); return isOrders ? inHour.length : sum(inHour, o => o.netSales); };

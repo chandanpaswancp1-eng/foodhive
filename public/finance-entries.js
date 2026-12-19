@@ -1779,7 +1779,7 @@
       if (!cp.verified) flags.push(cp.conflict ? `pack sizes differ: ${cp.conflict}` : `${cp.how} – check`);
       if ((it.units || []).length > 1) flags.push(`also bought as ${it.units.slice(1).map(u => u.unit).join(', ')}`);
       const recent = hist.filter(h => h.unit === it.mainUnit && h.date >= d90).map(h => h.price).filter(x => x > 0);
-      if (recent.length > 1 && Math.max(...recent) > Math.min(...recent) * 1.2) flags.push('price moved over 20% in 90 days');
+      if (recent.length > 1 && recent.reduce((a, b) => Math.max(a, b)) > recent.reduce((a, b) => Math.min(a, b)) * 1.2) flags.push('price moved over 20% in 90 days');
       if (last && last.date < six) flags.push('not bought in 6 months');
       const ap = apIx ? approvedFor(it.name, apIx) : null;
       const ratio = ap && last ? last.price / ap.lowest : null;
