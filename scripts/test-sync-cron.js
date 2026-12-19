@@ -10,6 +10,7 @@ const G = require('../api/_lib/grubcenter.js');
 const Z = require('../api/_lib/zoho.js');
 const AS = require('../api/_lib/atlas-sync.js');
 const UW = require('../api/_lib/up-webhooks.js');
+const MS = require('../api/_lib/mail-sync.js');
 
 const CRON_SECRET = 'test-cron-secret-not-real';
 const NOW = Date.parse('2026-12-08T10:00:00Z'); // 14:00 Dubai, 8 Dec
@@ -24,7 +25,8 @@ function reset() {
     zoho: async () => ({ ok: true, bills: 2 }),
     atlas: async () => ({ ok: true, orders: 5 }),
     retry: async () => ({ skipped: true }),
-    fold: async () => ({ ok: true, folded: 0 })
+    fold: async () => ({ ok: true, folded: 0 }),
+    mail: async () => ({ ok: true, rows: 4 })
   };
 }
 const step = name => async (...args) => { log.push([name, ...args]); return behave[name](...args); };
@@ -35,6 +37,7 @@ Z.syncOnce = () => step('zoho')();
 AS.syncAtlasOnce = (io, opts) => step('atlas')(io && typeof io === 'object' ? 'io' : io, opts);
 UW.retryFailed = io => step('retry')(io ? 'io' : io);
 UW.foldOnce = io => step('fold')(io ? 'io' : io);
+MS.mailSyncForRefresh = o => step('mail')(o && o.io && typeof o.source === 'function' && typeof o.configured === 'function' ? 'io' : o);
 
 const handler = require('../api/sync-cron.js');
 
@@ -120,7 +123,7 @@ async function t(name, fn) {
     // The Atlas leg is retry -> fold -> sync in series, so only its first
     // step (retry) takes part in the barrier.
     process.env.CRON_SECRET = CRON_SECRET;
-    const legs = ['orders', 'lineItems', 'zoho', 'retry'];
+    const legs = ['orders', 'lineItems', 'zoho', 'retry', 'mail'];
     let entered = 0, release;
     const gate = new Promise(r => { release = r; });
     const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('steps ran one after another')), 1500));
@@ -140,6 +143,24 @@ async function t(name, fn) {
     assert.strictEqual(res.body.zoho.ok, true);
     assert.strictEqual(res.body.ok, true, 'orders result is spread into the reply');
     assert.strictEqual(res.body.count, 3);
+  });
+
+  await t('the mailbox report is read nightly with the store and Gmail, and its result is in the reply', async () => {
+    process.env.CRON_SECRET = CRON_SECRET;
+    const res = await run({ authorization: `Bearer ${CRON_SECRET}` });
+    assert.strictEqual(res.code, 200);
+    assert.deepStrictEqual(log.find(l => l[0] === 'mail'), ['mail', 'io']);
+    assert.deepStrictEqual(res.body.mail, { ok: true, rows: 4 });
+  });
+
+  await t('a failing mailbox read is reported as mail {ok:false} and the other steps still answer', async () => {
+    process.env.CRON_SECRET = CRON_SECRET;
+    behave.mail = async () => { throw new Error('Gmail 401'); };
+    const res = await run({ authorization: `Bearer ${CRON_SECRET}` });
+    assert.strictEqual(res.code, 200);
+    assert.deepStrictEqual(res.body.mail, { ok: false, error: 'Gmail 401' });
+    assert.strictEqual(res.body.zoho.ok, true);
+    assert.strictEqual(res.body.atlas.ok, true);
   });
 
   await t('a failing Zoho step is reported as zoho.error and Atlas still runs', async () => {

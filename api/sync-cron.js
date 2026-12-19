@@ -11,6 +11,9 @@ const { syncOnce: syncZohoOnce } = require('./_lib/zoho');
 const { syncAtlasOnce } = require('./_lib/atlas-sync');
 const upIo = require('./_lib/up-blob-io');
 const { foldOnce, retryFailed } = require('./_lib/up-webhooks');
+const { readDoc, writeDoc, withLock } = require('./_lib/store');
+const gmail = require('./_lib/gmail');
+const { mailSyncForRefresh } = require('./_lib/mail-sync');
 
 module.exports = async (req, res) => {
   // Fail closed: with no secret set, nobody may run the job.
@@ -28,9 +31,11 @@ module.exports = async (req, res) => {
     // Must finish inside 60 s, or nothing is saved. 14 days of orders plus
     // 8 days of line items timed out every night (18-20 Nov 2026). Now, all
     // side by side: 7 days of orders (late cancellations and timings),
-    // yesterday's line items (closes the day), Zoho and Atlas.
+    // yesterday's line items (closes the day), Zoho, Atlas, and the bank &
+    // aggregator report from the mailbox (user, 19 Dec 2026: nightly, not only
+    // on Sync Now; cut off at 25 s, Gmail not set up is a quiet skip).
     const yesterday = dubaiDateKey(Date.now() - 864e5);
-    const [result, lineItems, zohoResult, atlasResult] = await Promise.all([
+    const [result, lineItems, zohoResult, atlasResult, mail] = await Promise.all([
       syncOnce(dubaiDateKey(Date.now() - 7 * 864e5), dubaiDateKey(Date.now())),
       syncLineItems({ day: yesterday }).catch(e => ({ ok: false, error: e.message })),
       syncZohoOnce().catch(e => ({ error: e.message })),
@@ -41,9 +46,11 @@ module.exports = async (req, res) => {
         const fold = await foldOnce(upIo);
         const sync = await syncAtlasOnce(upIo, { from: dubaiDateKey(Date.now() - 6 * 864e5) }).catch(e => ({ ok: false, error: e.message }));
         return { ...sync, webhookRetry: retry, fold };
-      })()
+      })(),
+      mailSyncForRefresh({ io: { readDoc, writeDoc, withLock }, source: gmail.latestReport, configured: gmail.configured })
+        .catch(e => ({ ok: false, error: e.message }))
     ]);
-    res.status(200).json({ ...result, lineItems, zoho: zohoResult, atlas: atlasResult });
+    res.status(200).json({ ...result, lineItems, zoho: zohoResult, atlas: atlasResult, mail });
   } catch (e) {
     res.status(500).json({ error: serverError(e, 'sync-cron') });
   }

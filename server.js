@@ -10,6 +10,12 @@ const { DUBAI_OFFSET_MS, pad2, dayChunks, dubaiDateKey, monthRange } = require('
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+// The Zoho cache is saved from several steps of one sync; overlapping async writes
+// left the tail of a longer copy behind (unreadable JSON). Write whole, then swap in.
+function saveZohoCache() {
+  const f = path.join(__dirname, 'data', 'zoho_cache.json');
+  try { fs.writeFileSync(f + '.tmp', JSON.stringify(STORE.zoho)); fs.renameSync(f + '.tmp', f); } catch (e) { console.error('[Zoho cache] could not save:', e.message); }
+}
 const zlib = require('zlib');
 const { URL } = require('url');
 const N = require('./public/normalize.js');
@@ -1056,7 +1062,7 @@ async function syncZoho() {
       lastSync: Date.now()
     };
 
-    fs.writeFile(path.join(__dirname, 'data', 'zoho_cache.json'), JSON.stringify(STORE.zoho), () => {});
+    saveZohoCache();
     console.log(`[Zoho Sync Complete] Income ${STORE.zoho.income}, Expenses ${STORE.zoho.expenses}, Net Profit ${STORE.zoho.netProfit}`);
     // Finance pages: bill line items and aggregator payouts (own files).
     // Each finance step is independent: one failing (say payouts over its time budget) must not skip the rest, as in api/_lib/zoho.js.
@@ -1067,11 +1073,11 @@ async function syncZoho() {
     await financeStep('purchase orders', () => ZohoFinance.syncPurchaseOrders({ zget, io: zohoFinanceIo, log: m => console.log(m) }));
     await financeStep('vendor credits', () => ZohoFinance.syncVendorCredits({ zget, io: zohoFinanceIo, log: m => console.log(m) }));
     STORE.zoho.financeError = financeErrors.join('; ') || null;
-    fs.writeFile(path.join(__dirname, 'data', 'zoho_cache.json'), JSON.stringify(STORE.zoho), () => {});
+    saveZohoCache();
   } catch (err) {
     // Recorded like production's zoho_meta.lastError, so a failed local sync cannot look fresh.
     STORE.zoho = { ...(STORE.zoho || {}), lastError: { message: err.message, at: Date.now() } };
-    fs.writeFile(path.join(__dirname, 'data', 'zoho_cache.json'), JSON.stringify(STORE.zoho), () => {});
+    saveZohoCache();
     console.error('[Zoho Sync Error]', err.message);
   } finally {
     STORE.zohoSyncing = false;
