@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FOOD HIVE · Operations &amp; Sales Dashboard</title>
 <link rel="icon" href="assets/favicon.png">
-<link rel="stylesheet" href="style.css?v=4.16">
+<link rel="stylesheet" href="style.css?v=4.17">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" integrity="sha384-9nhczxUqK87bcKHh20fSQcTGD4qq5GhayNYSYWqwBkINBhOfQLg/P5HG5lF1urn4" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js" integrity="sha384-y49Zu59jZHJL/PLKgZPv3k2WI9c0Yp3pWB76V8OBVCb0QBKS8l4Ff3YslzHVX76Y" crossorigin="anonymous"></script>
 <!-- xlsx-js-style: a drop-in SheetJS fork (same XLSX.* API used for CSV/XLSX import)
@@ -505,8 +505,8 @@
         <div class="panel fe-half fe-chart"><div class="ph">Payables Ageing <span class="muted small">(Zoho, today)</span></div><div class="pb"><canvas id="c-zl-ap"></canvas></div></div>
         <div class="panel fe-half fe-chart"><div class="ph">Income, Expenses and Profit by Month <span class="muted small">(Zoho P&amp;L)</span></div><div class="pb"><canvas id="c-zl-trend"></canvas></div></div>
         <div class="panel fe-half fe-tblp"><div class="ph">This Month's Expense Accounts <span class="muted small">(Zoho)</span></div><div id="zl-expenses"></div></div>
-        <div class="panel fe-tblp" style="grid-column:1/-1"><div class="ph">Open Customer Invoices <span class="muted small">(Zoho; open today)</span></div><div id="zl-invoices"></div></div>
-        <div class="panel fe-tblp" style="grid-column:1/-1"><div class="ph">Open Supplier Bills <span class="muted small">(Zoho; open today)</span></div><div id="zl-bills"></div></div>
+        <div class="panel fe-tblp" style="grid-column:1/-1"><div class="ph">Open Customer Invoices <span class="muted small">(Zoho; open today)</span></div><div class="tbl-wrap"><table id="zl-invoices"></table></div></div>
+        <div class="panel fe-tblp" style="grid-column:1/-1"><div class="ph">Open Supplier Bills <span class="muted small">(Zoho; open today)</span></div><div class="tbl-wrap"><table id="zl-bills"></table></div></div>
       </div>
     </section>
     <section class="page" id="page-acctsales">
