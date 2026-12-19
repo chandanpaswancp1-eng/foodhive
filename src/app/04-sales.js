@@ -3,7 +3,7 @@ const SLOTS = [['Breakfast', 6, 10], ['Lunch', 11, 14], ['Afternoon Snack', 15, 
 const slotOf = h => (SLOTS.find(s => h >= s[1] && h <= s[2]) || SLOTS[5])[0];
 const todOf = h => (h >= 5 && h < 12 ? 'Morning' : h >= 12 && h < 17 ? 'Afternoon' : h >= 17 && h < 21 ? 'Evening' : 'Night');
 // All four grains must bucket by Dubai-local calendar date, not the viewer's
-// own timezone (the same class of bug server.js's dubaiDateKey() comment
+// own time zone (the same class of bug server.js's dubaiDateKey() comment
 // warns about) -- derive everything from dubaiDate(t)'s UTC getters, which
 // already carry the +4h correction, and never re-run dkey()/dubaiDate() on
 // an already-shifted Date (that would double-apply the offset).

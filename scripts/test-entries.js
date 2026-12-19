@@ -194,7 +194,7 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
       { invoice_number: 'INV-6', balance: 70, total: 70, date: '2026-07-01', due_date: '2026-07-10', status: 'pending_approval' }
     ];
     const open = E.zohoOpenItems(list, today);
-    // Pending approval is left out of the open list, as Zoho's aging summary leaves it out.
+    // Pending approval is left out of the open list, as Zoho's ageing summary leaves it out.
     assert.deepStrictEqual(open.map(x => x.invoice_number), ['INV-1', 'INV-2'], 'open only, most overdue first');
     assert.deepStrictEqual(E.zohoPendingItems(list).map(x => x.invoice_number), ['INV-6'], 'pending shown on its own');
     const byNo = Object.fromEntries(open.map(x => [x.invoice_number, x]));

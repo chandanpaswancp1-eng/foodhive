@@ -39,14 +39,14 @@
     if (typeof v === 'number') return v > 1e11 ? v : (v > 20000 && v < 80000 ? Math.round((v - 25569) * 864e5) : v * 1000); // ms | excel serial | s
     const s = String(v).trim();
     // A zone-less string here (e.g. "2026-01-15T23:50:00") parses via the
-    // HOST RUNTIME's local timezone, not Dubai's -- inconsistent with the
+    // HOST RUNTIME's local time zone, not Dubai's -- inconsistent with the
     // rest of this codebase's explicit Dubai-offset handling (see
     // dubaiDateKey() in server.js/api/_lib/grubcenter.js, built for exactly
     // this class of bug). No confirmed live occurrence from GrubCENTER
     // (every synced timestamp carries an explicit Z/offset) and no raw
     // payload sample exists in this repo to verify an import-file case
     // against, so left as host-local parsing rather than risk changing
-    // behavior for the many other formats this function already handles
+    // behaviour for the many other formats this function already handles
     // correctly (ISO-with-zone, Excel serials, epoch ms/s, dd/mm/yyyy).
     const t = Date.parse(s);
     if (!isNaN(t)) return t;
@@ -231,7 +231,7 @@
   // GrubCENTER /operations-data/item-availability/snapshot/ returns every
   // menu item and modifier with its CURRENT status. Each "Unavailable" row
   // becomes one 86 event dated when it went unavailable. Times come back
-  // zone-less for the Asia/Dubai timezone the request asks for, so they are
+  // zone-less for the Asia/Dubai time zone the request asks for, so they are
   // read as +04:00. Items that went 86 and came back between two syncs are
   // not in a snapshot and cannot be recovered from it.
   const SNAPSHOT_SOURCE = 'GrubCENTER Snapshot';

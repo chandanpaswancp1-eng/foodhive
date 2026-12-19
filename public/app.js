@@ -31,17 +31,17 @@ const avg = a => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0);
 const uniq = a => [...new Set(a)];
 const pad = n => String(n).padStart(2, '0');
 // The business runs on Asia/Dubai time (UTC+4, no DST). Using the raw
-// Date getters here would bucket every chart by whatever timezone the
+// Date getters here would bucket every chart by whatever time zone the
 // *viewer's browser* happens to be set to, not Dubai's -- two people
-// looking at the same dashboard from different timezones would see
+// looking at the same dashboard from different time zones would see
 // different day/hour groupings. Shifting by the fixed Dubai offset and
-// reading back with the UTC getters makes this viewer-timezone-independent.
+// reading back with the UTC getters makes this viewer-time zone-independent.
 const DUBAI_OFFSET_MS = 4 * 3600 * 1000;
 const dubaiDate = t => new Date(new Date(t).getTime() + DUBAI_OFFSET_MS);
 const dkey = t => { const d = dubaiDate(t); return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`; };
 const dubaiHour = t => dubaiDate(t).getUTCHours();
 // Calendar-day arithmetic on 'YYYY-MM-DD' keys, done in UTC so the result never
-// depends on the viewer's timezone (local-midnight Date math shifted a day back
+// depends on the viewer's time zone (local-midnight Date math shifted a day back
 // for viewers ahead of Dubai).
 const addDays = (key, n) => { const d = new Date(key + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const weekdayOf = key => new Date(key + 'T00:00:00Z').getUTCDay();
@@ -564,7 +564,7 @@ function getPeriodStats(page) {
   // for their own tiles, just with the date-range check skipped (this
   // function computes its own date windows off the filtered set's own
   // latest order, so it must not be pre-narrowed by the date picker).
-  // Callers that omit `page` keep the original global/unfiltered behavior
+  // Callers that omit `page` keep the original global/unfiltered behaviour
   // (the cross-page date-pill rows in buildFilters(), which must stay
   // anchored to the full dataset regardless of any one page's filters).
   const srcOrders = page ? base(page, true) : S.orders;
@@ -1333,7 +1333,7 @@ const SLOTS = [['Breakfast', 6, 10], ['Lunch', 11, 14], ['Afternoon Snack', 15, 
 const slotOf = h => (SLOTS.find(s => h >= s[1] && h <= s[2]) || SLOTS[5])[0];
 const todOf = h => (h >= 5 && h < 12 ? 'Morning' : h >= 12 && h < 17 ? 'Afternoon' : h >= 17 && h < 21 ? 'Evening' : 'Night');
 // All four grains must bucket by Dubai-local calendar date, not the viewer's
-// own timezone (the same class of bug server.js's dubaiDateKey() comment
+// own time zone (the same class of bug server.js's dubaiDateKey() comment
 // warns about) -- derive everything from dubaiDate(t)'s UTC getters, which
 // already carry the +4h correction, and never re-run dkey()/dubaiDate() on
 // an already-shifted Date (that would double-apply the offset).
@@ -3271,11 +3271,11 @@ function renderCommission() {
 }
 
 // ================= PAGE 8: EBITDA =================
-// Manual cost categories (COGS, Labor, Controllable, Occupancy, G&A) are not
+// Manual cost categories (COGS, Labour, Controllable, Occupancy, G&A) are not
 // derivable from order data, so the user enters them directly on this page,
 // following the standard F&B operating P&L structure:
 //   Net Sales - COGS = Gross Profit
-//   Gross Profit - Labor - Commission - Other Controllable = Controllable Profit
+//   Gross Profit - Labour - Commission - Other Controllable = Controllable Profit
 //   Controllable Profit - Occupancy - G&A = EBITDA
 // Persisted per-browser via localStorage -- there's no backend database for
 // this app to store them in.
@@ -3545,7 +3545,7 @@ async function downloadPLPdf() {
 
 // Read-only reference: the real Zoho Books account-level breakdown behind
 // this month's booked COGS/Operating Expense, shown next to (never feeding
-// into) the manual cost entries above -- Zoho has no Labor data and no
+// into) the manual cost entries above -- Zoho has no Labour data and no
 // reliable automatic mapping onto these 5 generic buckets, so this is
 // informational context for manual reconciliation, not an auto-fill.
 function renderZohoCostRef() {
@@ -3852,7 +3852,7 @@ function renderAccountingOverdueDrillBody(kind) {
   // Balance + due-date based, not status-based: Zoho relabels an invoice/bill
   // 'partially_paid' once any payment lands, even if it's still outstanding
   // and past due, so a status==='overdue' filter alone silently drops those
-  // records. This mirrors the aging drill-down's own balance-based
+  // records. This mirrors the ageing drill-down's own balance-based
   // "outstanding" filter just above.
   const todayKey = dkey(Date.now());
   const records = ((kind === 'invoices' ? z.invoices : z.bills) || [])
@@ -4220,7 +4220,7 @@ function fbFlashWhy(hl) {
 // Management accounts live on Profit & Loss (#pnl).
 const fbScrollMgmt = () => { const go = () => { const el = $('#page-ebitda'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }; if (S.page !== 'ebitda') { show('ebitda'); setTimeout(go, 500); } else go(); };
 // ---------- Zoho Books pieces (Accounting was retired, Dec 2026) ----------
-// Cash, owed and balance-sheet tiles as of today, and the aging charts and
+// Cash, owed and balance-sheet tiles as of today, and the ageing charts and
 // bill / invoice tables, now on Cash & Receivables; the sync line on
 // Finance Overview. Profit lives on Profit & Loss (one statement, FHPnl).
 function zohoCashTiles() {

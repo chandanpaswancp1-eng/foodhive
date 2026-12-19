@@ -145,7 +145,7 @@ function getPeriodStats(page) {
   // for their own tiles, just with the date-range check skipped (this
   // function computes its own date windows off the filtered set's own
   // latest order, so it must not be pre-narrowed by the date picker).
-  // Callers that omit `page` keep the original global/unfiltered behavior
+  // Callers that omit `page` keep the original global/unfiltered behaviour
   // (the cross-page date-pill rows in buildFilters(), which must stay
   // anchored to the full dataset regardless of any one page's filters).
   const srcOrders = page ? base(page, true) : S.orders;

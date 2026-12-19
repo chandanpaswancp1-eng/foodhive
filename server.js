@@ -358,11 +358,11 @@ async function fetchPaged(pathPart, from, to, maxPages = 20) {
 
 // ---------- IN-MEMORY HIGH PERFORMANCE CACHE ----------
 // The business runs on Asia/Dubai time (UTC+4, no DST), but .toISOString()
-// is always UTC regardless of the host's own local timezone -- using it for
+// is always UTC regardless of the host's own local time zone -- using it for
 // "today"/day-bucketing is wrong by up to 4 hours (e.g. 1am Dubai is still
 // "yesterday" in UTC), which is exactly backwards for a day-boundary check.
 // This matters doubly on Vercel, where the function runtime's local
-// timezone is UTC by default regardless of what this dev machine happens
+// time zone is UTC by default regardless of what this dev machine happens
 // to be set to.
 const today = () => dubaiDateKey(Date.now());
 const daysAgo = n => dubaiDateKey(Date.now() - n * 864e5);
@@ -520,7 +520,7 @@ async function runSync(from, to, itemsFrom) {
   // order-items can get its own, narrower window than orders/ops/cancel --
   // see api/_lib/grubcenter.js's syncOnce() for why (far more rows/page per
   // day). Defaults to the same window as everything else when not given
-  // explicitly, i.e. today's behavior is unchanged unless a caller opts in.
+  // explicitly, i.e. today's behaviour is unchanged unless a caller opts in.
   const oiFrom = itemsFrom || from || f;
   try {
     console.log(`[GrubCENTER Sync] Pulling live data (${f} to ${t})...`);
@@ -955,7 +955,7 @@ function monthsBack(dateStr) {
 
 // Pull live accounting KPIs: a permanently-cumulative P&L trend (backfilled
 // once from the org's actual earliest bill/invoice, then only rolled
-// forward -- never capped/truncated), cash position, A/R & A/P aging, and
+// forward -- never capped/truncated), cash position, A/R & A/P ageing, and
 // the full invoice/bill lists (for both the overdue KPIs and raw export).
 async function syncZoho() {
   if (!(CFG.zohoClientId && CFG.zohoClientSecret && CFG.zohoRefreshToken && CFG.zohoOrgId)) return;

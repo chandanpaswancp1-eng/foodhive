@@ -1,9 +1,9 @@
 // ================= PAGE 8: EBITDA =================
-// Manual cost categories (COGS, Labor, Controllable, Occupancy, G&A) are not
+// Manual cost categories (COGS, Labour, Controllable, Occupancy, G&A) are not
 // derivable from order data, so the user enters them directly on this page,
 // following the standard F&B operating P&L structure:
 //   Net Sales - COGS = Gross Profit
-//   Gross Profit - Labor - Commission - Other Controllable = Controllable Profit
+//   Gross Profit - Labour - Commission - Other Controllable = Controllable Profit
 //   Controllable Profit - Occupancy - G&A = EBITDA
 // Persisted per-browser via localStorage -- there's no backend database for
 // this app to store them in.
@@ -273,7 +273,7 @@ async function downloadPLPdf() {
 
 // Read-only reference: the real Zoho Books account-level breakdown behind
 // this month's booked COGS/Operating Expense, shown next to (never feeding
-// into) the manual cost entries above -- Zoho has no Labor data and no
+// into) the manual cost entries above -- Zoho has no Labour data and no
 // reliable automatic mapping onto these 5 generic buckets, so this is
 // informational context for manual reconciliation, not an auto-fill.
 function renderZohoCostRef() {
