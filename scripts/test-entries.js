@@ -971,6 +971,22 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     assert.deepStrictEqual(p.unused.map(t => t.supplier), ['Baalbak Castle']);
     assert.strictEqual(E.payables(bills, terms, '2026-12-05', ['Jaddaf']).open, 300, 'branch from the Zoho location');
   });
+  await t('payables: a bill-date range narrows the bills, but credit limits still count every open bill', () => {
+    const bills = [
+      { status: 'open', date: '2026-11-01', due_date: '2026-11-10', total: 100, balance: 100, vendor_name: 'V', location_name: 'X - MC' },
+      { status: 'open', date: '2026-12-02', due_date: '2026-12-20', total: 50, balance: 50, vendor_name: 'V', location_name: 'X - MC' },
+      { status: 'open', date: '2026-12-10', due_date: '2026-12-25', total: 30, balance: 30, vendor_name: 'W', location_name: 'X - MC' }
+    ];
+    const terms = { rows: [{ supplier: 'V', creditLimit: 120 }] };
+    const all = E.payables(bills, terms, '2026-12-05');
+    assert.strictEqual(all.open, 180, 'no range: every open bill');
+    const dec = E.payables(bills, terms, '2026-12-05', null, { from: '2026-12-01', to: '2026-12-31' });
+    assert.deepStrictEqual([dec.open, dec.rows.length, dec.bills], [80, 2, 2], 'only the December bills');
+    const v = dec.rows.find(r => r.name === 'V');
+    assert.strictEqual(v.creditUsed, 150 / 120, 'credit used counts the November bill too');
+    assert.strictEqual(E.payables(bills, terms, '2026-12-05', null, { from: '2026-12-01' }).open, 80, 'open-ended from-date');
+    assert.strictEqual(E.payables(bills, terms, '2026-12-05', null, { from: '2027-01-01' }).open, 0, 'no bills in range');
+  });
   await t('payables: a rejected bill is not owed (Zoho aging leaves it out)', () => {
     const b = [
       { status: 'open', date: '2026-12-01', due_date: '2026-12-20', total: 100, balance: 100, vendor_name: 'V', location_name: 'X - MC' },
