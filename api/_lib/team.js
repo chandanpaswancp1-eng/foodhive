@@ -6,10 +6,10 @@ const crypto = require('crypto');
 const { checkPin, ipOf } = require('./pin.js');
 
 // Pages a role can open. Must match PIN_PAGES in public/app.js (test-team.js checks).
-const LOCKED_PAGES = ['finance', 'commission', 'ebitda', 'acctsales', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs'];
+const LOCKED_PAGES = ['finance', 'commission', 'ebitda', 'acctsales', 'zoholive', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs'];
 
 // Finance and procurement page sets, for the shared data endpoints.
-const FIN_PAGES = ['finance', 'commission', 'ebitda', 'acctsales', 'expenses', 'exec', 'pnlreport'];
+const FIN_PAGES = ['finance', 'commission', 'ebitda', 'acctsales', 'zoholive', 'expenses', 'exec', 'pnlreport'];
 const PROC_PAGES = ['procsales', 'procpos', 'payables', 'inventory', 'itemcost'];
 const FIN_OR_PROC = [...FIN_PAGES, ...PROC_PAGES];
 
@@ -17,7 +17,7 @@ const FIN_OR_PROC = [...FIN_PAGES, ...PROC_PAGES];
 const ENDPOINT_PAGES = {
   entries: ['finance', 'commission', 'ebitda', 'acctsales', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'pnlreport', 'exec'],
   accounting: [...FIN_OR_PROC],
-  'accounting-refresh': ['finance', 'commission', 'ebitda', 'acctsales', 'expenses', 'exec', 'pnlreport'],
+  'accounting-refresh': ['finance', 'commission', 'ebitda', 'acctsales', 'zoholive', 'expenses', 'exec', 'pnlreport'],
   'ops-review': ['weekly', 'exec'],
   hr: ['hr', 'hrdocs', 'hrdeck'],
   // Data Sources pages: imports, saves of ratings, competitors and status, full re-sync.

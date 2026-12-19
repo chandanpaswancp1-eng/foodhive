@@ -400,9 +400,9 @@ function syncedSummary(res) {
 if ($('#btnSync')) $('#btnSync').onclick = () => syncNow(false);
 
 let acctSyncPolling = false;
-async function syncAccountingNow() {
+async function syncAccountingNow(btnId = 'btnAcctSync', msgId = 'acctSyncMsg') {
   if (acctSyncPolling) return;
-  const btn = $('#btnAcctSync'), msg = $('#acctSyncMsg');
+  const btn = $('#' + btnId), msg = $('#' + msgId);
   if (!btn) return;
   btn.disabled = true; btn.textContent = '⏳ Syncing…';
   if (msg) { msg.textContent = ''; msg.className = 'sync-msg'; }
@@ -422,7 +422,7 @@ async function syncAccountingNow() {
       const z = await pinFetch('/api/accounting').then(r => r.json()).catch(() => null);
       if (z && z.lastSync > before) {
         S.zoho = z; FE.ver++;
-        if (S.page === 'finance' || S.page === 'acctsales') render();
+        if (S.page === 'finance' || S.page === 'acctsales' || S.page === 'zoholive') render();
         done('✓ Synced', 'ok');
         return;
       }
@@ -432,7 +432,8 @@ async function syncAccountingNow() {
     done('✗ ' + e.message, 'err');
   }
 }
-if ($('#btnAcctSync')) $('#btnAcctSync').onclick = syncAccountingNow;
+if ($('#btnAcctSync')) $('#btnAcctSync').onclick = () => syncAccountingNow();
+if ($('#btnZlSync')) $('#btnZlSync').onclick = () => syncAccountingNow('btnZlSync', 'zlSyncMsg');
 $('#mClose').onclick = () => { $('#modal').hidden = true; };
 if ($('#kpiModalClose')) $('#kpiModalClose').onclick = () => { $('#kpiModal').hidden = true; };
 if ($('#kpiModal')) {

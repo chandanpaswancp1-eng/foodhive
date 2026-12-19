@@ -191,6 +191,12 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.strictEqual(E.receivableSummary({ expected: 50, received: 80 }).stillToReceive, 0, 'never negative');
     assert.strictEqual(E.receivableSummary(null).stillToReceive, 0, 'no channel row');
   });
+  await t('zoho live: stale after 30 minutes, or never synced', () => {
+    const now = Date.parse('2026-12-19T12:00:00Z');
+    assert.strictEqual(E.zohoStale(now - 29 * 60 * 1000, now), false, 'fresh within 30 minutes');
+    assert.strictEqual(E.zohoStale(now - 31 * 60 * 1000, now), true, 'stale after 30 minutes');
+    assert.strictEqual(E.zohoStale(0, now), true, 'never synced is stale');
+  });
   await t('zoho open items: open today, days overdue, pending never overdue, buckets add up', () => {
     const today = '2026-12-20';
     const list = [
