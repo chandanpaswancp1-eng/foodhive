@@ -7929,6 +7929,25 @@ function feProcPrev(from, to, kitchen, sel) {
 }
 // Distinct bills (supplier + invoice) behind purchase lines.
 const feBillCount = rows => new Set(rows.map(p => `${p.supplier}|${p.invoiceNo || p.billId || p.date}`)).size;
+// Bill-side figures for the Supplier Invoices view, from the GRPO trackers and
+// Zoho bills in the range (Branch filter applies). Null parts mean not loaded.
+function feBillKpis(from, to) {
+  const g = feGrpo(), ks = feKitchens();
+  const out = { variance: null, untracked: null, notInZoho: null };
+  if (!g.lines.length) return out;
+  const kOf = l => ks.includes(FHGrpo.branchOf(l.branch));
+  out.variance = FHGrpo.variance(g.lines.filter(l => kOf(l) && feGrpoIn(l.invDate || l.poDate, from, to)));
+  if (!g.dedupe) return out;
+  const invs = g.dedupe.notInZoho.filter(x => feGrpoIn(x.date, from, to) && Object.keys(x.branches).some(k => ks.includes(k)));
+  out.notInZoho = { n: invs.length, aed: invs.reduce((a, x) => a + x.net + (x.vat || 0), 0) };
+  const matched = new Set(g.dedupe.invoices.filter(x => x.bill).map(x => String(x.bill.id)));
+  const trackedMonths = new Set(g.lines.map(l => l.month));
+  const bills = feBillsK().map(b => Object.assign(FHGrpo.billOf(b), { kitchen: b.kitchen }))
+    .filter(b => feGrpoIn(b.date, from, to) && trackedMonths.has(String(b.date).slice(0, 7)) && !/void|draft|reject/i.test(b.status) && ks.includes(b.kitchen || FHEntries.zohoBranch('', b.location_name || b.location || '')) && !matched.has(b.id));
+  out.untracked = { n: bills.length, aed: bills.reduce((a, b) => a + (b.gross || 0), 0) };
+  return out;
+}
+
 function feProcBoardData(f, prev) {
   const cg = f.cg, [from, to] = [f.from, f.to], today = dkey(Date.now());
   const ks = feKitchens();
@@ -8048,17 +8067,33 @@ function feProcBoard(f, prev, only) {
   const poErr = FE.zoho.pos && FE.zoho.pos.error;
   groups.push({ t: 'Purchase orders', note: 'open in Zoho · today', tiles: [
     T('Open POs', FE.zoho.pos ? `${cnt(D.live.length)}` : '…', { sub: poErr ? esc(poErr) : `AED ${money(D.live.reduce((a, p) => a + p.total, 0))} ordered`, go: feOpenTab('pos') }),
-    T('Not Yet Invoiced', FE.zoho.pos ? M(D.live.reduce((a, p) => a + p.unbilled, 0)) : '…', { sub: 'ordered, not billed yet', go: feOpenTab('pos') }),
     T('Late Deliveries', FE.zoho.pos ? cnt(D.late.length) : '…', { sub: D.late.length ? `AED ${money(lateAed)} not received or billed by the expected date` : 'none past expected delivery', tone: D.late.length ? 'bad' : 'ok', go: feOpenTab('pos') }),
-    T('Received, Not Invoiced', FE.zoho.pos ? M(rnb) : '…', { sub: rnb > 0.005 ? 'goods received in Zoho, bill not booked yet' : 'nothing received without a bill', tone: rnb > 0.005 ? 'warn' : '', go: feOpenTab('pos') }),
     T('Oldest Open PO', D.oldest ? `${ageDays(D.oldest)} days` : '–', { sub: D.oldest ? `${esc(D.oldest.vendor || '')} · ${hrDate(D.oldest.date)}` : '', tone: D.oldest && ageDays(D.oldest) > 30 ? 'warn' : '', go: feOpenTab('pos') }),
     T('Drafts Not Sent', FE.zoho.pos ? cnt(drafts.length) : '…', { sub: drafts.length ? `AED ${money(drafts.reduce((a, p) => a + p.total, 0))} in drafts` : 'no drafts', tone: drafts.length ? 'warn' : '', go: feOpenTab('pos') })
   ] });
   const pm = D.poMatch;
-  groups.push({ t: 'Invoices & PO matching', note: 'Zoho bills dated in the range', tiles: [
+  const bk = feBillKpis(f.from, f.to);
+  groups.push({ t: 'Invoices & PO matching', note: 'bills in the range · Not Yet Invoiced and Received as of today', tiles: [
     T('PO Match %', pm && pm.pct != null ? pc(pm.pct, 0) : '–', { sub: pm ? `AED ${money(pm.matchedValue)} of AED ${money(pm.value)} billed matched a purchase order${pm.stated ? ` · ${cnt(pm.stated)} bills linked in the team's tracker` : ''}` : 'needs Zoho bills and the PO history', tone: pm && pm.pct != null ? (pm.pct < 0.5 ? 'bad' : pm.pct < 0.8 ? 'warn' : 'ok') : '', go: () => feScroll('poMatchPanel')() }),
     T('Bills in Range', pm ? cnt(pm.bills) : '–', { sub: pm ? `AED ${money(pm.value)} incl. VAT` : '' }),
-    T('Bills Without a PO', pm ? cnt(pm.bills - pm.matched) : '–', { sub: pm ? `AED ${money(pm.value - pm.matchedValue)} · bought without a matching order` : '', tone: pm && pm.bills - pm.matched ? 'warn' : '', go: () => feScroll('poMatchPanel')() })
+    T('Bills Without a PO', pm ? cnt(pm.bills - pm.matched) : '–', { sub: pm ? `AED ${money(pm.value - pm.matchedValue)} · bought without a matching order` : '', tone: pm && pm.bills - pm.matched ? 'warn' : '', go: () => feScroll('poMatchPanel')() }),
+    T('Not Yet Invoiced', FE.zoho.pos ? M(D.live.reduce((a, p) => a + p.unbilled, 0)) : '…', { sub: 'ordered, not billed yet', go: feOpenTab('pos') }),
+    T('Received, Not Invoiced', FE.zoho.pos ? M(rnb) : '…', { sub: rnb > 0.005 ? 'goods received in Zoho, bill not booked yet' : 'nothing received without a bill', tone: rnb > 0.005 ? 'warn' : '', go: feOpenTab('pos') })
+  ] });
+  groups.push({ t: 'Bills & payables', note: 'invoiced in the range · open balances today', tiles: [
+    T('Invoiced in Range', pm ? M(pm.value) : '–', { sub: pm ? `${cnt(pm.bills)} bills, incl. VAT` : 'needs Zoho bills' }),
+    T('Open Payables', D.pay ? M(D.pay.open) : '…', { sub: D.pay ? `${cnt(D.pay.rows.length)} suppliers` : 'loading Zoho bills', go: feOpenPayables }),
+    T('Overdue', D.pay ? M(D.pay.overdue) : '…', { sub: D.pay && D.pay.open ? `${pc(D.pay.overdue / D.pay.open, 0)} of open` : '', tone: D.pay && D.pay.overdue > 0 ? 'bad' : '', go: feOpenPayables }),
+    T('Due in 7 Days', D.pay ? M(D.pay.dueSoon) : '…', { sub: 'cash to plan this week', go: feOpenPayables })
+  ] });
+  groups.push({ t: 'Price check (trackers)', note: 'PO vs invoice lines in the range', tiles: [
+    T('PO Lines Compared', bk.variance ? cnt(bk.variance.compared) : '–', { sub: bk.variance ? (bk.variance.pack ? `${cnt(bk.variance.pack)} pack-size differences left out` : 'lines with a PO and an invoice') : 'upload the GRPO tracker', go: feScroll('fe-grpo-var') }),
+    T('Invoiced above PO Price', bk.variance ? M(bk.variance.above) : '–', { sub: bk.variance ? `${cnt(bk.variance.aboveLines)} lines · AED ${money(-bk.variance.below)} below PO on ${cnt(bk.variance.belowLines)}` : '', tone: bk.variance && bk.variance.above > 0 ? 'warn' : '', go: feScroll('fe-grpo-var') }),
+    T('Qty Short / Over', bk.variance ? `${cnt(bk.variance.short)} / ${cnt(bk.variance.over)}` : '–', { sub: bk.variance ? `AED ${money(bk.variance.shortValue)} ordered, not invoiced` : '', tone: bk.variance && bk.variance.short ? 'warn' : '', go: feScroll('fe-grpo-var') })
+  ] });
+  groups.push({ t: 'Tracker vs Zoho', note: 'bills and tracker invoices in the range', tiles: [
+    T('Bills Not in Tracker', bk.untracked ? cnt(bk.untracked.n) : '–', { sub: bk.untracked ? `AED ${money(bk.untracked.aed)} booked in Zoho, no tracker invoice` : 'needs the GRPO tracker and Zoho bills', tone: bk.untracked && bk.untracked.n ? 'warn' : '' }),
+    T('Tracker Invoices Not in Zoho', bk.notInZoho ? cnt(bk.notInZoho.n) : '–', { sub: bk.notInZoho ? `AED ${money(bk.notInZoho.aed)} in the trackers, not booked in Zoho` : 'needs the GRPO tracker and Zoho bills', tone: bk.notInZoho && bk.notInZoho.n ? 'warn' : '' })
   ] });
   const pay = D.pay, dpoR = Array.isArray(S.zoho && S.zoho.bills) ? FHEntries.daysPayable(feBillsK(), D.today, feKitchens()) : null, dpo = dpoR ? dpoR.days : null;
   const overdueSup = pay ? pay.rows.filter(r => r.overdue > 0).sort((a, b) => b.overdue - a.overdue) : [];
@@ -8105,7 +8140,7 @@ function renderProcPage(page, title, sub) {
   f.kitchenList = feKitchens();
   const [from, to] = feRange();
   const prev = feProcPrev(from, to, S.f.location);
-  const groups = page === 'procpos' ? [FE.posView === 'inv' ? 'Invoices & PO matching' : 'Purchase orders'] : PROC_BOARD[page];
+  const groups = page === 'procpos' ? (FE.posView === 'inv' ? ['Invoices & PO matching', 'Bills & payables', 'Price check (trackers)', 'Tracker vs Zoho'] : ['Purchase orders']) : PROC_BOARD[page];
   const board = feProcBoard(f, prev, groups);
   const el = $('#proc-dash-' + page);
   if (el) {
