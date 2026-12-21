@@ -1125,16 +1125,31 @@ const tradingDayKeys = loc => {
 // Avg Orders / Day counts whole days only. Today is still trading, so while
 // another day is in range its orders and its day are both left out (a lone
 // today still counts, so the tile is not blank). Returns the orders and days kept.
-const avgBasis = (orders, keys) => FHKpi.avgBasis(orders, keys, o => dkey(o.receivedAt), dkey(Date.now()));
+// With only today in range (still trading) Total Orders and the average were the
+// same number; the average then comes from the last AVG_RECENT_DAYS complete days
+// with the same filters (`page` given), and the tile says so.
+const AVG_RECENT_DAYS = 28;
+function avgBasis(orders, keys, page, loc) {
+  const today = dkey(Date.now());
+  const recent = page && (() => {
+    const from = addDays(today, -AVG_RECENT_DAYS), inWin = t => { const d = dkey(t); return d >= from && d < today; };
+    const kitchen = loc == null ? S.f.location : loc;
+    return {
+      orders: base(page, true, loc).filter(o => !o.cancelled && inWin(o.receivedAt)),
+      keys: new Set(S.orders.filter(o => inWin(o.receivedAt) && eq(o.location, kitchen) && eq(dowOf(o.receivedAt), S.f.day)).map(o => dkey(o.receivedAt)))
+    };
+  });
+  return FHKpi.avgBasis(orders, keys, o => dkey(o.receivedAt), today, recent);
+}
 const kAvg = a => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
 const KITCHEN_CALC = {
   sales: loc => {
     const O = base('sales', false, loc).filter(o => !o.cancelled);
     const net = sum(O, o => o.netSales), rec = sum(O, o => o.receiptTotal), disc = sum(O, o => o.discount), n = O.length;
-    const avg = avgBasis(O, tradingDayKeys(loc));
+    const avg = avgBasis(O, tradingDayKeys(loc), 'sales', loc);
     return {
       'Net Sales': { v: net, f: money, add: true }, 'Gross Sales': { v: rec, f: money, add: true },
-      'Total Orders': { v: n, f: cnt, add: true }, 'Avg Orders / Day': { v: avg.days ? avg.n / avg.days : null, f: x => x.toFixed(1) }, 'AOV': { v: n ? net / n : null, f: x => x.toFixed(2) },
+      'Total Orders': { v: n, f: cnt, add: true }, 'Avg Orders / Day': { v: avg.days ? avg.n / avg.days : null, f: x => x.toFixed(1) + (avg.recent ? ' (4 wk)' : '') }, 'AOV': { v: n ? net / n : null, f: x => x.toFixed(2) },
       'Total Discount': { v: disc, f: money, add: true }, 'Discount %': { v: rec ? disc / rec : null, f: x => pc(x, 1) },
       // Delivery/packaging charges inside Gross and Net Sales. Only Jaddaf
       // (UrbanPiper) reports them; GrubCENTER's figures include them unseen.
@@ -1544,7 +1559,7 @@ function renderItemSalesDrillBody() {
 function renderSales() {
   const all = base('sales'); const O = all.filter(o => !o.cancelled);
   const net = sum(O, o => o.netSales), rec = sum(O, o => o.receiptTotal), disc = sum(O, o => o.discount), n = O.length;
-  const avg = avgBasis(O, tradingDayKeys());
+  const avg = avgBasis(O, tradingDayKeys(), 'sales');
   const days = avg.days;
   // Always the best seller by Net Sales: ranking by the metric toggle named the
   // brand with the most discount, or a one-order brand with a high AOV.
@@ -1626,11 +1641,11 @@ function renderSales() {
       renderSales();
     }, m === 'orders', 'Click to view Order Volume counts across all charts'],
 
-    ['Avg Orders / Day', days ? (avg.n / days).toFixed(1) : '0', false, () => {
+    ['Avg Orders / Day', days ? (avg.n / days).toFixed(1) + (avg.recent ? ' <small class="kv-note">last 4 weeks</small>' : '') : '0', false, () => {
       S.ui.metric = 'orders';
       buildToggles();
       renderSales();
-    }, false, `${cnt(avg.n)} orders over ${days} whole trading day${days === 1 ? '' : 's'} (days the kitchen took at least one order; today is left out while it is still trading). Click to view Order Volume across all charts`],
+    }, false, `${cnt(avg.n)} orders over ${days} whole trading day${days === 1 ? '' : 's'}${avg.recent ? ` in the last ${AVG_RECENT_DAYS} days before today, with the same filters (only today is selected, and it is still trading)` : ' (days the kitchen took at least one order; today is left out while it is still trading)'}. Click to view Order Volume across all charts`],
 
     ['AOV', n ? (net / n).toFixed(2) : '0', false, () => {
       S.ui.metric = (m === 'aov' ? 'sales' : 'aov');

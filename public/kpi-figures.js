@@ -4,7 +4,8 @@
  *
  * Whole days: while today is still trading, its part-day is not a full trading
  * day. Avg Orders / Day and the other daily averages leave today's orders and
- * day out, but only while another day is in range (a lone today still counts).
+ * day out while another day is in range. Today alone has no whole day, so the
+ * average comes from `recent()` (the last complete days, same filters) when given.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -16,7 +17,12 @@
 
   // keys: Set of day keys with orders in the range; dayOf: order -> day key; today: day key.
   // Returns the orders kept and the day count, and whether today was left out.
-  function avgBasis(orders, keys, dayOf, today) {
+  // recent: optional () => { orders, keys } for the last complete days, used when only today is in range.
+  function avgBasis(orders, keys, dayOf, today, recent) {
+    if (recent && keys.size === 1 && keys.has(today)) {
+      const r = recent();
+      if (r.keys.size) return { n: r.orders.length, days: r.keys.size, partial: true, recent: true, kept: r.orders };
+    }
     const partial = keys.size > 1 && keys.has(today);
     const kept = partial ? orders.filter(o => dayOf(o) !== today) : orders;
     return { n: kept.length, days: keys.size - (partial ? 1 : 0), partial, kept };

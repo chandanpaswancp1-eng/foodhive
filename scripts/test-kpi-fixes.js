@@ -87,6 +87,20 @@ t('avg orders per day counts a lone today', () => {
   assert.strictEqual(r.days, 1);
   assert.strictEqual(r.n, 2);
 });
+t('avg orders per day: today alone uses the recent complete days, not today', () => {
+  const day = o => o.d;
+  const today = [{ d: '2026-12-21' }, { d: '2026-12-21' }, { d: '2026-12-21' }];
+  const recentOrders = [{ d: '2026-12-19' }, { d: '2026-12-20' }, { d: '2026-12-20' }, { d: '2026-12-20' }];
+  const recent = () => ({ orders: recentOrders, keys: new Set(recentOrders.map(day)) });
+  const r = K.avgBasis(today, new Set(today.map(day)), day, '2026-12-21', recent);
+  assert.deepStrictEqual([r.recent, r.n, r.days], [true, 4, 2]);
+  // no history: falls back to today alone, as before
+  const none = K.avgBasis(today, new Set(today.map(day)), day, '2026-12-21', () => ({ orders: [], keys: new Set() }));
+  assert.deepStrictEqual([!!none.recent, none.n, none.days], [false, 3, 1]);
+  // a range with whole days ignores recent
+  const two = [{ d: '2026-12-20' }, { d: '2026-12-21' }];
+  assert.strictEqual(K.avgBasis(two, new Set(two.map(day)), day, '2026-12-21', recent).recent, undefined);
+});
 // Refunds: the amount the customer was charged (receipt less discount).
 t('paid amount is receipt less discount', () => {
   assert.strictEqual(K.paidOf({ receiptTotal: 100, discount: 25 }), 75);

@@ -171,7 +171,7 @@ function renderItemSalesDrillBody() {
 function renderSales() {
   const all = base('sales'); const O = all.filter(o => !o.cancelled);
   const net = sum(O, o => o.netSales), rec = sum(O, o => o.receiptTotal), disc = sum(O, o => o.discount), n = O.length;
-  const avg = avgBasis(O, tradingDayKeys());
+  const avg = avgBasis(O, tradingDayKeys(), 'sales');
   const days = avg.days;
   // Always the best seller by Net Sales: ranking by the metric toggle named the
   // brand with the most discount, or a one-order brand with a high AOV.
@@ -253,11 +253,11 @@ function renderSales() {
       renderSales();
     }, m === 'orders', 'Click to view Order Volume counts across all charts'],
 
-    ['Avg Orders / Day', days ? (avg.n / days).toFixed(1) : '0', false, () => {
+    ['Avg Orders / Day', days ? (avg.n / days).toFixed(1) + (avg.recent ? ' <small class="kv-note">last 4 weeks</small>' : '') : '0', false, () => {
       S.ui.metric = 'orders';
       buildToggles();
       renderSales();
-    }, false, `${cnt(avg.n)} orders over ${days} whole trading day${days === 1 ? '' : 's'} (days the kitchen took at least one order; today is left out while it is still trading). Click to view Order Volume across all charts`],
+    }, false, `${cnt(avg.n)} orders over ${days} whole trading day${days === 1 ? '' : 's'}${avg.recent ? ` in the last ${AVG_RECENT_DAYS} days before today, with the same filters (only today is selected, and it is still trading)` : ' (days the kitchen took at least one order; today is left out while it is still trading)'}. Click to view Order Volume across all charts`],
 
     ['AOV', n ? (net / n).toFixed(2) : '0', false, () => {
       S.ui.metric = (m === 'aov' ? 'sales' : 'aov');
