@@ -22,8 +22,8 @@ const PIN_PAGES = new Set(['finance', 'commission', 'ebitda', 'acctsales', 'zoho
 // ---------- Team access (per-person sign-in; the owner PIN still works) ----------
 // accessNow(): the owner PIN (full access) or a signed-in person's access.
 // A sign-in (a person's, or the owner's since 19 Dec 2026) is kept in this browser
-// as a signed token (user: no PIN every visit) until Lock, a 401 or its 12 h
-// expiry. The owner PIN itself is never stored.
+// as a signed token (user: no PIN every visit) until Lock or a 401 (no
+// expiry since 21 Dec 2026). The owner PIN itself is never stored.
 const TEAM_SESSION_KEY = 'fh_team_session_v1';
 let teamTok = '';
 try {
@@ -83,7 +83,7 @@ function pinUi() {
   });
 }
 // A saved sign-in is checked once on load: a token the server no longer
-// accepts (expired, PIN reset, person removed) signs out. Offline keeps it.
+// accepts (PIN reset, person removed) signs out. Offline keeps it.
 if (teamTok) {
   fetch('/api/team?whoami=1', { cache: 'no-store', headers: { 'X-Team-Token': teamTok } }).then(async r => {
     if (r.status === 401 || r.status === 403) { pinLock(); return; }

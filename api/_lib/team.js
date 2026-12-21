@@ -41,7 +41,6 @@ const ENDPOINT_PAGES = {
 };
 
 const MIN_PIN = 6, MAX_PIN = 64;
-const TOKEN_MS = 12 * 60 * 60 * 1000;
 const LOCK_MS = 15 * 60 * 1000, MAX_FAILS = 5;
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 32 };
 
@@ -71,9 +70,11 @@ function checkNewPin(pin, ownerPin, people, exceptId) {
 // from storage on every request, so a change takes effect at once.
 function tokenKey(secret) { return crypto.createHmac('sha256', 'team-token').update(String(secret)).digest(); }
 // ps: when the person's PIN was last set. A PIN reset makes old tokens fail (authorize).
+// No expiry (user, 21 Dec 2026): a token lasts until Lock, a PIN reset, the person's
+// removal or disabling, or a change of TEAM_SECRET (or HR_PIN for the owner's).
 function makeToken(id, secret, now = Date.now(), ps = 0) {
   if (!secret) throw new Error('TEAM_SECRET is not set');
-  const body = Buffer.from(JSON.stringify({ id, exp: now + TOKEN_MS, ps })).toString('base64url');
+  const body = Buffer.from(JSON.stringify({ id, ps })).toString('base64url');
   const sig = crypto.createHmac('sha256', tokenKey(secret)).update(body).digest('base64url');
   return `${body}.${sig}`;
 }
@@ -84,7 +85,7 @@ function readPayload(token, secret, now = Date.now()) {
   const want = crypto.createHmac('sha256', tokenKey(secret)).update(body).digest('base64url');
   if (sig.length !== want.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
   let p; try { p = JSON.parse(Buffer.from(body, 'base64url').toString()); } catch (e) { return null; }
-  if (!p || typeof p.id !== 'string' || !(p.exp > now)) return null;
+  if (!p || typeof p.id !== 'string') return null; // tokens made before 21 Dec 2026 still carry exp; it is ignored
   return p;
 }
 // The owner's token (id 'owner') carries a stamp of the owner PIN instead of a
@@ -325,4 +326,4 @@ function applyChange(team, op, args, ctx) {
   return t;
 }
 
-module.exports = { makeOwnerToken, PAGES, ALL_PAGES, rolePerms, isSuper, actionOf, LOCKED_PAGES, ENDPOINT_PAGES, DEFAULT_ROLES, freshTeam, FIN_PAGES, PROC_PAGES, entriesNeed, zohoView, hashPin, verifyPin, checkNewPin, makeToken, readToken, readPayload, accessFor, canUse, authorize, applyChange, nameLocked, failSignIn, clearFails, ipOf, TOKEN_MS };
+module.exports = { makeOwnerToken, PAGES, ALL_PAGES, rolePerms, isSuper, actionOf, LOCKED_PAGES, ENDPOINT_PAGES, DEFAULT_ROLES, freshTeam, FIN_PAGES, PROC_PAGES, entriesNeed, zohoView, hashPin, verifyPin, checkNewPin, makeToken, readToken, readPayload, accessFor, canUse, authorize, applyChange, nameLocked, failSignIn, clearFails, ipOf };

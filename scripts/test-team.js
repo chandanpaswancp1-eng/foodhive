@@ -43,10 +43,10 @@ ok('a PIN must be 6 to 64 characters, not the owner PIN, not another person\'s',
 });
 
 console.log('Tokens');
-ok('a token names the person and expires after 12 hours', () => {
+ok('a token names the person and never expires', () => {
   const t = T.makeToken('p1', SECRET, NOW);
   assert.strictEqual(T.readToken(t, SECRET, NOW + 1000), 'p1');
-  assert.strictEqual(T.readToken(t, SECRET, NOW + T.TOKEN_MS + 1), null);
+  assert.strictEqual(T.readToken(t, SECRET, NOW + 10 * 365 * 864e5), 'p1');
 });
 ok('a tampered token or another secret is refused', () => {
   const t = T.makeToken('p1', SECRET, NOW);
@@ -86,10 +86,11 @@ ok('a signed-in person without the page gets 403, not 401', () => {
   assert.strictEqual(r.ok, false);
   assert.strictEqual(r.status, 403);
 });
-ok('no token and no PIN is 401; an expired token is 401', () => {
+ok('no token and no PIN is 401; an old token still works', () => {
   assert.strictEqual(T.authorize({ headers: {}, need: ['hr'], team: team(), secret: SECRET, now: NOW }).status, 401);
   const tok = T.makeToken('buy', SECRET, NOW);
-  assert.strictEqual(T.authorize({ headers: { 'x-team-token': tok }, need: ['procsales'], team: team(), secret: SECRET, now: NOW + T.TOKEN_MS + 1 }).status, 401);
+  const later = T.authorize({ headers: { 'x-team-token': tok }, need: ['procsales'], team: team(), secret: SECRET, now: NOW + 10 * 365 * 864e5 });
+  assert.ok(later.access && !later.status, 'still signed in ten years on');
 });
 ok('a disabled or removed person loses access at once', () => {
   const tm = team();
