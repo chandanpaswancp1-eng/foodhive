@@ -714,6 +714,8 @@
     { key: 'labour', label: 'Labour card / MOL', expiry: true, need: 'visa', sheet: 'mol' },
     { key: 'insurance', label: 'Medical insurance', expiry: true, need: 'visa' },
     { key: 'contract', label: 'Contract', expiry: false, need: 'all' },
+    // Not required of everyone (office staff), so never "Missing"; the Food Safety page lists who has none.
+    { key: 'foodsafety', label: 'Food safety certificate', expiry: false, need: null },
     { key: 'other', label: 'Other', expiry: false, need: null }
   ];
   const DOC_TYPE = Object.fromEntries(DOC_TYPES.map(t => [t.key, t]));
@@ -781,6 +783,18 @@
       if (missing.length) add('info', 'Scans', p, `No scan of: ${missing.join(', ')}.`, 'Upload them on Staff Documents.');
     });
   }
+  // Food safety certificates: the type, or an older "Other" filed as a food handler certificate (BFH).
+  const FOOD_RE = /food\s*(safety|handl|hygien)|\bbf[hs]\b/i;
+  const isFoodSafety = d => !!d && (d.type === 'foodsafety' || (d.type === 'other' && FOOD_RE.test((d.label || '') + ' ' + (d.fileName || ''))));
+  // One row per person: their latest certificate (by course date, then upload) and its status.
+  function foodSafety(staff, docs, asOf) {
+    return (staff || []).map(p => {
+      const list = (docs || []).filter(d => d.staffId === p.id && isFoodSafety(d))
+        .sort((a, b) => String(b.issued || '').localeCompare(String(a.issued || '')) || (b.uploadedAt || 0) - (a.uploadedAt || 0));
+      const doc = list[0] || null;
+      return { p, doc, list, status: doc ? docStatus(doc, asOf) : 'missing' };
+    });
+  }
   // null when fine, else why the details are refused.
   function validateDocMeta(m) {
     if (!m || typeof m !== 'object') return 'Expected document details';
@@ -805,6 +819,6 @@
     SCAN_DOCS, cleanScans, validateScanUpdate, addScan, dropScan, applyScans,
     LOCATIONS, teamLocation, applyLocations, validateLocationUpdate, setLocations,
     validateEdit, addEdit, applyEdits,
-    DOCS_KEY, DOC_TYPES, DOC_TYPE, DOC_STATUS, docStatus, docSummary, docNeeded, daysLeft, validateDocMeta
+    DOCS_KEY, DOC_TYPES, DOC_TYPE, DOC_STATUS, docStatus, docSummary, docNeeded, daysLeft, validateDocMeta, isFoodSafety, foodSafety
   };
 });

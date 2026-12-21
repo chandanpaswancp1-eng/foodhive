@@ -18,7 +18,7 @@ const hrSetPin = p => { hrPinMem = p ? String(p) : ''; };
 // refreshed or locked (hrPin, memory only). The APIs behind them (/api/entries, /api/accounting,
 // /api/ops-review, /api/hr) check it too (api/_lib/pin.js), so the lock is
 // not only on screen.
-const PIN_PAGES = new Set(['finance', 'commission', 'ebitda', 'acctsales', 'zoholive', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs']);
+const PIN_PAGES = new Set(['finance', 'commission', 'ebitda', 'acctsales', 'zoholive', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'foodsafety', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs']);
 // ---------- Team access (per-person sign-in; the owner PIN still works) ----------
 // accessNow(): the owner PIN (full access) or a signed-in person's access.
 // A sign-in (a person's, or the owner's since 19 Dec 2026) is kept in this browser
@@ -36,7 +36,7 @@ let signedIn;
 const whenSignedIn = new Promise(r => { signedIn = r; });
 const accessNow = () => (hrPin() ? { owner: true, admin: true, superadmin: true, pages: null, name: 'Owner' } : (teamTok && S.access) || null);
 // Whether the person may read the HR roster (the /api/hr pages).
-const hrAllowed = () => { const a = accessNow(); return !!a && (a.superadmin || (a.pages || []).some(p => ['hr', 'hrdocs', 'hrdeck'].includes(p))); };
+const hrAllowed = () => { const a = accessNow(); return !!a && (a.superadmin || (a.pages || []).some(p => ['hr', 'hrdocs', 'foodsafety', 'hrdeck'].includes(p))); };
 const pinLocked = page => {
   const a = accessNow();
   if (!a) return true; // signed out: every page shows the sign-in screen
@@ -117,7 +117,7 @@ function pinUnlocked() {
   show(S.page);
 }
 
-const PIN_TITLES = { team: 'Team & Access', finance: 'Finance Overview', commission: 'Platform Costs', ebitda: 'Profit & Loss', acctsales: 'Cash & Receivables', zoholive: 'Zoho Live', expenses: 'Expenses & Budget', procsales: 'Purchasing', procpos: 'POs & Invoices', payables: 'Payables & Terms', inventory: 'Inventory & COGS', hr: 'Staff & Payroll', hrdocs: 'Staff Documents', exec: 'Executive Summary', weekly: 'Weekly Ops Metrics', hrdeck: 'HR Review', sources: 'Data Sources', export: 'Data Export', defs: 'Definitions' };
+const PIN_TITLES = { team: 'Team & Access', finance: 'Finance Overview', commission: 'Platform Costs', ebitda: 'Profit & Loss', acctsales: 'Cash & Receivables', zoholive: 'Zoho Live', expenses: 'Expenses & Budget', procsales: 'Purchasing', procpos: 'POs & Invoices', payables: 'Payables & Terms', inventory: 'Inventory & COGS', hr: 'Staff & Payroll', hrdocs: 'Staff Documents', foodsafety: 'Food Safety', exec: 'Executive Summary', weekly: 'Weekly Ops Metrics', hrdeck: 'HR Review', sources: 'Data Sources', export: 'Data Export', defs: 'Definitions' };
 function renderPinGate() {
   const g = $('#pin-gate');
   if (!g) return;
@@ -309,7 +309,7 @@ async function hrLoad() {
   } catch (e) { HR.error = e.message; }
   HR.loading = false;
   if (HR.state === 'open') { hxLoad(); haLoad(); }
-  if (['hr', 'hrdeck', 'hrdocs', 'hrattend'].includes(S.page)) render();
+  if (['hr', 'hrdeck', 'hrdocs', 'foodsafety', 'hrattend'].includes(S.page)) render();
 }
 // Staff are split by where they work (p.location: Motor City / Jaddaf, picked
 // on the dashboard, else from the team sheet; FHHR.applyLocations). The Branch

@@ -58,6 +58,7 @@ const FILTERS = {
   hrdeck: [['location', 'Branch']],
   hrattend: [['location', 'Branch']],
   hrdocs: [['location', 'Branch']],
+  foodsafety: [['location', 'Branch']],
   finance: [['dates', 'Received At'], ['location', 'Branch']],
   expenses: [['dates', 'Received At'], ['location', 'Branch']],
   acctsales: [['dates', 'Received At'], ['location', 'Branch']],

@@ -477,6 +477,7 @@ const FILTERS = {
   hrdeck: [['location', 'Branch']],
   hrattend: [['location', 'Branch']],
   hrdocs: [['location', 'Branch']],
+  foodsafety: [['location', 'Branch']],
   finance: [['dates', 'Received At'], ['location', 'Branch']],
   expenses: [['dates', 'Received At'], ['location', 'Branch']],
   acctsales: [['dates', 'Received At'], ['location', 'Branch']],
@@ -1079,6 +1080,7 @@ const kpiMoreSet = (page, on) => { try { const m = JSON.parse(localStorage.getIt
 const KPI_CLUSTERS = {
   brandstatus: [['Brand status', ['Brands Live Everywhere', 'Brands With an Offline Listing', 'Offline Listings', 'Oldest Capture']]],
   hrattend: [['Pay', ['Calculated Payroll', 'Deductions', 'Sheet vs Calculated']], ['Attendance', ['Absent Days', 'Unpaid Days', 'Leave & Sick Days', 'Leave Over Balance']]],
+  foodsafety: [['Certificates', ['Staff Certified', 'Certified %', 'No Certificate', 'Latest Course']]],
   hrdocs: [['People', ['Staff Complete', 'Photos on File']], ['Renewals', ['Expired', 'Expiring ≤ 30 Days', 'Expiring ≤ 60 Days']], ['Gaps', ['Missing Scans', 'No Expiry Date', 'Files Stored']]],
   hr: [['People', ['Headcount', 'New Joiners', 'Avg Tenure']], ['Payroll', ['Payroll % of Net Sales', 'Paid in Month', 'Monthly Package', 'Avg Package']], ['Compliance', ['Missing IBAN (WPS)', 'Visa Pending', 'Missing Emirates ID', 'Missing MOL']], ['Liabilities (estimates)', ['Gratuity Accrued', 'Leave Accrued', 'In Probation']]],
   sales: [['Revenue', ['Gross Sales', 'Net Sales', 'AOV']], ['Volume', ['Total Orders', 'Avg Orders / Day']], ['Outlook', ['Projected Month-End', 'Month-End Total', 'Top Performing Brand']], ['Discounts', ['Discount %', 'Total Discount']]],
@@ -10142,7 +10144,7 @@ const hrSetPin = p => { hrPinMem = p ? String(p) : ''; };
 // refreshed or locked (hrPin, memory only). The APIs behind them (/api/entries, /api/accounting,
 // /api/ops-review, /api/hr) check it too (api/_lib/pin.js), so the lock is
 // not only on screen.
-const PIN_PAGES = new Set(['finance', 'commission', 'ebitda', 'acctsales', 'zoholive', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs']);
+const PIN_PAGES = new Set(['finance', 'commission', 'ebitda', 'acctsales', 'zoholive', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'foodsafety', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs']);
 // ---------- Team access (per-person sign-in; the owner PIN still works) ----------
 // accessNow(): the owner PIN (full access) or a signed-in person's access.
 // A sign-in (a person's, or the owner's since 19 Dec 2026) is kept in this browser
@@ -10160,7 +10162,7 @@ let signedIn;
 const whenSignedIn = new Promise(r => { signedIn = r; });
 const accessNow = () => (hrPin() ? { owner: true, admin: true, superadmin: true, pages: null, name: 'Owner' } : (teamTok && S.access) || null);
 // Whether the person may read the HR roster (the /api/hr pages).
-const hrAllowed = () => { const a = accessNow(); return !!a && (a.superadmin || (a.pages || []).some(p => ['hr', 'hrdocs', 'hrdeck'].includes(p))); };
+const hrAllowed = () => { const a = accessNow(); return !!a && (a.superadmin || (a.pages || []).some(p => ['hr', 'hrdocs', 'foodsafety', 'hrdeck'].includes(p))); };
 const pinLocked = page => {
   const a = accessNow();
   if (!a) return true; // signed out: every page shows the sign-in screen
@@ -10241,7 +10243,7 @@ function pinUnlocked() {
   show(S.page);
 }
 
-const PIN_TITLES = { team: 'Team & Access', finance: 'Finance Overview', commission: 'Platform Costs', ebitda: 'Profit & Loss', acctsales: 'Cash & Receivables', zoholive: 'Zoho Live', expenses: 'Expenses & Budget', procsales: 'Purchasing', procpos: 'POs & Invoices', payables: 'Payables & Terms', inventory: 'Inventory & COGS', hr: 'Staff & Payroll', hrdocs: 'Staff Documents', exec: 'Executive Summary', weekly: 'Weekly Ops Metrics', hrdeck: 'HR Review', sources: 'Data Sources', export: 'Data Export', defs: 'Definitions' };
+const PIN_TITLES = { team: 'Team & Access', finance: 'Finance Overview', commission: 'Platform Costs', ebitda: 'Profit & Loss', acctsales: 'Cash & Receivables', zoholive: 'Zoho Live', expenses: 'Expenses & Budget', procsales: 'Purchasing', procpos: 'POs & Invoices', payables: 'Payables & Terms', inventory: 'Inventory & COGS', hr: 'Staff & Payroll', hrdocs: 'Staff Documents', foodsafety: 'Food Safety', exec: 'Executive Summary', weekly: 'Weekly Ops Metrics', hrdeck: 'HR Review', sources: 'Data Sources', export: 'Data Export', defs: 'Definitions' };
 function renderPinGate() {
   const g = $('#pin-gate');
   if (!g) return;
@@ -10433,7 +10435,7 @@ async function hrLoad() {
   } catch (e) { HR.error = e.message; }
   HR.loading = false;
   if (HR.state === 'open') { hxLoad(); haLoad(); }
-  if (['hr', 'hrdeck', 'hrdocs', 'hrattend'].includes(S.page)) render();
+  if (['hr', 'hrdeck', 'hrdocs', 'foodsafety', 'hrattend'].includes(S.page)) render();
 }
 // Staff are split by where they work (p.location: Motor City / Jaddaf, picked
 // on the dashboard, else from the team sheet; FHHR.applyLocations). The Branch
@@ -10721,7 +10723,7 @@ async function hxLoad(force) {
     if (status === 200) { HX.docs = j.docs || []; HX.error = ''; } else HX.error = j.error || 'HTTP ' + status;
   } catch (e) { HX.error = e.message; }
   HX.loading = false;
-  if (['hr', 'hrdocs', 'hrdeck', 'hrattend'].includes(S.page)) render();
+  if (['hr', 'hrdocs', 'foodsafety', 'hrdeck', 'hrattend'].includes(S.page)) render();
 }
 const hxDoc = id => (HX.docs || []).find(d => d.id === id);
 const hxIsPdf = d => d && d.mime === 'application/pdf';
@@ -11005,7 +11007,7 @@ function hxShrink(file, max, quality = 0.85) {
 const hxRead = file => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => rej(fr.error); fr.readAsDataURL(file); });
 function hxGuessType(name) {
   const n = name.toLowerCase();
-  return /photo|face|selfie|pic/.test(n) ? 'photo' : /passport|pp\b/.test(n) ? 'passport' : /emirates|\beid\b|\bid card/.test(n) ? 'eid' : /visa|residen/.test(n) ? 'visa' : /labour|labor|\bmol\b|work permit/.test(n) ? 'labour' : /insur|medical/.test(n) ? 'insurance' : /contract|offer|agreement/.test(n) ? 'contract' : '';
+  return /photo|face|selfie|pic/.test(n) ? 'photo' : /passport|pp\b/.test(n) ? 'passport' : /emirates|\beid\b|\bid card/.test(n) ? 'eid' : /visa|residen/.test(n) ? 'visa' : /labour|labor|\bmol\b|work permit/.test(n) ? 'labour' : /insur|medical/.test(n) ? 'insurance' : /contract|offer|agreement/.test(n) ? 'contract' : /food\s*(safety|handl|hygien)|\bbf[hs]\b/.test(n) ? 'foodsafety' : '';
 }
 // ---- Auto-crop (public/hr-crop.js, FHCrop): documents straightened and
 // cleaned, staff photos cut to a 4:5 head-and-shoulders. Runs on the device.
@@ -11808,6 +11810,59 @@ function renderHrSalary(rs) {
     : '<tbody><tr><td class="fe-empty">Nobody on the roster for this month.</td></tr></tbody>';
   if (!t._wired) { t._wired = true; t.addEventListener('click', e => { const tr = e.target.closest('tr[data-key]'); if (tr) { HA.month = HA.payMonth; haDrill(tr.dataset.key); } }); }
   $('#hrSalCsv').onclick = () => haCsv(m, res);
+}
+// ---- Food Safety (#foodsafety): each person's food safety certificate ----
+// The certificates are staff documents (type 'foodsafety', or an older "Other"
+// food handler certificate; FHHR.isFoodSafety), loaded with Staff Documents
+// (hxLoad) and opened in its viewer. No expiry unless one is typed (user, 21 Dec 2026).
+const FS = { only: null }; // 'yes' | 'no' | null: the tile filter
+function renderFoodSafety() {
+  const lock = $('#fs-lock'), body = $('#fs-body');
+  if (!lock || !body) return;
+  if (HR.state !== 'open') { body.hidden = true; hrLockInto(lock); return; }
+  lock.hidden = true; body.hidden = false;
+  const r = hrScoped(), view = $('#fs-view');
+  if (!r || !r.staff) { $('#kpi-foodsafety').innerHTML = ''; view.innerHTML = `<div class="panel hx-empty"><p>No staff roster yet. Upload the salary sheet on <a href="#hr">HR → Staff &amp; Payroll</a> first.</p></div>`; return; }
+  if (HX.docs == null) { view.innerHTML = `<div class="panel hx-empty"><p>${HX.error ? `<span class="fe-bad">${esc(HX.error)}</span>` : 'Loading certificates…'}</p></div>`; hxLoad(); return; }
+  const rows = FHHR.foodSafety(r.staff, HX.docs, hxToday());
+  const photos = {}; FHHR.docSummary(r, HX.docs, hxToday()).people.forEach(x => { photos[x.p.id] = x.photo; });
+  const has = rows.filter(x => x.doc), n = rows.length;
+  const latest = has.map(x => x.doc.issued).filter(Boolean).sort().pop();
+  const tile = (h, v, k, tip) => [h, v, false, () => { FS.only = FS.only === k ? null : k; render(); }, FS.only === k, tip, 'filter'];
+  kpis('kpi-foodsafety', [
+    tile('Staff Certified', `${has.length} / ${n}`, 'yes', 'Staff with a food safety certificate on file. Click to show only them.'),
+    ['Certified %', n ? pc(has.length / n, 0) : '–', false, null, false, 'Certified staff ÷ staff (Branch filter applies).'],
+    tile('No Certificate', cnt(n - has.length), 'no', 'Staff with no food safety certificate on file. Click to show only them.'),
+    ['Latest Course', latest ? hrDate(latest) : '–', false, null, false, 'The most recent course date on file.']
+  ]);
+  const shown = rows.filter(x => !FS.only || (FS.only === 'yes') === !!x.doc)
+    .sort((a, b) => (!!b.doc - !!a.doc) || FHHR.fullName(a.p).localeCompare(FHHR.fullName(b.p)));
+  const row = x => {
+    const d = x.doc;
+    const st = d ? hxChip(x.status, x.status === 'valid' ? 'Certified' : null) : hxChip('missing', 'No certificate');
+    return `<tr class="fe-click" data-person="${esc(x.p.id)}"><td>${hxAvatar(x.p, photos[x.p.id], 'hx-av-sm')}</td><td><b>${esc(FHHR.fullName(x.p))}</b> <span class="muted small">${esc(x.p.id)}</span></td>
+      <td>${d ? esc(d.label || FHHR.DOC_TYPE.foodsafety.label) : '–'}</td><td>${d && d.issued ? hrDate(d.issued) : '–'}</td><td>${st}${d && d.expiry ? ` <span class="muted small">to ${hrDate(d.expiry)}</span>` : ''}</td>
+      <td>${d ? `<button type="button" class="fe-btn ghost hx-mini" data-doc="${esc(d.id)}">View</button>` : `<button type="button" class="fe-btn ghost hx-mini" data-up="${esc(x.p.id)}">Upload</button>`}</td></tr>`;
+  };
+  const filt = FS.only ? `<span class="hr-chip">Showing: <b>${FS.only === 'yes' ? 'Certified' : 'No certificate'}</b> <button type="button" data-clear aria-label="Show everyone">✕</button></span>` : '';
+  view.innerHTML = `<div class="hr-bar hx-bar">${filt}<span class="hx-sp"></span><button type="button" class="fe-btn ghost" id="fsCsv">⤓ CSV</button><button type="button" class="btn-yellow" id="fsAdd">+ Add certificate</button></div>
+    ${shown.length ? hrByLocation(shown, x => x.p.location).map(g => `<div class="panel"><div class="hr-grp-h"><b>${esc(g.label)}</b> <span class="muted small">${g.items.filter(x => x.doc).length} of ${g.items.length} certified</span></div>
+      <div class="tbl-wrap"><table class="fe-table fs-table"><thead><tr><th scope="col"></th><th scope="col">Employee</th><th scope="col">Course</th><th scope="col">Course date</th><th scope="col">Status</th><th scope="col"></th></tr></thead><tbody>${g.items.map(row).join('')}</tbody></table></div></div>`).join('')
+      : '<div class="panel hx-empty"><p>No staff match.</p></div>'}`;
+  $$('.fs-table', view).forEach((t, i) => pageRows(t, { key: 'fs-' + i }));
+  hxWireThumbs(view);
+  const clr = $('[data-clear]', view); if (clr) clr.onclick = () => { FS.only = null; render(); };
+  $('#fsAdd').onclick = () => hxUpload({ type: 'foodsafety' });
+  $('#fsCsv').onclick = () => feCsvDownload(`FoodHive-Food-Safety-${hxToday()}.csv`, ['Employee ID', 'Name', 'Location', 'Course', 'Course date', 'Status'],
+    shown.map(x => [x.p.id, FHHR.fullName(x.p), x.p.location || '', x.doc ? x.doc.label || '' : '', x.doc ? x.doc.issued || '' : '', x.doc ? (x.status === 'valid' ? 'Certified' : FHHR.DOC_STATUS[x.status].label) : 'No certificate']));
+  if (!view._fsWired) {
+    view._fsWired = true;
+    view.addEventListener('click', e => {
+      const doc = e.target.closest('[data-doc]'); if (doc) { hxView(doc.dataset.doc); return; }
+      const up = e.target.closest('[data-up]'); if (up) { hxUpload({ staffId: up.dataset.up, type: 'foodsafety' }); return; }
+      const tr = e.target.closest('tr[data-person]'); if (tr) hrPerson(tr.dataset.person);
+    });
+  }
 }
 // ---------- HR Review deck (#hrdeck, nav Reports) ----------
 // The same slides as the PowerPoint (FHHRDeck in public/hr-deck.js builds the
@@ -13268,7 +13323,7 @@ async function bsSave() {
   }
 }
 
-const RENDER = { team: renderTeam,  brandstatus: renderBrandStatus,  competitors: renderCompetitors, itemcost: renderItemCost, hr: renderHr, hrdocs: renderHrDocs, hrattend: renderHrAttend, hrdeck: renderHrDeck, sources: renderSources, sales: renderSales, comparison: renderComparison, cancel: renderCancel, prep: renderPrep, ratings: renderRatings, items: renderItemsPage, delayed: renderDelayed, commission: renderCommission, ebitda: renderEbitda, targets: renderTargets, finance: renderFinance, expenses: renderExpenses, procpos: renderProcPos, payables: renderPayablesPage, inventory: renderInventoryPage, acctsales: renderAcctSales, zoholive: renderZohoLive, procsales: renderProcSales, export: renderExport, exec: renderExec, weekly: renderWeekly, pnlreport: renderPnlReport, defs: renderDefs };
+const RENDER = { team: renderTeam,  brandstatus: renderBrandStatus,  competitors: renderCompetitors, itemcost: renderItemCost, hr: renderHr, hrdocs: renderHrDocs, foodsafety: renderFoodSafety, hrattend: renderHrAttend, hrdeck: renderHrDeck, sources: renderSources, sales: renderSales, comparison: renderComparison, cancel: renderCancel, prep: renderPrep, ratings: renderRatings, items: renderItemsPage, delayed: renderDelayed, commission: renderCommission, ebitda: renderEbitda, targets: renderTargets, finance: renderFinance, expenses: renderExpenses, procpos: renderProcPos, payables: renderPayablesPage, inventory: renderInventoryPage, acctsales: renderAcctSales, zoholive: renderZohoLive, procsales: renderProcSales, export: renderExport, exec: renderExec, weekly: renderWeekly, pnlreport: renderPnlReport, defs: renderDefs };
 // Public names in the address bar (#pnl) for pages whose internal id kept
 // its old name; old links (#ebitda) still open them.
 const HASH_OF = { ebitda: 'pnl', acctsales: 'cash', procsales: 'purchasing', brandstatus: 'brands', zoholive: 'zoho' };

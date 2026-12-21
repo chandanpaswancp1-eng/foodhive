@@ -14,7 +14,8 @@
  *   are skipped. One photo per person.
  * - Dates: from the PDF text layer (FHOcr.findDates / parseMrz), else from
  *   --dates (default data/hr/import-dates.json, gitignored):
- *   { "<folder>/<file>": { "expiry": "YYYY-MM-DD", "issued": "YYYY-MM-DD" } }.
+ *   { "<folder>/<file>": { "expiry": "YYYY-MM-DD", "issued": "YYYY-MM-DD", "label": "…" } }.
+ *   A label is a short description (course, provider), never a document number.
  *   Only dates; never a document number. Anything without a date is filed
  *   with none, for HR to fill in.
  * - Files over 3 MB: pictures are shrunk with sips, PDFs become a JPEG of page 1
@@ -40,13 +41,13 @@ const TYPES = [
   ['labour', /\bmol\b|labou?r\s*card|work\s*permit/i],
   ['insurance', /insurance/i],
   ['contract', /contract|offer|agreement/i],
+  ['foodsafety', /food\s*(safety|handl|hygien)|\bbf[hs]\b/i],
   ['visa', /visa|residen|entry\s*permit/i]
 ];
 const OTHER = [
   [/police/i, 'Police clearance'],
   [/medical|fitness/i, 'Medical fitness'],
-  [/change\s*status/i, 'Change of status'],
-  [/bfh|food\s*handl/i, 'Food handler certificate']
+  [/change\s*status/i, 'Change of status']
 ];
 // { type, label } or { skip: reason } from a file name.
 function typeOf(fileName) {
@@ -150,6 +151,7 @@ function plan(root, staff, existing, dates, asOf) {
           d = { expiry: (mrz && mrz.expiry) || found.expiry || null, issued: found.issued || null, from: mrz && mrz.expiry ? from + '+mrz' : from };
         }
       }
+      if (d.label) row.label = d.label;
       row.expiry = d.expiry || null; row.issued = d.issued || null; row.dateFrom = d.from || (d.expiry ? 'mapping' : '');
       if (row.issued && row.expiry && row.issued > row.expiry) row.issued = null;
       const outName = /\.pdf$/i.test(f) && (t.type === 'photo' || fs.statSync(row.path).size > MAX) ? f.replace(/\.pdf$/i, '.jpg') : f;

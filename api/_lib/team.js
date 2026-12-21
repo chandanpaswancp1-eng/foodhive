@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const { checkPin, ipOf } = require('./pin.js');
 
 // Pages a role can open. Must match PIN_PAGES in public/app.js (test-team.js checks).
-const LOCKED_PAGES = ['finance', 'commission', 'ebitda', 'acctsales', 'zoholive', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs'];
+const LOCKED_PAGES = ['finance', 'commission', 'ebitda', 'acctsales', 'zoholive', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'foodsafety', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs'];
 
 // Every page a role may hold, by menu section (index.html .nav-sec). 'team' is
 // left out: Team & Access belongs to admins and superadmins, never to a role.
@@ -16,7 +16,7 @@ const PAGES = {
   menu: ['items', 'itemcost', 'competitors'],
   finance: ['finance', 'ebitda', 'commission', 'zoholive', 'acctsales', 'expenses'],
   procurement: ['procsales', 'procpos', 'payables', 'inventory'],
-  hr: ['hr', 'hrdocs', 'hrattend'],
+  hr: ['hr', 'hrdocs', 'foodsafety', 'hrattend'],
   reports: ['pnlreport', 'exec', 'weekly', 'hrdeck'],
   data: ['sources', 'export', 'defs'],
 };
@@ -34,7 +34,7 @@ const ENDPOINT_PAGES = {
   accounting: [...FIN_OR_PROC],
   'accounting-refresh': ['finance', 'commission', 'ebitda', 'acctsales', 'zoholive', 'expenses', 'exec', 'pnlreport'],
   'ops-review': ['weekly', 'exec'],
-  hr: ['hr', 'hrdocs', 'hrdeck'],
+  hr: ['hr', 'hrdocs', 'foodsafety', 'hrdeck'],
   // Data Sources pages: imports, saves of ratings, competitors and status, full re-sync.
   data: ['sources'],
   team: null,
@@ -224,7 +224,7 @@ const view = pages => Object.fromEntries(pages.map(p => [p, 'view']));
 const DEFAULT_ROLES = {
   Buyer: { perms: edit(['procsales', 'procpos', 'payables', 'inventory', 'itemcost']) },
   Accountant: { perms: edit(['finance', 'ebitda', 'commission', 'acctsales', 'expenses', 'exec', 'weekly']) },
-  HR: { perms: edit(['hr', 'hrdocs', 'hrattend', 'hrdeck']) },
+  HR: { perms: edit(['hr', 'hrdocs', 'foodsafety', 'hrattend', 'hrdeck']) },
   Manager: { perms: { ...view(['finance']), ...edit(['exec', 'weekly']) } },
   // Read-only across the dashboard, except HR (personal data).
   Viewer: { perms: view(ALL_PAGES.filter(p => !PAGES.hr.includes(p) && p !== 'hrdeck')) },

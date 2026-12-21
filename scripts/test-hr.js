@@ -234,6 +234,24 @@ const book = () => [
     assert.ok(HR.validateDocMeta({ type: 'passport', issued: '2027-01-01', expiry: '2026-01-01' }));
     assert.strictEqual(HR.validateDocMeta({ type: 'visa', expiry: '2027-01-01', label: 'Renewed' }), null);
   });
+  await t('food safety: certificates per person, old BFH "Other" counts, never "missing" on Staff Documents', () => {
+    const r = HR.cleanRoster(HR.parseWorkbook(book()));
+    const asOf = '2026-12-21';
+    assert.strictEqual(HR.validateDocMeta({ type: 'foodsafety', issued: '2026-12-07', label: 'Basic Food Safety - Food Service · Al Salama' }), null);
+    const docs = [
+      { id: 'f1', staffId: 'T-1', type: 'foodsafety', issued: '2026-11-28', uploadedAt: 1 },
+      { id: 'f2', staffId: 'T-1', type: 'foodsafety', issued: '2026-12-21', uploadedAt: 2 }, // the newer course counts
+      { id: 'o1', staffId: 'T-2', type: 'other', label: 'Food handler certificate', fileName: 'X - BFH CERTIFICATE.pdf', uploadedAt: 3 },
+      { id: 'o2', staffId: 'T-3', type: 'other', label: 'Police clearance', uploadedAt: 4 }
+    ];
+    const fs = HR.foodSafety(r.staff, docs, asOf);
+    const by = id => fs.find(x => x.p.id === id);
+    assert.deepStrictEqual([by('T-1').doc.id, by('T-1').status, by('T-2').doc.id, by('T-2').status, by('T-3').doc, by('T-3').status], ['f2', 'valid', 'o1', 'valid', null, 'missing']);
+    assert.strictEqual(HR.foodSafety(r.staff, [{ id: 'e', staffId: 'T-1', type: 'foodsafety', expiry: '2026-12-01' }], asOf)[0].status, 'expired', 'an expiry typed later still counts');
+    const sm = HR.docSummary(r, [], asOf);
+    assert.ok(sm.people.every(x => x.cells.foodsafety.status === 'na'), 'not required on Staff Documents');
+    assert.ok(!HR.checks(r, { asOf, docs: [] }).some(c => /Food safety/.test(c.issue)));
+  });
   await t('API documents: PIN, type sniffing, size, upload/get/update/delete, photo replaces photo', async () => {
     const mem = {}, files = {};
     let lockDepth = 0;
