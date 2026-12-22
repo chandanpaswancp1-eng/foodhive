@@ -2,6 +2,7 @@ const { readJsonBody } = require('./_lib/body.js');
 const { serverError } = require('./_lib/errors.js');
 const FHHR = require('../public/hr.js');
 const HRDocs = require('./_lib/hr-docs');
+const KitchenDocs = require('./_lib/kitchen-docs');
 const Attendance = require('./_lib/attendance');
 
 // HR page data (public/hr.js). Every request needs the HR PIN in the
@@ -50,7 +51,7 @@ async function handle(args, io, env = process.env) {
   const changed = out.status === 200 && method === 'POST' && body && !isAbsence(body);
   if (changed) {
     const who = (await callerOf(headers, ip, undefined, env, io)).access;
-    const what = body.docs ? 'documents ' + body.docs : body.edit ? 'pay or role edit' : body.setLocation ? 'location' : body.scanUpdate ? 'scan update' : body.roster ? 'roster upload' : 'roster change';
+    const what = body.docs ? 'documents ' + body.docs : body.kdocs ? 'kitchen documents ' + body.kdocs : body.edit ? 'pay or role edit' : body.setLocation ? 'location' : body.scanUpdate ? 'scan update' : body.roster ? 'roster upload' : 'roster change';
     const staffId = (body.edit && body.edit.staffId) || (body.setLocation && body.setLocation.staffIds && body.setLocation.staffIds[0]) || (body.scanUpdate && body.scanUpdate.staffId) || undefined;
     await logChange(io, who && who.name, what, staffId ? { staffId } : {});
   }
@@ -61,11 +62,17 @@ async function route({ method, headers = {}, body, query = {}, ip = '' }, io, en
   // The unlock check (?ping=1) only proves a sign-in: any role, or the owner PIN.
   const pinging = method === 'GET' && query.ping;
   const docs = (method === 'GET' && query.docs) || (method === 'POST' && body && body.docs);
+  const kdocs = (method === 'GET' && query.kdocs) || (method === 'POST' && body && body.kdocs);
   const no = (await callerOf(headers, ip, pinging ? undefined : ENDPOINT_PAGES.hr, env, io)).refusal;
   if (no) return no;
   if (pinging) return { status: 200, json: { ok: true } };
   // Each action needs its own page: documents need Staff Documents, changes need
   // Staff & Payroll, so a role with only the deck cannot read scans or edit pay.
+  // Kitchen Compliance documents: their own page, view to read, edit to change.
+  if (kdocs) {
+    const d = await callerOf(headers, ip, ['kitchendocs'], env, io, method === 'POST' ? 'edit' : 'view');
+    return d.refusal || KitchenDocs.handleKitchenDocs({ method, query, body }, io);
+  }
   if (docs) { const d = await callerOf(headers, ip, ['hrdocs'], env, io, method === 'POST' ? 'edit' : 'view'); if (d.refusal) return d.refusal; }
   else if (method === 'POST' && !isAbsence(body)) { const d = await callerOf(headers, ip, ['hr'], env, io, 'edit'); if (d.refusal) return d.refusal; }
   if (docs) return HRDocs.handleDocs({ method, query, body }, io);

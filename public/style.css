@@ -3466,3 +3466,14 @@ body.signed-out #page-pinlock { width: 100%; }
 .tbl-pager button { width: auto; flex: none; padding: 4px 12px; font-size: 12px; }
 .tbl-pager span { white-space: nowrap; }
 .tbl-pager button:disabled { opacity: .4; cursor: default; }
+/* Kitchen Compliance (#kitchendocs, src/app/21e-kitchen-compliance.js) */
+.kd-card { margin-bottom: 16px; }
+.kd-table td { vertical-align: top; }
+.kd-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0; }
+.kd-acts { margin-left: auto; display: inline-flex; gap: 4px; }
+.kd-inst { flex-basis: 100%; }
+.btn-mini.danger { background: #fde7e7; color: #b71c1c; }
+.kd-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+.kd-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.kd-form label.kd-check { flex-direction: row; align-items: center; }
+.kd-form-acts { grid-column: 1 / -1; }

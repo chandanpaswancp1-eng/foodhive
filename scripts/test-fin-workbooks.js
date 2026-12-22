@@ -322,5 +322,32 @@ if (real && real.st && real.se && real.ra) {
   ok(nov && !nov.ok && Math.abs(nov.pct - 0.2412) < 0.001, 'Nov 2026 gap of 24% is flagged');
   ok(B.revenueTieOut(100, 0, '2026-11') === null, 'no orders means no tie-out');
 }
+// Payouts received vs Zoho transfers
+{
+  const pay = [
+    { channel: 'Talabat', received: 1000, receivedOn: '2026-10-02' },
+    { channel: 'Talabat', received: 500, receivedOn: '2026-10-09' },
+    { channel: 'Talabat', received: 500, receivedOn: '2026-10-16' },
+    { channel: 'Noon', received: 300, receivedOn: '2026-11-03' },
+    { channel: 'Keeta 2.0', received: 200, receivedOn: '2026-11-05' }
+  ];
+  const tx = [
+    { channel: 'Talabat', amount: 1000, date: '2026-10-02', account: 'Talabat' },
+    { channel: 'Talabat', amount: 500.5, date: '2026-10-12' },
+    { channel: 'Noon', amount: 300, date: '2026-11-20' },
+    { channel: 'Careem', amount: 90, date: '2026-10-01' },
+    { channel: 'Keeta 2.0', amount: 250, date: '2026-11-05' }
+  ];
+  const m = B.matchZohoPayouts(pay, tx);
+  const st = m.rows.map(r => r.status).join(',');
+  ok(st === 'zoho,zoho,missing,missing,missing', 'matching: exact, AED 0.50 & 3 days, transfer used once, too late, wrong amount: ' + st);
+  ok(m.rows[1].zoho.date === '2026-10-12', 'nearest transfer is used');
+  ok(m.zohoOnly.length === 3 && m.zohoOnly.some(t => t.channel === 'Careem'), 'unmatched transfers are Zoho-only');
+  const oct = m.months.find(x => x.month === '2026-10' && x.channel === 'Talabat');
+  near(oct.received, 2000, 'Oct Talabat received'); near(oct.inZoho, 1500, 'Oct Talabat in Zoho'); near(oct.missing, 500, 'Oct Talabat not in Zoho');
+  ok(B.matchZohoPayouts([], null).rows.length === 0, 'no payouts');
+  const g = B.matchZohoPayouts([{ channel: 'Noon', received: 100, receivedOn: '2026-10-07' }], [{ channel: 'Noon', amount: 60, date: '2026-10-07' }, { channel: 'Noon', amount: 40, date: '2026-10-07' }, { channel: 'Noon', amount: 5, date: '2026-10-08' }]);
+  ok(g.rows[0].status === 'zoho' && g.rows[0].zoho.parts === 2 && g.zohoOnly.length === 1, 'one credit booked as same-day transfers matches their sum');
+}
 console.log(`fin-workbooks: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

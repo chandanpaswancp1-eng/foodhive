@@ -32,6 +32,7 @@ const KPI_MORE_KEY = 'fh_kpi_more_v1';
 const kpiMoreOpen = page => { try { return !!(JSON.parse(localStorage.getItem(KPI_MORE_KEY) || '{}')[page]); } catch (_) { return false; } };
 const kpiMoreSet = (page, on) => { try { const m = JSON.parse(localStorage.getItem(KPI_MORE_KEY) || '{}'); if (on) m[page] = 1; else delete m[page]; localStorage.setItem(KPI_MORE_KEY, JSON.stringify(m)); } catch (_) {} };
 const KPI_CLUSTERS = {
+  kitchendocs: [['Kitchen documents', ['Required on File', 'Missing Documents', 'Expiring in 60 Days', 'Expired or Not Signed', 'AMC Cost a Year']]],
   brandstatus: [['Brand status', ['Brands Live Everywhere', 'Brands With an Offline Listing', 'Offline Listings', 'Oldest Capture']]],
   hrattend: [['Pay', ['Calculated Payroll', 'Deductions', 'Sheet vs Calculated']], ['Attendance', ['Absent Days', 'Unpaid Days', 'Leave & Sick Days', 'Leave Over Balance']]],
   foodsafety: [['Certificates', ['Staff Certified', 'Certified %', 'No Certificate', 'Latest Course']]],
@@ -50,6 +51,7 @@ const KPI_CLUSTERS = {
   comparison: [['Sales', ['Net Sales Today', 'Net Sales Yesterday']], ['Change', ['Day-over-Day', 'Week-over-Week']], ['Brands', ['Top Gaining Brand', 'Top Declining Brand']]],
   finance: [['Profit', ['EBITDA', 'EBITDA Margin %', 'Net Sales']], ['Month-end outlook', ['Projected Month-End EBITDA']], ['Margins', ['Gross Profit %', 'Contribution %', 'Prime Cost %']], ['Outlook', ['Net Sales vs Target', 'Break-even Gap']], ['Cash & working capital', ['Cash at Bank', 'Aggregator Receivable', 'Days Sales Outstanding', 'Overdue to Suppliers', 'Stock on Hand']]],
   acctsales: [['Reconciliation', ['Recon Variance', 'Not Declared', 'Cash Short/Excess', 'Till Count Variance', 'Days Reconciled']], ['Receivables', ['Aggregator Payout (incl. VAT)', 'Aggregator Outstanding', 'Days Sales Outstanding', 'Collection %', 'Overdue Payouts', 'Next Aggregator Payout']], ['Cash · today', ['Bank Balance', 'Cash']], ['Owed · today', ['A/R Outstanding', 'A/P Outstanding', 'Overdue Invoices', 'Overdue Bills', 'Top Vendor Owed']], ['Balance Sheet · today', ['Total Assets', 'Total Liabilities', 'Total Equity']], ['Result', ['Operating Profit', 'Management Accounts', 'Net Sales']]],
+  payouts: [['Income (cash)', ['Payouts Received', 'Zoho Income', 'Received vs Zoho Income']], ['Zoho', ['Booked in Zoho', 'Not in Zoho']], ['Bank · today', ['Zoho Bank Balance', 'Not Yet in Zoho', 'Adjusted Bank Balance']]],
   expenses: [['Budget', ['Expenses vs Budget', 'Budget Variance', 'Categories Over Budget']], ['Expenses', ['Total Expenses', 'Expense % of Net Sales', 'Payroll', 'Staff Provisions', 'Top Expense Category', 'Estimated Costs']]],
   procsales: [['Cost', ['Actual Food Cost %', 'Food Cost vs Target', 'COGS', 'Packaging %']], ['Purchases', ['Purchases % of Sales', 'Total Purchases', 'Purchases / Order']], ['Stock', ['Closing Stock', 'Stock Days on Hand']], ['Suppliers', ['Top Supplier', 'Price Increases']], ['Payables · today', ['Supplier Payables', 'Overdue to Suppliers', 'Over Credit Limit']], ['Price list', ['Paid Above Approved Price', 'Off-list Supplier Buys']]]
 };

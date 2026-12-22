@@ -648,6 +648,49 @@
     return (zohoRows || []).filter(z => !(lastCredit[z.channel] && z.location === SETTLED_LOCATION && String(z.receivedOn || z.periodTo) <= lastCredit[z.channel])).concat(bank);
   }
 
+  // Payouts received (bank, email, portal) against the transfers Zoho booked
+  // out of each aggregator's account (Payouts Received page). A payout is in
+  // Zoho when a transfer of the same channel is within AED `tol` and `days`
+  // days of its pay date; each transfer is used once, nearest date first.
+  // Months are the month paid (cash basis).
+  function matchZohoPayouts(payouts, transfers, { tol = 1, days = 5 } = {}) {
+    const dayMs = 86400000, used = new Set();
+    const tx = (transfers || []).map((t, i) => Object.assign({ i }, t));
+    const rows = (payouts || []).slice().sort((a, b) => String(a.receivedOn).localeCompare(String(b.receivedOn))).map(p => {
+      const when = Date.parse(p.receivedOn);
+      let best = null, gap = Infinity;
+      tx.forEach(t => {
+        if (used.has(t.i) || t.channel !== p.channel || Math.abs((+t.amount || 0) - (+p.received || 0)) > tol) return;
+        const g = Math.abs(Date.parse(t.date) - when) / dayMs;
+        if (g <= days && g < gap) { best = t; gap = g; }
+      });
+      if (best) used.add(best.i);
+      return Object.assign({}, p, { status: best ? 'zoho' : 'missing', zoho: best ? { date: best.date, amount: best.amount, account: best.account || '', to: best.to || '' } : null });
+    });
+    // Zoho can book one credit as several transfers on one day (noon: one per
+    // brand). An unmatched payout takes a same-day group of unused transfers
+    // that adds up to it.
+    rows.forEach(r => {
+      if (r.status !== 'missing') return;
+      const groups = {};
+      tx.forEach(t => { if (!used.has(t.i) && t.channel === r.channel && Math.abs(Date.parse(t.date) - Date.parse(r.receivedOn)) / dayMs <= days) (groups[t.date] = groups[t.date] || []).push(t); });
+      const hit = Object.values(groups).filter(g => g.length > 1 && Math.abs(g.reduce((a, t) => a + (+t.amount || 0), 0) - (+r.received || 0)) <= tol)
+        .sort((a, b) => Math.abs(Date.parse(a[0].date) - Date.parse(r.receivedOn)) - Math.abs(Date.parse(b[0].date) - Date.parse(r.receivedOn)))[0];
+      if (!hit) return;
+      hit.forEach(t => used.add(t.i));
+      r.status = 'zoho';
+      r.zoho = { date: hit[0].date, amount: Math.round(hit.reduce((a, t) => a + (+t.amount || 0), 0) * 100) / 100, account: hit[0].account || '', to: hit[0].to || '', parts: hit.length };
+    });
+    const months = {};
+    rows.forEach(r => {
+      const k = String(r.receivedOn).slice(0, 7) + '|' + r.channel;
+      const m = months[k] || (months[k] = { month: String(r.receivedOn).slice(0, 7), channel: r.channel, received: 0, inZoho: 0, missing: 0, n: 0, nMissing: 0 });
+      m.received += +r.received || 0; m.n++;
+      if (r.status === 'zoho') m.inZoho += +r.received || 0; else { m.missing += +r.received || 0; m.nMissing++; }
+    });
+    return { rows, zohoOnly: tx.filter(t => !used.has(t.i)).map(({ i, ...t }) => t), months: Object.values(months) };
+  }
+
   // Monthly tax invoices from the mailbox (Talabat "Sales Report" =
   // commission and payment charges; promotional, placement, subscription,
   // banner, registration and customer-compensation invoices), by the part of
@@ -915,5 +958,5 @@
     const gap = r2(ordersNet - statementRevenue), pct = gap / ordersNet;
     return { month, statement: r2(statementRevenue), orders: r2(ordersNet), gap, pct, ok: Math.abs(pct) <= tol };
   }
-  return { revenueTieOut, DOC_KEYS, PORTAL_INDEX_KEY, portalMonthKey, splitPortal, joinPortal, LABELS, asOfOf, summaryOf, sourceFacts, PLATFORM_OF, SETTLED_LOCATION, bankCost, cardFeeFor, adjustmentsIn, feeCountsFrom, feeCoverage, feeList, payoutRows, mailPayoutRows, portalPayoutRows, mergePayouts, cleanPortal,mailCharges, chargePart, CHARGE_PARTS, cleanMail, monthsSum, flashMonth, flashHistory, withFlash, withProvision, FLASH_HISTORY, reconcileLines, costStructure, contractsRegister, PLATFORMS, CHANNEL, OPEX_LABEL, sheetsFrom, detect, parse, parseStatements, parseSettlements, parseRates, clean, validate, serialDay, monthOf, runsOf, vatOnFees, cardFee, costRate, coveredTo, talabatBrands };
+  return { matchZohoPayouts, revenueTieOut, DOC_KEYS, PORTAL_INDEX_KEY, portalMonthKey, splitPortal, joinPortal, LABELS, asOfOf, summaryOf, sourceFacts, PLATFORM_OF, SETTLED_LOCATION, bankCost, cardFeeFor, adjustmentsIn, feeCountsFrom, feeCoverage, feeList, payoutRows, mailPayoutRows, portalPayoutRows, mergePayouts, cleanPortal,mailCharges, chargePart, CHARGE_PARTS, cleanMail, monthsSum, flashMonth, flashHistory, withFlash, withProvision, FLASH_HISTORY, reconcileLines, costStructure, contractsRegister, PLATFORMS, CHANNEL, OPEX_LABEL, sheetsFrom, detect, parse, parseStatements, parseSettlements, parseRates, clean, validate, serialDay, monthOf, runsOf, vatOnFees, cardFee, costRate, coveredTo, talabatBrands };
 });

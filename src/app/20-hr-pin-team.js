@@ -18,7 +18,7 @@ const hrSetPin = p => { hrPinMem = p ? String(p) : ''; };
 // refreshed or locked (hrPin, memory only). The APIs behind them (/api/entries, /api/accounting,
 // /api/ops-review, /api/hr) check it too (api/_lib/pin.js), so the lock is
 // not only on screen.
-const PIN_PAGES = new Set(['finance', 'commission', 'ebitda', 'acctsales', 'zoholive', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'foodsafety', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs']);
+const PIN_PAGES = new Set(['kitchendocs', 'finance', 'commission', 'ebitda', 'acctsales', 'payouts', 'zoholive', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'foodsafety', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs']);
 // ---------- Team access (per-person sign-in; the owner PIN still works) ----------
 // accessNow(): the owner PIN (full access) or a signed-in person's access.
 // A sign-in (a person's, or the owner's since 19 Dec 2026) is kept in this browser
@@ -117,7 +117,7 @@ function pinUnlocked() {
   show(S.page);
 }
 
-const PIN_TITLES = { team: 'Team & Access', finance: 'Finance Overview', commission: 'Platform Costs', ebitda: 'Profit & Loss', acctsales: 'Cash & Receivables', zoholive: 'Zoho Live', expenses: 'Expenses & Budget', procsales: 'Purchasing', procpos: 'POs & Invoices', payables: 'Payables & Terms', inventory: 'Inventory & COGS', hr: 'Staff & Payroll', hrdocs: 'Staff Documents', foodsafety: 'Food Safety', exec: 'Executive Summary', weekly: 'Weekly Ops Metrics', hrdeck: 'HR Review', sources: 'Data Sources', export: 'Data Export', defs: 'Definitions' };
+const PIN_TITLES = { team: 'Team & Access', finance: 'Finance Overview', commission: 'Platform Costs', ebitda: 'Profit & Loss', acctsales: 'Cash & Receivables', payouts: 'Payouts Received', kitchendocs: 'Kitchen Compliance', zoholive: 'Zoho Live', expenses: 'Expenses & Budget', procsales: 'Purchasing', procpos: 'POs & Invoices', payables: 'Payables & Terms', inventory: 'Inventory & COGS', hr: 'Staff & Payroll', hrdocs: 'Staff Documents', foodsafety: 'Food Safety', exec: 'Executive Summary', weekly: 'Weekly Ops Metrics', hrdeck: 'HR Review', sources: 'Data Sources', export: 'Data Export', defs: 'Definitions' };
 function renderPinGate() {
   const g = $('#pin-gate');
   if (!g) return;

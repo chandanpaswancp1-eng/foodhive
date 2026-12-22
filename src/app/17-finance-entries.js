@@ -82,7 +82,7 @@ function feEnsure(books) {
 // latest month that has entries (month to date for the current month); the
 // range it replaced comes back when you leave for another page, unless you
 // changed it meanwhile. A range picked by hand is never changed.
-const FE_RANGE_PAGES = ['acctsales', 'finance', 'expenses', 'procsales', 'procpos', 'inventory'];
+const FE_RANGE_PAGES = ['acctsales', 'payouts', 'finance', 'expenses', 'procsales', 'procpos', 'inventory'];
 FE.index = null;
 FE.auto = null; // { range: [from, to], prev: [from, to] }
 let feIndexReq = null;
@@ -104,7 +104,7 @@ function feDefaultMonth(page) {
   const book = PROC_PAGES.includes(page) ? 'proc' : 'acct';
   const today = feToday(), cur = today.slice(0, 7);
   // Finance Overview opens on the month to date.
-  if (page === 'finance') return [cur + '-01', today];
+  if (page === 'finance' || page === 'payouts') return [cur + '-01', today];
   const months = Object.keys((FE.index && FE.index[book] && FE.index[book].months) || {}).filter(m => m <= cur).sort();
   const m = months.length ? months[months.length - 1] : cur;
   return [m + '-01', m === cur ? today : `${m}-${pad(FHEntries.daysInMonth(m))}`];
@@ -174,7 +174,7 @@ function feLoadZoho(months) {
       pinFetch('/api/entries?zoho=state', { cache: 'no-store' }).then(r => r.json())
     ]).then(([p, st]) => { FE.zoho.payouts = p || { transfers: [] }; FE.zoho.state = st; }).catch(() => { FE.zoho.payouts = { transfers: [] }; }).finally(() => FE.zoho.pending.delete('payouts')));
   }
-  if (jobs.length) Promise.all(jobs).then(() => { FE.ver++; if (FE_PAGES.concat(['exec', 'pnlreport']).includes(S.page)) render(); });
+  if (jobs.length) Promise.all(jobs).then(() => { FE.ver++; if (FE_PAGES.concat(['exec', 'pnlreport', 'payouts']).includes(S.page)) render(); });
 }
 // Keeping open pages current. Data is fetched per month and kept, so without
 // this a page opened before a Zoho sync or someone else's entry kept the old

@@ -38,6 +38,7 @@ function base(page, skipDate, loc) {
 // Accounting (Zoho) is group-level, so it has no Branch filter.
 const FILTERS = {
   brandstatus: [['location', 'Branch'], ['brand', 'Brand']],
+  kitchendocs: [['location', 'Branch']],
   sales: [['dates', 'Received At'], ['channel', 'Channel'], ['brand', 'Brand'], ['location', 'Branch'], ['payment', 'Payment Method'], ['day', 'Day Name'], ['partner', 'Delivery Partner']],
   cancel: [['brand', 'Brand'], ['location', 'Branch'], ['reason', 'Reason'], ['channel', 'Channel'], ['post', 'Post Cancelled'], ['dates', 'Received At']],
   // Dates too: without them Prep Time silently showed whatever range another page last set.
@@ -61,6 +62,8 @@ const FILTERS = {
   foodsafety: [['location', 'Branch']],
   finance: [['dates', 'Received At'], ['location', 'Branch']],
   expenses: [['dates', 'Received At'], ['location', 'Branch']],
+  // Payouts are company-wide credits: no Branch filter.
+  payouts: [['dates', 'Paid On'], ['channel', 'Channel']],
   acctsales: [['dates', 'Received At'], ['location', 'Branch']],
   procsales: [['dates', 'Received At'], ['location', 'Branch']],
   procpos: [['dates', 'Received At'], ['location', 'Branch']],

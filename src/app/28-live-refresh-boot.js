@@ -111,7 +111,7 @@ async function waitForBackgroundSync(since, opts = {}) {
   const refreshAccounting = () => pinFetch('/api/accounting').then(r => r.json()).then(z => {
     if (!S.zoho || !z || S.zoho.lastSync !== z.lastSync) FE.ver++; // Zoho expenses feed cached statements
     S.zoho = z;
-    if (FE_PAGES.includes(S.page)) render();
+    if (FE_PAGES.includes(S.page) || S.page === 'payouts') render();
   }).catch(() => {});
   refreshAccounting();
   setInterval(refreshAccounting, 10 * 60 * 1000);

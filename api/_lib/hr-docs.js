@@ -180,4 +180,4 @@ const blobFiles = {
   delFile: async d => { await require('@vercel/blob').del(d.url || d.pathname); }
 };
 
-module.exports = { handleDocs, blobFiles, publicDoc, sniff, MAX_BYTES };
+module.exports = { handleDocs, blobFiles, publicDoc, sniff, picture, cleanName, MAX_BYTES };

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FOOD HIVE · Operations &amp; Sales Dashboard</title>
 <link rel="icon" href="assets/favicon.png">
-<link rel="stylesheet" href="style.css?v=4.18">
+<link rel="stylesheet" href="style.css?v=4.19">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" integrity="sha384-9nhczxUqK87bcKHh20fSQcTGD4qq5GhayNYSYWqwBkINBhOfQLg/P5HG5lF1urn4" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js" integrity="sha384-y49Zu59jZHJL/PLKgZPv3k2WI9c0Yp3pWB76V8OBVCb0QBKS8l4Ff3YslzHVX76Y" crossorigin="anonymous"></script>
 <!-- xlsx-js-style: a drop-in SheetJS fork (same XLSX.* API used for CSV/XLSX import)
@@ -78,6 +78,7 @@
       <a data-page="delayed" href="#delayed"><svg class="ni" aria-hidden="true"><use href="#i-delayed"/></svg><span>Delayed Orders</span></a>
       <a data-page="ratings" href="#ratings"><svg class="ni" aria-hidden="true"><use href="#i-ratings"/></svg><span>Ratings</span></a>
       <a data-page="brandstatus" href="#brands"><svg class="ni" aria-hidden="true"><use href="#i-layers"/></svg><span>Brand Status</span></a>
+      <a data-page="kitchendocs" href="#kitchendocs"><svg class="ni" aria-hidden="true"><use href="#i-shield"/></svg><span>Kitchen Compliance</span></a>
       </div>
       <div class="nav-sec" data-sec="menu"><button type="button" class="nav-sec-h">Menu</button>
       <a data-page="items" href="#items"><svg class="ni" aria-hidden="true"><use href="#i-items"/></svg><span>Items Detail</span></a>
@@ -90,6 +91,7 @@
       <a data-page="commission" href="#commission"><svg class="ni" aria-hidden="true"><use href="#i-percent"/></svg><span>Platform Costs</span></a>
       <a data-page="zoholive" href="#zoho"><svg class="ni" aria-hidden="true"><use href="#i-wallet"/></svg><span>Zoho Live</span></a>
       <a data-page="acctsales" href="#cash"><svg class="ni" aria-hidden="true"><use href="#i-wallet"/></svg><span>Cash &amp; Receivables</span></a>
+      <a data-page="payouts" href="#payouts"><svg class="ni" aria-hidden="true"><use href="#i-wallet"/></svg><span>Payouts Received</span></a>
       <a data-page="expenses" href="#expenses"><svg class="ni" aria-hidden="true"><use href="#i-pie"/></svg><span>Expenses &amp; Budget</span></a>
       </div>
       <div class="nav-sec" data-sec="procurement"><button type="button" class="nav-sec-h">Procurement</button>
@@ -563,6 +565,22 @@
       <div class="sync-msg" id="acctSyncMsg"></div>
     </section>
 
+    <!-- PAGE : PAYOUTS RECEIVED (app.js renderPayoutsReceived) -->
+    <section class="page" id="page-payouts">
+      <div class="pg-head">
+        <h2 class="pg-title">Payouts Received</h2>
+        <p class="pg-sub">Money the aggregators paid (bank, payment emails, partner portals), counted as income in the month paid and as bank balance, set against Zoho Books.</p>
+      </div>
+      <header class="filters" id="filters-payouts"></header>
+      <div class="fe-status muted small" id="pr-note"></div>
+      <div class="kpis" id="kpi-payouts"></div>
+      <div class="grid fe-grid">
+        <div class="panel fe-full fe-tblp"><div class="ph">By Month and Platform <span class="muted small">(month paid)</span><button type="button" class="btn-mini" data-csv="month">⤓ CSV</button></div><div class="tbl-wrap" id="pr-months"></div></div>
+        <div class="panel fe-full fe-tblp"><div class="ph">Payouts <span class="muted small">(each credit and whether Zoho has booked it)</span><button type="button" class="btn-mini" data-csv="rows">⤓ CSV</button></div><div class="tbl-wrap" id="pr-rows"></div></div>
+        <div class="panel fe-full fe-tblp"><div class="ph">In Zoho, No Matching Payout <span class="muted small">(transfers out of the aggregator accounts)</span><button type="button" class="btn-mini" data-csv="zoho">⤓ CSV</button></div><div class="tbl-wrap" id="pr-zoho"></div></div>
+      </div>
+    </section>
+
     <!-- PAGE : EXPENSES & BUDGET (app.js renderExpenses) -->
     <section class="page" id="page-expenses">
       <div class="pg-head">
@@ -810,6 +828,18 @@
       </div>
     </section>
 
+    <!-- PAGE : Kitchen Compliance (app.js renderKitchenDocs, rules in kitchen-docs.js) -->
+    <section class="page" id="page-kitchendocs">
+      <div class="pg-head">
+        <h2 class="pg-title">Kitchen Compliance</h2>
+        <p class="pg-sub">The documents each kitchen must hold: service contracts (AMC), calibration, permits and licences, with expiry and cost.</p>
+      </div>
+      <header class="filters" id="filters-kitchendocs"></header>
+      <div class="kpis" id="kpi-kitchendocs"></div>
+      <div class="fe-status muted small" id="kd-note"></div>
+      <div id="kd-view"></div>
+    </section>
+
     <!-- PAGE : Food Safety (PIN-protected; app.js renderFoodSafety, rules in hr.js foodSafety) -->
     <section class="page" id="page-foodsafety">
       <div class="pg-head">
@@ -987,19 +1017,20 @@
 <script src="competitors.js?v=1.01"></script>
 <script src="brand-status.js?v=1.01"></script>
 <script src="finance-entries.js?v=2.38"></script>
-<script src="fin-workbooks.js?v=2.5"></script>
+<script src="fin-workbooks.js?v=2.7"></script>
 <script src="grpo.js?v=1.2"></script>
 <script src="pnl.js?v=1.5"></script>
 <script src="pnl-figures.js?v=1.2"></script>
 <script src="kpi-figures.js?v=1.1"></script>
 <script src="pnl-report.js?v=1.8"></script>
-<script src="metrics.js?v=1.20"></script>
+<script src="metrics.js?v=1.22"></script>
 <script src="inventory-sheet.js?v=1.2.2"></script>
 <script src="inventory-valuation.js?v=1.1"></script>
 <script src="hr.js?v=1.12"></script>
+<script src="kitchen-docs.js?v=1.1"></script>
 <script src="hr-deck.js?v=1.2"></script>
 <script src="hr-ocr.js?v=1.0"></script>
 <script src="hr-crop.js?v=1.2"></script>
-<script src="app.js?v=5.69"></script>
+<script src="app.js?v=5.71"></script>
 </body>
 </html>

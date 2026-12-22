@@ -457,6 +457,7 @@ function base(page, skipDate, loc) {
 // Accounting (Zoho) is group-level, so it has no Branch filter.
 const FILTERS = {
   brandstatus: [['location', 'Branch'], ['brand', 'Brand']],
+  kitchendocs: [['location', 'Branch']],
   sales: [['dates', 'Received At'], ['channel', 'Channel'], ['brand', 'Brand'], ['location', 'Branch'], ['payment', 'Payment Method'], ['day', 'Day Name'], ['partner', 'Delivery Partner']],
   cancel: [['brand', 'Brand'], ['location', 'Branch'], ['reason', 'Reason'], ['channel', 'Channel'], ['post', 'Post Cancelled'], ['dates', 'Received At']],
   // Dates too: without them Prep Time silently showed whatever range another page last set.
@@ -480,6 +481,8 @@ const FILTERS = {
   foodsafety: [['location', 'Branch']],
   finance: [['dates', 'Received At'], ['location', 'Branch']],
   expenses: [['dates', 'Received At'], ['location', 'Branch']],
+  // Payouts are company-wide credits: no Branch filter.
+  payouts: [['dates', 'Paid On'], ['channel', 'Channel']],
   acctsales: [['dates', 'Received At'], ['location', 'Branch']],
   procsales: [['dates', 'Received At'], ['location', 'Branch']],
   procpos: [['dates', 'Received At'], ['location', 'Branch']],
@@ -1078,6 +1081,7 @@ const KPI_MORE_KEY = 'fh_kpi_more_v1';
 const kpiMoreOpen = page => { try { return !!(JSON.parse(localStorage.getItem(KPI_MORE_KEY) || '{}')[page]); } catch (_) { return false; } };
 const kpiMoreSet = (page, on) => { try { const m = JSON.parse(localStorage.getItem(KPI_MORE_KEY) || '{}'); if (on) m[page] = 1; else delete m[page]; localStorage.setItem(KPI_MORE_KEY, JSON.stringify(m)); } catch (_) {} };
 const KPI_CLUSTERS = {
+  kitchendocs: [['Kitchen documents', ['Required on File', 'Missing Documents', 'Expiring in 60 Days', 'Expired or Not Signed', 'AMC Cost a Year']]],
   brandstatus: [['Brand status', ['Brands Live Everywhere', 'Brands With an Offline Listing', 'Offline Listings', 'Oldest Capture']]],
   hrattend: [['Pay', ['Calculated Payroll', 'Deductions', 'Sheet vs Calculated']], ['Attendance', ['Absent Days', 'Unpaid Days', 'Leave & Sick Days', 'Leave Over Balance']]],
   foodsafety: [['Certificates', ['Staff Certified', 'Certified %', 'No Certificate', 'Latest Course']]],
@@ -1096,6 +1100,7 @@ const KPI_CLUSTERS = {
   comparison: [['Sales', ['Net Sales Today', 'Net Sales Yesterday']], ['Change', ['Day-over-Day', 'Week-over-Week']], ['Brands', ['Top Gaining Brand', 'Top Declining Brand']]],
   finance: [['Profit', ['EBITDA', 'EBITDA Margin %', 'Net Sales']], ['Month-end outlook', ['Projected Month-End EBITDA']], ['Margins', ['Gross Profit %', 'Contribution %', 'Prime Cost %']], ['Outlook', ['Net Sales vs Target', 'Break-even Gap']], ['Cash & working capital', ['Cash at Bank', 'Aggregator Receivable', 'Days Sales Outstanding', 'Overdue to Suppliers', 'Stock on Hand']]],
   acctsales: [['Reconciliation', ['Recon Variance', 'Not Declared', 'Cash Short/Excess', 'Till Count Variance', 'Days Reconciled']], ['Receivables', ['Aggregator Payout (incl. VAT)', 'Aggregator Outstanding', 'Days Sales Outstanding', 'Collection %', 'Overdue Payouts', 'Next Aggregator Payout']], ['Cash · today', ['Bank Balance', 'Cash']], ['Owed · today', ['A/R Outstanding', 'A/P Outstanding', 'Overdue Invoices', 'Overdue Bills', 'Top Vendor Owed']], ['Balance Sheet · today', ['Total Assets', 'Total Liabilities', 'Total Equity']], ['Result', ['Operating Profit', 'Management Accounts', 'Net Sales']]],
+  payouts: [['Income (cash)', ['Payouts Received', 'Zoho Income', 'Received vs Zoho Income']], ['Zoho', ['Booked in Zoho', 'Not in Zoho']], ['Bank · today', ['Zoho Bank Balance', 'Not Yet in Zoho', 'Adjusted Bank Balance']]],
   expenses: [['Budget', ['Expenses vs Budget', 'Budget Variance', 'Categories Over Budget']], ['Expenses', ['Total Expenses', 'Expense % of Net Sales', 'Payroll', 'Staff Provisions', 'Top Expense Category', 'Estimated Costs']]],
   procsales: [['Cost', ['Actual Food Cost %', 'Food Cost vs Target', 'COGS', 'Packaging %']], ['Purchases', ['Purchases % of Sales', 'Total Purchases', 'Purchases / Order']], ['Stock', ['Closing Stock', 'Stock Days on Hand']], ['Suppliers', ['Top Supplier', 'Price Increases']], ['Payables · today', ['Supplier Payables', 'Overdue to Suppliers', 'Over Credit Limit']], ['Price list', ['Paid Above Approved Price', 'Off-list Supplier Buys']]]
 };
@@ -6486,7 +6491,7 @@ function feEnsure(books) {
 // latest month that has entries (month to date for the current month); the
 // range it replaced comes back when you leave for another page, unless you
 // changed it meanwhile. A range picked by hand is never changed.
-const FE_RANGE_PAGES = ['acctsales', 'finance', 'expenses', 'procsales', 'procpos', 'inventory'];
+const FE_RANGE_PAGES = ['acctsales', 'payouts', 'finance', 'expenses', 'procsales', 'procpos', 'inventory'];
 FE.index = null;
 FE.auto = null; // { range: [from, to], prev: [from, to] }
 let feIndexReq = null;
@@ -6508,7 +6513,7 @@ function feDefaultMonth(page) {
   const book = PROC_PAGES.includes(page) ? 'proc' : 'acct';
   const today = feToday(), cur = today.slice(0, 7);
   // Finance Overview opens on the month to date.
-  if (page === 'finance') return [cur + '-01', today];
+  if (page === 'finance' || page === 'payouts') return [cur + '-01', today];
   const months = Object.keys((FE.index && FE.index[book] && FE.index[book].months) || {}).filter(m => m <= cur).sort();
   const m = months.length ? months[months.length - 1] : cur;
   return [m + '-01', m === cur ? today : `${m}-${pad(FHEntries.daysInMonth(m))}`];
@@ -6578,7 +6583,7 @@ function feLoadZoho(months) {
       pinFetch('/api/entries?zoho=state', { cache: 'no-store' }).then(r => r.json())
     ]).then(([p, st]) => { FE.zoho.payouts = p || { transfers: [] }; FE.zoho.state = st; }).catch(() => { FE.zoho.payouts = { transfers: [] }; }).finally(() => FE.zoho.pending.delete('payouts')));
   }
-  if (jobs.length) Promise.all(jobs).then(() => { FE.ver++; if (FE_PAGES.concat(['exec', 'pnlreport']).includes(S.page)) render(); });
+  if (jobs.length) Promise.all(jobs).then(() => { FE.ver++; if (FE_PAGES.concat(['exec', 'pnlreport', 'payouts']).includes(S.page)) render(); });
 }
 // Keeping open pages current. Data is fetched per month and kept, so without
 // this a page opened before a Zoho sync or someone else's entry kept the old
@@ -7986,6 +7991,93 @@ function renderZohoLive() {
   const today = feToday();
   renderZohoOpenTable($('#zl-invoices'), has ? z.invoices : [], 'invoice', today, has ? z.ar : 0, has ? z.arAging : []);
   renderZohoOpenTable($('#zl-bills'), has ? z.bills : [], 'bill', today, has ? z.ap : 0, has ? z.apAging : []);
+}
+// Payouts Received (#payouts, user 22 Dec 2026): the money the aggregators paid
+// (bank settlements, bank credit advices, partner portals, payment emails),
+// taken as income in the month it was paid and as money in the bank, set
+// against Zoho Books. Compares only: nothing is written to Zoho.
+// Rows: FHBooks.mergePayouts without Zoho rows (each credit once, company-wide);
+// matching: FHBooks.matchZohoPayouts.
+const PRV = { key: '', m: null };
+const PRV_SRC = { bank: 'Bank', email: 'Email', portal: 'Portal' };
+function prMatch() {
+  const saved = k => (FB.docs[k] && FB.docs[k].savedAt) || 0;
+  const p = FE.zoho.payouts;
+  const key = [saved('settlements'), saved('mail'), saved('portal'), p ? p.checkedAt || 1 : 0].join('|');
+  if (PRV.key !== key) {
+    const pays = FHBooks.mergePayouts([], fbDoc('settlements'), fbDoc('mail'), fbDoc('portal'));
+    PRV.m = FHBooks.matchZohoPayouts(pays, (p && p.transfers) || []);
+    PRV.key = key;
+  }
+  return PRV.m;
+}
+function renderPayoutsReceived() {
+  feLoadZoho([]);
+  const m = prMatch();
+  const [from, to] = feRange();
+  const inDates = d => d >= from && d <= to;
+  const chOk = c => eq(c, S.f.channel);
+  const rows = m.rows.filter(r => chOk(r.channel));
+  const sel = rows.filter(r => inDates(String(r.receivedOn)));
+  const sumOf = (list, f) => list.reduce((a, r) => a + (+f(r) || 0), 0);
+  const received = sumOf(sel, r => r.received);
+  const booked = sel.filter(r => r.status === 'zoho'), missing = sel.filter(r => r.status === 'missing');
+  const unbookedAll = rows.filter(r => r.status === 'missing');
+  const z = S.zoho, has = !!(z && z.lastSync);
+  const bank = has ? (z.bankAccounts || []).filter(a => a.type === 'bank').reduce((s, a) => s + (+a.balance || 0), 0) : null;
+  const notYet = sumOf(unbookedAll, r => r.received);
+  // Zoho income is by calendar month, so the comparison uses whole months.
+  const months = FHEntries.monthsBetween(from.slice(0, 7), to.slice(0, 7));
+  const trend = new Map(((has && z.trend) || []).map(t => [t.key, +t.income || 0]));
+  const zInc = has ? months.reduce((a, k) => a + (trend.get(k) || 0), 0) : null;
+  const recMonths = sumOf(rows.filter(r => months.includes(String(r.receivedOn).slice(0, 7))), r => r.received);
+  const channelPicked = S.f.channel && S.f.channel !== 'All' && !(Array.isArray(S.f.channel) && !S.f.channel.length);
+  const loading = fbDoc('settlements') === null && FB.req.settlements;
+  kpis('kpi-payouts', [
+    ['Payouts Received', money(received), false, null, false, `${cnt(sel.length)} payouts paid ${from} to ${to}.`],
+    ['Zoho Income', zInc == null ? '–' : money(zInc), false, null, false, `Zoho Books income for ${months.join(', ')} (all income Zoho booked, not only aggregators).`],
+    ['Received vs Zoho Income', zInc == null || channelPicked ? '–' : money(recMonths - zInc), false, null, false, `Payouts paid in ${months.join(', ')} (${money(recMonths)}) less Zoho income for the same months. Positive: more money came in than Zoho shows as income.${channelPicked ? ' Not shown for one platform: Zoho income is not split by platform.' : ''}`],
+    ['Booked in Zoho', money(sumOf(booked, r => r.received)), false, null, false, `${cnt(booked.length)} payouts with a Zoho transfer of the same platform within AED 1 and 5 days.`],
+    ['Not in Zoho', `${money(sumOf(missing, r => r.received))}${missing.length ? ` <small class="kv-note">${cnt(missing.length)}</small>` : ''}`, false, null, false, `${cnt(missing.length)} payouts in the dates that Zoho has not booked.`],
+    ['Zoho Bank Balance', bank == null ? '–' : money(bank), false, null, false, 'Sum of the bank account balances in Zoho Books today.'],
+    ['Not Yet in Zoho', money(notYet), false, null, false, `${cnt(unbookedAll.length)} payouts received on any date that Zoho has not booked.`],
+    ['Adjusted Bank Balance', bank == null ? '–' : money(bank + notYet), false, null, false, "Zoho's bank balance today plus the payouts Zoho has not booked, taking each payout as money in the bank. Not a bank statement."]
+  ]);
+  const zAt = FE.zoho.payouts && FE.zoho.payouts.checkedAt;
+  $('#pr-note').innerHTML = (loading ? 'Loading payouts… ' : '') + `The bank figure is Zoho's balance plus money Zoho has not booked, not a bank statement.${zAt ? ` Zoho transfers read ${new Date(zAt).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.` : ''}`;
+
+  // By month and platform (month paid), with Zoho income per month.
+  const byM = new Map();
+  sel.forEach(r => {
+    const k = String(r.receivedOn).slice(0, 7);
+    const x = byM.get(k) || byM.set(k, { month: k, ch: {}, received: 0, inZoho: 0, missing: 0 }).get(k);
+    const c = x.ch[r.channel] || (x.ch[r.channel] = { received: 0, inZoho: 0, missing: 0 });
+    const v = +r.received || 0;
+    [x, c].forEach(o => { o.received += v; o[r.status === 'zoho' ? 'inZoho' : 'missing'] += v; });
+  });
+  const mRows = [];
+  [...byM.values()].sort((a, b) => a.month.localeCompare(b.month)).forEach(x => {
+    const inc = has && !channelPicked && trend.has(x.month) ? trend.get(x.month) : null;
+    mRows.push({ total: true, month: x.month, channel: 'All platforms', received: x.received, inZoho: x.inZoho, missing: x.missing, inc });
+    Object.entries(x.ch).sort((a, b) => b[1].received - a[1].received).forEach(([ch, c]) => mRows.push({ month: x.month, channel: ch, received: c.received, inZoho: c.inZoho, missing: c.missing, inc: null }));
+  });
+  const mLabel = k => new Date(k + '-01T00:00:00Z').toLocaleString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+  $('#pr-months').innerHTML = mRows.length ? `<table class="fe-table" id="pr-months-t"><thead><tr><th>Month paid</th><th>Platform</th><th class="num">Received</th><th class="num">In Zoho</th><th class="num">Not in Zoho</th><th class="num">Zoho income</th><th class="num">Received − Zoho income</th></tr></thead><tbody>${mRows.map(r => `<tr${r.total ? ' class="fe-total"' : ''}><td>${r.total ? `<b>${mLabel(r.month)}</b>` : ''}</td><td>${esc(r.channel)}</td><td class="num">${money(r.received)}</td><td class="num">${money(r.inZoho)}</td><td class="num">${money(r.missing)}</td><td class="num">${r.inc == null ? '' : money(r.inc)}</td><td class="num">${r.inc == null ? '' : money(r.received - r.inc)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">No payouts paid in these dates.</p>';
+
+  const day = d => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '–');
+  const list = sel.slice().sort((a, b) => String(b.receivedOn).localeCompare(String(a.receivedOn)));
+  $('#pr-rows').innerHTML = list.length ? `<table class="fe-table" id="pr-rows-t"><thead><tr><th>Paid on</th><th>Platform</th><th>Sales period</th><th class="num">Amount</th><th>Source</th><th>Zoho</th></tr></thead><tbody>${list.map(r => `<tr><td>${day(r.receivedOn)}</td><td>${esc(r.channel)}</td><td>${day(r.periodFrom)} – ${day(r.periodTo)}</td><td class="num">${money(r.received)}</td><td><span class="fe-badge blue">${esc(PRV_SRC[r.source] || r.source || '')}</span></td><td>${r.status === 'zoho' ? `<span class="fe-badge ok">In Zoho</span> <span class="muted small">${day(r.zoho.date)}${r.zoho.to ? ' · ' + esc(r.zoho.to) : ''}${r.zoho.parts ? ' · ' + r.zoho.parts + ' transfers' : ''}</span>` : '<span class="fe-badge bad">Not in Zoho</span>'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">No payouts paid in these dates.</p>';
+
+  const zOnly = m.zohoOnly.filter(t => chOk(t.channel) && inDates(String(t.date))).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  $('#pr-zoho').innerHTML = zOnly.length ? `<table class="fe-table" id="pr-zoho-t"><thead><tr><th>Date</th><th>Platform</th><th class="num">Amount</th><th>From account</th><th>To account</th></tr></thead><tbody>${zOnly.map(t => `<tr><td>${day(t.date)}</td><td>${esc(t.channel)}</td><td class="num">${money(t.amount)}</td><td>${esc(t.account || '')}</td><td>${esc(t.to || '')}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">Every Zoho transfer in these dates matches a payout.</p>';
+  ['pr-months-t', 'pr-rows-t', 'pr-zoho-t'].forEach(id => pageRows(document.getElementById(id), { key: id }));
+
+  const csv = {
+    month: () => feCsvDownload(`payouts-by-month-${from}-${to}.csv`, ['Month paid', 'Platform', 'Received', 'In Zoho', 'Not in Zoho', 'Zoho income', 'Received - Zoho income'], mRows.map(r => [r.month, r.channel, r.received.toFixed(2), r.inZoho.toFixed(2), r.missing.toFixed(2), r.inc == null ? '' : r.inc.toFixed(2), r.inc == null ? '' : (r.received - r.inc).toFixed(2)])),
+    rows: () => feCsvDownload(`payouts-${from}-${to}.csv`, ['Paid on', 'Platform', 'Period from', 'Period to', 'Amount', 'Source', 'Zoho', 'Zoho date', 'Zoho account'], list.map(r => [r.receivedOn, r.channel, r.periodFrom || '', r.periodTo || '', (+r.received).toFixed(2), PRV_SRC[r.source] || r.source || '', r.status === 'zoho' ? 'In Zoho' : 'Not in Zoho', r.zoho ? r.zoho.date : '', r.zoho ? r.zoho.to : ''])),
+    zoho: () => feCsvDownload(`zoho-transfers-no-payout-${from}-${to}.csv`, ['Date', 'Platform', 'Amount', 'From account', 'To account'], zOnly.map(t => [t.date, t.channel, (+t.amount).toFixed(2), t.account || '', t.to || '']))
+  };
+  document.querySelectorAll('#page-payouts [data-csv]').forEach(b => { b.onclick = () => csv[b.dataset.csv](); });
 }
 // ---------- upload purchases to Procurement & Sales ----------
 async function feUploadPurchases(file) {
@@ -10159,7 +10251,7 @@ const hrSetPin = p => { hrPinMem = p ? String(p) : ''; };
 // refreshed or locked (hrPin, memory only). The APIs behind them (/api/entries, /api/accounting,
 // /api/ops-review, /api/hr) check it too (api/_lib/pin.js), so the lock is
 // not only on screen.
-const PIN_PAGES = new Set(['finance', 'commission', 'ebitda', 'acctsales', 'zoholive', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'foodsafety', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs']);
+const PIN_PAGES = new Set(['kitchendocs', 'finance', 'commission', 'ebitda', 'acctsales', 'payouts', 'zoholive', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'foodsafety', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs']);
 // ---------- Team access (per-person sign-in; the owner PIN still works) ----------
 // accessNow(): the owner PIN (full access) or a signed-in person's access.
 // A sign-in (a person's, or the owner's since 19 Dec 2026) is kept in this browser
@@ -10258,7 +10350,7 @@ function pinUnlocked() {
   show(S.page);
 }
 
-const PIN_TITLES = { team: 'Team & Access', finance: 'Finance Overview', commission: 'Platform Costs', ebitda: 'Profit & Loss', acctsales: 'Cash & Receivables', zoholive: 'Zoho Live', expenses: 'Expenses & Budget', procsales: 'Purchasing', procpos: 'POs & Invoices', payables: 'Payables & Terms', inventory: 'Inventory & COGS', hr: 'Staff & Payroll', hrdocs: 'Staff Documents', foodsafety: 'Food Safety', exec: 'Executive Summary', weekly: 'Weekly Ops Metrics', hrdeck: 'HR Review', sources: 'Data Sources', export: 'Data Export', defs: 'Definitions' };
+const PIN_TITLES = { team: 'Team & Access', finance: 'Finance Overview', commission: 'Platform Costs', ebitda: 'Profit & Loss', acctsales: 'Cash & Receivables', payouts: 'Payouts Received', kitchendocs: 'Kitchen Compliance', zoholive: 'Zoho Live', expenses: 'Expenses & Budget', procsales: 'Purchasing', procpos: 'POs & Invoices', payables: 'Payables & Terms', inventory: 'Inventory & COGS', hr: 'Staff & Payroll', hrdocs: 'Staff Documents', foodsafety: 'Food Safety', exec: 'Executive Summary', weekly: 'Weekly Ops Metrics', hrdeck: 'HR Review', sources: 'Data Sources', export: 'Data Export', defs: 'Definitions' };
 function renderPinGate() {
   const g = $('#pin-gate');
   if (!g) return;
@@ -11879,6 +11971,149 @@ function renderFoodSafety() {
     });
   }
 }
+// Kitchen Compliance (#kitchendocs, user 22 Dec 2026): the documents each kitchen
+// must hold (service contracts, calibration, permits, licences), with status,
+// expiry and contract cost. Rules in public/kitchen-docs.js (FHKitchenDocs);
+// files and index through /api/hr ?kdocs= (api/_lib/kitchen-docs.js).
+const KD = { docs: null, req: null, err: '', open: new Set(), urls: new Map(), armDel: null };
+function kdLoad(force) {
+  if (KD.req || (KD.docs && !force)) return KD.req;
+  KD.req = pinFetch('/api/hr?kdocs=1', { cache: 'no-store' }).then(r => r.json())
+    .then(j => { if (j && j.ok) { KD.docs = j.docs || []; KD.err = ''; } else KD.err = (j && j.error) || 'Could not load the documents'; })
+    .catch(() => { KD.err = 'Could not load the documents'; })
+    .finally(() => { KD.req = null; if (S.page === 'kitchendocs') render(); });
+  return KD.req;
+}
+// Files open as object URLs kept for the tab (the request needs the sign-in headers).
+function kdOpen(id) {
+  const win = window.open('', '_blank');
+  const go = u => { if (win) win.location.href = u; else window.open(u, '_blank'); };
+  if (KD.urls.has(id)) return go(KD.urls.get(id));
+  fetch('/api/hr?kdocs=file&id=' + encodeURIComponent(id), { cache: 'no-store', headers: pinHeaders() })
+    .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
+    .then(b => { const u = URL.createObjectURL(b); KD.urls.set(id, u); go(u); })
+    .catch(e => { if (win) win.close(); alertBar('Could not open the file: ' + e.message); });
+}
+function alertBar(msg) { const el = $('#kd-note'); if (el) el.innerHTML = `<span class="fe-bad">${esc(msg)}</span>`; }
+
+const KD_CHIP = { valid: 'ok', soon60: 'warn', soon30: 'warn', unsigned: 'warn', expired: 'bad', missing: 'bad' };
+const kdDay = d => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '–');
+
+function renderKitchenDocs() {
+  kdLoad();
+  const branches = FHKitchenDocs.BRANCHES.filter(b => eq(b, S.f.location));
+  const sum = FHKitchenDocs.summary(KD.docs || [], feToday(), branches);
+  const tot = k => sum.reduce((a, s) => a + (Array.isArray(s[k]) ? s[k].length : s[k]), 0);
+  const ready = !!KD.docs;
+  const v = x => (ready ? x : '–');
+  kpis('kpi-kitchendocs', [
+    ['Required on File', v(`${tot('onFile')} / ${tot('required')}`), false, null, false, 'Required documents with a copy on file, out of every required document for the kitchens shown.'],
+    ['Missing Documents', v(cnt(tot('missing'))), false, null, false, sum.map(s => `${s.branch}: ${s.missing.map(r => r.type.label).join(', ') || 'none'}`).join(' · ')],
+    ['Expiring in 60 Days', v(cnt(tot('expiring'))), false, null, false, 'Required documents whose copy expires within 60 days.'],
+    ['Expired or Not Signed', v(cnt(tot('expired') + tot('unsigned'))), false, null, false, 'Required documents past their expiry, plus service contracts held only as an unsigned copy.'],
+    ['AMC Cost a Year', v(money(tot('amcCost'))), false, null, false, 'Yearly cost incl. VAT of the service contracts on file.']
+  ]);
+  $('#kd-note').innerHTML = KD.err ? `<span class="fe-bad">${esc(KD.err)}</span>` : ready ? 'Every kitchen must hold the documents below; a missing one shows Missing. Contracts with only an unsigned copy show Not signed.' : 'Loading the documents…';
+  if (!ready) { $('#kd-view').innerHTML = ''; return; }
+
+  const canEdit = true; // the API refuses edits from view-only roles
+  const copyLine = d => {
+    const bits = [d.label ? esc(d.label) : '', d.supplier ? esc(d.supplier) : '', d.contractNo ? 'No. ' + esc(d.contractNo) : '', d.part ? 'part ' + esc(d.part) : ''].filter(Boolean).join(' · ');
+    const sig = FHKitchenDocs.TYPE[d.type].group === 'amc' ? (d.signed === false ? '<span class="fe-badge warn">Unsigned</span>' : '<span class="fe-badge ok">Signed</span>') : '';
+    const inst = (d.instruments || []).length ? ` <button type="button" class="btn-mini" data-inst="${d.id}">${d.instruments.length} instruments</button>` : '';
+    return `<div class="kd-copy">${sig} ${bits || esc(d.fileName)}${inst}
+      <span class="kd-acts"><button type="button" class="btn-mini" data-view="${d.id}">View</button>${canEdit ? ` <button type="button" class="btn-mini" data-edit="${d.id}">Edit</button> <button type="button" class="btn-mini${KD.armDel === d.id ? ' danger' : ''}" data-del="${d.id}">${KD.armDel === d.id ? 'Confirm delete' : 'Delete'}</button>` : ''}</span>
+      ${KD.open.has(d.id) ? `<div class="kd-inst"><table class="fe-table"><thead><tr><th>Instrument</th><th>Location</th><th>Asset</th></tr></thead><tbody>${d.instruments.map(i => `<tr><td>${esc(i.name)}</td><td>${esc(i.location)}</td><td>${esc(i.asset)}</td></tr>`).join('')}</tbody></table></div>` : ''}</div>`;
+  };
+  $('#kd-view').innerHTML = sum.map(s => `
+    <div class="panel kd-card"><div class="ph">${esc(s.branch)} <span class="muted small">${s.onFile} of ${s.required} required on file${s.amcCost ? ` · AMC ${money(s.amcCost)} a year` : ''}</span>${canEdit ? ` <button type="button" class="btn-mini" data-up="${esc(s.branch)}|">+ Add document</button>` : ''}</div>
+      <div class="tbl-wrap"><table class="fe-table kd-table"><thead><tr><th>Document</th><th>Status</th><th>Expiry</th><th class="num">Visits a year</th><th class="num">Cost a year</th><th>Copies</th></tr></thead><tbody>
+      ${FHKitchenDocs.GROUPS.map(([g, gl]) => {
+        const rows = s.rows.filter(r => r.type.group === g);
+        if (!rows.length) return '';
+        return `<tr class="fe-total"><td colspan="6"><b>${esc(gl)}</b></td></tr>` + rows.map(r => {
+          const b = r.best;
+          return `<tr><td>${esc(r.type.label)}${r.type.required ? '' : ' <span class="muted small">(not required)</span>'}</td>
+            <td><span class="fe-badge ${KD_CHIP[r.status]}">${esc(FHKitchenDocs.STATUS_LABEL[r.status])}</span></td>
+            <td>${b ? kdDay(b.expiry) + (b.renews ? ' <span class="muted small">auto-renews</span>' : '') : ''}</td>
+            <td class="num">${b && b.visits != null ? b.visits : ''}</td><td class="num">${b && b.yearlyCost != null ? money(b.yearlyCost) : ''}</td>
+            <td>${r.list.map(copyLine).join('') || (canEdit ? `<button type="button" class="btn-mini" data-up="${esc(s.branch)}|${r.type.key}">Upload</button>` : '')}</td></tr>`;
+        }).join('');
+      }).join('')}
+      </tbody></table></div></div>`).join('') + `<p><button type="button" class="btn-mini" id="kd-csv">⤓ CSV</button></p>`;
+
+  const view = $('#kd-view');
+  view.onclick = e => {
+    const t = e.target.closest('button');
+    if (!t) return;
+    if (t.dataset.view) kdOpen(t.dataset.view);
+    else if (t.dataset.inst) { KD.open.has(t.dataset.inst) ? KD.open.delete(t.dataset.inst) : KD.open.add(t.dataset.inst); render(); }
+    else if (t.dataset.up != null) { const [branch, type] = t.dataset.up.split('|'); kdForm({ branch, type: type || '' }); }
+    else if (t.dataset.edit) kdForm(KD.docs.find(d => d.id === t.dataset.edit));
+    else if (t.dataset.del) {
+      if (KD.armDel !== t.dataset.del) { KD.armDel = t.dataset.del; render(); return; }
+      KD.armDel = null;
+      kdPost({ kdocs: 'delete', id: t.dataset.del });
+    } else if (t.id === 'kd-csv') {
+      feCsvDownload(`kitchen-documents-${feToday()}.csv`, ['Kitchen', 'Document', 'Required', 'Status', 'Supplier', 'Contract no.', 'Issued', 'Expiry', 'Visits a year', 'Cost a year', 'Signed', 'Copies'],
+        sum.flatMap(s => s.rows.map(r => { const b = r.best || {}; return [s.branch, r.type.label, r.type.required ? 'yes' : 'no', FHKitchenDocs.STATUS_LABEL[r.status], b.supplier || '', b.contractNo || '', b.issued || '', b.expiry || '', b.visits == null ? '' : b.visits, b.yearlyCost == null ? '' : b.yearlyCost, b.id ? (b.signed === false ? 'no' : 'yes') : '', r.list.length]; })));
+    }
+  };
+}
+
+function kdPost(body) {
+  $('#kd-note').textContent = 'Saving…';
+  return pinFetch('/api/hr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(r => r.json()).then(j => {
+      if (!j.ok) throw new Error(j.error || 'Not saved');
+      KD.urls.forEach(u => URL.revokeObjectURL(u)); KD.urls.clear();
+      return kdLoad(true);
+    })
+    .catch(e => alertBar(e.message));
+}
+
+// Upload (no id) or edit (an existing document's details; the file stays).
+function kdForm(d) {
+  const editing = !!(d && d.id);
+  const opt = (list, cur) => list.map(([k, l]) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(l)}</option>`).join('');
+  openKpiModal(editing ? 'Edit kitchen document' : 'Add kitchen document', editing ? esc(d.fileName) : 'PDF, JPG, PNG or WEBP, 3 MB at most.');
+  $('#kpiModalBody').innerHTML = `<form class="kd-form" id="kd-form">
+    <label>Kitchen <select name="branch">${opt(FHKitchenDocs.BRANCHES.map(b => [b, b]), d.branch)}</select></label>
+    <label>Document <select name="type"><option value="">Pick…</option>${opt(FHKitchenDocs.TYPES.map(t => [t.key, t.label]), d.type)}</select></label>
+    <label>Label <input name="label" maxlength="100" value="${esc(d.label || '')}"></label>
+    <label>Supplier <input name="supplier" maxlength="80" value="${esc(d.supplier || '')}"></label>
+    <label>Contract no. <input name="contractNo" maxlength="40" value="${esc(d.contractNo || '')}"></label>
+    <label>Issued / start <input type="date" name="issued" value="${esc(d.issued || '')}"></label>
+    <label>Expiry / due <input type="date" name="expiry" value="${esc(d.expiry || '')}"></label>
+    <label>Visits a year <input type="number" min="0" max="366" name="visits" value="${d.visits == null ? '' : d.visits}"></label>
+    <label>Cost a year incl. VAT (AED) <input type="number" min="0" step="0.01" name="yearlyCost" value="${d.yearlyCost == null ? '' : d.yearlyCost}"></label>
+    <label class="kd-check"><input type="checkbox" name="signed"${d.signed === false ? '' : ' checked'}> Signed copy</label>
+    <label class="kd-check"><input type="checkbox" name="renews"${d.renews ? ' checked' : ''}> Renews automatically</label>
+    ${editing ? '' : '<label>File <input type="file" name="file" accept=".pdf,image/jpeg,image/png,image/webp" required></label>'}
+    <div class="kd-form-acts"><button type="submit" class="btn-yellow">${editing ? 'Save' : 'Upload'}</button> <span class="muted small" id="kd-form-msg"></span></div>
+  </form>`;
+  $('#kd-form').onsubmit = async e => {
+    e.preventDefault();
+    const f = e.target, msg = $('#kd-form-msg');
+    const body = { kdocs: editing ? 'update' : 'upload' };
+    ['branch', 'type', 'label', 'supplier', 'contractNo', 'issued', 'expiry', 'visits', 'yearlyCost'].forEach(k => { body[k] = f[k].value.trim() || null; });
+    body.signed = f.signed.checked; body.renews = f.renews.checked;
+    const err = FHKitchenDocs.validateMeta(body);
+    if (err) { msg.textContent = err; return; }
+    if (editing) body.id = d.id;
+    else {
+      const file = f.file.files[0];
+      if (!file) { msg.textContent = 'Pick a file'; return; }
+      if (file.size > 3 * 1024 * 1024) { msg.textContent = `The file is ${(file.size / 1048576).toFixed(1)} MB; the limit is 3 MB. Split it or scan at a lower resolution.`; return; }
+      body.fileName = file.name; body.data = await hxRead(file);
+    }
+    msg.textContent = 'Saving…';
+    const r = await pinFetch('/api/hr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(x => x.json()).catch(() => ({ ok: false, error: 'Not saved' }));
+    if (!r.ok) { msg.textContent = r.error || 'Not saved'; return; }
+    $('#kpiModal').hidden = true;
+    kdLoad(true);
+  };
+}
 // ---------- HR Review deck (#hrdeck, nav Reports) ----------
 // The same slides as the PowerPoint (FHHRDeck in public/hr-deck.js builds the
 // figures and words for both). Behind the HR PIN, like #hr: unlocking one
@@ -13338,7 +13573,7 @@ async function bsSave() {
   }
 }
 
-const RENDER = { team: renderTeam,  brandstatus: renderBrandStatus,  competitors: renderCompetitors, itemcost: renderItemCost, hr: renderHr, hrdocs: renderHrDocs, foodsafety: renderFoodSafety, hrattend: renderHrAttend, hrdeck: renderHrDeck, sources: renderSources, sales: renderSales, comparison: renderComparison, cancel: renderCancel, prep: renderPrep, ratings: renderRatings, items: renderItemsPage, delayed: renderDelayed, commission: renderCommission, ebitda: renderEbitda, targets: renderTargets, finance: renderFinance, expenses: renderExpenses, procpos: renderProcPos, payables: renderPayablesPage, inventory: renderInventoryPage, acctsales: renderAcctSales, zoholive: renderZohoLive, procsales: renderProcSales, export: renderExport, exec: renderExec, weekly: renderWeekly, pnlreport: renderPnlReport, defs: renderDefs };
+const RENDER = { team: renderTeam,  brandstatus: renderBrandStatus,  competitors: renderCompetitors, itemcost: renderItemCost, hr: renderHr, hrdocs: renderHrDocs, foodsafety: renderFoodSafety, payouts: renderPayoutsReceived, kitchendocs: renderKitchenDocs, hrattend: renderHrAttend, hrdeck: renderHrDeck, sources: renderSources, sales: renderSales, comparison: renderComparison, cancel: renderCancel, prep: renderPrep, ratings: renderRatings, items: renderItemsPage, delayed: renderDelayed, commission: renderCommission, ebitda: renderEbitda, targets: renderTargets, finance: renderFinance, expenses: renderExpenses, procpos: renderProcPos, payables: renderPayablesPage, inventory: renderInventoryPage, acctsales: renderAcctSales, zoholive: renderZohoLive, procsales: renderProcSales, export: renderExport, exec: renderExec, weekly: renderWeekly, pnlreport: renderPnlReport, defs: renderDefs };
 // Public names in the address bar (#pnl) for pages whose internal id kept
 // its old name; old links (#ebitda) still open them.
 const HASH_OF = { ebitda: 'pnl', acctsales: 'cash', procsales: 'purchasing', brandstatus: 'brands', zoholive: 'zoho' };
@@ -14178,7 +14413,7 @@ async function waitForBackgroundSync(since, opts = {}) {
   const refreshAccounting = () => pinFetch('/api/accounting').then(r => r.json()).then(z => {
     if (!S.zoho || !z || S.zoho.lastSync !== z.lastSync) FE.ver++; // Zoho expenses feed cached statements
     S.zoho = z;
-    if (FE_PAGES.includes(S.page)) render();
+    if (FE_PAGES.includes(S.page) || S.page === 'payouts') render();
   }).catch(() => {});
   refreshAccounting();
   setInterval(refreshAccounting, 10 * 60 * 1000);
