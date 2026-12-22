@@ -716,6 +716,8 @@
     { key: 'contract', label: 'Contract', expiry: false, need: 'all' },
     // Not required of everyone (office staff), so never "Missing"; the Food Safety page lists who has none.
     { key: 'foodsafety', label: 'Food safety certificate', expiry: false, need: null },
+    // Dubai Municipality Occupational Health Certificate (food handlers), renewed yearly; not asked of office staff.
+    { key: 'healthcard', label: 'Health card', expiry: true, need: null },
     { key: 'other', label: 'Other', expiry: false, need: null }
   ];
   const DOC_TYPE = Object.fromEntries(DOC_TYPES.map(t => [t.key, t]));

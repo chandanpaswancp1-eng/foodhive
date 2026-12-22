@@ -303,5 +303,5 @@ function hxShrink(file, max, quality = 0.85) {
 const hxRead = file => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => rej(fr.error); fr.readAsDataURL(file); });
 function hxGuessType(name) {
   const n = name.toLowerCase();
-  return /photo|face|selfie|pic/.test(n) ? 'photo' : /passport|pp\b/.test(n) ? 'passport' : /emirates|\beid\b|\bid card/.test(n) ? 'eid' : /visa|residen/.test(n) ? 'visa' : /labour|labor|\bmol\b|work permit/.test(n) ? 'labour' : /insur|medical/.test(n) ? 'insurance' : /contract|offer|agreement/.test(n) ? 'contract' : /food\s*(safety|handl|hygien)|\bbf[hs]\b/.test(n) ? 'foodsafety' : '';
+  return /photo|face|selfie|pic/.test(n) ? 'photo' : /passport|pp\b/.test(n) ? 'passport' : /emirates|\beid\b|\bid card/.test(n) ? 'eid' : /visa|residen/.test(n) ? 'visa' : /labour|labor|\bmol\b|work permit/.test(n) ? 'labour' : /insur|medical/.test(n) ? 'insurance' : /contract|offer|agreement/.test(n) ? 'contract' : /health\s*card|occupational|\bohc\b/.test(n) ? 'healthcard' : /food\s*(safety|handl|hygien)|\bbf[hs]\b/.test(n) ? 'foodsafety' : '';
 }

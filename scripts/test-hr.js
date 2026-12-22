@@ -250,6 +250,9 @@ const book = () => [
     assert.strictEqual(HR.foodSafety(r.staff, [{ id: 'e', staffId: 'T-1', type: 'foodsafety', expiry: '2026-12-01' }], asOf)[0].status, 'expired', 'an expiry typed later still counts');
     const sm = HR.docSummary(r, [], asOf);
     assert.ok(sm.people.every(x => x.cells.foodsafety.status === 'na'), 'not required on Staff Documents');
+    assert.strictEqual(HR.validateDocMeta({ type: 'healthcard', issued: '2026-11-09', expiry: '2027-11-09', label: 'Occupational Health Certificate (Food Handlers)' }), null);
+    assert.ok(!HR.isFoodSafety({ type: 'healthcard', label: 'Occupational Health Certificate (Food Handlers)' }), 'a health card is not a food safety certificate');
+    assert.strictEqual(HR.docStatus({ type: 'healthcard', expiry: '2027-11-09' }, '2027-10-20'), 'soon30', 'health card expiry is tracked');
     assert.ok(!HR.checks(r, { asOf, docs: [] }).some(c => /Food safety/.test(c.issue)));
   });
   await t('API documents: PIN, type sniffing, size, upload/get/update/delete, photo replaces photo', async () => {

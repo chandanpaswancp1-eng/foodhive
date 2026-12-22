@@ -41,6 +41,7 @@ const TYPES = [
   ['labour', /\bmol\b|labou?r\s*card|work\s*permit/i],
   ['insurance', /insurance/i],
   ['contract', /contract|offer|agreement/i],
+  ['healthcard', /health\s*card|occupational|\bohc\b/i],
   ['foodsafety', /food\s*(safety|handl|hygien)|\bbf[hs]\b/i],
   ['visa', /visa|residen|entry\s*permit/i]
 ];
