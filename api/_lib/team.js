@@ -145,7 +145,7 @@ const actionOf = method => (['GET', 'HEAD', 'OPTIONS'].includes(String(method ||
 // finance or a procurement page.
 function entriesNeed(method, query = {}, body = null) {
   if (method === 'GET') {
-    if (query.pnl || query.fin || query.sheet || query.book === 'acct' || query.zoho === 'payouts' || query.zoho === 'credits') return FIN_PAGES;
+    if (query.pnl || query.fin || query.book === 'acct' || query.zoho === 'payouts' || query.zoho === 'credits') return FIN_PAGES;
     return FIN_OR_PROC;
   }
   if (body && (body.pnl || body.fin || body.book === 'acct')) return FIN_PAGES;

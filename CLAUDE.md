@@ -92,11 +92,6 @@ http://localhost:3000
 - Table rows are wired with `data-key` and a listener, never an inline `onclick` built from a name (a quote in a brand name would break it). "Top" tiles show their figure next to the name (brand, channel, supplier, 86 hotspots).
 - `mk()` in `public/app.js` unregisters a destroyed chart (`delete charts[id]`); without that, any empty-data redraw left a destroyed chart in `charts` and `patchPct()` crashed Chart.js.
 
-## Grubtech vs aggregators sheet (Google Sheet, Dec 2026)
-- The team's sheet (id `1ceOyc_GH__pLh0HeLhIr3_GUvzCkekMFC4R1M9E_U6w`) is read from its public CSV export by `public/aggregator-sheet.js` (`FHSheet`): section 1 (sales and expected vs received payouts) and section 2 (bank receipts checked against statements); other sections are left out.
-- `GET /api/entries?sheet=1` (PIN) refreshes it from Google at most every 10 minutes per instance and writes the document `aggregator_sheet.json` only when the content hash changed. If Google fails, it serves the stored copy marked `stale`. Cash & Receivables shows it in the "Grubtech vs Aggregators" panel (`feLoadSheet`, `feSheetHtml`).
-- `scripts/sync-aggregator-sheet.js` does the same from the command line into `data/aggregator_sheet.json` (gitignored).
-
 ## ERP: recipes and live stock (in progress, Dec 2026)
 - `public/erp.js` (`FHErp`, pure, shared by browser, `api/entries.js` and tests): unit conversion (g→kg, ml→l, pieces), recipe parsing (Menu item | Ingredient | Qty | Unit), usage of ingredients from sales lines, stock estimate = last count − usage since, variance at the next count, recipe cost. Units it does not know are refused; a count in BOX/PACK is not depleted; a menu item with no recipe is reported, never guessed.
 - Recipe sheet: reference `recipes` (`REF_KEYS.recipes`, `recipes.json`, max 5,000 rows), uploaded with ⤒ Recipes on Inventory & COGS. Validation in `FHEntries.validateRef` uses `FHErp.validRecipeRow`.
