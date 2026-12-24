@@ -2308,7 +2308,9 @@ function renderPrep() {
   const MIN_OUTLET_ORDERS = 10;
   // Ranked by kitchen prep (prepOf: Started → Prepared, Jaddaf Accepted →
   // Ready), as defined; Receiving → Dispatched also counted rider wait.
-  const allPairs = groupBy(O.map(x => ({ ...x, p: prepOf(x.o) })).filter(x => x.p != null), x => `${x.o.brand} - ${x.o.location}`).map(g => ({ k: g.k, brand: g.rows[0].o.brand, location: g.rows[0].o.location, v: avg(g.rows.map(x => x.p)), n: g.rows.length })).sort((a, b) => a.v - b.v);
+  // A zero-minute prep (Started and Prepared stamped together, e.g. dine-in) is no
+  // timing at all: it made a one-order outlet "best" at 0.0 min.
+  const allPairs = groupBy(O.map(x => ({ ...x, p: prepOf(x.o) })).filter(x => x.p != null && x.p > 0), x => `${x.o.brand} - ${x.o.location}`).map(g => ({ k: g.k, brand: g.rows[0].o.brand, location: g.rows[0].o.location, v: avg(g.rows.map(x => x.p)), n: g.rows.length })).sort((a, b) => a.v - b.v);
   const qualified = allPairs.filter(p => p.n >= MIN_OUTLET_ORDERS);
   const pairs = qualified.length >= 2 ? qualified : allPairs;
   const best = pairs[0], worst = pairs[pairs.length - 1];
@@ -3328,7 +3330,7 @@ function renderCommission() {
     };
     const ownLabel = ownRows.length ? { k: 'Own channels (' + ownRows.map(r => r.k).join(', ') + ')', orders: ownSum.orders, netSales: ownSum.netSales, total: ownSum.total, effRate: ownSum.netSales ? ownSum.total / ownSum.netSales : 0, commission: 0, subsidy: 0, marketing: 0, above: 0, aboveEst: 0, card: 0, adjust: 0, fixed: 0, cancel: 0 } : null;
     const ownFam = ownRows.length ? { commission: ownSum.commission, marketing: ownSum.marketing, fees: ownSum.fees } : null;
-    ct.innerHTML = `<thead><tr><th scope="col">Channel</th><th scope="col" class="num">Orders</th><th scope="col" class="num">Net Sales</th><th scope="col" class="num">Platform cost</th><th scope="col" class="num">Contract rate</th><th scope="col">% of Net Sales</th><th scope="col">Largest cost</th><th scope="col" class="num">Commission</th>${show.marketing ? '<th scope="col" class="num">Marketing</th>' : ''}${show.fees ? '<th scope="col" class="num">Fees</th>' : ''}</tr></thead><tbody>${
+    ct.innerHTML = `<thead><tr><th scope="col">Channel</th><th scope="col" class="num">Orders</th><th scope="col" class="num">Net Sales</th><th scope="col" class="num">Platform cost</th><th scope="col" class="num">Contract rate</th><th scope="col">% of Net Sales</th><th scope="col">Largest cost</th><th scope="col" class="num">Commission</th>${show.marketing ? '<th scope="col" class="num" title="Careem marketing plus what the platform kept above the contract (bank settlements, portal payouts, last invoiced month); below zero when it kept less">Marketing &amp; above contract</th>' : ''}${show.fees ? '<th scope="col" class="num">Fees</th>' : ''}</tr></thead><tbody>${
       aggRows.map(r => rowHtml(r, famOf(r), false)).join('')
     }${ownLabel ? rowHtml(Object.assign(ownLabel, { commission: ownFam.commission, marketing: ownFam.marketing, fees: ownFam.fees }), ownFam, true) : ''
     }<tr class="fe-total"><td>Total</td><td class="num">${cnt(allTot.orders)}</td><td class="num">${money(allTot.netSales)}</td><td class="num">${money(allTot.total)}</td><td></td><td class="num">${allTot.netSales ? pc(allTot.total / allTot.netSales, 1) : '–'}</td><td>${largest({ commission: allTot.commission, marketing: allTot.marketing, fees: allTot.fees })}</td><td class="num">${money(allTot.commission)}</td>${show.marketing ? `<td class="num">${money(allTot.marketing)}</td>` : ''}${show.fees ? `<td class="num">${money(allTot.fees)}</td>` : ''}</tr></tbody>`;

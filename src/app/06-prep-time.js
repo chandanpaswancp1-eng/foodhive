@@ -146,7 +146,9 @@ function renderPrep() {
   const MIN_OUTLET_ORDERS = 10;
   // Ranked by kitchen prep (prepOf: Started → Prepared, Jaddaf Accepted →
   // Ready), as defined; Receiving → Dispatched also counted rider wait.
-  const allPairs = groupBy(O.map(x => ({ ...x, p: prepOf(x.o) })).filter(x => x.p != null), x => `${x.o.brand} - ${x.o.location}`).map(g => ({ k: g.k, brand: g.rows[0].o.brand, location: g.rows[0].o.location, v: avg(g.rows.map(x => x.p)), n: g.rows.length })).sort((a, b) => a.v - b.v);
+  // A zero-minute prep (Started and Prepared stamped together, e.g. dine-in) is no
+  // timing at all: it made a one-order outlet "best" at 0.0 min.
+  const allPairs = groupBy(O.map(x => ({ ...x, p: prepOf(x.o) })).filter(x => x.p != null && x.p > 0), x => `${x.o.brand} - ${x.o.location}`).map(g => ({ k: g.k, brand: g.rows[0].o.brand, location: g.rows[0].o.location, v: avg(g.rows.map(x => x.p)), n: g.rows.length })).sort((a, b) => a.v - b.v);
   const qualified = allPairs.filter(p => p.n >= MIN_OUTLET_ORDERS);
   const pairs = qualified.length >= 2 ? qualified : allPairs;
   const best = pairs[0], worst = pairs[pairs.length - 1];
