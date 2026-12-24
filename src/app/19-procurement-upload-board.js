@@ -79,7 +79,11 @@ function feProcPrev(from, to, kitchen, sel) {
   if (docMissing.length || !zReady) return { from: pFrom, to: pTo, kind: pp.kind, f: null };
   const key = [FE.ver, pFrom, pTo, JSON.stringify(kitchen), JSON.stringify(narrow), Object.keys(FE.docs.proc).length, Object.keys(FE.zoho.proc).length, S.orders.length].join('|');
   if (feProcPrevCache.key !== key) feProcPrevCache = { key, f: procFigures(kitchen, { sel: Object.keys(narrow).length ? narrow : false, range: [pFrom, pTo] }) };
-  return { from: pFrom, to: pTo, kind: pp.kind, f: feProcPrevCache.f };
+  // A period before the kitchen traded (orders start 17 Aug 2026) holds only
+  // pre-opening buys: comparing with it read +60,105% (406K vs AED 675).
+  const pfx = feProcPrevCache.f;
+  if (pfx && !(pfx.net >= FE_MIN_NET)) return { from: pFrom, to: pTo, kind: pp.kind, f: null, noSales: true };
+  return { from: pFrom, to: pTo, kind: pp.kind, f: pfx };
 }
 // Distinct bills (supplier + invoice) behind purchase lines.
 const feBillCount = rows => new Set(rows.map(p => `${p.supplier}|${p.invoiceNo || p.billId || p.date}`)).size;
@@ -279,7 +283,7 @@ function feProcBoard(f, prev, only) {
   const tile = (t, gi, ti) => `<div class="pob-tile${t.tone ? ' pob-' + t.tone : ''}${t.go ? ' pob-go' : ''}${t.wide ? ' pob-wide' : ''}"${t.go ? ` data-g="${gi}.${ti}" role="button" tabindex="0"` : ''}${FHMetrics.tip(t.k) ? ` title="${esc(FHMetrics.tip(t.k))}"` : ''}>
       <div class="pob-k">${t.k}</div><div class="pob-v">${t.v}</div>${t.d}${t.sub ? `<div class="pob-sub">${t.sub}</div>` : ''}${t.s ? `<div class="pob-s">${t.s}</div>` : ''}</div>`;
   const html = `<div class="pob-board">
-    <div class="pob-legend muted small">${pf ? `▲▼ compare with ${prev.kind === 'months' ? (prev.from.slice(0, 7) === prev.to.slice(0, 7) ? 'the previous month' : 'the same number of months before') : prev.kind === 'mtd' ? 'the same days last month' : `the previous ${f.days} day${f.days === 1 ? '' : 's'}`} (${prevLbl}); green is better, red worse.` : 'Loading the previous period for comparison…'}${D.split ? ' MC | JD = Motor City | Jaddaf.' : ''} Click a figure for the detail behind it.${(D.split || []).filter(x => x.f.underBooked).map(x => ` <b>${x.k === 'Motor City' ? 'MC' : 'JD'}:</b> AED ${money(x.f.cg.total)} of purchases on AED ${money(x.f.net)} of sales, so its bills are booked under the other kitchen in Zoho and its food cost and other ratios are not shown. Upload the GRPO tracker (POs &amp; Invoices) or set the "- J" / "- MC" location on its Zoho bills.`).join('')}</div>
+    <div class="pob-legend muted small">${pf ? `▲▼ compare with ${prev.kind === 'months' ? (prev.from.slice(0, 7) === prev.to.slice(0, 7) ? 'the previous month' : 'the same number of months before') : prev.kind === 'mtd' ? 'the same days last month' : `the previous ${f.days} day${f.days === 1 ? '' : 's'}`} (${prevLbl}); green is better, red worse.` : prev.noSales ? `No comparison: the kitchen had no sales in the period before (${shortDay(prev.from)} – ${shortDay(prev.to)}).` : 'Loading the previous period for comparison…'}${D.split ? ' MC | JD = Motor City | Jaddaf.' : ''} Click a figure for the detail behind it.${(D.split || []).filter(x => x.f.underBooked).map(x => ` <b>${x.k === 'Motor City' ? 'MC' : 'JD'}:</b> AED ${money(x.f.cg.total)} of purchases on AED ${money(x.f.net)} of sales, so its bills are booked under the other kitchen in Zoho and its food cost and other ratios are not shown. Upload the GRPO tracker (POs &amp; Invoices) or set the "- J" / "- MC" location on its Zoho bills.`).join('')}</div>
     ${groups.map((g, gi) => (only && !only.includes(g.t) ? '' : `<section class="pob-group"><header class="pob-gh"><h3>${g.t}</h3><span>${g.note}</span></header><div class="pob-tiles">${g.tiles.map((t, ti) => tile(t, gi, ti)).join('')}</div></section>`)).join('')}
   </div>`;
   return { html, wire: el => $$('.pob-go', el).forEach(n => { const [gi, ti] = n.dataset.g.split('.').map(Number); const go = groups[gi].tiles[ti].go; n.onclick = () => go(); n.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }; }) };
