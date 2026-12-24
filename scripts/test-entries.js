@@ -581,6 +581,10 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     const nfX = E.nonFoodExpenseRows(nfP, '2026-12-01', '2026-12-31', ['Motor City']);
     assert.strictEqual(nfX.length, 1); assert.strictEqual(nfX[0].category, 'Office & Supplies'); close(nfX[0].amount, 2300);
     assert.strictEqual(E.nonFoodExpenseRows(nfP, '2026-12-01', '2026-12-31', ['Jaddaf']).length, 0);
+    // Cleaning supplies are not a cost of goods either, so they are an expense too (never lost from profit).
+    const clP = E.zohoBillToPurchases({ id: 'cl', date: '2026-12-11', vendor: 'SNH', number: 'C1', lines: [{ name: 'DISH WASH LIQUID', account: 'Cost of Goods Sold', total: 80, quantity: 2, rate: 40 }] });
+    assert.strictEqual(clP[0].category, 'Cleaning & Disposables');
+    close(E.nonFoodExpenseRows(clP, '2026-12-01', '2026-12-31', null)[0].amount, 80);
     const rows = [
       { supplier: 'Gulf Bagel Factory LLC', item: 'Plain bagel', category: 'Dry Goods', qty: 10, unitCost: 3 },
       { supplier: 'Gulf Bagel Factory LLC', item: 'Cream cheese', category: 'Dairy', qty: 1, unitCost: 5 },

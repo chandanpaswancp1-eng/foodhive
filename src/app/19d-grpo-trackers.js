@@ -229,7 +229,8 @@ const feMonthEnd = m => { const [y, mo] = m.split('-').map(Number); return new D
 function feInvCountPlan(loc, month) {
   const start = month + '-01';
   const end = feMonthEnd(month);
-  const items = (feInvCatalog(loc) && feInvCatalog(loc).items || []).filter(it => (it.history || []).some(x => x.date <= end));
+  // Uniforms and equipment booked to cost of goods are not stock to count.
+  const items = (feInvCatalog(loc) && feInvCatalog(loc).items || []).filter(it => it.category !== FHEntries.NONFOOD_CAT && (it.history || []).some(x => x.date <= end));
   const prevM = Object.keys(FE.inv.months).filter(m => m < month && FE.inv.months[m].counts && FE.inv.months[m].counts[loc]).sort().pop();
   const prev = prevM ? FE.inv.months[prevM].counts[loc].rows : [];
   const prevBy = new Map(prev.map(r => [FHEntries.itemKey(r.matched || r.item), r]));
@@ -246,11 +247,12 @@ function feInvCountPlan(loc, month) {
     const cat = it.category || 'Other Food';
     if (!byCat[cat]) byCat[cat] = [];
     byCat[cat].push({ item: it.name, uom: unit, pack: FHEntries.packOf(it.name) || '', opening: opening == null ? null : Math.round(opening * 1000) / 1000, received: received ? Math.round(received * 1000) / 1000 : null });
-    totalReceived += received;
+    // In money: quantities in kg, units and boxes cannot be added up.
+    totalReceived += (it.history || []).filter(h => h.location === loc && h.date >= start && h.date <= end).reduce((a, h) => a + (h.spend || 0), 0);
   });
   const categories = Object.entries(byCat).map(([cat, rows]) => ({ cat, rows }))
     .sort((a, b) => catOrder.indexOf(a.cat) - catOrder.indexOf(b.cat) || a.cat.localeCompare(b.cat));
-  return { categories, totalItems: items.length, totalReceived: Math.round(totalReceived * 1000) / 1000 };
+  return { categories, totalItems: items.length, totalReceived: Math.round(totalReceived * 100) / 100 };
 }
 const feInvBasis = r => r.basis === 'last' ? `last paid ${r.priceDate ? shortDay(r.priceDate) : ''}${r.supplier ? ' · ' + esc(r.supplier) : ''}` : r.basis === 'approved' ? 'approved price list (lowest quote, not paid)' : r.basis === 'sheet' ? 'unit cost in the sheet' : '';
 const feInvStatus = r => r.status === 'valued' ? '' : r.status === 'unit' ? `<span class="fe-warn" title="Bought as ${esc(r.unitsBought || '')}">unit differs</span>` : '<span class="fe-warn">no price</span>';
@@ -263,7 +265,7 @@ let feIvKey = '', feIvVal = null;
 function feInvValuation() {
   if (!feAllProcReady()) return null;
   feLoadPos(); feLoadRef('prices'); feLoadRef('items');
-  const purchases = Object.values(feProcDocs()).flatMap(d => d.purchases || []).filter(r => r.location !== 'Group');
+  const purchases = Object.values(feProcDocs()).flatMap(d => d.purchases || []).filter(r => r.location !== 'Group' && r.category !== FHEntries.NONFOOD_CAT);
   const counts = {};
   FHEntries.BRANCHES.forEach(b => {
     const m = Object.keys(FE.inv.months).filter(k => FE.inv.months[k].counts && FE.inv.months[k].counts[b]).sort().pop();
@@ -441,7 +443,7 @@ function feRenderInventory() {
     <!-- KPI tiles: what the count looks like -->
     <div class="fe-inv-kpis">
       <div class="fe-inv-kpi"><span>Items to count</span><b>${plan.totalItems}</b><small>in ${plan.categories.length} categories</small></div>
-      <div class="fe-inv-kpi"><span>Received this month</span><b>${plan.totalReceived ? feQty(plan.totalReceived) : '–'}</b><small>purchases in ${monLabel}</small></div>
+      <div class="fe-inv-kpi"><span>Received this month</span><b>${plan.totalReceived ? 'AED ' + money(plan.totalReceived) : '–'}</b><small>bought for ${locLabel} in ${monLabel}, ex-VAT</small></div>
       <div class="fe-inv-kpi"><span>Valued items</span><b>${sm ? sm.valued : 0}</b><small>${sm ? sm.items : 0} total · with a price</small></div>
       <div class="fe-inv-kpi"><span>Needs a price</span><b>${sm ? sm.items - sm.valued : 0}</b><small>fill Unit cost on the sheet</small></div>
       ${cur ? `<div class="fe-inv-kpi"><span>Closing stock value</span><b>AED ${feAmt(sm.value)}</b><small>${cnt(sm.valued)} of ${cnt(sm.items)} valued</small></div>` : ''}

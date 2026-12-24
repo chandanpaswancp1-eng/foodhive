@@ -832,12 +832,15 @@
   // out by its share of the month's sales: a day carries the month's food
   // cost %. Total Purchases and the purchase list stay what was bought in
   // the window. Full months in the window are worked out as they are.
-  // Non-food lines booked to cost of goods, as read-only Office & Supplies
-  // expense rows for Operating Profit and the P&L (G&A), one per line.
+  // Purchases that are not a cost of goods (cleaning supplies, and non-food
+  // Zoho booked to cost of goods), as read-only Office & Supplies expense rows
+  // for Operating Profit and the P&L (G&A), one per line. Without them these
+  // costs were in neither cost of goods nor expenses (AED 3–4K a month).
   function nonFoodExpenseRows(purchases, from, to, locs) {
-    return (purchases || []).filter(p => p.category === NONFOOD_CAT && (!from || p.date >= from) && (!to || p.date <= to) && (!locs || locs.includes(p.location)))
+    return (purchases || []).filter(p => notCogs(p.category) && (!from || p.date >= from) && (!to || p.date <= to) && (!locs || locs.includes(p.location)))
       .map(p => ({ id: 'nf-' + p.id, source: 'zoho', readOnly: true, nonFood: true, date: p.date, location: p.location, month: String(p.date).slice(0, 7), category: 'Office & Supplies', vendor: p.supplier,
-        account: 'Cost of goods (non-food)', note: (p.item || '') + ': booked to cost of goods in Zoho, not food', amount: round2((p.qty || 0) * (p.unitCost || 0)) }));
+        account: p.category === NONFOOD_CAT ? 'Cost of goods (non-food)' : 'Cleaning supplies (purchases)',
+        note: (p.item || '') + (p.category === NONFOOD_CAT ? ': booked to cost of goods in Zoho, not food' : ': cleaning supplies, not a cost of goods'), amount: round2((p.qty || 0) * (p.unitCost || 0)) }));
   }
   function cogs(docs, from, to, location, opts) {
     const whole = opts && opts.netWholeLocMonth;
