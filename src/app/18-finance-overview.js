@@ -100,13 +100,15 @@ function renderFinance() {
     $$('li[data-i]', al).forEach(li => { li.onclick = li.onkeydown = e => { if (e.type === 'keydown' && e.key !== 'Enter') return; show(A[+li.dataset.i].page); }; });
   }
 
-  // This period vs the last closed month, line by line.
-  const lc = finMonthStatement(lastClosed);
+  // This period vs the last closed month, line by line; a period that is that
+  // month (or earlier) is set against the month before it, not against itself.
+  const cmpM = from.slice(0, 7) <= lastClosed ? FHEntries.addMonths(from.slice(0, 7), -1) : lastClosed;
+  const lc = finMonthStatement(cmpM);
   const ct = $('#finCompare');
   if (ct) {
     const cur = FHPnl.rows(H), prev = FHPnl.rows(lc);
     const sign = r => (r.kind === 'cost' ? '(−) ' : r.kind === 'sub' || r.kind === 'total' ? '= ' : '');
-    ct.innerHTML = `<thead><tr><th scope="col">Line</th><th scope="col" class="num">${esc(shortDay(from))} – ${esc(shortDay(to))}</th><th scope="col" class="num">%</th><th scope="col" class="num">${esc(feMonthName(lastClosed))}${lc.official ? ' ' + fbBadge : lc.flash ? ' ' + fbFlashBadge : ''}</th><th scope="col" class="num">%</th><th scope="col" class="num" title="Change in share of Net Sales, percentage points">Δ % pts</th></tr></thead><tbody>${
+    ct.innerHTML = `<thead><tr><th scope="col">Line</th><th scope="col" class="num">${esc(shortDay(from))} – ${esc(shortDay(to))}</th><th scope="col" class="num">%</th><th scope="col" class="num">${esc(feMonthName(cmpM))}${lc.official ? ' ' + fbBadge : lc.flash ? ' ' + fbFlashBadge : ''}</th><th scope="col" class="num">%</th><th scope="col" class="num" title="Change in share of Net Sales, percentage points">Δ % pts</th></tr></thead><tbody>${
       cur.filter(r => r.value != null || prev.find(p => p.k === r.k).value != null).map(r => { const p = prev.find(x => x.k === r.k); const dp = r.pct != null && p.pct != null && r.k !== 'net' ? (r.pct - p.pct) * 100 : null; const good = dp == null ? '' : (r.kind === 'cost' ? dp <= 0 : dp >= 0) ? 'fe-ok' : 'fe-bad'; return `<tr class="${r.kind === 'sub' || r.kind === 'total' ? 'fe-total' : ''}"><td>${sign(r)}${esc(r.label)}</td><td class="num">${r.value == null ? '–' : money(r.value)}</td><td class="num muted">${r.pct == null ? '' : pc(r.pct, 1)}</td><td class="num">${p.value == null ? '–' : money(p.value)}</td><td class="num muted">${p.pct == null ? '' : pc(p.pct, 1)}</td><td class="num ${Math.abs(dp || 0) >= 0.05 ? good : ''}">${dp == null ? '' : (dp > 0 ? '+' : '') + dp.toFixed(1)}</td></tr>`; }).join('')
     }</tbody>`;
   }

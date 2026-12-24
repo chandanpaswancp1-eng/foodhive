@@ -218,6 +218,10 @@
     return out;
   }
 
+  // Items switched off in one catalogue ("title|brand"), kept in up_meta so the
+  // page can tell what is off now (an earlier capture the same day may differ).
+  const offKeys = catalog => (catalog || []).filter(i => !i.enabled).map(i => i.title + '|' + i.brand);
+
   function summary(p) {
     if (p.kind === 'orders') {
       const os = p.orders || [];
@@ -349,5 +353,5 @@
     ref: i.merchantRefId || null, brand: i.brandsData && i.brandsData[0] ? i.brandsData[0].name : null
   });
 
-  return { API, QUERIES, fromDetail, fromItem, LOCATION, CHANNELS, channelName, atlasTime, normalizeOrder, normalizeLines, validate, mergeOrders, normalizeCatalog, catalogEvents, summary, isTest, GO_LIVE, GO_LIVE_MS, dubaiString, statusName, statusRank, byTimeStage, fromWebhook, statusFromWebhook, applyStatuses };
+  return { API, QUERIES, fromDetail, fromItem, LOCATION, CHANNELS, channelName, atlasTime, normalizeOrder, normalizeLines, validate, mergeOrders, normalizeCatalog, catalogEvents, offKeys, summary, isTest, GO_LIVE, GO_LIVE_MS, dubaiString, statusName, statusRank, byTimeStage, fromWebhook, statusFromWebhook, applyStatuses };
 });

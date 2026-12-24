@@ -316,7 +316,7 @@ function exSales(X) {
   const dv = dowRows.filter(r => r.v != null).sort((a, b) => a.v - b.v);
   if (dv.length > 2) focus.push(exB(`Lift ${dv[0].d}s`, `the slowest day at ${aed(dv[0].v)} a day, ${pc(1 - dv[0].v / dv[dv.length - 1].v, 0)} below ${dv[dv.length - 1].d}; target it with a weekday offer.`));
   const dear = ch.filter(r => r.f.orders >= 30 && r.f.commPct != null).sort((a, b) => b.f.commPct - a.f.commPct)[0];
-  if (dear && dear.f.commPct > 0.2) focus.push(exB('Protect Margin', `${esc(aggChName(dear.k))} costs ${pc(dear.f.commPct, 1)} of its net sales in commission; steer repeat customers to cheaper channels.`));
+  if (dear && dear.f.commPct > 0.2) focus.push(exB('Protect Margin', `${esc(aggChName(dear.k))} costs ${pc(dear.f.commPct, 1)} of its net sales in platform charges (commission, fees and promotions); steer repeat customers to cheaper channels.`));
   return { title: 'Sales Highlights', ...exFourUp(charts, hi, focus) };
 }
 

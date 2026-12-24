@@ -20,9 +20,14 @@ function itemsOffNow(loc) {
   if (!c) return null;
   const keys = c.keys ? new Set(c.keys) : null;
   const atlasDay = c.atlasAt ? dkey(c.atlasAt) : null;
+  // The last catalogue's own list when the server has it (an item switched back
+  // on by a later capture the same day is not off); older meta: that day's events.
+  const atlasOff = Array.isArray(c.atlasOff) ? new Set(c.atlasOff) : null;
+  const atlasLatest = new Map();
+  if (atlasOff) S.items.forEach(x => { if (x.source !== 'Atlas') return; const k = x.item + '|' + x.brand; if (atlasOff.has(k) && (!atlasLatest.has(k) || x.at > atlasLatest.get(k).at)) atlasLatest.set(k, x); });
   const firstOff = new Map();
   S.items.forEach(x => { const k = [x.item, x.brand, x.location].join('|'); if (!firstOff.has(k) || x.at < firstOff.get(k)) firstOff.set(k, x.at); });
-  return S.items.filter(x => (x.source === NZ.SNAPSHOT_SOURCE ? !!(keys && keys.has(NZ.itemEventKey(x))) : x.source === 'Atlas' && !!atlasDay && dkey(x.at) === atlasDay)
+  return S.items.filter(x => (x.source === NZ.SNAPSHOT_SOURCE ? !!(keys && keys.has(NZ.itemEventKey(x))) : x.source === 'Atlas' && (atlasOff ? atlasLatest.get(x.item + '|' + x.brand) === x : !!atlasDay && dkey(x.at) === atlasDay))
     && eq(x.brand, S.f.brand) && eq(x.location, kitchen))
     .map(x => ({ ...x, since: x.source === 'Atlas' ? firstOff.get([x.item, x.brand, x.location].join('|')) : x.at }))
     .sort((a, b) => a.since - b.since);
@@ -47,8 +52,8 @@ function renderItems86() {
   const topB = groupBy(I, x => x.brand).sort((a, b) => b.rows.length - a.rows.length)[0];
   const topL = groupBy(I, x => x.location).sort((a, b) => b.rows.length - a.rows.length)[0];
 
-  const isBrandActive = !!(topB && f.brand === topB.k);
-  const isLocActive = !!(topL && f.location === topL.k);
+  const isBrandActive = !!(topB && isPick(f.brand, topB.k));
+  const isLocActive = !!(topL && isPick(f.location, topL.k));
   const isAllActive = f.brand === 'All' && f.item === 'All' && f.source === 'All' && f.type === 'All';
   const ordersInScope = base('items').filter(o => !o.cancelled).length;
 
@@ -63,10 +68,10 @@ function renderItems86() {
       renderItems86();
     }, isAllActive, 'Click to reset all 86 filters to show full inventory stock-outs'],
     (() => { const L = itemsOffNow(); return ["Currently 86'd", L ? cnt(L.length) : '–', false, openItemsNowModal, false, "Items switched off right now, whatever the dates: Motor City from GrubCENTER's last availability snapshot, Jaddaf from the last Atlas catalogue capture. Click for the list with how long each has been off.", 'drill']; })(),
-    ['86 per 100 Orders', ordersInScope ? (n / ordersInScope * 100).toFixed(2) : '0', false, null, false, '86 events per 100 orders in the same date range, brand and kitchen: stock-outs relative to how busy the kitchen was.'],
+    ['86 per 100 Orders', ordersInScope ? (n / ordersInScope * 100).toFixed(2) : '–', false, null, false, '86 events per 100 orders in the same date range, brand and kitchen: stock-outs relative to how busy the kitchen was.'],
     ['Brand with Most 86 Items', topB ? `${esc(topB.k)} · ${cnt(topB.rows.length)}` : '–', true, () => {
       if (!topB) return;
-      S.f.brand = (S.f.brand === topB.k ? 'All' : topB.k);
+      S.f.brand = (isPick(S.f.brand, topB.k) ? 'All' : topB.k);
       syncFilterUI();
       render();
     }, isBrandActive, topB ? (isBrandActive ? `Currently showing Brand "${topB.k}" (click to reset)` : `Click to filter 86ed items for Brand "${topB.k}"`) : ''],
@@ -88,7 +93,7 @@ function renderItems86() {
   donut('c-isrc', groupBy(I, x => x.source).map(g => ({ k: g.k, v: g.rows.length })).sort((a, b) => b.v - a.v), { fmt: cnt, colors: [Y, '#1e88e5', '#555', '#ee2a5c'], filterKey: 'source' });
   donut('c-ityp', groupBy(I, x => x.type).map(g => ({ k: g.k, v: g.rows.length })).sort((a, b) => b.v - a.v), { fmt: cnt, colors: [Y, '#555'], filterKey: 'type' });
 
-  const allTimeItems = S.items.filter(x => eq(x.brand, f.brand) && eq(x.location, f.location) && (f.item === 'All' || x.item === f.item) && (f.source === 'All' || x.source === f.source) && (f.type === 'All' || x.type === f.type));
+  const allTimeItems = S.items.filter(x => eq(x.brand, f.brand) && eq(x.location, f.location) && eq(x.cuisine, f.cuisine) && (f.item === 'All' || x.item === f.item) && (f.source === 'All' || x.source === f.source) && (f.type === 'All' || x.type === f.type));
   const tr = groupBy(allTimeItems, x => dkey(x.at)).map(g => ({ k: g.k, v: g.rows.length })).sort((a, b) => (a.k < b.k ? -1 : 1));
   const iColors = tr.map(r => (S.f.from === r.k && S.f.to === r.k ? '#1d1d1d' : Y));
   const itrendOpts = baseOpts({
@@ -221,7 +226,7 @@ function renderItemSales() {
       syncFilterUI(); renderItemSales();
     }, isItemActive, topItem ? (isItemActive ? `Currently showing "${topItem.k}" (click to reset)` : `Click to filter Item Sales for "${topItem.k}"`) : ''],
     ['Items Net Sales', money(totalRevenue), false, () => { openItemSalesDrillModal(); }, false, 'Each menu line\'s share of its order\'s Net Sales (ex-VAT, after discount), so paid modifiers and delivery/packaging charges are spread over the order\'s items. Lines whose order is not loaded fall back to their own line total (VAT-inclusive). Cancelled orders and modifier lines excluded. Click to view the daily breakdown.', 'drill'],
-    ['Avg Items per Order', orderCount ? (totalQty / orderCount).toFixed(2) : '0', false, () => { openItemSalesDrillModal(); }, false, 'Total items sold ÷ distinct orders containing at least one sold item. Click to view the daily breakdown.', 'drill']
+    ['Avg Items per Order', orderCount ? (totalQty / orderCount).toFixed(2) : '–', false, () => { openItemSalesDrillModal(); }, false, 'Total items sold ÷ distinct orders containing at least one sold item. Click to view the daily breakdown.', 'drill']
   ]);
 
   const hr = Array.from({ length: 24 }, (_, h) => ({ k: String(h), v: 0 }));

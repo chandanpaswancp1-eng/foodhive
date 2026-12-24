@@ -1210,7 +1210,7 @@ if (AUTO_SYNC) setTimeout(() => { if (AtlasSync.connectionState(STORE.upConn).co
 // Each source keeps its own store so writers never race; readers merge.
 // Orders cached before `source` existed all came from GrubCENTER.
 const tagSource = (arr, source) => (arr || []).map(o => (o && !o.source ? { ...o, source } : o));
-const allOrders = () => tagSource(STORE.ordersArray, 'grubcenter').concat(tagSource(STORE.upOrders, 'urbanpiper'));
+const allOrders = () => tagSource(STORE.ordersArray, 'grubcenter').map(N.formulaNet).concat(tagSource(STORE.upOrders, 'urbanpiper'));
 const allOrderItems = () => tagSource(STORE.orderItemsArray, 'grubcenter').concat(tagSource(STORE.upOrderItems, 'urbanpiper'));
 
 // Same security headers as vercel.json (keep the two in step). The CSP is
@@ -1549,7 +1549,7 @@ http.createServer(async (req, res) => {
     }
 
     if (u.pathname === '/api/availability') {
-      return sendGzip(req, res, 200, { items: STORE.itemsArray.concat(STORE.upItems || []), current: { keys: STORE.itemsCurrent || null, at: STORE.itemsLastSync || 0, atlasAt: (STORE.upMeta && STORE.upMeta.catalogAt) || 0 } });
+      return sendGzip(req, res, 200, { items: STORE.itemsArray.concat(STORE.upItems || []), current: { keys: STORE.itemsCurrent || null, at: STORE.itemsLastSync || 0, atlasAt: (STORE.upMeta && STORE.upMeta.catalogAt) || 0, atlasOff: (STORE.upMeta && STORE.upMeta.catalogOff) || null } });
     }
 
     if (u.pathname === '/api/accounting') {

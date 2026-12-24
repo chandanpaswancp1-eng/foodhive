@@ -19,7 +19,7 @@
     ['Net Sales vs Target', 'Finance overview', 'Net Sales ÷ the company target for the dates, up to today (monthly target × days ÷ days in month, Targets & Growth)', '%', 1, 'Orders, targets', 'finance'],
     ['Break-even Gap', 'Finance overview', 'Break-even sales − Net Sales for the dates (negative = above break-even)', 'AED', -1, 'As EBITDA', 'finance'],
     ['Cash at Bank', 'Finance overview', 'Σ bank and cash account balances in Zoho Books today', 'AED', 1, 'Zoho Books', 'finance'],
-    ['Aggregator Receivable', 'Finance overview', 'Aggregator payouts still owed as of today, whole history (not changed by the date filter): outstanding (tracked, due or not) + due, not recorded + not yet due and untracked. Same balance as Days Sales Outstanding, so each sale counts once', 'AED', 0, 'Orders, settlements, contracts', 'finance'],
+    ['Aggregator Receivable', 'Finance overview', 'Aggregator payouts still owed as of today, whole history (not changed by the date filter): outstanding (tracked, due or not) + every unpaid sale after each platform’s last recorded payout (untracked). Same balance as Days Sales Outstanding, so each sale counts once', 'AED', 0, 'Orders, settlements, contracts', 'finance'],
     ['Days Sales Outstanding', 'Cash & receivables', 'Aggregator receivable as of today (whole history) ÷ expected aggregator payouts per day over the last 30 days; not changed by the date filter', 'days', -1, 'Orders, settlements, contracts', 'finance acctsales'],
     ['Stock on Hand', 'Finance overview', 'Closing stock from the latest month-end count on or before the end of the dates (a count before the start is used when none falls inside); shown as 0 when counted at zero', 'AED', 0, 'Inventory counts', 'finance'],
     // ---- Expenses & budget ----
@@ -117,7 +117,7 @@
     ['Total Expenses', 'Expenses & budget', 'Typed expenses + Zoho expense accounts (spread by days) + estimates for regular costs not yet booked + payroll, ex-VAT', 'AED', -1, 'Zoho, entries, payroll', 'expenses'],
     ['Payouts Received', 'Cash & receivables', 'Σ aggregator payouts paid in the dates (bank settlements, bank credit advices, partner portals, payment emails; each credit once)', 'AED', 1, 'Settlements workbook, mailbox, partner portals', 'payouts'],
     ['Zoho Income', 'Cash & receivables', 'Zoho Books income for the calendar months the dates touch', 'AED', 1, 'Zoho Books', 'payouts'],
-    ['Received vs Zoho Income', 'Cash & receivables', 'Payouts Received − Zoho Income', 'AED', 0, 'Settlements workbook, mailbox, partner portals, Zoho Books', 'payouts'],
+    ['Received vs Zoho Income', 'Cash & receivables', 'Payouts Received ÷ 1.05 (ex-VAT, as Zoho books income) − Zoho Income', 'AED', 0, 'Settlements workbook, mailbox, partner portals, Zoho Books', 'payouts'],
     ['Booked in Zoho', 'Cash & receivables', 'Payouts in the dates with a Zoho transfer of the same platform within AED 1 and 5 days', 'AED', 1, 'Zoho Books', 'payouts'],
     ['Not in Zoho', 'Cash & receivables', 'Payouts in the dates with no matching Zoho transfer', 'AED', -1, 'Zoho Books', 'payouts'],
     ['Zoho Bank Balance', 'Cash & receivables', 'Σ bank account balances in Zoho Books today', 'AED', 1, 'Zoho Books', 'payouts'],

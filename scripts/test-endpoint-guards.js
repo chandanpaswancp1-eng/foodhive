@@ -28,11 +28,12 @@ const call = async (name, headers = {}, method = 'GET') => {
 };
 
 const team = {
-  roles: { Viewer: { perms: { sales: 'view', hrattend: 'view' } }, Clerk: { perms: { hrattend: 'edit' } }, Cook: { perms: { sales: 'view' } } },
+  roles: { Viewer: { perms: { sales: 'view', hrattend: 'view' } }, Clerk: { perms: { hrattend: 'edit' } }, Cook: { perms: { sales: 'view' } }, Compliance: { perms: { kitchendocs: 'view' } } },
   people: [
     { id: 'vw', name: 'Vee', role: 'Viewer', pinSetAt: 0 },
     { id: 'clk', name: 'Clerk', role: 'Clerk', pinSetAt: 0 },
     { id: 'cook', name: 'Cook', role: 'Cook', pinSetAt: 0 },
+    { id: 'kd', name: 'Kay', role: 'Compliance', pinSetAt: 0 },
   ],
 };
 const tok = id => ({ 'x-team-token': T.makeToken(id, process.env.TEAM_SECRET) });
@@ -70,6 +71,16 @@ const tok = id => ({ 'x-team-token': T.makeToken(id, process.env.TEAM_SECRET) })
     assert.strictEqual((await post(tok('vw'))).status, 403, 'view cannot mark');
     assert.notStrictEqual((await post(tok('clk'))).status, 403, 'edit passes the guard (then validation)');
     assert.strictEqual((await get(tok('cook'))).status, 403, 'no attendance page');
+  });
+  await t('Kitchen Compliance alone opens its documents, never the salary roster', async () => {
+    const HR = require('../api/hr.js');
+    const read = [];
+    const io = { readDoc: async k => { read.push(k); return k === 'team.json' ? team : null; }, writeDoc: async () => {}, withLock: async (_n, fn) => fn() };
+    const roster = await HR.handle({ method: 'GET', headers: tok('kd'), query: {}, ip: '10.0.0.7' }, io);
+    assert.strictEqual(roster.status, 403, 'roster refused');
+    assert.ok(!read.some(k => /hr_roster/.test(k)), 'roster never read');
+    const kd = await HR.handle({ method: 'GET', headers: tok('kd'), query: { kdocs: '1' }, ip: '10.0.0.8' }, io);
+    assert.notStrictEqual(kd.status, 403, 'kitchen documents allowed');
   });
   console.log(`\n${n} passed`);
   process.exit(0);

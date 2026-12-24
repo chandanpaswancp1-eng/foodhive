@@ -32,9 +32,13 @@ async function importCapture(body, io) {
   }
   const items = FHAtlas.normalizeCatalog(body);
   const capturedAt = body.capturedAt || now;
-  const events = FHAtlas.catalogEvents(await io.readItems(), items, capturedAt);
-  await Promise.all([io.writeCatalog({ capturedAt, receivedAt: now, items }), io.writeItems(events)]);
-  await io.writeMeta({ ...((await io.readMeta()) || meta), catalogAt: capturedAt, catalogItems: items.length });
+  // Under the same lock as fold and the Atlas sync: both read-modify-write the
+  // meta, and two catalogue writers would drop each other's 86 events.
+  await (io.withLock || (fn => fn()))(async () => {
+    const events = FHAtlas.catalogEvents(await io.readItems(), items, capturedAt);
+    await Promise.all([io.writeCatalog({ capturedAt, receivedAt: now, items }), io.writeItems(events)]);
+    await io.writeMeta({ ...((await io.readMeta()) || meta), catalogAt: capturedAt, catalogItems: items.length, catalogOff: FHAtlas.offKeys(items) });
+  });
   return { status: 200, json: { ok: true, kind: 'catalog', items: items.length, disabled: items.filter(i => !i.enabled).length } };
 }
 

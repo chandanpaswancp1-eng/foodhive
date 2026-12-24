@@ -63,16 +63,17 @@ async function route({ method, headers = {}, body, query = {}, ip = '' }, io, en
   const pinging = method === 'GET' && query.ping;
   const docs = (method === 'GET' && query.docs) || (method === 'POST' && body && body.docs);
   const kdocs = (method === 'GET' && query.kdocs) || (method === 'POST' && body && body.kdocs);
+  // Kitchen Compliance documents: their own page, view to read, edit to change,
+  // checked before (and instead of) the HR pages, so that page opens nothing else.
+  if (kdocs && !pinging) {
+    const d = await callerOf(headers, ip, ['kitchendocs'], env, io, method === 'POST' ? 'edit' : 'view');
+    return d.refusal || KitchenDocs.handleKitchenDocs({ method, query, body }, io);
+  }
   const no = (await callerOf(headers, ip, pinging ? undefined : ENDPOINT_PAGES.hr, env, io)).refusal;
   if (no) return no;
   if (pinging) return { status: 200, json: { ok: true } };
   // Each action needs its own page: documents need Staff Documents, changes need
   // Staff & Payroll, so a role with only the deck cannot read scans or edit pay.
-  // Kitchen Compliance documents: their own page, view to read, edit to change.
-  if (kdocs) {
-    const d = await callerOf(headers, ip, ['kitchendocs'], env, io, method === 'POST' ? 'edit' : 'view');
-    return d.refusal || KitchenDocs.handleKitchenDocs({ method, query, body }, io);
-  }
   if (docs) { const d = await callerOf(headers, ip, ['hrdocs'], env, io, method === 'POST' ? 'edit' : 'view'); if (d.refusal) return d.refusal; }
   else if (method === 'POST' && !isAbsence(body)) { const d = await callerOf(headers, ip, ['hr'], env, io, 'edit'); if (d.refusal) return d.refusal; }
   if (docs) return HRDocs.handleDocs({ method, query, body }, io);

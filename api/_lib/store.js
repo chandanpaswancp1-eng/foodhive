@@ -365,13 +365,14 @@ const writeEntriesIndex = doc => writeDoc('entries_index.json', doc);
 
 // Every order carries its source. Orders stored before this field existed
 // all came from GrubCENTER.
+const { formulaNet } = require('../../public/normalize.js');
 const withSource = (arr, source) => (arr || []).map(o => (o && !o.source ? { ...o, source } : o));
 // No .catch(() => []) on the Jaddaf read: the store already serves its saved
 // copy when Neon fails and throws only when it has none, and swallowing that
 // showed Motor City alone as if Jaddaf had no orders, with Database "ok".
 async function readAllOrders() {
   const [g, u] = await Promise.all([readOrders(), readUpOrders()]);
-  return withSource(g, 'grubcenter').concat(withSource(u, 'urbanpiper'));
+  return withSource(g, 'grubcenter').map(formulaNet).concat(withSource(u, 'urbanpiper'));
 }
 async function readAllOrderItems() {
   const [g, u] = await Promise.all([readOrderItems(), readUpOrderItems()]);

@@ -52,7 +52,7 @@ function renderRefundDrillBody() {
             <td>TOTAL</td><td style="text-align:right">${cnt(totOrders)}</td><td style="text-align:right">${money(amt)}</td><td style="text-align:center">–</td>
           </tr>
           ${rows.map(r => {
-            const isActive = S.f.channel === r.k;
+            const isActive = isPick(S.f.channel, r.k);
             return `<tr class="kpi-drill-row" data-channel="${esc(r.k)}" style="cursor:pointer;background:${isActive ? '#FFFDF2' : '#fff'};transition:background-color .15s ease">
               <td style="font-weight:600;${isActive ? 'color:#b38600' : ''}">${isActive ? '● ' : ''}${esc(r.k)}</td>
               <td style="text-align:right">${cnt(r.orders)}</td>
@@ -66,7 +66,7 @@ function renderRefundDrillBody() {
   body.querySelectorAll('.kpi-drill-row').forEach(tr => {
     const ch = tr.dataset.channel;
     tr.onclick = () => {
-      S.f.channel = (S.f.channel === ch ? 'All' : ch);
+      S.f.channel = (isPick(S.f.channel, ch) ? 'All' : ch);
       syncFilterUI();
       renderCancel();
       renderRefundDrillBody();
@@ -121,7 +121,7 @@ function renderAggregatorRevertDrillBody() {
             <td>TOTAL</td><td style="text-align:right">${cnt(totOrders)}</td><td style="text-align:right">${money(amt)}</td><td style="text-align:center">–</td>
           </tr>
           ${rows.map(r => {
-            const isActive = S.f.channel === r.k;
+            const isActive = isPick(S.f.channel, r.k);
             return `<tr class="kpi-drill-row" data-channel="${esc(r.k)}" style="cursor:pointer;background:${isActive ? '#FFFDF2' : '#fff'};transition:background-color .15s ease">
               <td style="font-weight:600;${isActive ? 'color:#b38600' : ''}">${isActive ? '● ' : ''}${esc(r.k)}</td>
               <td style="text-align:right">${cnt(r.orders)}</td>
@@ -135,7 +135,7 @@ function renderAggregatorRevertDrillBody() {
   body.querySelectorAll('.kpi-drill-row').forEach(tr => {
     const ch = tr.dataset.channel;
     tr.onclick = () => {
-      S.f.channel = (S.f.channel === ch ? 'All' : ch);
+      S.f.channel = (isPick(S.f.channel, ch) ? 'All' : ch);
       syncFilterUI();
       renderCancel();
       renderAggregatorRevertDrillBody();

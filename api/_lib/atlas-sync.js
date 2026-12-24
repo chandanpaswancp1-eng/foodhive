@@ -210,9 +210,11 @@ async function syncCatalog(token, io, now) {
   }
   if (total != null && items.length !== total) throw new Error(`Atlas catalogue read ${items.length} of ${total} items; nothing was saved`);
   const catalog = FHAtlas.normalizeCatalog({ items });
-  const events = FHAtlas.catalogEvents(await io.readItems(), catalog, now);
-  await Promise.all([io.writeCatalog({ capturedAt: now, receivedAt: now, source: 'atlas-sync', items: catalog }), io.writeItems(events)]);
-  return { items: catalog.length, disabled: catalog.filter(i => !i.enabled).length };
+  await (io.withLock || (fn => fn()))(async () => {
+    const events = FHAtlas.catalogEvents(await io.readItems(), catalog, now);
+    await Promise.all([io.writeCatalog({ capturedAt: now, receivedAt: now, source: 'atlas-sync', items: catalog }), io.writeItems(events)]);
+  });
+  return { items: catalog.length, disabled: catalog.filter(i => !i.enabled).length, off: FHAtlas.offKeys(catalog) };
 }
 
 // One sync. Returns { ok, ... } and never throws; errors are also recorded
@@ -266,7 +268,7 @@ async function syncAtlas(io, opts = {}) {
     await io.writeMeta({ ...fresh, lastCaptureAt: now, atlasSyncTo: win.to, capturedRange: [win.from, win.to], orderCount: finalOrders.length, atlasError: null, atlasLast: result, reconcile,
       listCheck: listCheck(ids.length, total, now),
       purgedPreLive: (fresh.purgedPreLive || 0) + (r.purgedPreLive || 0),
-      ...(catalog && !catalog.error ? { catalogAt: now, catalogItems: catalog.items } : {}) });
+      ...(catalog && !catalog.error ? { catalogAt: now, catalogItems: catalog.items, catalogOff: catalog.off } : {}) });
     return { ...result, catalog };
     });
   } catch (e) {

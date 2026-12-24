@@ -563,6 +563,11 @@
         const label = monthLabel(m);
         if (r.paidOnSheet != null && Math.abs(r.diff) > 1) add('warn', 'Attendance', p, `${label}: the sheet paid ${fmt(r.paidOnSheet)}, attendance gives ${fmt(r.salary)} (${fmt(r.unpaid)} unpaid day${r.unpaid === 1 ? '' : 's'}): ${r.diff > 0 ? '+' : ''}${fmt(r.diff)}.`, 'Correct the salary sheet or the absences before paying.');
         if (r.days.A >= 3) add('warn', 'Attendance', p, `${label}: ${r.days.A} days absent without leave.`, 'Follow up; a written warning is usual after repeated absence.');
+        // UAE: annual leave can be taken once 6 months are served; it still
+        // accrues from day one (the provision), so this is its own check.
+        const six = p.joiningDate ? addMonthsToDate(p.joiningDate, 6) : null;
+        const early = six ? Object.keys(days).filter(d => d.slice(0, 7) === m && days[d] === 'L' && d < six).length : 0;
+        if (early) add('warn', 'Attendance', p, `${label}: ${early} day${early === 1 ? '' : 's'} of annual leave before 6 months of service (from ${six}).`, 'Mark them unpaid leave, or approve as an exception.');
         if (r.leave.over > 0) add('warn', 'Attendance', p, `${label}: annual leave taken ${r.leave.taken} days, earned ${r.leave.earned}; over by ${r.leave.over}.`, 'Approve as advance leave or mark the extra days unpaid.');
       });
     });

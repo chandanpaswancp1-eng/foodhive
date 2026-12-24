@@ -27,5 +27,5 @@ module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   // What is switched off now: Motor City's last snapshot (keys of its events)
   // and the day of Jaddaf's last Atlas catalogue capture.
-  res.status(200).json({ items, lastSync: meta.lastSync || 0, current: { keys: meta.current || null, at: meta.lastSync || 0, atlasAt: (upMeta && upMeta.catalogAt) || 0 } });
+  res.status(200).json({ items, lastSync: meta.lastSync || 0, current: { keys: meta.current || null, at: meta.lastSync || 0, atlasAt: (upMeta && upMeta.catalogAt) || 0, atlasOff: (upMeta && upMeta.catalogOff) || null } });
 };

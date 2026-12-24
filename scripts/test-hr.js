@@ -382,6 +382,12 @@ const book = () => [
     const ch = HR.checks(roster, { absence: { days: { X: Object.assign({ '2026-10-06': 'A', '2026-10-07': 'A' }, d) } }, absenceMonths: ['2026-10'] });
     assert.ok(ch.some(c => c.area === 'Attendance' && /sheet paid/.test(c.issue)), 'sheet vs calculated');
     assert.ok(ch.some(c => c.area === 'Attendance' && /3 days absent/.test(c.issue)), 'repeated absence');
+    // Annual leave before 6 months of service is flagged (it still accrues).
+    const nw = { staff: [Object.assign({}, roster.staff[0], { id: 'NW', joiningDate: '2026-09-01', paid: {} })], months: ['2026-12'] };
+    const early = HR.checks(nw, { absence: { days: { NW: { '2026-12-03': 'L', '2026-12-04': 'L' } } }, absenceMonths: ['2026-12'] });
+    assert.ok(early.some(c => c.area === 'Attendance' && /2 days of annual leave before 6 months/.test(c.issue)), 'leave before 6 months');
+    const later = HR.checks(nw, { absence: { days: { NW: { '2027-03-03': 'L' } } }, absenceMonths: ['2027-03'] });
+    assert.ok(!later.some(c => /before 6 months/.test(c.issue)), 'leave after 6 months is fine');
   });
   await t('pay fixes: joiner on the 1st is a full month, deduction is the same in Feb and Jan, sick without joining date is unpaid', () => {
     const j1 = { id: 'J1', joiningDate: '2027-02-01', total: 3000, paid: {} };

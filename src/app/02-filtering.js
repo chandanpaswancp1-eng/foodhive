@@ -3,6 +3,10 @@ function dateOk(t) { const k = dkey(t); return (!S.f.from || k >= S.f.from) && (
 // f is 'All' (string), a single value (string, set by chart/table click-to-
 // drill), or an array (set by the Brand/Channel multi-select filter below).
 const eq = (v, f) => f === 'All' || (Array.isArray(f) ? f.includes(v) : v === f);
+// A filter that is exactly this one value (a click on it again clears it), and
+// a value among the picks (highlighted). Filters are a value or a multi-select list.
+const isPick = (f, v) => (Array.isArray(f) ? f.length === 1 && String(f[0]) === String(v) : f === v);
+const inPick = (f, v) => (Array.isArray(f) ? f.map(String).includes(String(v)) : String(f) === String(v));
 // `loc` overrides the kitchen (location) for one call, so KPI splits and the
 // kitchen comparison tables can compute any page's figures per kitchen with
 // every other filter unchanged. Defaults to the selected branch (S.f.location).
@@ -176,8 +180,6 @@ function getPeriodStats(page) {
 
   // This Week (from Monday of latestDate)
   const weekStart = addDays(latestDate, -((weekdayOf(latestDate) + 6) % 7));
-  // Local-date read of day-of-month for the projection below; not used for keys.
-  const ld = new Date(latestDate + 'T00:00:00');
   const weekOrders = srcOrders.filter(o => !o.cancelled && dkey(o.receivedAt) >= weekStart && dkey(o.receivedAt) <= latestDate);
   const weekNet = sum(weekOrders, o => o.netSales);
 
@@ -221,7 +223,6 @@ function getPeriodStats(page) {
   // Live month: weekday-seasonal projection (weekdayProjection). A past month
   // in view is already complete: monthToDateNet IS its final total.
   const proj = isLiveMonth ? weekdayProjection(srcOrders, liveDate) : null;
-  const latestIsPartial = latestDate === dkey(Date.now());
   const daysElapsed = proj ? proj.completeThrough : daysInMonth;
   const avgDaily = proj ? proj.baseDay : (daysInMonth ? monthToDateNet / daysInMonth : 0);
   const remainingProjected = proj ? proj.remainingProjected : 0;
@@ -253,18 +254,26 @@ function getPeriodStats(page) {
   // full PRIOR calendar month, already filtered above). "Same period" =
   // the prior month's first N days, N = today's day-of-month, capped to
   // the prior month's actual length via `prevMonthEndDate`.
-  const hasPriorMonth = monthOrders.length > 0; // existence, not monthNet === 0 --
+  // Anchored to the month in progress (liveDate), not the filtered set's last
+  // order day: a brand that last sold on 20 Nov, viewed on 24 Dec, compares
+  // 1–24 Dec with 1–24 Nov (it compared with 1–20 Oct).
+  const cmpPrevM = FHEntries.addMonths(liveDate.slice(0, 7), -1);
+  const cmpPrevDays = FHEntries.daysInMonth(cmpPrevM);
+  const cmpMonthOrders = srcOrders.filter(o => !o.cancelled && dkey(o.receivedAt).slice(0, 7) === cmpPrevM);
+  const hasPriorMonth = cmpMonthOrders.length > 0; // existence, not net === 0 --
   // a real prior month can legitimately net $0.
-  const cmpDay = Math.min(ld.getDate(), prevMonthEndDate.getDate());
-  const prevSamePeriodEnd = monthStart.slice(0, 7) + '-' + pad(cmpDay);
+  const liveDay = +liveDate.slice(8, 10);
+  const cmpDay = Math.min(liveDay, cmpPrevDays);
+  const prevSamePeriodEnd = cmpPrevM + '-' + pad(cmpDay);
+  const liveIsPartial = liveDate === dkey(Date.now());
   // When today is only partly traded, last month's day N is cut at the same
   // time of day, so month-over-month compares equal elapsed time.
   const DUBAI_MS = 4 * 3600e3;
-  const prevCutMs = latestIsPartial && cmpDay === ld.getDate()
+  const prevCutMs = liveIsPartial && cmpDay === liveDay
     ? Date.parse(prevSamePeriodEnd + 'T00:00:00Z') - DUBAI_MS + ((Date.now() + DUBAI_MS) % 86400000)
     : null;
   const prevSamePeriodNet = hasPriorMonth
-    ? sum(monthOrders.filter(o => { const k = dkey(o.receivedAt); return k < prevSamePeriodEnd || (k === prevSamePeriodEnd && (prevCutMs == null || o.receivedAt <= prevCutMs)); }), o => o.netSales)
+    ? sum(cmpMonthOrders.filter(o => { const k = dkey(o.receivedAt); return k < prevSamePeriodEnd || (k === prevSamePeriodEnd && (prevCutMs == null || o.receivedAt <= prevCutMs)); }), o => o.netSales)
     : 0;
   const momGrowthPct = (hasPriorMonth && prevSamePeriodNet > 0)
     ? (monthToDateNet - prevSamePeriodNet) / prevSamePeriodNet
@@ -277,6 +286,7 @@ function getPeriodStats(page) {
 
   return {
     latestDate,
+    liveDate,
     weekStart,
     monthStart,
     monthEnd,

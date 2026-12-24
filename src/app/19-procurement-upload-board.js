@@ -260,7 +260,7 @@ function feProcBoard(f, prev, only) {
   const pay = D.pay, dpoR = Array.isArray(S.zoho && S.zoho.bills) ? FHEntries.daysPayable(feBillsK(), D.today, feKitchens()) : null, dpo = dpoR ? dpoR.days : null;
   const overdueSup = pay ? pay.rows.filter(r => r.overdue > 0).sort((a, b) => b.overdue - a.overdue) : [];
   groups.push({ t: 'Payables', note: 'open Zoho bills · today', tiles: [
-    T('Open Payables', pay ? M(pay.open) : '…', { sub: pay ? `${cnt(pay.bills)} bills · ${cnt(pay.rows.length)} suppliers` : 'loading Zoho bills', go: pay ? feOpenPayables : null }),
+    T('Open Payables', pay ? M(pay.open) : '…', { sub: pay ? `${cnt(pay.bills)} bills · ${cnt(pay.rows.length)} suppliers${pay.credits ? ` · less ${M(pay.credits)} supplier credits` : ''}` : 'loading Zoho bills', go: pay ? feOpenPayables : null }),
     T('Overdue', pay ? M(pay.overdue) : '…', { sub: pay ? `${pay.open ? pc(pay.overdue / pay.open, 0) : '–'} of open${overdueSup[0] ? ` · largest ${esc(overdueSup[0].name)} AED ${money(overdueSup[0].overdue)}` : ''}` : '', tone: pay && pay.overdue > 0 ? 'bad' : 'ok', go: pay ? feOpenPayables : null }),
     T('Due in 7 Days', pay ? M(pay.dueSoon) : '…', { sub: 'cash to plan this week', go: pay ? feOpenPayables : null }),
     T('Days Payable', dpo != null ? `${Math.round(dpo)} days` : '–', { sub: 'open payables ÷ bills a day, last 30 days (incl. VAT)' }),

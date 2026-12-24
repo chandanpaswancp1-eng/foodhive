@@ -155,7 +155,7 @@ function renderPrep() {
 
   const bBrand = best ? best.brand : "", wBrand = worst ? worst.brand : "";
   // An outlet is brand and branch together; a brand can run at both kitchens.
-  const isAt = o => !!o && S.f.brand === o.brand && S.f.location === o.location;
+  const isAt = o => !!o && isPick(S.f.brand, o.brand) && isPick(S.f.location, o.location);
   const isBestActive = isAt(best), isWorstActive = isAt(worst);
 
   kp.push([
@@ -210,12 +210,12 @@ function renderPrep() {
     });
     const rowFilterKey = g === 'brand' ? 'brand' : 'cuisine';
     t.innerHTML = `<thead><tr><th scope="col">${esc(gname)}</th>${STAGES.map(s => `<th scope="col" style="${S.ui.activeStage === s[0] ? 'background:#FCD258;color:#000;font-weight:700' : ''}">${s[1].replace(' → ', ' →<br>')}</th>`).join('')}</tr></thead><tbody>${sortedGrp.map(gr => {
-      const isRowActive = S.f[rowFilterKey] === gr.k;
+      const isRowActive = isPick(S.f[rowFilterKey], gr.k);
       return `<tr data-key="${esc(gr.k)}" style="cursor:pointer;background:${isRowActive ? '#FFFDF2' : ''};outline:${isRowActive ? '2px solid #b38600' : ''}"><td><b>${esc(gr.k)}</b></td>${STAGES.map(([k]) => { const v = avgOf(gr.rows, k); return `<td style="${S.ui.activeStage === k ? 'background:rgba(253,203,60,0.2);font-weight:700' : ''}">${v ? v.toFixed(2) : ''}</td>`; }).join('')}</tr>`;
     }).join('')}</tbody>`;
     // Wired here, not inline: an inline handler built from the name broke on an apostrophe.
     $$('tbody tr[data-key]', t).forEach(tr => {
-      tr.onclick = () => { const k = tr.dataset.key; S.f[rowFilterKey] = S.f[rowFilterKey] === k ? 'All' : k; syncFilterUI(); render(); };
+      tr.onclick = () => { const k = tr.dataset.key; S.f[rowFilterKey] = isPick(S.f[rowFilterKey], k) ? 'All' : k; syncFilterUI(); render(); };
     });
   }
 

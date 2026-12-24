@@ -75,8 +75,8 @@ function renderDelayed() {
     data: {
       labels: pv.map(r => r.k),
       datasets: [
-        { label: 'Brand Preparation Time', data: pv.map(r => +r.a.toFixed(1)), backgroundColor: pv.map(r => curDPrep !== 'All' ? (String(r.k) === String(curDPrep) ? '#1d1d1d' : '#dedede') : GREY), datalabels: lbl(v => v.toFixed(1)) },
-        { label: 'Brand Estimated Time', data: pv.map(r => +r.e.toFixed(1)), backgroundColor: pv.map(r => curDPrep !== 'All' ? (String(r.k) === String(curDPrep) ? '#FCD258' : '#FEEBB4') : Y), datalabels: lbl(v => v.toFixed(1)) }
+        { label: 'Brand Preparation Time', data: pv.map(r => +r.a.toFixed(1)), backgroundColor: pv.map(r => curDPrep !== 'All' ? (inPick(curDPrep, r.k) ? '#1d1d1d' : '#dedede') : GREY), datalabels: lbl(v => v.toFixed(1)) },
+        { label: 'Brand Estimated Time', data: pv.map(r => +r.e.toFixed(1)), backgroundColor: pv.map(r => curDPrep !== 'All' ? (inPick(curDPrep, r.k) ? '#FCD258' : '#FEEBB4') : Y), datalabels: lbl(v => v.toFixed(1)) }
       ]
     },
     options: dprepOpts
@@ -105,14 +105,14 @@ function renderDelayed() {
   $('#delayTable').innerHTML = `<thead><tr><th scope="col" style="text-align:left">${thPrefix}</th><th scope="col">Orders</th><th scope="col">Delayed</th><th scope="col">Avg Delay (min)</th></tr></thead><tbody>${rk.map((r, i) => {
     const t = r.d <= 0 ? 0 : Math.min(1, r.d / maxPositive);
     const heat = r.d <= 0 ? '#eef7ee' : `hsl(4,85%,${Math.max(40, 94 - t * 40)}%)`;
-    const isRowActive = curTargetKey === r.targetKey;
+    const isRowActive = isPick(curTargetKey, r.targetKey);
     // No delayed order: no average delay ("–"), not 0.00.
     return `<tr data-key="${esc(r.targetKey)}" style="cursor:pointer;background:${isRowActive ? '#FFFDF2' : (i % 2 ? '#f6f8f8' : '#fff')};color:#111;outline:${isRowActive ? '2px solid #b38600' : 'none'}"><td>${isRowActive ? '✓ ' : ''}${esc(r.name)}</td><td>${r.count}</td><td>${r.late}</td><td style="background:${r.late ? heat : '#f4f6f6'};color:#111;font-weight:700">${r.late ? r.d.toFixed(2) : '–'}</td></tr>`;
   }).join('')}</tbody>`;
   // Clicks are wired here: the inline handler built JS from the brand name and
   // broke on an apostrophe (D'leon Burger).
   $$('#delayTable tbody tr[data-key]').forEach(tr => {
-    tr.onclick = () => { const k = tr.dataset.key; S.f[filterField] = S.f[filterField] === k ? 'All' : k; syncFilterUI(); render(); };
+    tr.onclick = () => { const k = tr.dataset.key; S.f[filterField] = isPick(S.f[filterField], k) ? 'All' : k; syncFilterUI(); render(); };
   });
 }
 

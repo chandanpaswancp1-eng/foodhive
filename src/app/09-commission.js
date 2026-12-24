@@ -208,10 +208,10 @@ function renderCommission() {
     })(),
     ['Highest-Cost Channel', top && top.total ? `${esc(top.k)} · ${pc(top.total / top.netSales, 1)}` : '–', true, () => {
       if (!top) return;
-      S.f.channel = S.f.channel === top.k ? 'All' : top.k;
+      S.f.channel = isPick(S.f.channel, top.k) ? 'All' : top.k;
       syncFilterUI();
       render();
-    }, top && S.f.channel === top.k, top ? `Click to filter the dashboard for "${top.k}" (click again to reset)` : '']
+    }, top && isPick(S.f.channel, top.k), top ? `Click to filter the dashboard for "${top.k}" (click again to reset)` : '']
   ]);
 
   const dc = chanAgg.filter(r => r.total > 0).sort((a, b) => b.total - a.total).map(r => ({ k: r.k, v: r.total }));
@@ -250,7 +250,7 @@ function renderCommission() {
     const rowHtml = (r, fam, isOwn) => {
       const pctW = Math.max(0, Math.min(100, (r.effRate || 0) * 100)).toFixed(1);
       const hover = { commission: `Commission ${money(r.commission)}, Keeta subsidy ${money(r.subsidy)}`, marketing: `Careem marketing ${money(r.marketing)}, above contract ${money(r.above + (r.aboveEst || 0))}`, fees: `Card fees ${money(r.card)}, one-off ${money(r.adjust)}, fixed ${money(r.fixed)}, cancellation fee ${money(r.cancel)}` };
-      const attrs = isOwn ? 'class="fe-own"' : `class="fe-click${S.f.channel === r.k ? ' fe-on' : ''}" data-ch="${esc(r.k)}" title="Filter the page to ${esc(r.k)}"`;
+      const attrs = isOwn ? 'class="fe-own"' : `class="fe-click${isPick(S.f.channel, r.k) ? ' fe-on' : ''}" data-ch="${esc(r.k)}" title="Filter the page to ${esc(r.k)}"`;
       return `<tr ${attrs}><td><b>${esc(r.k)}</b></td><td class="num">${cnt(r.orders)}</td><td class="num">${money(r.netSales)}</td><td class="num"><b>${money(r.total)}</b></td><td class="num" title="${esc(contractTip(FHCommission.contractTerms(r.k, contractAt(), null, 'Motor City')))}">${contractLabel(FHCommission.contractTerms(r.k, contractAt(), null, 'Motor City'))}</td><td class="pcb"><span class="pcb-track"><span class="pcb-fill" style="width:${pctW}%"></span></span><span class="num">${r.netSales ? pc(r.effRate, 1) : '–'}</span></td><td>${largest(fam)}</td>${cell(fam.commission, hover.commission)}${show.marketing ? cell(fam.marketing, hover.marketing) : ''}${show.fees ? cell(fam.fees, hover.fees) : ''}</tr>`;
     };
     const ownLabel = ownRows.length ? { k: 'Own channels (' + ownRows.map(r => r.k).join(', ') + ')', orders: ownSum.orders, netSales: ownSum.netSales, total: ownSum.total, effRate: ownSum.netSales ? ownSum.total / ownSum.netSales : 0, commission: 0, subsidy: 0, marketing: 0, above: 0, aboveEst: 0, card: 0, adjust: 0, fixed: 0, cancel: 0 } : null;
@@ -266,7 +266,7 @@ function renderCommission() {
       note.textContent = hiddenFams.length ? `Hidden: ${hiddenFams.join(', ')} (zero for every channel in these dates).` : '';
       note.style.display = hiddenFams.length ? '' : 'none';
     }
-    $$('tr[data-ch]', ct).forEach(tr => { tr.onclick = () => { const ch = tr.dataset.ch; S.f.channel = S.f.channel === ch ? 'All' : ch; syncFilterUI(); render(); }; });
+    $$('tr[data-ch]', ct).forEach(tr => { tr.onclick = () => { const ch = tr.dataset.ch; S.f.channel = isPick(S.f.channel, ch) ? 'All' : ch; syncFilterUI(); render(); }; });
   }
 
   renderCommBank(chanAgg, pcs);

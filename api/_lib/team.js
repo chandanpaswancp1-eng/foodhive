@@ -34,7 +34,9 @@ const ENDPOINT_PAGES = {
   accounting: [...FIN_OR_PROC],
   'accounting-refresh': ['finance', 'commission', 'ebitda', 'acctsales', 'payouts', 'zoholive', 'expenses', 'exec', 'pnlreport'],
   'ops-review': ['weekly', 'exec'],
-  hr: ['hr', 'hrdocs', 'foodsafety', 'hrdeck', 'kitchendocs'],
+  // Not kitchendocs: that page reads only its own documents (checked in api/hr.js);
+  // listing it here let Viewer, Manager and Kitchen staff read the salary roster.
+  hr: ['hr', 'hrdocs', 'foodsafety', 'hrdeck'],
   // Data Sources pages: imports, saves of ratings, competitors and status, full re-sync.
   data: ['sources'],
   team: null,
@@ -145,7 +147,7 @@ const actionOf = method => (['GET', 'HEAD', 'OPTIONS'].includes(String(method ||
 // finance or a procurement page.
 function entriesNeed(method, query = {}, body = null) {
   if (method === 'GET') {
-    if (query.pnl || query.fin || query.book === 'acct' || query.zoho === 'payouts' || query.zoho === 'credits') return FIN_PAGES;
+    if (query.pnl || query.fin || query.book === 'acct' || query.zoho === 'payouts') return FIN_PAGES;
     return FIN_OR_PROC;
   }
   if (body && (body.pnl || body.fin || body.book === 'acct')) return FIN_PAGES;

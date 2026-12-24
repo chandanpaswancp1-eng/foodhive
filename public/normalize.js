@@ -36,25 +36,20 @@
   const toDate = v => {
     if (v == null || v === '') return null;
     if (v instanceof Date) return isNaN(v) ? null : v.getTime();
-    if (typeof v === 'number') return v > 1e11 ? v : (v > 20000 && v < 80000 ? Math.round((v - 25569) * 864e5) : v * 1000); // ms | excel serial | s
+    // Files without a zone are Dubai local time (UTC+4, no daylight saving),
+    // whatever the viewer's own zone: Excel serials, zone-less ISO, dd/mm/yyyy.
+    const DXB = 4 * 3600e3;
+    if (typeof v === 'number') return v > 1e11 ? v : (v > 20000 && v < 80000 ? Math.round((v - 25569) * 864e5) - DXB : v * 1000); // ms | excel serial | s
     const s = String(v).trim();
-    // A zone-less string here (e.g. "2026-01-15T23:50:00") parses via the
-    // HOST RUNTIME's local time zone, not Dubai's -- inconsistent with the
-    // rest of this codebase's explicit Dubai-offset handling (see
-    // dubaiDateKey() in server.js/api/_lib/grubcenter.js, built for exactly
-    // this class of bug). No confirmed live occurrence from GrubCENTER
-    // (every synced timestamp carries an explicit Z/offset) and no raw
-    // payload sample exists in this repo to verify an import-file case
-    // against, so left as host-local parsing rather than risk changing
-    // behaviour for the many other formats this function already handles
-    // correctly (ISO-with-zone, Excel serials, epoch ms/s, dd/mm/yyyy).
+    const iso = s.match(/^\d{4}-\d{2}-\d{2}(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?))?$/);
+    if (iso) return Date.parse(s.slice(0, 10) + 'T' + (iso[1] ? (iso[1].length === 5 ? iso[1] + ':00' : iso[1]) : '00:00:00') + '+04:00');
     const t = Date.parse(s);
     if (!isNaN(t)) return t;
     // dd/mm/yyyy [hh:mm[:ss]]
     const m = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
     if (m) {
       const y = +m[3] < 100 ? 2000 + +m[3] : +m[3];
-      return new Date(y, +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)).getTime();
+      return Date.UTC(y, +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) - DXB;
     }
     return null;
   };
@@ -187,7 +182,8 @@
         // survive as 0, not collapse to null -- renderDelayed() then falls
         // back to a 15-min default for null, which would wrongly overwrite a
         // real 0 and change whether the order gets flagged as delayed.
-        estPrep: g('estPrep') !== undefined ? num(g('estPrep')) : null
+        // A blank cell is no estimate (null), not 0 minutes.
+        estPrep: g('estPrep') == null || String(g('estPrep')).trim() === '' ? null : num(g('estPrep'))
       };
     }).filter(o => o.receivedAt);
   }
@@ -324,5 +320,13 @@
     return Object.assign({}, next, { cancelled: true, reason: prev.reason || next.reason, postCancelled: !!prev.postCancelled });
   }
 
-  return { keepCancellation, normalizeOrders, normalizeItems, normalizeOrderItems, snapshotToItemEvents, mergeItemEvents, itemEventKey, SNAPSHOT_SOURCE, isItemDataset, toDate, key, inferCuisine };
+  // Rows saved before the formula (9 Dec 2026) keep GrubCENTER's own netSales
+  // (Nov 2026: 628 orders, AED 399.90 too high). Reads restate them from the
+  // receipt, as normalizeOrders does, so every page and figure agrees.
+  function formulaNet(o) {
+    if (!o || o.receiptTotal == null || !isFinite(+o.receiptTotal)) return o;
+    const net = Math.round(((+o.receiptTotal) - Math.abs(+o.discount || 0)) / (1 + VAT_RATE) * 1e5) / 1e5;
+    return Math.abs(net - (+o.netSales || 0)) < 1e-4 ? o : { ...o, netSales: net };
+  }
+  return { formulaNet, keepCancellation, normalizeOrders, normalizeItems, normalizeOrderItems, snapshotToItemEvents, mergeItemEvents, itemEventKey, SNAPSHOT_SOURCE, isItemDataset, toDate, key, inferCuisine };
 });

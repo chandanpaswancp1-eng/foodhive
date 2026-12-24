@@ -43,7 +43,7 @@ function renderPayoutsReceived() {
   kpis('kpi-payouts', [
     ['Payouts Received', money(received), false, null, false, `${cnt(sel.length)} payouts paid ${from} to ${to}.`],
     ['Zoho Income', zInc == null ? '–' : money(zInc), false, null, false, `Zoho Books income for ${months.join(', ')} (all income Zoho booked, not only aggregators).`],
-    ['Received vs Zoho Income', zInc == null || channelPicked ? '–' : money(recMonths - zInc), false, null, false, `Payouts paid in ${months.join(', ')} (${money(recMonths)}) less Zoho income for the same months. Positive: more money came in than Zoho shows as income.${channelPicked ? ' Not shown for one platform: Zoho income is not split by platform.' : ''}`],
+    ['Received vs Zoho Income', zInc == null || channelPicked ? '–' : money(recMonths / 1.05 - zInc), false, null, false, `Payouts paid in ${months.join(', ')} ex-VAT (${money(recMonths)} ÷ 1.05 = ${money(recMonths / 1.05)}; Zoho income is booked ex-VAT) less Zoho income for the same months. Positive: more money came in than Zoho shows as income.${channelPicked ? ' Not shown for one platform: Zoho income is not split by platform.' : ''}`],
     ['Booked in Zoho', money(sumOf(booked, r => r.received)), false, null, false, `${cnt(booked.length)} payouts with a Zoho transfer of the same platform within AED 1 and 5 days.`],
     ['Not in Zoho', `${money(sumOf(missing, r => r.received))}${missing.length ? ` <small class="kv-note">${cnt(missing.length)}</small>` : ''}`, false, null, false, `${cnt(missing.length)} payouts in the dates that Zoho has not booked.`],
     ['Zoho Bank Balance', bank == null ? '–' : money(bank), false, null, false, 'Sum of the bank account balances in Zoho Books today.'],

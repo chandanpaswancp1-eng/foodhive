@@ -20,6 +20,8 @@
   const DAY = 86400000;
   const VAT = 0.05;
   const BRANCHES = ['Motor City', 'Jaddaf'];
+  // IBANs (any country, spaces allowed, any case) and Emirates IDs.
+  const ID_SHAPES = [/\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]){11,30}\b/i, /\b784[-\s]?\d{4}[-\s]?\d{7}[-\s]?\d\b/];
   const BRANCHES_GROUP = BRANCHES.concat(['Group']);
   // Aggregators settle by payout; their sales are reconciled against their own
   // reports. Everything else is the kitchen's own till (cash or card).
@@ -228,6 +230,9 @@
         v = v.trim();
         if (v.length > TEXT_MAX) return { error: `${f.label} is longer than ${TEXT_MAX} characters` };
         if (!v) { if (f.required) return { error: `${f.label} is required` }; continue; }
+        // Bank account and ID numbers stay in the source papers (long invoice
+        // numbers such as Keeta's 22 digits are allowed).
+        if (ID_SHAPES.some(re => re.test(v))) return { error: `${f.label} looks like an IBAN or Emirates ID; keep those out of the dashboard` };
       }
       row[f.key] = v;
     }
@@ -1311,7 +1316,9 @@
   const liveBill = b => !/draft|void|rejected/i.test((b && b.status) || '');
   const billLate = (b, today) => liveBill(b) && (+b.balance || 0) > 0 && !!(b.due_date || b.date) && (b.due_date || b.date) < today && !isPendingBill(b);
   // range: optional { from, to } on the bill date; credit limits still count every open bill.
-  function payables(bills, terms, today, locs, range) {
+  // credits: Zoho vendor credits; each supplier's unapplied balance is shown
+  // beside its bills (as Zoho's AP ageing does) and netted off for credit used.
+  function payables(bills, terms, today, locs, range, credits) {
     const soon = addDays(today, 7);
     const inRange = b => !range || ((!range.from || (b.date || '') >= range.from) && (!range.to || (b.date || '') <= range.to));
     const bySup = new Map();
@@ -1319,6 +1326,13 @@
     // A credit limit is per supplier, not per kitchen: credit used counts the
     // open balance of both kitchens whatever the Branch filter.
     const openAll = new Map();
+    const credit = new Map();
+    (credits || []).forEach(c => {
+      const bal = +c.balance || 0;
+      if (bal <= 0 || /draft|void/i.test(c.status || '')) return;
+      const k = partyKey(c.vendor || '(no supplier)') || String(c.vendor || '(no supplier)').toLowerCase();
+      credit.set(k, (credit.get(k) || 0) + bal);
+    });
     (bills || []).forEach(b => {
       const bal = +b.balance || 0;
       if (bal <= 0 || /draft|void|rejected/i.test(b.status || '')) return;
@@ -1344,12 +1358,12 @@
     });
     const rows = [...bySup.values()].map(s => {
       const term = t.find(x => sameParty(x.supplier, s.name)) || null;
-      return Object.assign(s, { open: round2(s.open), overdue: round2(s.overdue), dueSoon: round2(s.dueSoon), term, openAll: round2(openAll.get(s.key) || s.open), creditUsed: term && term.creditLimit ? (openAll.get(s.key) || s.open) / term.creditLimit : null, bills: s.bills.sort((a, b) => a.due.localeCompare(b.due)) });
+      return Object.assign(s, { open: round2(s.open), overdue: round2(s.overdue), dueSoon: round2(s.dueSoon), term, openAll: round2(openAll.get(s.key) || s.open), credit: round2(credit.get(s.key) || 0), creditUsed: term && term.creditLimit ? Math.max(0, (openAll.get(s.key) || s.open) - (credit.get(s.key) || 0)) / term.creditLimit : null, bills: s.bills.sort((a, b) => a.due.localeCompare(b.due)) });
     }).sort((a, b) => b.overdue - a.overdue || b.open - a.open);
     const total = k => round2(rows.reduce((a, r) => a + r[k], 0));
     // Terms on the sheet with no open bill still show (credit available).
     const unused = t.filter(x => !rows.some(r => r.term === x));
-    return { rows, open: total('open'), overdue: total('overdue'), dueSoon: total('dueSoon'), overLimit: rows.filter(r => r.creditUsed != null && r.creditUsed > 1), unused, bills: rows.reduce((a, r) => a + r.bills.length, 0) };
+    return { rows, open: total('open'), overdue: total('overdue'), dueSoon: total('dueSoon'), overLimit: rows.filter(r => r.creditUsed != null && r.creditUsed > 1), credits: total('credit'), unused, bills: rows.reduce((a, r) => a + r.bills.length, 0) };
   }
 
   // Days payable outstanding: open supplier balances ÷ what bills averaged a
@@ -2370,6 +2384,13 @@
     // charge them twice.
     if (/talabat|deliveroo|careem|keeta|\bnoon\b|aggregat|delivery hero|merchant (fee|charge|discount)|card (fee|charge)|payment gateway|acquir/i.test(n)) return null;
     if (/commission/i.test(n) && /portal/i.test(n)) return null;
+    // Bill discounts already lower cost of goods (a credit line per bill in
+    // zohoBillToPurchases); Zoho's "Purchase Discounts" account is the same money
+    // (Sep–Nov 2026: 280.00, 55.01, 110.07), so it is not a negative expense too.
+    if (/purchase discount/i.test(n)) return null;
+    // Gratuity and leave pay are provisions, which come from the HR estimate
+    // (feProvisions); as salary they would also replace the month's payroll.
+    if (/gratuity|leave pay|leave salary|end of service/i.test(n)) return null;
     if (/rent|lease/i.test(n)) return 'Rent';
     // Only real pay: a booked salary replaces the monthly payroll setting for
     // that month, so staff welfare, gratuity or freelance stay under Other.
@@ -2463,7 +2484,7 @@
         if (!category || !acc.amount) return;
         // A contract names its kitchen (Motor City rent); else the account.
         const ct = CONTRACT_COSTS.find(c => c.account === acc.name);
-        const location = acc.location || (ct && ct.location) || (/jaddaf/i.test(acc.name) ? 'Jaddaf' : 'Group');
+        const location = acc.location || (ct && ct.location) || (/jaddaf|-\s*JD?\s*$/i.test(acc.name) ? 'Jaddaf' : /motor city|-\s*MC\s*$/i.test(acc.name) ? 'Motor City' : 'Group');
         if (location !== 'Group' && locs && !locs.includes(location)) return;
         const row = { id: `za-${t.key}-${acc.name}${acc.estimated ? '-est' : ''}`, source: 'zoho', readOnly: true, month: t.key, date: t.key, location, category, vendor: acc.estimated ? `${acc.name} (est.)` : acc.name, account: acc.name, amount: round2(acc.amount * days / (acc.estimated || isRecurringAccount(acc.name) ? spanFull : span)), monthAmount: acc.amount, days, span: acc.estimated || isRecurringAccount(acc.name) ? spanFull : span };
         if (acc.estimated) Object.assign(row, { estimated: true, basis: acc.basis, note: acc.contract ? `Not booked in Zoho for ${t.key}: per contract, ${acc.contract}` : `Not booked in Zoho for ${t.key}: median of ${acc.basis.join(', ')}` });
@@ -2595,11 +2616,15 @@
     if (!from || !to || from > to) return out;
     const act = (settings && settings.payrollActual) || {};
     const hasHr = m => act[m] != null && isFinite(act[m]);
+    // Booked salary replaces the setting for its own kitchen only (month|kitchen);
+    // a Group or unplaced row stands for every kitchen. Keyed by month alone, a
+    // Jaddaf-only salary entry used to wipe Motor City's payroll for the month.
     const actual = new Set((expenseRows || []).filter(r => r.category === 'Salaries & Staff' && !(r.amount != null && !(+r.amount > 0)))
-      .filter(r => !(r.source === 'zoho' && hasHr(String(r.date).slice(0, 7)))).map(r => String(r.date).slice(0, 7)));
+      .filter(r => !(r.source === 'zoho' && hasHr(String(r.date).slice(0, 7))))
+      .map(r => String(r.date).slice(0, 7) + '|' + (BRANCHES.includes(r.location) ? r.location : '*')));
     for (const m of monthsBetween(from.slice(0, 7), to.slice(0, 7))) {
       const monthly = payrollFor(settings, m);
-      if (!monthly || actual.has(m)) continue;
+      if (!monthly || actual.has(m + '|*')) continue;
       const dim = daysInMonth(m);
       const a = from > m + '-01' ? from : m + '-01';
       const endKey = `${m}-${String(dim).padStart(2, '0')}`;
@@ -2608,6 +2633,7 @@
       if (days <= 0) continue;
       const share = shareOf(m) || {};
       for (const loc of locs) {
+        if (actual.has(m + '|' + loc)) continue;
         const amount = round2(monthly * (share[loc] || 0) * days / dim);
         if (amount) out.push({ month: m, location: loc, amount, days, dim, monthly, share: share[loc] || 0 });
       }
@@ -2633,7 +2659,10 @@
   // (how 'grpo'), even when Zoho's PO history does not hold the PO.
   function poMatch(bills, pos, from, to, locs, only, links) {
     const lead = addDaysIso(from, -PO_MATCH_DAYS);
-    const list = (bills || []).filter(b => !/draft|void/i.test(b.status || '') && (b.date || '') >= lead && (b.date || '') <= to && (!locs || locs.includes(billBranch(b))))
+    // Every kitchen's bills compete for the POs (a Motor City PO must not fall
+    // to a Jaddaf bill under Branch = Jaddaf); the kitchen filter is applied to
+    // the result. Rejected bills never take a PO.
+    const list = (bills || []).filter(b => !/draft|void|reject/i.test(b.status || '') && (b.date || '') >= lead && (b.date || '') <= to)
       .slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
     const pool = (pos || []).filter(p => p && !/draft|cancel|void/i.test(p.status || '')).map(p => ({ p, used: false, num: normRef(p.number) }));
     const byNum = new Map(pool.filter(x => x.num).map(x => [x.num, x]));
@@ -2654,7 +2683,7 @@
         .sort((a, z) => Math.abs(r.total - a.p.total) - Math.abs(r.total - z.p.total))[0];
       if (c) { c.used = true; r.m = c; r.how = 'amount'; }
     });
-    const out = rows.filter(r => (r.b.date || '') >= from && (!only || only.has(String(r.b.bill_id || '')))).map(r => ({ id: String(r.b.bill_id || ''), number: r.b.bill_number || '', date: r.b.date, vendor: r.b.vendor_name || '(no supplier)', total: round2(r.total), branch: billBranch(r.b), po: r.m ? r.m.p.number : '', poDate: r.m ? r.m.p.date : '', poTotal: r.m ? r.m.p.total : null, how: r.how }));
+    const out = rows.filter(r => (r.b.date || '') >= from && (!locs || locs.includes(billBranch(r.b))) && (!only || only.has(String(r.b.bill_id || '')))).map(r => ({ id: String(r.b.bill_id || ''), number: r.b.bill_number || '', date: r.b.date, vendor: r.b.vendor_name || '(no supplier)', total: round2(r.total), branch: billBranch(r.b), po: r.m ? r.m.p.number : '', poDate: r.m ? r.m.p.date : '', poTotal: r.m ? r.m.p.total : null, how: r.how }));
     const value = out.reduce((a, r) => a + r.total, 0), mv = out.filter(r => r.po).reduce((a, r) => a + r.total, 0);
     const sup = new Map();
     out.forEach(r => { const k = partyKey(r.vendor) || r.vendor.toLowerCase(); const x = sup.get(k) || { vendor: r.vendor, bills: 0, matched: 0, value: 0, matchedValue: 0 }; x.bills++; x.value += r.total; if (r.po) { x.matched++; x.matchedValue += r.total; } sup.set(k, x); });

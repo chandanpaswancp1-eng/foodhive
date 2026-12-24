@@ -87,6 +87,21 @@ async function t(name, fn) { try { await fn(); pass++; console.log('ok  ', name)
     assert.strictEqual(G.emptyPullKeepsLines([{ at }], [{ at }], '2026-12-17'), false, 'a real pull replaces the day');
     assert.strictEqual(G.emptyPullKeepsLines([], [], '2026-12-17'), false, 'nothing stored: an empty day is fine');
   });
+  await t('import dates without a zone are Dubai time, whatever the viewer\'s zone', () => {
+    const N = require('../public/normalize.js');
+    const z = '2026-11-15T19:50:00.000Z';
+    for (const v of ['2026-11-15 23:50', '2026-11-15T23:50:00', '15/11/2026 23:50']) assert.strictEqual(new Date(N.toDate(v)).toISOString(), z, v);
+    assert.strictEqual(new Date(N.toDate(46341.5)).toISOString(), '2026-11-15T08:00:00.000Z', 'Excel serial, noon Dubai');
+    assert.strictEqual(new Date(N.toDate('2026-11-15T23:50:00Z')).toISOString(), '2026-11-15T23:50:00.000Z', 'a zone is kept');
+  });
+  await t('formulaNet restates an old stored netSales from the receipt', () => {
+    const N = require('../public/normalize.js');
+    assert.strictEqual(N.formulaNet({ receiptTotal: 93, discount: 30, netSales: 59.945 }).netSales, 60);
+    const same = { receiptTotal: 105, discount: 0, netSales: 100 };
+    assert.strictEqual(N.formulaNet(same), same, 'already right: same object');
+    const noReceipt = { netSales: 5 };
+    assert.strictEqual(N.formulaNet(noReceipt), noReceipt, 'no receipt: keeps netSales');
+  });
   console.log(`\n${pass} passed${fail ? `, ${fail} failed` : ''}`);
   process.exit(fail ? 1 : 0);
 })();

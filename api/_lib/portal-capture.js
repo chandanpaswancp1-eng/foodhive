@@ -10,7 +10,8 @@ const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_CAPTURES = 200;
 
 // Bank accounts, IBANs and Emirates IDs must never be stored, even inside a response.
-const SECRET_SHAPES = [/\b\d{12,}\b/, /\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b/, /\b784-?\d{4}-?\d{7}-?\d\b/];
+// Spaced and lowercase forms too ("ae07 0331 2345 …"), and digit groups.
+const SECRET_SHAPES = [/\b\d{12,}\b/, /\b\d{4}(?:\s\d{4}){2,}\b/, /\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]){11,30}\b/i, /\b784[-\s]?\d{4}[-\s]?\d{7}[-\s]?\d\b/];
 
 function validateCapture(body) {
   if (!body || typeof body !== 'object') return 'Body must be an object';

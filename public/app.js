@@ -422,6 +422,10 @@ function dateOk(t) { const k = dkey(t); return (!S.f.from || k >= S.f.from) && (
 // f is 'All' (string), a single value (string, set by chart/table click-to-
 // drill), or an array (set by the Brand/Channel multi-select filter below).
 const eq = (v, f) => f === 'All' || (Array.isArray(f) ? f.includes(v) : v === f);
+// A filter that is exactly this one value (a click on it again clears it), and
+// a value among the picks (highlighted). Filters are a value or a multi-select list.
+const isPick = (f, v) => (Array.isArray(f) ? f.length === 1 && String(f[0]) === String(v) : f === v);
+const inPick = (f, v) => (Array.isArray(f) ? f.map(String).includes(String(v)) : String(f) === String(v));
 // `loc` overrides the kitchen (location) for one call, so KPI splits and the
 // kitchen comparison tables can compute any page's figures per kitchen with
 // every other filter unchanged. Defaults to the selected branch (S.f.location).
@@ -595,8 +599,6 @@ function getPeriodStats(page) {
 
   // This Week (from Monday of latestDate)
   const weekStart = addDays(latestDate, -((weekdayOf(latestDate) + 6) % 7));
-  // Local-date read of day-of-month for the projection below; not used for keys.
-  const ld = new Date(latestDate + 'T00:00:00');
   const weekOrders = srcOrders.filter(o => !o.cancelled && dkey(o.receivedAt) >= weekStart && dkey(o.receivedAt) <= latestDate);
   const weekNet = sum(weekOrders, o => o.netSales);
 
@@ -640,7 +642,6 @@ function getPeriodStats(page) {
   // Live month: weekday-seasonal projection (weekdayProjection). A past month
   // in view is already complete: monthToDateNet IS its final total.
   const proj = isLiveMonth ? weekdayProjection(srcOrders, liveDate) : null;
-  const latestIsPartial = latestDate === dkey(Date.now());
   const daysElapsed = proj ? proj.completeThrough : daysInMonth;
   const avgDaily = proj ? proj.baseDay : (daysInMonth ? monthToDateNet / daysInMonth : 0);
   const remainingProjected = proj ? proj.remainingProjected : 0;
@@ -672,18 +673,26 @@ function getPeriodStats(page) {
   // full PRIOR calendar month, already filtered above). "Same period" =
   // the prior month's first N days, N = today's day-of-month, capped to
   // the prior month's actual length via `prevMonthEndDate`.
-  const hasPriorMonth = monthOrders.length > 0; // existence, not monthNet === 0 --
+  // Anchored to the month in progress (liveDate), not the filtered set's last
+  // order day: a brand that last sold on 20 Nov, viewed on 24 Dec, compares
+  // 1–24 Dec with 1–24 Nov (it compared with 1–20 Oct).
+  const cmpPrevM = FHEntries.addMonths(liveDate.slice(0, 7), -1);
+  const cmpPrevDays = FHEntries.daysInMonth(cmpPrevM);
+  const cmpMonthOrders = srcOrders.filter(o => !o.cancelled && dkey(o.receivedAt).slice(0, 7) === cmpPrevM);
+  const hasPriorMonth = cmpMonthOrders.length > 0; // existence, not net === 0 --
   // a real prior month can legitimately net $0.
-  const cmpDay = Math.min(ld.getDate(), prevMonthEndDate.getDate());
-  const prevSamePeriodEnd = monthStart.slice(0, 7) + '-' + pad(cmpDay);
+  const liveDay = +liveDate.slice(8, 10);
+  const cmpDay = Math.min(liveDay, cmpPrevDays);
+  const prevSamePeriodEnd = cmpPrevM + '-' + pad(cmpDay);
+  const liveIsPartial = liveDate === dkey(Date.now());
   // When today is only partly traded, last month's day N is cut at the same
   // time of day, so month-over-month compares equal elapsed time.
   const DUBAI_MS = 4 * 3600e3;
-  const prevCutMs = latestIsPartial && cmpDay === ld.getDate()
+  const prevCutMs = liveIsPartial && cmpDay === liveDay
     ? Date.parse(prevSamePeriodEnd + 'T00:00:00Z') - DUBAI_MS + ((Date.now() + DUBAI_MS) % 86400000)
     : null;
   const prevSamePeriodNet = hasPriorMonth
-    ? sum(monthOrders.filter(o => { const k = dkey(o.receivedAt); return k < prevSamePeriodEnd || (k === prevSamePeriodEnd && (prevCutMs == null || o.receivedAt <= prevCutMs)); }), o => o.netSales)
+    ? sum(cmpMonthOrders.filter(o => { const k = dkey(o.receivedAt); return k < prevSamePeriodEnd || (k === prevSamePeriodEnd && (prevCutMs == null || o.receivedAt <= prevCutMs)); }), o => o.netSales)
     : 0;
   const momGrowthPct = (hasPriorMonth && prevSamePeriodNet > 0)
     ? (monthToDateNet - prevSamePeriodNet) / prevSamePeriodNet
@@ -696,6 +705,7 @@ function getPeriodStats(page) {
 
   return {
     latestDate,
+    liveDate,
     weekStart,
     monthStart,
     monthEnd,
@@ -1630,13 +1640,13 @@ function renderSales() {
   const effAvgDaily = stats && stats.projection.daysInMonth ? stats.projection.value / stats.projection.daysInMonth : 0;
   const projSubtitle = stats
     ? (liveMonth
-        ? `Net Sales ≈${money(effAvgDaily)}/day · MTD to ${shortDay(stats.latestDate)}: ${money(stats.projection.mtdNet)}`
+        ? `Net Sales ≈${money(effAvgDaily)}/day · MTD to ${shortDay(stats.liveDate)}: ${money(stats.projection.mtdNet)}`
         : `≈${money(effAvgDaily)}/day · final total for ${feMonthName(stats.projection.viewMonthStart.slice(0, 7))}`)
     : '';
   const projTooltip = !stats
     ? 'Weekday-seasonal month-end Net Sales projection'
     : liveMonth
-      ? `Weekday-seasonal projection: Month-to-date Net Sales (${money(stats.projection.mtdNet)}) through ${stats.latestDate} + ${stats.projection.remainingDays} remaining day${stats.projection.remainingDays === 1 ? '' : 's'} in ${stats.projection.daysInMonth}-day month, plus the rest of today, each projected from this month's complete days (weekday-adjusted) scaled by that weekday's historical share of the week (trailing 8 weeks), = ${money(stats.projection.value)} (~${effAvgDailyStr}/day avg). Not a true forecast.${monthTrendStr} Click to jump back to month-to-date (${stats.curMonthStart} → ${stats.latestDate}).`
+      ? `Weekday-seasonal projection: Month-to-date Net Sales (${money(stats.projection.mtdNet)}) through ${stats.liveDate} + ${stats.projection.remainingDays} remaining day${stats.projection.remainingDays === 1 ? '' : 's'} in ${stats.projection.daysInMonth}-day month, plus the rest of today, each projected from this month's complete days (weekday-adjusted) scaled by that weekday's historical share of the week (trailing 8 weeks), = ${money(stats.projection.value)} (~${effAvgDailyStr}/day avg). Not a true forecast.${monthTrendStr} Click to jump back to month-to-date (${stats.curMonthStart} → ${stats.latestDate}).`
       : `${stats.projection.viewMonthStart.slice(0, 7)} is a completed month: actual Net Sales for the full month (${stats.projection.viewMonthStart} → ${stats.projection.viewMonthEnd}) = ${money(stats.projection.value)}. No projection applied (month already elapsed).${monthTrendStr} Click to jump back to the live month-to-date (${stats.curMonthStart} → ${stats.latestDate}).`;
 
   const m = S.ui.metric;
@@ -1675,13 +1685,13 @@ function renderSales() {
       renderSales();
     }, m === 'orders', 'Click to view Order Volume counts across all charts'],
 
-    ['Avg Orders / Day', days ? (avg.n / days).toFixed(1) + (avg.recent ? ' <small class="kv-note">last 4 weeks</small>' : '') : '0', false, () => {
+    ['Avg Orders / Day', days ? (avg.n / days).toFixed(1) + (avg.recent ? ' <small class="kv-note">last 4 weeks</small>' : '') : '–', false, () => {
       S.ui.metric = 'orders';
       buildToggles();
       renderSales();
     }, false, `${cnt(avg.n)} orders over ${days} whole trading day${days === 1 ? '' : 's'}${avg.recent ? ` in the last ${AVG_RECENT_DAYS} days before today, with the same filters (only today is selected, and it is still trading)` : ' (days the kitchen took at least one order; today is left out while it is still trading)'}. Click to view Order Volume across all charts`],
 
-    ['AOV', n ? (net / n).toFixed(2) : '0', false, () => {
+    ['AOV', n ? (net / n).toFixed(2) : '–', false, () => {
       S.ui.metric = (m === 'aov' ? 'sales' : 'aov');
       buildToggles();
       renderSales();
@@ -1703,20 +1713,20 @@ function renderSales() {
 
     ['Top Performing Brand', top ? `${esc(top.k)} · ${money(top.sales)}` : '–', true, () => {
       if (!top) return;
-      if (S.f.brand === top.k) {
+      if (isPick(S.f.brand, top.k)) {
         S.f.brand = 'All';
       } else {
         S.f.brand = top.k;
       }
       syncFilterUI();
       render();
-    }, top && S.f.brand === top.k, top ? `Click to filter dashboard for "${top.k}" (click again to reset)` : ''],
+    }, top && isPick(S.f.brand, top.k), top ? `Click to filter dashboard for "${top.k}" (click again to reset)` : ''],
 
     [projLabel, stats ? `${money(stats.projection.value)}<div class="kv-sub">${projSubtitle}</div>` : '–', false, () => {
       if (!stats) return;
-      setDates(stats.curMonthStart, stats.latestDate);
+      setDates(stats.curMonthStart, stats.liveDate);
       dateChanged();
-    }, !!stats && S.f.from === stats.curMonthStart && S.f.to === stats.latestDate, projTooltip]
+    }, !!stats && S.f.from === stats.curMonthStart && S.f.to === stats.liveDate, projTooltip]
   ]);
 
   const grpName = S.ui.group === 'brand' ? 'Brands' : 'Cuisines';
@@ -1724,7 +1734,7 @@ function renderSales() {
   const br = salesAgg(O, o => gk(o, S.ui.group)).map(r => ({ k: r.k, v: metricOf(r, m) })).sort((a, b) => b.v - a.v).slice(0, 14);
   
   const curBrand = S.f[S.ui.group === 'brand' ? 'brand' : 'cuisine'];
-  const bColors = br.map(r => (curBrand !== 'All' ? (String(r.k) === String(curBrand) ? '#1d1d1d' : '#FEEBB4') : Y));
+  const bColors = br.map(r => (curBrand !== 'All' ? (inPick(curBrand, r.k) ? '#1d1d1d' : '#FEEBB4') : Y));
   const bOpts = baseOpts({
     scales: { x: { ...gridless, ticks: { autoSkip: false, maxRotation: 0, font: { size: 12 }, callback(v) { return wrapLabel(this.getLabelForValue(v), br.length > 8 ? 10 : 14); } } }, y: { display: false, beginAtZero: true } }
   });
@@ -1822,8 +1832,8 @@ function renderSales() {
   const chanRows = salesAgg(O, o => o.channel).sort((a, b) => metricOf(b, m) - metricOf(a, m));
   const chanOrdersOnly = m === 'orders';
   const curChan = S.f.channel;
-  const chanNetColors = chanRows.map(r => (curChan !== 'All' ? (String(r.k) === String(curChan) ? '#1d1d1d' : '#FEEBB4') : Y));
-  const chanOrdColors = chanRows.map(r => (curChan !== 'All' ? (String(r.k) === String(curChan) ? '#1d1d1d' : '#FEEBB4') : BLUE));
+  const chanNetColors = chanRows.map(r => (curChan !== 'All' ? (inPick(curChan, r.k) ? '#1d1d1d' : '#FEEBB4') : Y));
+  const chanOrdColors = chanRows.map(r => (curChan !== 'All' ? (inPick(curChan, r.k) ? '#1d1d1d' : '#FEEBB4') : BLUE));
   const chanOpts = baseOpts({
     indexAxis: 'y',
     layout: { padding: { right: 38, top: 2 } },
@@ -1980,7 +1990,7 @@ function renderRefundDrillBody() {
             <td>TOTAL</td><td style="text-align:right">${cnt(totOrders)}</td><td style="text-align:right">${money(amt)}</td><td style="text-align:center">–</td>
           </tr>
           ${rows.map(r => {
-            const isActive = S.f.channel === r.k;
+            const isActive = isPick(S.f.channel, r.k);
             return `<tr class="kpi-drill-row" data-channel="${esc(r.k)}" style="cursor:pointer;background:${isActive ? '#FFFDF2' : '#fff'};transition:background-color .15s ease">
               <td style="font-weight:600;${isActive ? 'color:#b38600' : ''}">${isActive ? '● ' : ''}${esc(r.k)}</td>
               <td style="text-align:right">${cnt(r.orders)}</td>
@@ -1994,7 +2004,7 @@ function renderRefundDrillBody() {
   body.querySelectorAll('.kpi-drill-row').forEach(tr => {
     const ch = tr.dataset.channel;
     tr.onclick = () => {
-      S.f.channel = (S.f.channel === ch ? 'All' : ch);
+      S.f.channel = (isPick(S.f.channel, ch) ? 'All' : ch);
       syncFilterUI();
       renderCancel();
       renderRefundDrillBody();
@@ -2049,7 +2059,7 @@ function renderAggregatorRevertDrillBody() {
             <td>TOTAL</td><td style="text-align:right">${cnt(totOrders)}</td><td style="text-align:right">${money(amt)}</td><td style="text-align:center">–</td>
           </tr>
           ${rows.map(r => {
-            const isActive = S.f.channel === r.k;
+            const isActive = isPick(S.f.channel, r.k);
             return `<tr class="kpi-drill-row" data-channel="${esc(r.k)}" style="cursor:pointer;background:${isActive ? '#FFFDF2' : '#fff'};transition:background-color .15s ease">
               <td style="font-weight:600;${isActive ? 'color:#b38600' : ''}">${isActive ? '● ' : ''}${esc(r.k)}</td>
               <td style="text-align:right">${cnt(r.orders)}</td>
@@ -2063,7 +2073,7 @@ function renderAggregatorRevertDrillBody() {
   body.querySelectorAll('.kpi-drill-row').forEach(tr => {
     const ch = tr.dataset.channel;
     tr.onclick = () => {
-      S.f.channel = (S.f.channel === ch ? 'All' : ch);
+      S.f.channel = (isPick(S.f.channel, ch) ? 'All' : ch);
       syncFilterUI();
       renderCancel();
       renderAggregatorRevertDrillBody();
@@ -2318,7 +2328,7 @@ function renderPrep() {
 
   const bBrand = best ? best.brand : "", wBrand = worst ? worst.brand : "";
   // An outlet is brand and branch together; a brand can run at both kitchens.
-  const isAt = o => !!o && S.f.brand === o.brand && S.f.location === o.location;
+  const isAt = o => !!o && isPick(S.f.brand, o.brand) && isPick(S.f.location, o.location);
   const isBestActive = isAt(best), isWorstActive = isAt(worst);
 
   kp.push([
@@ -2373,12 +2383,12 @@ function renderPrep() {
     });
     const rowFilterKey = g === 'brand' ? 'brand' : 'cuisine';
     t.innerHTML = `<thead><tr><th scope="col">${esc(gname)}</th>${STAGES.map(s => `<th scope="col" style="${S.ui.activeStage === s[0] ? 'background:#FCD258;color:#000;font-weight:700' : ''}">${s[1].replace(' → ', ' →<br>')}</th>`).join('')}</tr></thead><tbody>${sortedGrp.map(gr => {
-      const isRowActive = S.f[rowFilterKey] === gr.k;
+      const isRowActive = isPick(S.f[rowFilterKey], gr.k);
       return `<tr data-key="${esc(gr.k)}" style="cursor:pointer;background:${isRowActive ? '#FFFDF2' : ''};outline:${isRowActive ? '2px solid #b38600' : ''}"><td><b>${esc(gr.k)}</b></td>${STAGES.map(([k]) => { const v = avgOf(gr.rows, k); return `<td style="${S.ui.activeStage === k ? 'background:rgba(253,203,60,0.2);font-weight:700' : ''}">${v ? v.toFixed(2) : ''}</td>`; }).join('')}</tr>`;
     }).join('')}</tbody>`;
     // Wired here, not inline: an inline handler built from the name broke on an apostrophe.
     $$('tbody tr[data-key]', t).forEach(tr => {
-      tr.onclick = () => { const k = tr.dataset.key; S.f[rowFilterKey] = S.f[rowFilterKey] === k ? 'All' : k; syncFilterUI(); render(); };
+      tr.onclick = () => { const k = tr.dataset.key; S.f[rowFilterKey] = isPick(S.f[rowFilterKey], k) ? 'All' : k; syncFilterUI(); render(); };
     });
   }
 
@@ -2714,9 +2724,14 @@ function itemsOffNow(loc) {
   if (!c) return null;
   const keys = c.keys ? new Set(c.keys) : null;
   const atlasDay = c.atlasAt ? dkey(c.atlasAt) : null;
+  // The last catalogue's own list when the server has it (an item switched back
+  // on by a later capture the same day is not off); older meta: that day's events.
+  const atlasOff = Array.isArray(c.atlasOff) ? new Set(c.atlasOff) : null;
+  const atlasLatest = new Map();
+  if (atlasOff) S.items.forEach(x => { if (x.source !== 'Atlas') return; const k = x.item + '|' + x.brand; if (atlasOff.has(k) && (!atlasLatest.has(k) || x.at > atlasLatest.get(k).at)) atlasLatest.set(k, x); });
   const firstOff = new Map();
   S.items.forEach(x => { const k = [x.item, x.brand, x.location].join('|'); if (!firstOff.has(k) || x.at < firstOff.get(k)) firstOff.set(k, x.at); });
-  return S.items.filter(x => (x.source === NZ.SNAPSHOT_SOURCE ? !!(keys && keys.has(NZ.itemEventKey(x))) : x.source === 'Atlas' && !!atlasDay && dkey(x.at) === atlasDay)
+  return S.items.filter(x => (x.source === NZ.SNAPSHOT_SOURCE ? !!(keys && keys.has(NZ.itemEventKey(x))) : x.source === 'Atlas' && (atlasOff ? atlasLatest.get(x.item + '|' + x.brand) === x : !!atlasDay && dkey(x.at) === atlasDay))
     && eq(x.brand, S.f.brand) && eq(x.location, kitchen))
     .map(x => ({ ...x, since: x.source === 'Atlas' ? firstOff.get([x.item, x.brand, x.location].join('|')) : x.at }))
     .sort((a, b) => a.since - b.since);
@@ -2741,8 +2756,8 @@ function renderItems86() {
   const topB = groupBy(I, x => x.brand).sort((a, b) => b.rows.length - a.rows.length)[0];
   const topL = groupBy(I, x => x.location).sort((a, b) => b.rows.length - a.rows.length)[0];
 
-  const isBrandActive = !!(topB && f.brand === topB.k);
-  const isLocActive = !!(topL && f.location === topL.k);
+  const isBrandActive = !!(topB && isPick(f.brand, topB.k));
+  const isLocActive = !!(topL && isPick(f.location, topL.k));
   const isAllActive = f.brand === 'All' && f.item === 'All' && f.source === 'All' && f.type === 'All';
   const ordersInScope = base('items').filter(o => !o.cancelled).length;
 
@@ -2757,10 +2772,10 @@ function renderItems86() {
       renderItems86();
     }, isAllActive, 'Click to reset all 86 filters to show full inventory stock-outs'],
     (() => { const L = itemsOffNow(); return ["Currently 86'd", L ? cnt(L.length) : '–', false, openItemsNowModal, false, "Items switched off right now, whatever the dates: Motor City from GrubCENTER's last availability snapshot, Jaddaf from the last Atlas catalogue capture. Click for the list with how long each has been off.", 'drill']; })(),
-    ['86 per 100 Orders', ordersInScope ? (n / ordersInScope * 100).toFixed(2) : '0', false, null, false, '86 events per 100 orders in the same date range, brand and kitchen: stock-outs relative to how busy the kitchen was.'],
+    ['86 per 100 Orders', ordersInScope ? (n / ordersInScope * 100).toFixed(2) : '–', false, null, false, '86 events per 100 orders in the same date range, brand and kitchen: stock-outs relative to how busy the kitchen was.'],
     ['Brand with Most 86 Items', topB ? `${esc(topB.k)} · ${cnt(topB.rows.length)}` : '–', true, () => {
       if (!topB) return;
-      S.f.brand = (S.f.brand === topB.k ? 'All' : topB.k);
+      S.f.brand = (isPick(S.f.brand, topB.k) ? 'All' : topB.k);
       syncFilterUI();
       render();
     }, isBrandActive, topB ? (isBrandActive ? `Currently showing Brand "${topB.k}" (click to reset)` : `Click to filter 86ed items for Brand "${topB.k}"`) : ''],
@@ -2782,7 +2797,7 @@ function renderItems86() {
   donut('c-isrc', groupBy(I, x => x.source).map(g => ({ k: g.k, v: g.rows.length })).sort((a, b) => b.v - a.v), { fmt: cnt, colors: [Y, '#1e88e5', '#555', '#ee2a5c'], filterKey: 'source' });
   donut('c-ityp', groupBy(I, x => x.type).map(g => ({ k: g.k, v: g.rows.length })).sort((a, b) => b.v - a.v), { fmt: cnt, colors: [Y, '#555'], filterKey: 'type' });
 
-  const allTimeItems = S.items.filter(x => eq(x.brand, f.brand) && eq(x.location, f.location) && (f.item === 'All' || x.item === f.item) && (f.source === 'All' || x.source === f.source) && (f.type === 'All' || x.type === f.type));
+  const allTimeItems = S.items.filter(x => eq(x.brand, f.brand) && eq(x.location, f.location) && eq(x.cuisine, f.cuisine) && (f.item === 'All' || x.item === f.item) && (f.source === 'All' || x.source === f.source) && (f.type === 'All' || x.type === f.type));
   const tr = groupBy(allTimeItems, x => dkey(x.at)).map(g => ({ k: g.k, v: g.rows.length })).sort((a, b) => (a.k < b.k ? -1 : 1));
   const iColors = tr.map(r => (S.f.from === r.k && S.f.to === r.k ? '#1d1d1d' : Y));
   const itrendOpts = baseOpts({
@@ -2915,7 +2930,7 @@ function renderItemSales() {
       syncFilterUI(); renderItemSales();
     }, isItemActive, topItem ? (isItemActive ? `Currently showing "${topItem.k}" (click to reset)` : `Click to filter Item Sales for "${topItem.k}"`) : ''],
     ['Items Net Sales', money(totalRevenue), false, () => { openItemSalesDrillModal(); }, false, 'Each menu line\'s share of its order\'s Net Sales (ex-VAT, after discount), so paid modifiers and delivery/packaging charges are spread over the order\'s items. Lines whose order is not loaded fall back to their own line total (VAT-inclusive). Cancelled orders and modifier lines excluded. Click to view the daily breakdown.', 'drill'],
-    ['Avg Items per Order', orderCount ? (totalQty / orderCount).toFixed(2) : '0', false, () => { openItemSalesDrillModal(); }, false, 'Total items sold ÷ distinct orders containing at least one sold item. Click to view the daily breakdown.', 'drill']
+    ['Avg Items per Order', orderCount ? (totalQty / orderCount).toFixed(2) : '–', false, () => { openItemSalesDrillModal(); }, false, 'Total items sold ÷ distinct orders containing at least one sold item. Click to view the daily breakdown.', 'drill']
   ]);
 
   const hr = Array.from({ length: 24 }, (_, h) => ({ k: String(h), v: 0 }));
@@ -3033,8 +3048,8 @@ function renderDelayed() {
     data: {
       labels: pv.map(r => r.k),
       datasets: [
-        { label: 'Brand Preparation Time', data: pv.map(r => +r.a.toFixed(1)), backgroundColor: pv.map(r => curDPrep !== 'All' ? (String(r.k) === String(curDPrep) ? '#1d1d1d' : '#dedede') : GREY), datalabels: lbl(v => v.toFixed(1)) },
-        { label: 'Brand Estimated Time', data: pv.map(r => +r.e.toFixed(1)), backgroundColor: pv.map(r => curDPrep !== 'All' ? (String(r.k) === String(curDPrep) ? '#FCD258' : '#FEEBB4') : Y), datalabels: lbl(v => v.toFixed(1)) }
+        { label: 'Brand Preparation Time', data: pv.map(r => +r.a.toFixed(1)), backgroundColor: pv.map(r => curDPrep !== 'All' ? (inPick(curDPrep, r.k) ? '#1d1d1d' : '#dedede') : GREY), datalabels: lbl(v => v.toFixed(1)) },
+        { label: 'Brand Estimated Time', data: pv.map(r => +r.e.toFixed(1)), backgroundColor: pv.map(r => curDPrep !== 'All' ? (inPick(curDPrep, r.k) ? '#FCD258' : '#FEEBB4') : Y), datalabels: lbl(v => v.toFixed(1)) }
       ]
     },
     options: dprepOpts
@@ -3063,14 +3078,14 @@ function renderDelayed() {
   $('#delayTable').innerHTML = `<thead><tr><th scope="col" style="text-align:left">${thPrefix}</th><th scope="col">Orders</th><th scope="col">Delayed</th><th scope="col">Avg Delay (min)</th></tr></thead><tbody>${rk.map((r, i) => {
     const t = r.d <= 0 ? 0 : Math.min(1, r.d / maxPositive);
     const heat = r.d <= 0 ? '#eef7ee' : `hsl(4,85%,${Math.max(40, 94 - t * 40)}%)`;
-    const isRowActive = curTargetKey === r.targetKey;
+    const isRowActive = isPick(curTargetKey, r.targetKey);
     // No delayed order: no average delay ("–"), not 0.00.
     return `<tr data-key="${esc(r.targetKey)}" style="cursor:pointer;background:${isRowActive ? '#FFFDF2' : (i % 2 ? '#f6f8f8' : '#fff')};color:#111;outline:${isRowActive ? '2px solid #b38600' : 'none'}"><td>${isRowActive ? '✓ ' : ''}${esc(r.name)}</td><td>${r.count}</td><td>${r.late}</td><td style="background:${r.late ? heat : '#f4f6f6'};color:#111;font-weight:700">${r.late ? r.d.toFixed(2) : '–'}</td></tr>`;
   }).join('')}</tbody>`;
   // Clicks are wired here: the inline handler built JS from the brand name and
   // broke on an apostrophe (D'leon Burger).
   $$('#delayTable tbody tr[data-key]').forEach(tr => {
-    tr.onclick = () => { const k = tr.dataset.key; S.f[filterField] = S.f[filterField] === k ? 'All' : k; syncFilterUI(); render(); };
+    tr.onclick = () => { const k = tr.dataset.key; S.f[filterField] = isPick(S.f[filterField], k) ? 'All' : k; syncFilterUI(); render(); };
   });
 }
 
@@ -3284,10 +3299,10 @@ function renderCommission() {
     })(),
     ['Highest-Cost Channel', top && top.total ? `${esc(top.k)} · ${pc(top.total / top.netSales, 1)}` : '–', true, () => {
       if (!top) return;
-      S.f.channel = S.f.channel === top.k ? 'All' : top.k;
+      S.f.channel = isPick(S.f.channel, top.k) ? 'All' : top.k;
       syncFilterUI();
       render();
-    }, top && S.f.channel === top.k, top ? `Click to filter the dashboard for "${top.k}" (click again to reset)` : '']
+    }, top && isPick(S.f.channel, top.k), top ? `Click to filter the dashboard for "${top.k}" (click again to reset)` : '']
   ]);
 
   const dc = chanAgg.filter(r => r.total > 0).sort((a, b) => b.total - a.total).map(r => ({ k: r.k, v: r.total }));
@@ -3326,7 +3341,7 @@ function renderCommission() {
     const rowHtml = (r, fam, isOwn) => {
       const pctW = Math.max(0, Math.min(100, (r.effRate || 0) * 100)).toFixed(1);
       const hover = { commission: `Commission ${money(r.commission)}, Keeta subsidy ${money(r.subsidy)}`, marketing: `Careem marketing ${money(r.marketing)}, above contract ${money(r.above + (r.aboveEst || 0))}`, fees: `Card fees ${money(r.card)}, one-off ${money(r.adjust)}, fixed ${money(r.fixed)}, cancellation fee ${money(r.cancel)}` };
-      const attrs = isOwn ? 'class="fe-own"' : `class="fe-click${S.f.channel === r.k ? ' fe-on' : ''}" data-ch="${esc(r.k)}" title="Filter the page to ${esc(r.k)}"`;
+      const attrs = isOwn ? 'class="fe-own"' : `class="fe-click${isPick(S.f.channel, r.k) ? ' fe-on' : ''}" data-ch="${esc(r.k)}" title="Filter the page to ${esc(r.k)}"`;
       return `<tr ${attrs}><td><b>${esc(r.k)}</b></td><td class="num">${cnt(r.orders)}</td><td class="num">${money(r.netSales)}</td><td class="num"><b>${money(r.total)}</b></td><td class="num" title="${esc(contractTip(FHCommission.contractTerms(r.k, contractAt(), null, 'Motor City')))}">${contractLabel(FHCommission.contractTerms(r.k, contractAt(), null, 'Motor City'))}</td><td class="pcb"><span class="pcb-track"><span class="pcb-fill" style="width:${pctW}%"></span></span><span class="num">${r.netSales ? pc(r.effRate, 1) : '–'}</span></td><td>${largest(fam)}</td>${cell(fam.commission, hover.commission)}${show.marketing ? cell(fam.marketing, hover.marketing) : ''}${show.fees ? cell(fam.fees, hover.fees) : ''}</tr>`;
     };
     const ownLabel = ownRows.length ? { k: 'Own channels (' + ownRows.map(r => r.k).join(', ') + ')', orders: ownSum.orders, netSales: ownSum.netSales, total: ownSum.total, effRate: ownSum.netSales ? ownSum.total / ownSum.netSales : 0, commission: 0, subsidy: 0, marketing: 0, above: 0, aboveEst: 0, card: 0, adjust: 0, fixed: 0, cancel: 0 } : null;
@@ -3342,7 +3357,7 @@ function renderCommission() {
       note.textContent = hiddenFams.length ? `Hidden: ${hiddenFams.join(', ')} (zero for every channel in these dates).` : '';
       note.style.display = hiddenFams.length ? '' : 'none';
     }
-    $$('tr[data-ch]', ct).forEach(tr => { tr.onclick = () => { const ch = tr.dataset.ch; S.f.channel = S.f.channel === ch ? 'All' : ch; syncFilterUI(); render(); }; });
+    $$('tr[data-ch]', ct).forEach(tr => { tr.onclick = () => { const ch = tr.dataset.ch; S.f.channel = isPick(S.f.channel, ch) ? 'All' : ch; syncFilterUI(); render(); }; });
   }
 
   renderCommBank(chanAgg, pcs);
@@ -5617,7 +5632,7 @@ function exSales(X) {
   const dv = dowRows.filter(r => r.v != null).sort((a, b) => a.v - b.v);
   if (dv.length > 2) focus.push(exB(`Lift ${dv[0].d}s`, `the slowest day at ${aed(dv[0].v)} a day, ${pc(1 - dv[0].v / dv[dv.length - 1].v, 0)} below ${dv[dv.length - 1].d}; target it with a weekday offer.`));
   const dear = ch.filter(r => r.f.orders >= 30 && r.f.commPct != null).sort((a, b) => b.f.commPct - a.f.commPct)[0];
-  if (dear && dear.f.commPct > 0.2) focus.push(exB('Protect Margin', `${esc(aggChName(dear.k))} costs ${pc(dear.f.commPct, 1)} of its net sales in commission; steer repeat customers to cheaper channels.`));
+  if (dear && dear.f.commPct > 0.2) focus.push(exB('Protect Margin', `${esc(aggChName(dear.k))} costs ${pc(dear.f.commPct, 1)} of its net sales in platform charges (commission, fees and promotions); steer repeat customers to cheaper channels.`));
   return { title: 'Sales Highlights', ...exFourUp(charts, hi, focus) };
 }
 
@@ -6867,6 +6882,7 @@ function feProvisions(from, to, kitchen) {
   for (let m = from.slice(0, 7); m <= end.slice(0, 7); m = next(m)) {
     const dim = FHEntries.daysInMonth(m);
     const a = from > m + '-01' ? from : m + '-01', b = end < `${m}-${String(dim).padStart(2, '0')}` ? end : `${m}-${String(dim).padStart(2, '0')}`;
+    if (a > b) continue; // a future range: nothing has accrued yet
     const days = periodDays(a, b);
     const byLoc = {};
     HR.roster.staff.forEach(p => {
@@ -7010,7 +7026,7 @@ function procFigures(loc, opts) {
   // A kitchen with under 5% of its Net Sales bought: Zoho books its bills under
   // the other kitchen's location (Jaddaf under Motor City), so its ratios would
   // mislead (Nov 2026: Jaddaf 2.2% food cost). Amounts still show what is booked.
-  const underBooked = typeof kitchen === 'string' && FHEntries.BRANCHES.includes(kitchen) && !narrowed && net >= FE_MIN_NET && cg.total < FE_UNDERBOOKED * net;
+  const underBooked = typeof kitchen === 'string' && FHEntries.BRANCHES.includes(kitchen) && !narrowed && net >= FE_MIN_NET && (cg.foodCogs - (cg.estimated || 0)) + cg.packaging < FE_UNDERBOOKED * net; // cost of goods, not purchases: a day with no bill still carries its share of the month
   const foodPct = net && cg.foodCogs && !underBooked ? cg.foodCogs / net : null;
   // Gross and Net Sales of the same kitchen and dates (FHEntries.salesByBranch: the
   // definitions of the Order Details tiles). Branch 'All' is the total of both kitchens.
@@ -7395,7 +7411,7 @@ function feDrillReceivables(f, onlyOverdue) {
   r => feOpenForm('acct', 'payouts', null, { channel: r.channel, location: r.location, periodFrom: r.from, periodTo: r.to, receivedOn: feToday() }), rows);
 }
 function feDrillProfit(f) {
-  const lines = [{ k: 'Net Sales (orders, ex-VAT)', v: f.net }, { k: '− Aggregator commission (contract rates)', v: -f.platform.commission }, ...(f.platform.subsidy ? [{ k: '− Keeta delivery subsidy (AED 4 / order ≥ AED 25)', v: -f.platform.subsidy }] : []), ...(f.platform.marketing ? [{ k: '− Careem marketing commitment (4%)', v: -f.platform.marketing }] : []), ...(f.platform.above ? [{ k: '− Above contract (bank settlements: platform marketing, ads, adjustments)', v: -f.platform.above }] : []), ...(f.platform.card ? [{ k: '− Card acquiring fees (own channels)', v: -f.platform.card }] : []), ...(f.platform.adjust ? [{ k: '− One-off platform deductions', v: -f.platform.adjust }] : []), ...(f.platform.fixedTotal ? [{ k: '− Fixed platform fees (Deliveroo, Talabat)', v: -f.platform.fixedTotal }] : []), { k: '− Food & beverage COGS (' + f.cg.basis + ' basis)', v: -f.cg.foodCogs }, { k: '− Packaging', v: -f.cg.packaging }]
+  const lines = [{ k: 'Net Sales (orders, ex-VAT)', v: f.net }, { k: '− Aggregator commission (contract rates)', v: -f.platform.commission }, ...(f.platform.subsidy ? [{ k: '− Keeta delivery subsidy (AED 4 / order ≥ AED 25)', v: -f.platform.subsidy }] : []), ...(f.platform.marketing ? [{ k: '− Careem marketing commitment (4%)', v: -f.platform.marketing }] : []), ...(f.platform.above ? [{ k: '− Above contract (bank settlements: platform marketing, ads, adjustments)', v: -f.platform.above }] : []), ...(f.platform.card ? [{ k: '− Card acquiring fees (own channels)', v: -f.platform.card }] : []), ...(f.platform.adjust ? [{ k: '− One-off platform deductions', v: -f.platform.adjust }] : []), ...(f.platform.fixedTotal ? [{ k: '− Fixed platform fees (Deliveroo, Talabat)', v: -f.platform.fixedTotal }] : []), ...(() => { const P = f.platform, rest = (P.total || 0) - ['commission', 'subsidy', 'marketing', 'above', 'card', 'adjust', 'fixedTotal'].reduce((x, k) => x + (P[k] || 0), 0); return Math.abs(rest) >= 0.5 ? [{ k: '− Other platform charges (cancellation fees, estimates after the last settlement)', v: -rest }] : []; })(), { k: '− Food & beverage COGS (' + f.cg.basis + ' basis)', v: -f.cg.foodCogs }, { k: '− Packaging', v: -f.cg.packaging }]
     .concat(Object.entries(f.byCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ k: '− ' + k + (k === 'Salaries & Staff' && f.payrollTotal ? ' (incl. monthly payroll ' + money(f.payrollTotal) + ')' : ''), v: -v, cat: k })));
   feModal('Operating Profit', 'How the figure is built for the range. Click an expense line to narrow the expense table to it.', feTable([
     { label: 'Line', val: r => r.k }, { label: 'AED', num: true, html: r => (r.t ? `<b>${feAmt(r.v)}</b>` : feAmt(r.v)) }, { label: '% of Net Sales', num: true, val: r => (f.net ? pc(r.v / f.net, 1) : '–') }
@@ -7477,9 +7493,10 @@ const feKitchens = () => (S.f.location === 'All' ? FHEntries.BRANCHES : FHEntrie
 const DSO_WINDOW_DAYS = 30;
 function feDso(f) {
   const r = f.recvAll || f.recv || {};
-  // Each sale once: outstanding holds the tracked ones (due or not), the
-  // other two only sales after the last recorded payout.
-  const balance = (r.outstanding || 0) + (r.dueUnrecorded || 0) + (r.notYetDueUntracked || 0);
+  // Each sale once: outstanding holds the tracked ones, untracked every unpaid
+  // sale after the last recorded payout. (Due-not-recorded + not-yet-due left out
+  // Talabat, Careem and Noon sales past their expected date: no contract day.)
+  const balance = (r.outstanding || 0) + (r.untracked || 0);
   const flow = (f.recvTrail || {}).expectedAll || 0;
   return { days: FHEntries.daysOutstanding(balance, flow, DSO_WINDOW_DAYS), balance, perDay: flow / DSO_WINDOW_DAYS, daysN: DSO_WINDOW_DAYS };
 }
@@ -7586,13 +7603,15 @@ function renderFinance() {
     $$('li[data-i]', al).forEach(li => { li.onclick = li.onkeydown = e => { if (e.type === 'keydown' && e.key !== 'Enter') return; show(A[+li.dataset.i].page); }; });
   }
 
-  // This period vs the last closed month, line by line.
-  const lc = finMonthStatement(lastClosed);
+  // This period vs the last closed month, line by line; a period that is that
+  // month (or earlier) is set against the month before it, not against itself.
+  const cmpM = from.slice(0, 7) <= lastClosed ? FHEntries.addMonths(from.slice(0, 7), -1) : lastClosed;
+  const lc = finMonthStatement(cmpM);
   const ct = $('#finCompare');
   if (ct) {
     const cur = FHPnl.rows(H), prev = FHPnl.rows(lc);
     const sign = r => (r.kind === 'cost' ? '(−) ' : r.kind === 'sub' || r.kind === 'total' ? '= ' : '');
-    ct.innerHTML = `<thead><tr><th scope="col">Line</th><th scope="col" class="num">${esc(shortDay(from))} – ${esc(shortDay(to))}</th><th scope="col" class="num">%</th><th scope="col" class="num">${esc(feMonthName(lastClosed))}${lc.official ? ' ' + fbBadge : lc.flash ? ' ' + fbFlashBadge : ''}</th><th scope="col" class="num">%</th><th scope="col" class="num" title="Change in share of Net Sales, percentage points">Δ % pts</th></tr></thead><tbody>${
+    ct.innerHTML = `<thead><tr><th scope="col">Line</th><th scope="col" class="num">${esc(shortDay(from))} – ${esc(shortDay(to))}</th><th scope="col" class="num">%</th><th scope="col" class="num">${esc(feMonthName(cmpM))}${lc.official ? ' ' + fbBadge : lc.flash ? ' ' + fbFlashBadge : ''}</th><th scope="col" class="num">%</th><th scope="col" class="num" title="Change in share of Net Sales, percentage points">Δ % pts</th></tr></thead><tbody>${
       cur.filter(r => r.value != null || prev.find(p => p.k === r.k).value != null).map(r => { const p = prev.find(x => x.k === r.k); const dp = r.pct != null && p.pct != null && r.k !== 'net' ? (r.pct - p.pct) * 100 : null; const good = dp == null ? '' : (r.kind === 'cost' ? dp <= 0 : dp >= 0) ? 'fe-ok' : 'fe-bad'; return `<tr class="${r.kind === 'sub' || r.kind === 'total' ? 'fe-total' : ''}"><td>${sign(r)}${esc(r.label)}</td><td class="num">${r.value == null ? '–' : money(r.value)}</td><td class="num muted">${r.pct == null ? '' : pc(r.pct, 1)}</td><td class="num">${p.value == null ? '–' : money(p.value)}</td><td class="num muted">${p.pct == null ? '' : pc(p.pct, 1)}</td><td class="num ${Math.abs(dp || 0) >= 0.05 ? good : ''}">${dp == null ? '' : (dp > 0 ? '+' : '') + dp.toFixed(1)}</td></tr>`; }).join('')
     }</tbody>`;
   }
@@ -8096,7 +8115,7 @@ function renderPayoutsReceived() {
   kpis('kpi-payouts', [
     ['Payouts Received', money(received), false, null, false, `${cnt(sel.length)} payouts paid ${from} to ${to}.`],
     ['Zoho Income', zInc == null ? '–' : money(zInc), false, null, false, `Zoho Books income for ${months.join(', ')} (all income Zoho booked, not only aggregators).`],
-    ['Received vs Zoho Income', zInc == null || channelPicked ? '–' : money(recMonths - zInc), false, null, false, `Payouts paid in ${months.join(', ')} (${money(recMonths)}) less Zoho income for the same months. Positive: more money came in than Zoho shows as income.${channelPicked ? ' Not shown for one platform: Zoho income is not split by platform.' : ''}`],
+    ['Received vs Zoho Income', zInc == null || channelPicked ? '–' : money(recMonths / 1.05 - zInc), false, null, false, `Payouts paid in ${months.join(', ')} ex-VAT (${money(recMonths)} ÷ 1.05 = ${money(recMonths / 1.05)}; Zoho income is booked ex-VAT) less Zoho income for the same months. Positive: more money came in than Zoho shows as income.${channelPicked ? ' Not shown for one platform: Zoho income is not split by platform.' : ''}`],
     ['Booked in Zoho', money(sumOf(booked, r => r.received)), false, null, false, `${cnt(booked.length)} payouts with a Zoho transfer of the same platform within AED 1 and 5 days.`],
     ['Not in Zoho', `${money(sumOf(missing, r => r.received))}${missing.length ? ` <small class="kv-note">${cnt(missing.length)}</small>` : ''}`, false, null, false, `${cnt(missing.length)} payouts in the dates that Zoho has not booked.`],
     ['Zoho Bank Balance', bank == null ? '–' : money(bank), false, null, false, 'Sum of the bank account balances in Zoho Books today.'],
@@ -8417,7 +8436,7 @@ function feProcBoard(f, prev, only) {
   const pay = D.pay, dpoR = Array.isArray(S.zoho && S.zoho.bills) ? FHEntries.daysPayable(feBillsK(), D.today, feKitchens()) : null, dpo = dpoR ? dpoR.days : null;
   const overdueSup = pay ? pay.rows.filter(r => r.overdue > 0).sort((a, b) => b.overdue - a.overdue) : [];
   groups.push({ t: 'Payables', note: 'open Zoho bills · today', tiles: [
-    T('Open Payables', pay ? M(pay.open) : '…', { sub: pay ? `${cnt(pay.bills)} bills · ${cnt(pay.rows.length)} suppliers` : 'loading Zoho bills', go: pay ? feOpenPayables : null }),
+    T('Open Payables', pay ? M(pay.open) : '…', { sub: pay ? `${cnt(pay.bills)} bills · ${cnt(pay.rows.length)} suppliers${pay.credits ? ` · less ${M(pay.credits)} supplier credits` : ''}` : 'loading Zoho bills', go: pay ? feOpenPayables : null }),
     T('Overdue', pay ? M(pay.overdue) : '…', { sub: pay ? `${pay.open ? pc(pay.overdue / pay.open, 0) : '–'} of open${overdueSup[0] ? ` · largest ${esc(overdueSup[0].name)} AED ${money(overdueSup[0].overdue)}` : ''}` : '', tone: pay && pay.overdue > 0 ? 'bad' : 'ok', go: pay ? feOpenPayables : null }),
     T('Due in 7 Days', pay ? M(pay.dueSoon) : '…', { sub: 'cash to plan this week', go: pay ? feOpenPayables : null }),
     T('Days Payable', dpo != null ? `${Math.round(dpo)} days` : '–', { sub: 'open payables ÷ bills a day, last 30 days (incl. VAT)' }),
@@ -8844,7 +8863,8 @@ function feLoadRef(kind) {
 function fePayables(locs, range) {
   feLoadRef('terms');
   if (!S.zoho || !Array.isArray(S.zoho.bills)) return null;
-  return FHEntries.payables(feBillsK(), FE.ref.terms, feToday(), locs || feKitchens(), range);
+  feLoadCredits();
+  return FHEntries.payables(feBillsK(), FE.ref.terms, feToday(), locs || feKitchens(), range, FE.zoho.credits && FE.zoho.credits.credits);
 }
 function fePriceIx() {
   feLoadRef('prices');
@@ -8883,8 +8903,8 @@ function feRenderPayables() {
     <span class="fe-tools"><label class="fe-btn ghost" title="The Supplier Payment Tracker .xlsx: its Supplier Terms Master sheet">⤒ Terms sheet<input type="file" accept=".xlsx,.xls" hidden data-ref="terms"></label><label class="fe-btn ghost" title="The Master Price List .xlsx: its Price List sheet">⤒ Price list<input type="file" accept=".xlsx,.xls" hidden data-ref="prices"></label></span></div><p class="small" id="fe-ref-msg"></p>`;
   if (!pay) { el.innerHTML = head + '<p class="muted">Loading Zoho bills…</p>'; feWireRefUpload(el); return; }
   const used = r => (r.creditUsed == null ? '<span class="muted">–</span>' : `<span class="${r.creditUsed > 1 ? 'fe-bad' : r.creditUsed >= 0.8 ? 'fe-warn' : ''}">${pc(r.creditUsed, 0)}</span>`);
-  const body = pay.rows.map((r, i) => `<tr class="fe-click" data-i="${i}" title="Open bills from ${esc(r.name)}"><td><b>${esc(r.name)}</b>${r.term && r.term.supplier !== r.name ? `<div class="small muted">Terms sheet: ${esc(r.term.supplier)}</div>` : ''}</td><td>${r.term ? esc(feTermsText(r.term)) : '<span class="muted">not on the sheet</span>'}</td><td class="num">${r.term && r.term.creditLimit ? feAmt(r.term.creditLimit) : '–'}</td><td class="num"><b>${feAmt(r.open)}</b><div class="small muted">${cnt(r.bills.length)} bill${r.bills.length === 1 ? '' : 's'}</div></td><td class="num${r.overdue ? ' fe-bad' : ''}">${r.overdue ? feAmt(r.overdue) : '–'}</td><td class="num">${r.dueSoon ? feAmt(r.dueSoon) : '–'}</td><td class="num">${used(r)}</td><td>${r.oldestDue ? hrDate(r.oldestDue) : ''}</td><td class="num">${r.term && r.term.security ? feAmt(r.term.security) : ''}</td></tr>`).join('');
-  const tot = `<tr class="fe-total"><td>Total · ${cnt(pay.rows.length)} supplier${pay.rows.length === 1 ? '' : 's'}</td><td></td><td></td><td class="num">${feAmt(pay.open)}</td><td class="num">${feAmt(pay.overdue)}</td><td class="num">${feAmt(pay.dueSoon)}</td><td></td><td></td><td></td></tr>`;
+  const body = pay.rows.map((r, i) => `<tr class="fe-click" data-i="${i}" title="Open bills from ${esc(r.name)}"><td><b>${esc(r.name)}</b>${r.term && r.term.supplier !== r.name ? `<div class="small muted">Terms sheet: ${esc(r.term.supplier)}</div>` : ''}</td><td>${r.term ? esc(feTermsText(r.term)) : '<span class="muted">not on the sheet</span>'}</td><td class="num">${r.term && r.term.creditLimit ? feAmt(r.term.creditLimit) : '–'}</td><td class="num"><b>${feAmt(r.open)}</b><div class="small muted">${cnt(r.bills.length)} bill${r.bills.length === 1 ? '' : 's'}</div>${r.credit ? `<div class="small" title="Unapplied Zoho vendor credit, netted off for credit used">less credit ${feAmt(r.credit)}</div>` : ''}</td><td class="num${r.overdue ? ' fe-bad' : ''}">${r.overdue ? feAmt(r.overdue) : '–'}</td><td class="num">${r.dueSoon ? feAmt(r.dueSoon) : '–'}</td><td class="num">${used(r)}</td><td>${r.oldestDue ? hrDate(r.oldestDue) : ''}</td><td class="num">${r.term && r.term.security ? feAmt(r.term.security) : ''}</td></tr>`).join('');
+  const tot = `<tr class="fe-total"><td>Total · ${cnt(pay.rows.length)} supplier${pay.rows.length === 1 ? '' : 's'}</td><td></td><td></td><td class="num">${feAmt(pay.open)}${pay.credits ? `<div class="small">less credits ${feAmt(pay.credits)}</div>` : ''}</td><td class="num">${feAmt(pay.overdue)}</td><td class="num">${feAmt(pay.dueSoon)}</td><td></td><td></td><td></td></tr>`;
   const unused = pay.unused.length ? `<p class="muted small">On the terms sheet with nothing open: ${pay.unused.map(t => `${esc(t.supplier)}${t.creditLimit ? ` (limit ${feAmt(t.creditLimit)})` : ''}`).join(' · ')}.</p>` : '';
   el.innerHTML = head + `<div class="tbl-wrap"><table class="fe-table fe-pay" id="fePayT"><thead><tr><th scope="col">Supplier</th><th scope="col">Terms</th><th scope="col" class="num">Credit limit</th><th scope="col" class="num">Open balance</th><th scope="col" class="num">Overdue</th><th scope="col" class="num">Due ≤ 7 days</th><th scope="col" class="num">Credit used</th><th scope="col">Oldest due</th><th scope="col" class="num">Security cheque</th></tr></thead><tbody>${pay.rows.length ? body + tot : '<tr><td colspan="9" class="fe-empty">No open bills in Zoho for this Branch.</td></tr>'}</tbody></table></div>${unused}`;
   $$('#fePayT tr.fe-click').forEach(tr => { tr.onclick = () => feDrillSupplierBills(pay.rows[+tr.dataset.i]); });

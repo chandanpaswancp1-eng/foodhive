@@ -21,6 +21,14 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     assert.strictEqual(r.row.supplier, 'Al Ain');
     assert.strictEqual(r.row.unitCost, 4.76);
   });
+  await t('cleanRow refuses IBANs and Emirates IDs, keeps long invoice numbers', () => {
+    const base = { date: '2026-12-01', location: 'Motor City', supplier: 'Al Ain', category: 'Dairy', item: 'Milk', qty: 1, unit: 'L', unitCost: 4 };
+    assert.ok(E.cleanRow('proc', 'purchases', { ...base, item: 'paid to AE07 0331 2345 6789 0123 456' }).error, 'spaced IBAN');
+    assert.ok(E.cleanRow('proc', 'purchases', { ...base, item: 'ae070331234567890123456' }).error, 'lowercase IBAN');
+    assert.ok(E.cleanRow('proc', 'purchases', { ...base, item: 'EID 784-1990-1234567-1' }).error, 'Emirates ID');
+    assert.ifError(E.cleanRow('proc', 'purchases', { ...base, item: 'Keeta invoice 2127598950758371337001' }).error);
+    assert.ifError(E.cleanRow('proc', 'purchases', { ...base, item: 'CHICKEN BREAST 2KG X 6' }).error);
+  });
   await t('cleanRow rejects bad branch, category, date, negative and zero qty', () => {
     const base = { date: '2026-12-01', location: 'Motor City', supplier: 'X', category: 'Dairy', item: 'Milk', qty: 1, unit: 'L', unitCost: 1 };
     assert.ok(E.cleanRow('proc', 'purchases', { ...base, location: 'Dubai' }).error);
@@ -419,6 +427,12 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     // Only Jaddaf in scope.
     close(E.payrollCost(E.defaultSettings(), '2026-11-01', '2026-11-30', share, [], ['Jaddaf'])[0].amount, 71700 * 0.2);
   });
+  await t('payroll: a salary entry for one kitchen leaves the other kitchen on payroll', () => {
+    const share = () => ({ 'Motor City': 0.8, Jaddaf: 0.2 });
+    const rows = E.payrollCost(E.defaultSettings(), '2026-12-01', '2026-12-31', share, [{ date: '2026-12-28', location: 'Jaddaf', category: 'Salaries & Staff', amount: 20000 }], E.BRANCHES);
+    assert.deepStrictEqual(rows.map(r => r.location), ['Motor City']);
+    close(rows[0].amount, 71700 * 0.8);
+  });
   await t('payroll: a month with Salaries & Staff entries uses them instead', () => {
     const share = () => ({ 'Motor City': 1, Jaddaf: 0 });
     const rows = E.payrollCost(E.defaultSettings(), '2026-10-01', '2026-11-30', share, [{ date: '2026-11-28', location: 'Group', category: 'Salaries & Staff', amount: 60000 }, { date: '2026-10-05', location: 'Motor City', category: 'Rent', amount: 1 }], E.BRANCHES);
@@ -496,6 +510,11 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     // A month still running counts its days up to today. A booked recurring
     // cost (rent) is a whole month's cost, spread over every day of the month;
     // a one-off booking covers the days to date.
+    { // Kitchen-named accounts ("Salaries & Wages - JD", "- MC") belong to that kitchen.
+      const k = E.zohoExpenseRows([{ key: '2026-11', accounts: { opex: [{ name: 'Salaries & Wages  - JD', amount: 100 }, { name: 'Salaries & Wages - MC', amount: 200 }, { name: 'Bank Charges', amount: 5 }], nonop: [] } }], '2026-11-01', '2026-11-30', '2026-12-03', E.BRANCHES);
+      const at = n => (k.find(r => r.vendor === n) || {}).location;
+      assert.deepStrictEqual([at('Salaries & Wages  - JD'), at('Salaries & Wages - MC'), at('Bank Charges')], ['Jaddaf', 'Motor City', 'Group']);
+    }
     const cur = E.zohoExpenseRows([{ key: '2026-12', accounts: { opex: [{ name: 'Office Rent', amount: 310 }, { name: 'Staff Welfare', amount: 90 }], nonop: [] } }], '2026-12-01', '2026-12-31', '2026-12-03', E.BRANCHES);
     close(cur.find(r => r.account === 'Office Rent').amount, 30);
     const welfare = cur.find(r => r.account === 'Staff Welfare');
@@ -826,7 +845,8 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     assert.strictEqual(cat('Automobile Expense'), 'Vehicle');
     assert.strictEqual(cat('IT and Internet Expenses'), 'Utilities');
     assert.strictEqual(cat('Bank Fees and Charges'), 'Licences & Fees');
-    assert.strictEqual(cat('Purchase Discounts'), 'Other');
+    assert.strictEqual(cat('Purchase Discounts'), null, 'already a credit line on the bill');
+    assert.strictEqual(cat('Salaries - Gratuity'), null, 'a provision, from HR');
     // Depreciation is below EBITDA: never an expense row, never estimated.
     assert.strictEqual(cat('Depreciation Expense - Fit-Out'), null);
     assert.ok(!E.isRecurringAccount('Depreciation Expense - Kitchen Equipment'));
@@ -1038,6 +1058,13 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     const bills = [B('M.H. ENTERPRISES (L.L.C.)', 40000, '2026-11-30'), B('M.H. ENTERPRISES (L.L.C.)', 20000, '2026-12-09'), B('Zee Stores', 500, '2026-12-20'), B('Zee Stores', 100, '2026-12-01', { status: 'draft' }), B('Jaddaf Veg', 300, '2026-12-01', { location_name: 'Smash & Stack - J' }), B('Paid Co', 0, '2026-10-01')];
     const terms = { rows: [{ supplier: 'MH Enterprises L.L.C', creditLimit: 50000, terms: '30 Days from SOA' }, { supplier: 'Baalbak Castle', creditLimit: 5000 }] };
     const p = E.payables(bills, terms, '2026-12-05');
+    { // An unapplied supplier credit shows beside the bills and nets off credit used.
+      const withCr = E.payables(bills, terms, '2026-12-05', null, null, [{ vendor: bills[0].vendor_name, balance: 50, status: 'open' }, { vendor: bills[0].vendor_name, balance: 0, status: 'closed' }]);
+      const row = withCr.rows.find(r => r.credit);
+      assert.strictEqual(row.credit, 50); assert.strictEqual(withCr.credits, 50);
+      assert.strictEqual(withCr.open, p.open, 'bill balances unchanged');
+      if (row.term && row.term.creditLimit) assert.ok(row.creditUsed < p.rows.find(r => r.key === row.key).creditUsed);
+    }
     assert.deepStrictEqual([p.open, p.overdue, p.dueSoon, p.rows.length], [60800, 40300, 20000, 3]);
     const mh = p.rows[0];
     assert.deepStrictEqual([mh.term.supplier, Math.round(mh.creditUsed * 100), mh.bills[0].daysLate], ['MH Enterprises L.L.C', 120, 5]);
@@ -1404,6 +1431,13 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     close(r.pct, 1250 / 2500);
     const mc = E.poMatch(bills, pos, '2026-11-01', '2026-11-30', ['Motor City']);
     assert.strictEqual(mc.bills, 4);
+    // Under Motor City the Jaddaf bill still takes PO-002 by reference, so the
+    // Motor City Saad Juma bills stay unmatched (they took it when filtered first).
+    const mcBy = Object.fromEntries(mc.rows.map(x => [x.id, x]));
+    assert.strictEqual(mcBy[2].po, ''); assert.strictEqual(mcBy[3].po, '');
+    // A rejected bill never takes a PO.
+    const rej = E.poMatch([{ ...bills[0], bill_id: 9, date: '2026-11-02', status: 'rejected' }].concat(bills), pos, '2026-11-01', '2026-11-30');
+    assert.strictEqual(Object.fromEntries(rej.rows.map(x => [x.id, x]))[1].po, 'PO-001');
     // Only cost-of-goods bills are measured; a PO used by a bill just before
     // the range is not matched again.
     const cogsOnly = E.poMatch(bills, pos, '2026-11-01', '2026-11-30', null, new Set(['1', '2']));

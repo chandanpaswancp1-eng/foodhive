@@ -208,13 +208,13 @@ function renderSales() {
   const effAvgDaily = stats && stats.projection.daysInMonth ? stats.projection.value / stats.projection.daysInMonth : 0;
   const projSubtitle = stats
     ? (liveMonth
-        ? `Net Sales ≈${money(effAvgDaily)}/day · MTD to ${shortDay(stats.latestDate)}: ${money(stats.projection.mtdNet)}`
+        ? `Net Sales ≈${money(effAvgDaily)}/day · MTD to ${shortDay(stats.liveDate)}: ${money(stats.projection.mtdNet)}`
         : `≈${money(effAvgDaily)}/day · final total for ${feMonthName(stats.projection.viewMonthStart.slice(0, 7))}`)
     : '';
   const projTooltip = !stats
     ? 'Weekday-seasonal month-end Net Sales projection'
     : liveMonth
-      ? `Weekday-seasonal projection: Month-to-date Net Sales (${money(stats.projection.mtdNet)}) through ${stats.latestDate} + ${stats.projection.remainingDays} remaining day${stats.projection.remainingDays === 1 ? '' : 's'} in ${stats.projection.daysInMonth}-day month, plus the rest of today, each projected from this month's complete days (weekday-adjusted) scaled by that weekday's historical share of the week (trailing 8 weeks), = ${money(stats.projection.value)} (~${effAvgDailyStr}/day avg). Not a true forecast.${monthTrendStr} Click to jump back to month-to-date (${stats.curMonthStart} → ${stats.latestDate}).`
+      ? `Weekday-seasonal projection: Month-to-date Net Sales (${money(stats.projection.mtdNet)}) through ${stats.liveDate} + ${stats.projection.remainingDays} remaining day${stats.projection.remainingDays === 1 ? '' : 's'} in ${stats.projection.daysInMonth}-day month, plus the rest of today, each projected from this month's complete days (weekday-adjusted) scaled by that weekday's historical share of the week (trailing 8 weeks), = ${money(stats.projection.value)} (~${effAvgDailyStr}/day avg). Not a true forecast.${monthTrendStr} Click to jump back to month-to-date (${stats.curMonthStart} → ${stats.latestDate}).`
       : `${stats.projection.viewMonthStart.slice(0, 7)} is a completed month: actual Net Sales for the full month (${stats.projection.viewMonthStart} → ${stats.projection.viewMonthEnd}) = ${money(stats.projection.value)}. No projection applied (month already elapsed).${monthTrendStr} Click to jump back to the live month-to-date (${stats.curMonthStart} → ${stats.latestDate}).`;
 
   const m = S.ui.metric;
@@ -253,13 +253,13 @@ function renderSales() {
       renderSales();
     }, m === 'orders', 'Click to view Order Volume counts across all charts'],
 
-    ['Avg Orders / Day', days ? (avg.n / days).toFixed(1) + (avg.recent ? ' <small class="kv-note">last 4 weeks</small>' : '') : '0', false, () => {
+    ['Avg Orders / Day', days ? (avg.n / days).toFixed(1) + (avg.recent ? ' <small class="kv-note">last 4 weeks</small>' : '') : '–', false, () => {
       S.ui.metric = 'orders';
       buildToggles();
       renderSales();
     }, false, `${cnt(avg.n)} orders over ${days} whole trading day${days === 1 ? '' : 's'}${avg.recent ? ` in the last ${AVG_RECENT_DAYS} days before today, with the same filters (only today is selected, and it is still trading)` : ' (days the kitchen took at least one order; today is left out while it is still trading)'}. Click to view Order Volume across all charts`],
 
-    ['AOV', n ? (net / n).toFixed(2) : '0', false, () => {
+    ['AOV', n ? (net / n).toFixed(2) : '–', false, () => {
       S.ui.metric = (m === 'aov' ? 'sales' : 'aov');
       buildToggles();
       renderSales();
@@ -281,20 +281,20 @@ function renderSales() {
 
     ['Top Performing Brand', top ? `${esc(top.k)} · ${money(top.sales)}` : '–', true, () => {
       if (!top) return;
-      if (S.f.brand === top.k) {
+      if (isPick(S.f.brand, top.k)) {
         S.f.brand = 'All';
       } else {
         S.f.brand = top.k;
       }
       syncFilterUI();
       render();
-    }, top && S.f.brand === top.k, top ? `Click to filter dashboard for "${top.k}" (click again to reset)` : ''],
+    }, top && isPick(S.f.brand, top.k), top ? `Click to filter dashboard for "${top.k}" (click again to reset)` : ''],
 
     [projLabel, stats ? `${money(stats.projection.value)}<div class="kv-sub">${projSubtitle}</div>` : '–', false, () => {
       if (!stats) return;
-      setDates(stats.curMonthStart, stats.latestDate);
+      setDates(stats.curMonthStart, stats.liveDate);
       dateChanged();
-    }, !!stats && S.f.from === stats.curMonthStart && S.f.to === stats.latestDate, projTooltip]
+    }, !!stats && S.f.from === stats.curMonthStart && S.f.to === stats.liveDate, projTooltip]
   ]);
 
   const grpName = S.ui.group === 'brand' ? 'Brands' : 'Cuisines';
@@ -302,7 +302,7 @@ function renderSales() {
   const br = salesAgg(O, o => gk(o, S.ui.group)).map(r => ({ k: r.k, v: metricOf(r, m) })).sort((a, b) => b.v - a.v).slice(0, 14);
   
   const curBrand = S.f[S.ui.group === 'brand' ? 'brand' : 'cuisine'];
-  const bColors = br.map(r => (curBrand !== 'All' ? (String(r.k) === String(curBrand) ? '#1d1d1d' : '#FEEBB4') : Y));
+  const bColors = br.map(r => (curBrand !== 'All' ? (inPick(curBrand, r.k) ? '#1d1d1d' : '#FEEBB4') : Y));
   const bOpts = baseOpts({
     scales: { x: { ...gridless, ticks: { autoSkip: false, maxRotation: 0, font: { size: 12 }, callback(v) { return wrapLabel(this.getLabelForValue(v), br.length > 8 ? 10 : 14); } } }, y: { display: false, beginAtZero: true } }
   });
@@ -400,8 +400,8 @@ function renderSales() {
   const chanRows = salesAgg(O, o => o.channel).sort((a, b) => metricOf(b, m) - metricOf(a, m));
   const chanOrdersOnly = m === 'orders';
   const curChan = S.f.channel;
-  const chanNetColors = chanRows.map(r => (curChan !== 'All' ? (String(r.k) === String(curChan) ? '#1d1d1d' : '#FEEBB4') : Y));
-  const chanOrdColors = chanRows.map(r => (curChan !== 'All' ? (String(r.k) === String(curChan) ? '#1d1d1d' : '#FEEBB4') : BLUE));
+  const chanNetColors = chanRows.map(r => (curChan !== 'All' ? (inPick(curChan, r.k) ? '#1d1d1d' : '#FEEBB4') : Y));
+  const chanOrdColors = chanRows.map(r => (curChan !== 'All' ? (inPick(curChan, r.k) ? '#1d1d1d' : '#FEEBB4') : BLUE));
   const chanOpts = baseOpts({
     indexAxis: 'y',
     layout: { padding: { right: 38, top: 2 } },

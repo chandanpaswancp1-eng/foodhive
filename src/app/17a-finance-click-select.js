@@ -283,7 +283,7 @@ function feDrillReceivables(f, onlyOverdue) {
   r => feOpenForm('acct', 'payouts', null, { channel: r.channel, location: r.location, periodFrom: r.from, periodTo: r.to, receivedOn: feToday() }), rows);
 }
 function feDrillProfit(f) {
-  const lines = [{ k: 'Net Sales (orders, ex-VAT)', v: f.net }, { k: '− Aggregator commission (contract rates)', v: -f.platform.commission }, ...(f.platform.subsidy ? [{ k: '− Keeta delivery subsidy (AED 4 / order ≥ AED 25)', v: -f.platform.subsidy }] : []), ...(f.platform.marketing ? [{ k: '− Careem marketing commitment (4%)', v: -f.platform.marketing }] : []), ...(f.platform.above ? [{ k: '− Above contract (bank settlements: platform marketing, ads, adjustments)', v: -f.platform.above }] : []), ...(f.platform.card ? [{ k: '− Card acquiring fees (own channels)', v: -f.platform.card }] : []), ...(f.platform.adjust ? [{ k: '− One-off platform deductions', v: -f.platform.adjust }] : []), ...(f.platform.fixedTotal ? [{ k: '− Fixed platform fees (Deliveroo, Talabat)', v: -f.platform.fixedTotal }] : []), { k: '− Food & beverage COGS (' + f.cg.basis + ' basis)', v: -f.cg.foodCogs }, { k: '− Packaging', v: -f.cg.packaging }]
+  const lines = [{ k: 'Net Sales (orders, ex-VAT)', v: f.net }, { k: '− Aggregator commission (contract rates)', v: -f.platform.commission }, ...(f.platform.subsidy ? [{ k: '− Keeta delivery subsidy (AED 4 / order ≥ AED 25)', v: -f.platform.subsidy }] : []), ...(f.platform.marketing ? [{ k: '− Careem marketing commitment (4%)', v: -f.platform.marketing }] : []), ...(f.platform.above ? [{ k: '− Above contract (bank settlements: platform marketing, ads, adjustments)', v: -f.platform.above }] : []), ...(f.platform.card ? [{ k: '− Card acquiring fees (own channels)', v: -f.platform.card }] : []), ...(f.platform.adjust ? [{ k: '− One-off platform deductions', v: -f.platform.adjust }] : []), ...(f.platform.fixedTotal ? [{ k: '− Fixed platform fees (Deliveroo, Talabat)', v: -f.platform.fixedTotal }] : []), ...(() => { const P = f.platform, rest = (P.total || 0) - ['commission', 'subsidy', 'marketing', 'above', 'card', 'adjust', 'fixedTotal'].reduce((x, k) => x + (P[k] || 0), 0); return Math.abs(rest) >= 0.5 ? [{ k: '− Other platform charges (cancellation fees, estimates after the last settlement)', v: -rest }] : []; })(), { k: '− Food & beverage COGS (' + f.cg.basis + ' basis)', v: -f.cg.foodCogs }, { k: '− Packaging', v: -f.cg.packaging }]
     .concat(Object.entries(f.byCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ k: '− ' + k + (k === 'Salaries & Staff' && f.payrollTotal ? ' (incl. monthly payroll ' + money(f.payrollTotal) + ')' : ''), v: -v, cat: k })));
   feModal('Operating Profit', 'How the figure is built for the range. Click an expense line to narrow the expense table to it.', feTable([
     { label: 'Line', val: r => r.k }, { label: 'AED', num: true, html: r => (r.t ? `<b>${feAmt(r.v)}</b>` : feAmt(r.v)) }, { label: '% of Net Sales', num: true, val: r => (f.net ? pc(r.v / f.net, 1) : '–') }
@@ -365,9 +365,10 @@ const feKitchens = () => (S.f.location === 'All' ? FHEntries.BRANCHES : FHEntrie
 const DSO_WINDOW_DAYS = 30;
 function feDso(f) {
   const r = f.recvAll || f.recv || {};
-  // Each sale once: outstanding holds the tracked ones (due or not), the
-  // other two only sales after the last recorded payout.
-  const balance = (r.outstanding || 0) + (r.dueUnrecorded || 0) + (r.notYetDueUntracked || 0);
+  // Each sale once: outstanding holds the tracked ones, untracked every unpaid
+  // sale after the last recorded payout. (Due-not-recorded + not-yet-due left out
+  // Talabat, Careem and Noon sales past their expected date: no contract day.)
+  const balance = (r.outstanding || 0) + (r.untracked || 0);
   const flow = (f.recvTrail || {}).expectedAll || 0;
   return { days: FHEntries.daysOutstanding(balance, flow, DSO_WINDOW_DAYS), balance, perDay: flow / DSO_WINDOW_DAYS, daysN: DSO_WINDOW_DAYS };
 }

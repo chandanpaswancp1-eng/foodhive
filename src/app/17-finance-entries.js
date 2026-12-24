@@ -417,6 +417,7 @@ function feProvisions(from, to, kitchen) {
   for (let m = from.slice(0, 7); m <= end.slice(0, 7); m = next(m)) {
     const dim = FHEntries.daysInMonth(m);
     const a = from > m + '-01' ? from : m + '-01', b = end < `${m}-${String(dim).padStart(2, '0')}` ? end : `${m}-${String(dim).padStart(2, '0')}`;
+    if (a > b) continue; // a future range: nothing has accrued yet
     const days = periodDays(a, b);
     const byLoc = {};
     HR.roster.staff.forEach(p => {
@@ -560,7 +561,7 @@ function procFigures(loc, opts) {
   // A kitchen with under 5% of its Net Sales bought: Zoho books its bills under
   // the other kitchen's location (Jaddaf under Motor City), so its ratios would
   // mislead (Nov 2026: Jaddaf 2.2% food cost). Amounts still show what is booked.
-  const underBooked = typeof kitchen === 'string' && FHEntries.BRANCHES.includes(kitchen) && !narrowed && net >= FE_MIN_NET && cg.total < FE_UNDERBOOKED * net;
+  const underBooked = typeof kitchen === 'string' && FHEntries.BRANCHES.includes(kitchen) && !narrowed && net >= FE_MIN_NET && (cg.foodCogs - (cg.estimated || 0)) + cg.packaging < FE_UNDERBOOKED * net; // cost of goods, not purchases: a day with no bill still carries its share of the month
   const foodPct = net && cg.foodCogs && !underBooked ? cg.foodCogs / net : null;
   // Gross and Net Sales of the same kitchen and dates (FHEntries.salesByBranch: the
   // definitions of the Order Details tiles). Branch 'All' is the total of both kitchens.
