@@ -469,6 +469,7 @@ function pageRows(table, { size = 25, key } = {}) {
   const k = key || table.id;
   const groups = [];
   [...table.tBodies[0].rows].forEach(r => {
+    if (r.classList.contains('fe-total')) { r.hidden = false; return; } // the Total row shows on every page and is not counted
     if (r.classList.contains('fe-sup-items') && groups.length) groups[groups.length - 1].push(r);
     else groups.push([r]);
   });

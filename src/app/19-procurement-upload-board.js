@@ -227,13 +227,13 @@ function feProcBoard(f, prev, only) {
   const bk = feBillKpis(f.from, f.to);
   groups.push({ t: 'Invoices & PO matching', note: 'bills in the range · Not Yet Invoiced and Received as of today', tiles: [
     T('PO Match %', pm && pm.pct != null ? pc(pm.pct, 0) : '–', { sub: pm ? `AED ${money(pm.matchedValue)} of AED ${money(pm.value)} billed matched a purchase order${pm.stated ? ` · ${cnt(pm.stated)} bills linked in the team's tracker` : ''}` : 'needs Zoho bills and the PO history', tone: pm && pm.pct != null ? (pm.pct < 0.5 ? 'bad' : pm.pct < 0.8 ? 'warn' : 'ok') : '', go: () => feScroll('poMatchPanel')() }),
-    T('Bills in Range', pm ? cnt(pm.bills) : '–', { sub: pm ? `AED ${money(pm.value)} incl. VAT` : '' }),
+    T('Food & Packaging Bills', pm ? cnt(pm.bills) : '–', { sub: pm ? `AED ${money(pm.value)} incl. VAT · the bills PO match is measured on` : '' }),
     T('Bills Without a PO', pm ? cnt(pm.bills - pm.matched) : '–', { sub: pm ? `AED ${money(pm.value - pm.matchedValue)} · bought without a matching order` : '', tone: pm && pm.bills - pm.matched ? 'warn' : '', go: () => feScroll('poMatchPanel')() }),
     T('Not Yet Invoiced', FE.zoho.pos ? M(D.live.reduce((a, p) => a + p.unbilled, 0)) : '…', { sub: 'ordered, not billed yet', go: feOpenTab('pos') }),
     T('Received, Not Invoiced', FE.zoho.pos ? M(rnb) : '…', { sub: rnb > 0.005 ? 'goods received in Zoho, bill not booked yet' : 'nothing received without a bill', tone: rnb > 0.005 ? 'warn' : '', go: feOpenTab('pos') })
   ] });
   groups.push({ t: 'Bills & payables', note: 'invoiced in the range · open balances today', tiles: [
-    T('Invoiced in Range', pm ? M(pm.value) : '–', { sub: pm ? `${cnt(pm.bills)} bills, incl. VAT` : 'needs Zoho bills' }),
+    T('Invoiced (Food & Packaging)', pm ? M(pm.value) : '–', { sub: pm ? `${cnt(pm.bills)} food & packaging bills, incl. VAT` : 'needs Zoho bills' }),
     T('Open Payables', D.pay ? M(D.pay.open) : '…', { sub: D.pay ? `${cnt(D.pay.rows.length)} suppliers` : 'loading Zoho bills', go: feOpenPayables }),
     T('Overdue', D.pay ? M(D.pay.overdue) : '…', { sub: D.pay && D.pay.open ? `${pc(D.pay.overdue / D.pay.open, 0)} of open` : '', tone: D.pay && D.pay.overdue > 0 ? 'bad' : '', go: feOpenPayables }),
     T('Due in 7 Days', D.pay ? M(D.pay.dueSoon) : '…', { sub: 'cash to plan this week', go: feOpenPayables })

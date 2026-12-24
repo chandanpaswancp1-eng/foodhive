@@ -1498,7 +1498,7 @@
   // window, or else the first buy in it). Needs two buys.
   function priceChanges(allPurchases, from, to) {
     const by = new Map();
-    allPurchases.filter(p => !p.credit).sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0)).forEach(p => {
+    allPurchases.filter(p => !isGenericLine(p)).sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0)).forEach(p => {
       const k = norm(p.supplier) + '|' + norm(p.item) + '|' + norm(p.unit);
       if (!by.has(k)) by.set(k, []);
       by.get(k).push(p);
@@ -1512,7 +1512,9 @@
       const base = before || inWin[0];
       if (base === last || !base.unitCost) continue;
       const change = (last.unitCost - base.unitCost) / base.unitCost;
-      out.push({ item: last.item, unit: last.unit, supplier: last.supplier, category: last.category, prevCost: base.unitCost, prevDate: base.date, lastCost: last.unitCost, lastDate: last.date, change });
+      const ratio = last.unitCost / base.unitCost;
+      // Over 2x or under half: a different pack size bought under one name, not a price change.
+      out.push({ item: last.item, unit: last.unit, supplier: last.supplier, category: last.category, prevCost: base.unitCost, prevDate: base.date, lastCost: last.unitCost, lastDate: last.date, change, pack: ratio > 2 || ratio < 0.5 });
     }
     return out.sort((a, b) => b.change - a.change);
   }
@@ -2025,8 +2027,7 @@
     const hit = INV_CAT_RULES.find(([, re]) => re.test(countCat || ''));
     if (hit) return hit[0];
     if (matchedCat && PURCHASE_CATS.includes(matchedCat)) return matchedCat;
-    const w = FOOD_WORDS.find(([, re]) => re.test(item || ''));
-    return w ? w[0] : 'Other Food';
+    return foodCategoryOf(item) || 'Other Food';
   }
   // Value counted rows at the dashboard's prices.
   //   items: itemCatalog(...).items (all purchases for the location)
@@ -2149,14 +2150,22 @@
   // accounts are not purchases. Food lines are sorted by item name; what no
   // word matches goes to Other Food.
   const FOOD_WORDS = [
-    ['Meat & Poultry', /chicken|beef|lamb|mutton|meat|mince|burger patt|patty|steak|turkey|sausage|bacon|wing|breast|thigh|kofta|shawarma|liver/i],
+    ['Meat & Poultry', /chicken|beef|\blamb\b|mutton|meat|mince|burger patt|patty|steak|turkey|sausage|bacon|wing|breast|thigh|kofta|shawarma|liver/i],
     ['Seafood', /shrimp|prawn|fish|salmon|tuna|calamari|squid|seafood|crab|hammour|sea ?bass/i],
     ['Dairy', /milk|chee?se|chhese|parmesan|mozzarella|cheddar|labneh|laban|yogh?urt|butter|cream|halloumi|feta|ghee|\beggs?\b|kashkaval|akkawi|emmental|gouda|ricotta|mascarpone|whip/i],
     ['Vegetables & Fruit', /kiwi|melon|edamame|tomato|onion|potato|lettuce|cabb?a?ge|cabge|spi?a?nach|capc?i?cum|avacado|pomm?o?granate|chives|rosemar+y|lolo|lollo|iceberg|romaine|cucumber|pepper|capsicum|carrot|garlic|ginger|lemon|lime|apple|banana|orange|berr|avocado|mushroom|cabbage|spinach|pars[le]+y|mint|coriander|herb|thyme|basil|rosemary|dill leaves|broccoli|cauliflower|zucchini|eggplant|radish|beetroot|celery|leek|corn|veg|fruit|salad leaves|rocket|arugula|jalape|olive|pomegranate(?! molasses)/i],
     ['Beverages', /\bwater\b|juice|soda|cola|pepsi|7 ?up|sprite|drink|beverage|coffee|tea\b|syrup|\bcan\b|energy|fizz/i],
     ['Dry Goods', /sause|snack|dessert|tart shell|shell sweet|rice|flour|oil|sugar|salt|spice|chill?(i|y)|cardamom|quin[oa]+|bulgh?u[rl]|burghul|bran\b|zat?h?a+r|masala|bicarbonate|almond|sauce|mayo|ketchup|mustard|vinegar|pasta|noodle|bread|bun|roll\b|bagel|begal|tortilla|wrap|pita|seed|nut|bean|lentil|chick ?peas?|tahin|honey|powder|crumb|starch|stock|seasoning|dough|frozen|fries|wedges|zaatar|za'atar|molasses|semolina|pickle|dill chips|chile|chili|paprika|cumin|sumac|oregano|yeast|vanilla|chocolate|syrup|jam|dates/i]
   ];
-  const CLEANING_WORDS = /baking (sheet|paper)|hair ?net|glove|tissue|napkin|wipe|detergent|sanitiz|soap|bleach|apron|garbage|trash bag|cling|foil|cleaning|mop|sponge|microfib|towel|pot wash|dish ?wash|thermal roll|maxi roll|kitchen roll/i;
+  // Words that outrank a produce or meat word in the same name: "MIRINDA ORANGE
+  // 300ML" is a drink, "OLIVE OIL" and "POTATO BUN" are dry goods. Dry Goods first:
+  // "PERI-PERI SAUCE 250 ML" is a sauce, not a drink.
+  const FOOD_PRIORITY = [
+    ['Dry Goods', /\boil\b|flour|powder|\bbuns?\b|\bbread\b|sauce|\bfries\b|wedges/i],
+    ['Beverages', /mirinda|mountain dew|pepsi|7 ?up|\bcola\b|sprite|\bsoda\b|juice|\d+ ?ml\b/i]
+  ];
+  const foodCategoryOf = name => { const hit = FOOD_PRIORITY.find(([, re]) => re.test(name || '')) || FOOD_WORDS.find(([, re]) => re.test(name || '')); return hit ? hit[0] : null; };
+  const CLEANING_WORDS = /baking (sheet|paper)|hair ?net|glove|tissue|napkin|wipe|detergent|sanitiz(?:er|ing)\b|soap|bleach|apron|garbage|trash bag|cling|foil|cleaning|mop|sponge|microfib|towel|pot wash|dish ?wash|thermal roll|maxi roll|kitchen roll/i;
   // Packaging booked to a cost-of-goods account is still packaging.
   const PACKAGING_WORDS = /ctlry|\bbox\b|boxes|\bbag\b|bags|\btub\b|container|\bcont\b|\blid\b|lids|\bcups?\b|cutlery|liner|grease ?proof|kraft|bagasse|pet bottle|pizza stand|straw|sleeve|sticker|label|takeaway|take away/i;
   const isFoodAccount = a => /^cost of goods sold$|^cogs\b|inventory asset|food cost|raw material/i.test(a || '');
@@ -2241,8 +2250,7 @@
     if (!isFoodAccount(line.account)) return null;
     if (CLEANING_WORDS.test(name)) return 'Cleaning & Disposables';
     if (PACKAGING_WORDS.test(name)) return 'Packaging';
-    const hit = FOOD_WORDS.find(([, re]) => re.test(name));
-    return hit ? hit[0] : 'Other Food';
+    return foodCategoryOf(name) || 'Other Food';
   }
   // One stored bill (zoho-finance slimBill) -> purchase rows (read-only, source 'zoho').
   // A bill awaiting approval in Zoho is goods already received: on an accrual

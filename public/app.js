@@ -888,6 +888,7 @@ function pageRows(table, { size = 25, key } = {}) {
   const k = key || table.id;
   const groups = [];
   [...table.tBodies[0].rows].forEach(r => {
+    if (r.classList.contains('fe-total')) { r.hidden = false; return; } // the Total row shows on every page and is not counted
     if (r.classList.contains('fe-sup-items') && groups.length) groups[groups.length - 1].push(r);
     else groups.push([r]);
   });
@@ -6997,7 +6998,7 @@ function procFigures(loc, opts) {
   const prices = FHEntries.priceChanges(allP, from, to);
   // Over +100% is almost always a different pack size under the same name,
   // not a price rise: listed with "check pack size", not counted.
-  const rises = prices.filter(p => p.change > FHEntries.PRICE_RISE && p.change <= 1);
+  const rises = prices.filter(p => p.change > FHEntries.PRICE_RISE && p.change <= 1 && !p.pack);
   const perDay = cg.foodCogs / days;
   const target = FE.settings.foodCostTarget;
   const foodPct = net && cg.foodCogs ? cg.foodCogs / net : null;
@@ -7417,7 +7418,7 @@ function feDrillPrices(f) {
   const rows = f.prices.filter(p => Math.abs(p.change) >= 0.005);
   feModal('Price changes', `Per supplier and item: the latest unit cost in the range against the price at its start (the last buy before the range, or the first buy in it). More than ${Math.round(FHEntries.PRICE_RISE * 100)}% up is flagged. Click an item to see its purchases.`, feTable([
     { label: 'Item', val: p => p.item + ' /' + p.unit }, { label: 'Supplier', val: p => p.supplier }, { label: 'Before', num: true, val: p => feAmt(p.prevCost) }, { label: 'On', val: p => p.prevDate },
-    { label: 'Latest', num: true, val: p => feAmt(p.lastCost) }, { label: 'On', val: p => p.lastDate }, { label: 'Change', num: true, html: p => `<span class="${p.change > FHEntries.PRICE_RISE ? 'fe-bad' : p.change < 0 ? 'fe-ok' : ''}">${(p.change > 0 ? '+' : '') + pc(p.change, 1)}</span>` }
+    { label: 'Latest', num: true, val: p => feAmt(p.lastCost) }, { label: 'On', val: p => p.lastDate }, { label: 'Change', num: true, html: p => (p.pack ? `<span class="fe-warn" title="${esc((p.change > 0 ? '+' : '') + pc(p.change, 1))}">check pack size</span>` : `<span class="${p.change > FHEntries.PRICE_RISE ? 'fe-bad' : p.change < 0 ? 'fe-ok' : ''}">${(p.change > 0 ? '+' : '') + pc(p.change, 1)}</span>`) }
   ], rows), p => { $('#kpiModal').hidden = true; feSelect('procsales', 'item', p.item); feScroll('fe-sec-proc-purchases')(); }, rows);
 }
 function feDrillPayroll(f) {
@@ -8373,13 +8374,13 @@ function feProcBoard(f, prev, only) {
   const bk = feBillKpis(f.from, f.to);
   groups.push({ t: 'Invoices & PO matching', note: 'bills in the range · Not Yet Invoiced and Received as of today', tiles: [
     T('PO Match %', pm && pm.pct != null ? pc(pm.pct, 0) : '–', { sub: pm ? `AED ${money(pm.matchedValue)} of AED ${money(pm.value)} billed matched a purchase order${pm.stated ? ` · ${cnt(pm.stated)} bills linked in the team's tracker` : ''}` : 'needs Zoho bills and the PO history', tone: pm && pm.pct != null ? (pm.pct < 0.5 ? 'bad' : pm.pct < 0.8 ? 'warn' : 'ok') : '', go: () => feScroll('poMatchPanel')() }),
-    T('Bills in Range', pm ? cnt(pm.bills) : '–', { sub: pm ? `AED ${money(pm.value)} incl. VAT` : '' }),
+    T('Food & Packaging Bills', pm ? cnt(pm.bills) : '–', { sub: pm ? `AED ${money(pm.value)} incl. VAT · the bills PO match is measured on` : '' }),
     T('Bills Without a PO', pm ? cnt(pm.bills - pm.matched) : '–', { sub: pm ? `AED ${money(pm.value - pm.matchedValue)} · bought without a matching order` : '', tone: pm && pm.bills - pm.matched ? 'warn' : '', go: () => feScroll('poMatchPanel')() }),
     T('Not Yet Invoiced', FE.zoho.pos ? M(D.live.reduce((a, p) => a + p.unbilled, 0)) : '…', { sub: 'ordered, not billed yet', go: feOpenTab('pos') }),
     T('Received, Not Invoiced', FE.zoho.pos ? M(rnb) : '…', { sub: rnb > 0.005 ? 'goods received in Zoho, bill not booked yet' : 'nothing received without a bill', tone: rnb > 0.005 ? 'warn' : '', go: feOpenTab('pos') })
   ] });
   groups.push({ t: 'Bills & payables', note: 'invoiced in the range · open balances today', tiles: [
-    T('Invoiced in Range', pm ? M(pm.value) : '–', { sub: pm ? `${cnt(pm.bills)} bills, incl. VAT` : 'needs Zoho bills' }),
+    T('Invoiced (Food & Packaging)', pm ? M(pm.value) : '–', { sub: pm ? `${cnt(pm.bills)} food & packaging bills, incl. VAT` : 'needs Zoho bills' }),
     T('Open Payables', D.pay ? M(D.pay.open) : '…', { sub: D.pay ? `${cnt(D.pay.rows.length)} suppliers` : 'loading Zoho bills', go: feOpenPayables }),
     T('Overdue', D.pay ? M(D.pay.overdue) : '…', { sub: D.pay && D.pay.open ? `${pc(D.pay.overdue / D.pay.open, 0)} of open` : '', tone: D.pay && D.pay.overdue > 0 ? 'bad' : '', go: feOpenPayables }),
     T('Due in 7 Days', D.pay ? M(D.pay.dueSoon) : '…', { sub: 'cash to plan this week', go: feOpenPayables })
@@ -8647,7 +8648,7 @@ function renderProcSales() {
   if (pt) {
     const list = fAll.prices.filter(p => Math.abs(p.change) >= 0.005).slice(0, 60);
     pt.innerHTML = `<thead><tr><th scope="col">Item</th><th scope="col">Supplier</th><th scope="col" class="num">Before</th><th scope="col" class="num">Latest</th><th scope="col" class="num">Change</th></tr></thead><tbody>${
-      list.length ? list.map(p => `<tr class="proc-click${sel.item === p.item ? ' fe-on' : ''}" data-k="${esc(p.item)}" title="Open ${esc(p.item)}: every supplier, quantity and price"><td>${esc(p.item)} <span class="muted small">/${esc(p.unit)}</span></td><td>${esc(p.supplier)}</td><td class="num" title="${esc(p.prevDate)}">${feAmt(p.prevCost)}</td><td class="num" title="${esc(p.lastDate)}">${feAmt(p.lastCost)}</td><td class="num ${p.change > 1 ? 'fe-warn' : p.change > FHEntries.PRICE_RISE ? 'fe-bad' : p.change < 0 ? 'fe-ok' : ''}">${(p.change > 0 ? '+' : '') + pc(p.change, 1)}%</td></tr>`).join('')
+      list.length ? list.map(p => `<tr class="proc-click${sel.item === p.item ? ' fe-on' : ''}" data-k="${esc(p.item)}" title="Open ${esc(p.item)}: every supplier, quantity and price"><td>${esc(p.item)} <span class="muted small">/${esc(p.unit)}</span></td><td>${esc(p.supplier)}</td><td class="num" title="${esc(p.prevDate)}">${feAmt(p.prevCost)}</td><td class="num" title="${esc(p.lastDate)}">${feAmt(p.lastCost)}</td><td class="num ${p.pack ? 'fe-warn' : p.change > FHEntries.PRICE_RISE ? 'fe-bad' : p.change < 0 ? 'fe-ok' : ''}"${p.pack ? ` title="${esc((p.change > 0 ? '+' : '') + pc(p.change, 1))}: a different pack size bought under this name"` : ''}>${p.pack ? 'check pack size' : (p.change > 0 ? '+' : '') + pc(p.change, 1)}</td></tr>`).join('')
         : '<tr><td colspan="5" class="fe-empty">No price changes: needs the same item bought at least twice.</td></tr>'
     }</tbody>`;
     $$('tr.proc-click', pt).forEach(tr => { tr.onclick = () => feDrillItem(tr.dataset.k); });
@@ -9084,7 +9085,7 @@ function feRenderProcConsolidated() {
     sub: 'Supplier bills booked in Zoho. The table and the first two figures follow the dates; Outstanding and Overdue are every unpaid invoice as of today.',
     tiles: feDocTiles([
       { k: 'Invoices in Range', v: cnt(invs.length), sub: `from ${cnt(new Set(invs.map(i => FHEntries.supplierKey(i.supplier))).size)} suppliers` },
-      { k: 'Invoiced Amount', v: 'AED ' + money(invTotal), sub: `AED ${money(invBal)} of it still unpaid` },
+      { k: 'Invoiced Amount', v: 'AED ' + money(invTotal), sub: `every supplier bill, incl. equipment & services · AED ${money(invBal)} still unpaid` },
       { k: 'Invoices ÷ Net Sales', v: ofNet(invTotal), sub: `of AED ${money(netSel)} Net Sales in the dates, ex-VAT` },
       { k: 'Outstanding · today', v: 'AED ' + money(sum(open, i => i.balance)), sub: plural(open.length, 'unpaid invoice') },
       { k: 'Overdue · today', v: 'AED ' + money(sum(overdue, i => i.balance)), sub: plural(overdue.length, 'invoice') + ' past due', badge: overdue.length ? 'Action needed' : 'Current', tone: overdue.length ? 'bad' : 'ok' }

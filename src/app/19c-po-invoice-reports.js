@@ -120,7 +120,7 @@ function feRenderProcConsolidated() {
     sub: 'Supplier bills booked in Zoho. The table and the first two figures follow the dates; Outstanding and Overdue are every unpaid invoice as of today.',
     tiles: feDocTiles([
       { k: 'Invoices in Range', v: cnt(invs.length), sub: `from ${cnt(new Set(invs.map(i => FHEntries.supplierKey(i.supplier))).size)} suppliers` },
-      { k: 'Invoiced Amount', v: 'AED ' + money(invTotal), sub: `AED ${money(invBal)} of it still unpaid` },
+      { k: 'Invoiced Amount', v: 'AED ' + money(invTotal), sub: `every supplier bill, incl. equipment & services · AED ${money(invBal)} still unpaid` },
       { k: 'Invoices ÷ Net Sales', v: ofNet(invTotal), sub: `of AED ${money(netSel)} Net Sales in the dates, ex-VAT` },
       { k: 'Outstanding · today', v: 'AED ' + money(sum(open, i => i.balance)), sub: plural(open.length, 'unpaid invoice') },
       { k: 'Overdue · today', v: 'AED ' + money(sum(overdue, i => i.balance)), sub: plural(overdue.length, 'invoice') + ' past due', badge: overdue.length ? 'Action needed' : 'Current', tone: overdue.length ? 'bad' : 'ok' }

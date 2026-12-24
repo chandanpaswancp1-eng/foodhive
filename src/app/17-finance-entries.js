@@ -550,7 +550,7 @@ function procFigures(loc, opts) {
   const prices = FHEntries.priceChanges(allP, from, to);
   // Over +100% is almost always a different pack size under the same name,
   // not a price rise: listed with "check pack size", not counted.
-  const rises = prices.filter(p => p.change > FHEntries.PRICE_RISE && p.change <= 1);
+  const rises = prices.filter(p => p.change > FHEntries.PRICE_RISE && p.change <= 1 && !p.pack);
   const perDay = cg.foodCogs / days;
   const target = FE.settings.foodCostTarget;
   const foodPct = net && cg.foodCogs ? cg.foodCogs / net : null;

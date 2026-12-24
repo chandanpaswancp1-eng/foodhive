@@ -377,6 +377,15 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     const dec = E.priceChanges(L.concat([P('2026-12-02', 'Motor City', 'Meat & Poultry', 1, 24.5, 'Chicken', 'Meat Co')]), '2026-12-01', '2026-12-31');
     close(dec[0].change, 0);
   });
+  await t('priceChanges leaves out lump-sum lines and marks pack-size jumps', () => {
+    const list = [P('2026-12-01', 'Motor City', 'Dry Goods', 1, 4.38, 'JASMINE RICE', 'MH'), P('2026-12-10', 'Motor City', 'Dry Goods', 1, 43.75, 'JASMINE RICE', 'MH'),
+      P('2026-12-01', 'Motor City', 'Dairy', 1, 10, 'Milk', 'MH'), P('2026-12-10', 'Motor City', 'Dairy', 1, 11, 'Milk', 'MH'),
+      P('2026-12-01', 'Motor City', 'Other Food', 1, 507.9, 'COGS', 'Agro'), P('2026-12-10', 'Motor City', 'Other Food', 1, 160.13, 'COGS', 'Agro')];
+    const ch = E.priceChanges(list, '2026-12-01', '2026-12-31');
+    assert.strictEqual(ch.length, 2, 'the COGS lump sum is not an item');
+    assert.strictEqual(ch.find(c => c.item === 'JASMINE RICE').pack, true);
+    assert.strictEqual(ch.find(c => c.item === 'Milk').pack, false);
+  });
   await t('priceChanges reports the latest buy against the previous price', () => {
     const list = [P('2026-11-01', 'Motor City', 'Dairy', 1, 4, 'Milk'), P('2026-11-10', 'Motor City', 'Dairy', 1, 4.4, 'Milk'), P('2026-11-11', 'Motor City', 'Dairy', 1, 9, 'Cheese')];
     const ch = E.priceChanges(list, '2026-11-05', '2026-11-30');
@@ -551,6 +560,13 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     assert.strictEqual(cat('KINGSWAY WHITE QUINAO'), 'Dry Goods');
     assert.strictEqual(cat('WHEAT BRAN'), 'Dry Goods');
     assert.strictEqual(cat('Brand new item'), 'Other Food');
+    // A drink or processed word outranks the produce or meat word in the same name.
+    for (const n of ['MIRINDA ORANGE 300ML', 'MOUNTAIN DEW 300ML', 'FRESH ORANGE JUICE']) assert.strictEqual(cat(n), 'Beverages', n);
+    for (const n of ['LAMBWESTON STEALTH FRIES SKIN OFF 9MM-2.5 KGS', 'OLIVE OIL - EXTRA VIRGIN (AFRIN) 5Ltr X 2', 'POTATO BUN 4 INCH MARTINS', 'CORN FLOUR', 'GARLIC POWDER', "Nando's Hot Peri-Peri Sauce, 250 ml"]) assert.strictEqual(cat(n), 'Dry Goods', n);
+    assert.strictEqual(cat('LAMB SHOULDER'), 'Meat & Poultry');
+    assert.strictEqual(cat('SANITIZED BASIL LEAVES'), 'Vegetables & Fruit', 'sanitized produce is food');
+    assert.strictEqual(cat('HAND SANITIZER 5L'), 'Cleaning & Disposables');
+    assert.strictEqual(cat('PET BOTTLE 330 ML 170PCS'), 'Packaging');
     const rows = [
       { supplier: 'Gulf Bagel Factory LLC', item: 'Plain bagel', category: 'Dry Goods', qty: 10, unitCost: 3 },
       { supplier: 'Gulf Bagel Factory LLC', item: 'Cream cheese', category: 'Dairy', qty: 1, unitCost: 5 },
