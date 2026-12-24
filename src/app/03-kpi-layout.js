@@ -31,6 +31,11 @@ const KPI_HEADLINE_ONLY = ['finance', 'ebitda', 'commission', 'expenses'];
 const KPI_MORE_KEY = 'fh_kpi_more_v1';
 const kpiMoreOpen = page => { try { return !!(JSON.parse(localStorage.getItem(KPI_MORE_KEY) || '{}')[page]); } catch (_) { return false; } };
 const kpiMoreSet = (page, on) => { try { const m = JSON.parse(localStorage.getItem(KPI_MORE_KEY) || '{}'); if (on) m[page] = 1; else delete m[page]; localStorage.setItem(KPI_MORE_KEY, JSON.stringify(m)); } catch (_) {} };
+// Pages whose whole tile area can be hidden by a button (user, 24 Dec 2026), remembered per page.
+const KPI_HIDEABLE = ['acctsales'];
+const KPI_HIDDEN_KEY = 'fh_kpi_hidden_v1';
+const kpiHidden = page => { try { return !!(JSON.parse(localStorage.getItem(KPI_HIDDEN_KEY) || '{}')[page]); } catch (_) { return false; } };
+const kpiHiddenSet = (page, on) => { try { const m = JSON.parse(localStorage.getItem(KPI_HIDDEN_KEY) || '{}'); if (on) m[page] = 1; else delete m[page]; localStorage.setItem(KPI_HIDDEN_KEY, JSON.stringify(m)); } catch (_) {} };
 const KPI_CLUSTERS = {
   kitchendocs: [['Kitchen documents', ['Required on File', 'Missing Documents', 'Expiring in 60 Days', 'Expired or Not Signed', 'AMC Cost a Year']]],
   brandstatus: [['Brand status', ['Brands Live Everywhere', 'Brands With an Offline Listing', 'Offline Listings', 'Oldest Capture']]],
@@ -50,7 +55,7 @@ const KPI_CLUSTERS = {
   targets: [['Target', ['Net Sales Target', 'Status']], ['Progress', ['Projected Net Sales', 'Achieved MTD', 'Projected % of Target', 'Achievement %', 'Target Achieved To Date', 'Gap to Target']], ['Pace', ['Target / Day vs Run-rate / Day', 'Need / Day vs Current / Day', 'Projected Month-End', 'Projected Orders', 'Orders vs Target']]],
   comparison: [['Sales', ['Net Sales Today', 'Net Sales Yesterday']], ['Change', ['Day-over-Day', 'Week-over-Week']], ['Brands', ['Top Gaining Brand', 'Top Declining Brand']]],
   finance: [['Profit', ['EBITDA', 'EBITDA Margin %', 'Net Sales']], ['Month-end outlook', ['Projected Month-End EBITDA']], ['Margins', ['Gross Profit %', 'Contribution %', 'Prime Cost %']], ['Outlook', ['Net Sales vs Target', 'Break-even Gap']], ['Cash & working capital', ['Cash at Bank', 'Aggregator Receivable', 'Days Sales Outstanding', 'Overdue to Suppliers', 'Stock on Hand']]],
-  acctsales: [['Reconciliation', ['Recon Variance', 'Not Declared', 'Cash Short/Excess', 'Till Count Variance', 'Days Reconciled']], ['Receivables', ['Aggregator Payout (incl. VAT)', 'Aggregator Outstanding', 'Days Sales Outstanding', 'Collection %', 'Overdue Payouts', 'Next Aggregator Payout']], ['Cash · today', ['Bank Balance', 'Cash']], ['Owed · today', ['A/R Outstanding', 'A/P Outstanding', 'Overdue Invoices', 'Overdue Bills', 'Top Vendor Owed']], ['Balance Sheet · today', ['Total Assets', 'Total Liabilities', 'Total Equity']], ['Result', ['Operating Profit', 'Management Accounts', 'Net Sales']]],
+  acctsales: [['Reconciliation', ['Recon Variance', 'Not Declared', 'Cash Short/Excess', 'Till Count Variance', 'Days Reconciled']], ['Receivables', ['Aggregator Payout (incl. VAT)', 'Aggregator Outstanding', 'Days Sales Outstanding', 'Collection %', 'Overdue Payouts', 'Next Aggregator Payout']], ['Cash · today', ['Bank Balance', 'Cash']], ['Owed · today', ['A/R Outstanding', 'A/P Outstanding', 'Overdue Invoices', 'Overdue Bills', 'Top Vendor Owed']], ['Balance Sheet · today', ['Total Assets', 'Total Liabilities', 'Total Equity']], ['Result', ['Operating Profit', 'Net Sales']]],
   payouts: [['Income (cash)', ['Payouts Received', 'Zoho Income', 'Received vs Zoho Income']], ['Zoho', ['Booked in Zoho', 'Not in Zoho']], ['Bank · today', ['Zoho Bank Balance', 'Not Yet in Zoho', 'Adjusted Bank Balance']]],
   expenses: [['Budget', ['Expenses vs Budget', 'Budget Variance', 'Categories Over Budget']], ['Expenses', ['Total Expenses', 'Expense % of Net Sales', 'Payroll', 'Staff Provisions', 'Top Expense Category', 'Estimated Costs']]],
   procsales: [['Cost', ['Actual Food Cost %', 'Food Cost vs Target', 'COGS', 'Packaging %']], ['Purchases', ['Purchases % of Sales', 'Total Purchases', 'Purchases / Order']], ['Stock', ['Closing Stock', 'Stock Days on Hand']], ['Suppliers', ['Top Supplier', 'Price Increases']], ['Payables · today', ['Supplier Payables', 'Overdue to Suppliers', 'Over Credit Limit']], ['Price list', ['Paid Above Approved Price', 'Off-list Supplier Buys']]]
@@ -304,10 +309,33 @@ function kpis(id, list) {
   const extraActive = extra && clusters.slice(keepN).some(c => c.items.some(([t]) => t[4]));
   const open = !extra || extraActive || kpiMoreOpen(page);
   container.classList.toggle('kpis--collapsed', !open);
+  // Hide figures: a selected tile keeps them shown.
+  const hideable = KPI_HIDEABLE.includes(page);
+  const hideLabel = h => (h ? `Show figures (${list.length}) ▾` : 'Hide figures ▴');
+  const hidden = hideable && kpiHidden(page) && !list.some(t => t[4]);
+  container.classList.toggle('kpis--hidden', hidden);
+  // The button sits just above the tile area, outside it, so redraws keep it.
+  let hideBtn = container.previousElementSibling && container.previousElementSibling.classList.contains('kpi-hide-btn') ? container.previousElementSibling : null;
+  if (hideable && !hideBtn) {
+    hideBtn = document.createElement('button');
+    hideBtn.type = 'button';
+    hideBtn.className = 'kpi-more-btn kpi-hide-btn';
+    container.parentNode.insertBefore(hideBtn, container);
+  }
+  if (hideBtn) { hideBtn.textContent = hideLabel(hidden); hideBtn.setAttribute('aria-expanded', String(!hidden)); }
   container.innerHTML = clusters.map((c, ci) => `<section class="kpi-cluster${extra && ci >= keepN ? ' kpi-cluster--more' : ''}" style="flex-grow:${weight(c)}"${c.g ? ` aria-label="${esc(label(c.g))}"` : ''}>
       ${c.g ? `<div class="kpi-cluster-h">${esc(label(c.g))}</div>` : ''}
       <div class="kpi-cluster-row">${c.items.map(([t, idx]) => tileHtml(t, idx)).join('')}</div>
     </section>`).join('') + (extra ? `<button type="button" class="kpi-more-btn" aria-expanded="${open}">${open ? 'Fewer figures ▴' : `More figures (${clusters.slice(keepN).reduce((a, c) => a + c.items.length, 0)}) ▾`}</button>` : '');
+  if (hideBtn) hideBtn.onclick = e => {
+    e.stopPropagation();
+    const nowHidden = !container.classList.contains('kpis--hidden');
+    kpiHiddenSet(page, nowHidden);
+    container.classList.toggle('kpis--hidden', nowHidden);
+    hideBtn.setAttribute('aria-expanded', String(!nowHidden));
+    hideBtn.textContent = hideLabel(nowHidden);
+    if (!nowHidden) { fitKpiTitles(container); fitKpiValues(container); }
+  };
   const moreBtn = extra && container.querySelector('.kpi-more-btn');
   if (moreBtn) moreBtn.onclick = e => {
     e.stopPropagation();

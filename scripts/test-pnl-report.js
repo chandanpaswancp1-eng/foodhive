@@ -37,6 +37,14 @@ function evalSheet(ws) {
 }
 const rowOf = (rep, label) => rep.rows.find(r => r.label === label || (label.endsWith('*') && r.label.startsWith(label.slice(0, -1))));
 
+// A profitable month: the estimated tax is not a gap against the accounts' net result.
+{
+  const big = month(900000, 200000, 20000, { payroll: 100000, rent: 20000 }, 10000);
+  const rep = R.build([{ month: '2026-12', data: big }], {}, null, null, {});
+  ok(!rep.problems.some(p => /net income/.test(p)), 'tax does not raise a net income check: ' + rep.problems.join('; '));
+  ok(rowOf(rep, 'Corporate income tax (est.)').values[0] > 0, 'the month carries a tax estimate');
+}
+
 // Two months.
 {
   const rep = R.build([{ month: '2026-10', data: oct }, { month: '2026-11', data: nov }],

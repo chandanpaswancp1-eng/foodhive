@@ -220,7 +220,8 @@
         const f = v => Math.round(v).toLocaleString('en-US');
         problems.push(`${c.month}: the accounts book net sales of ${f(sales)} against ${f(o.net)} in the dashboard's orders (${Math.round((o.net - sales) / sales * 100)}%); the accounts' figure is used and the difference is its own line`);
       }
-      gap(acc[byId.netinc][k], d.net, 'net income');
+      // The accounts' net result has no tax; the report's Net Income does.
+      gap(acc[byId.netinc][k] + (byId.tax != null ? acc[byId.tax][k] || 0 : 0), d.net, 'net income');
     });
     // What typed amounts change against the management accounts.
     const off = prev ? 1 : 0;

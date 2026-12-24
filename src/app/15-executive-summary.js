@@ -32,19 +32,21 @@ function exRange(k, latest, days) {
 }
 
 // Every figure the deck uses, from one set of orders.
-function exFig(all, perOrderCost) {
+// dropDay: the part-day left out of the daily average (today while it trades,
+// or last month's day cut at the current time of day).
+function exFig(all, perOrderCost, dropDay = dkey(Date.now())) {
   const O = all.filter(o => !o.cancelled);
   const C = all.filter(o => o.cancelled && !isDupCancel(o));
   const rateBase = all.length - all.filter(isDupCancel).length;
   const net = sum(O, o => o.netSales), gross = sum(O, o => o.receiptTotal), disc = sum(O, o => o.discount);
-  // Per-order platform cost (Platform Costs' Net after Per-order Costs). The headline
-  // periods pass the full figure; breakdowns fall back to the contract model per order.
-  const comm = perOrderCost != null ? perOrderCost : sum(O, o => FHCommission.platformCostForOrder(o));
+  // Per-order platform cost (Platform Costs' Net after Per-order Costs): invoices,
+  // bank settlements, contracts and card fees, for every subset the deck shows.
+  const comm = perOrderCost != null ? perOrderCost : (all.length ? platformCosts(all, null, null, {}).perOrder : 0);
   const dayKeys = new Set(all.map(oDay)); // a day counts when it had any order, cancelled too (as the Sales tile)
   // Whole days only, as Avg Orders / Day: today is left out while it is still trading.
-  const today = dkey(Date.now()), partialToday = dayKeys.size > 1 && dayKeys.has(today);
-  if (partialToday) dayKeys.delete(today);
-  const wholeNet = partialToday ? sum(O.filter(o => oDay(o) !== today), o => o.netSales) : net;
+  const partialToday = !!dropDay && dayKeys.size > 1 && dayKeys.has(dropDay);
+  if (partialToday) dayKeys.delete(dropDay);
+  const wholeNet = partialToday ? sum(O.filter(o => oDay(o) !== dropDay), o => o.netSales) : net;
   const days = dayKeys.size;
   const timed = [];
   O.forEach(o => { const p = prepOf(o); if (p != null) timed.push({ o, p, d: p - (o.estPrep != null ? o.estPrep : EST_DEFAULT) }); });
@@ -102,12 +104,12 @@ function exContext() {
   // A partial live month is compared with the same elapsed time of the last
   // month (as the Sales page does), not with that whole day, or every
   // month-on-month figure is biased down by up to a day of sales.
-  const cutMs = partial ? Date.parse(prev[1] + 'T00:00:00Z') - DUBAI_OFFSET_MS + ((Date.now() + DUBAI_OFFSET_MS) % 86400000) : null;
+  const cutMs = partial && cur[1] === dkey(Date.now()) && cur[1].slice(8) === prev[1].slice(8) ? Date.parse(prev[1] + 'T00:00:00Z') - DUBAI_OFFSET_MS + ((Date.now() + DUBAI_OFFSET_MS) % 86400000) : null;
   const curAll = scope(cur), prevAll = noCompare ? [] : scope(prev).filter(o => cutMs == null || oDay(o) < prev[1] || o.receivedAt <= cutMs);
   return {
-    M, P, loc, latest, months, cur, prev, partial, trend, noCompare, firstDay,
+    M, P, loc, latest, months, cur, prev, partial, trend, noCompare, firstDay, cutDay: cutMs != null ? prev[1] : '',
     c: exFig(curAll, platformCosts(curAll, cur[0], cur[1], {}).perOrder),
-    p: exFig(prevAll, noCompare ? undefined : platformCosts(prevAll, prev[0], prev[1], {}).perOrder),
+    p: exFig(prevAll, noCompare ? undefined : platformCosts(prevAll, prev[0], prev[1], {}).perOrder, cutMs != null ? prev[1] : ''),
     ev: exEvents(cur, loc), evP: noCompare ? [] : exEvents(prev, loc),
     mName: monthLabel(M) + fromTxt(M) + (partial ? ` (1–${+cur[1].slice(8)})` : ''),
     pShort: noCompare ? `${shortMonth(P)} (no full month)` : partial ? `${shortMonth(P)} 1–${+prev[1].slice(8)}` : shortMonth(P)
@@ -126,7 +128,7 @@ function exChip(cur, prev, { mode = 'rel', goodUp = true, unit = '', dp = 1 } = 
 }
 const exVerb = (c, p) => (c == null || p == null ? 'came to' : c > p ? 'increased to' : c < p ? 'decreased to' : 'held at');
 const exFrom = (c, p, fmt, X) => (p == null || (!p && !X.p.orders) ? '' : ` from ${fmt(p)} in ${X.pShort}`);
-const exSent = (name, c, p, fmt, X) => `${name} ${exVerb(c, p)} <b>${fmt(c)}</b>${exFrom(c, p, fmt, X)}`;
+const exSent = (name, c, p, fmt, X) => `${name} ${exVerb(c, X.noCompare ? null : p)} <b>${fmt(c)}</b>${exFrom(c, p, fmt, X)}`;
 const exB = (title, text) => `<b>${esc(title)}</b> — ${text}`;
 
 // Ranked groups with their figures, e.g. channels or brands.
@@ -391,7 +393,7 @@ function exChannels(X) {
     title: 'Aggregator Scorecard',
     body: `<div class="ex-tablewrap"><table class="ex-table"><thead><tr><th scope="col" class="ex-tl">Channel</th><th scope="col">Net Sales</th><th scope="col">Share</th><th scope="col">vs ${esc(X.pShort)}</th><th scope="col">Net after Comm.</th><th scope="col">Orders</th><th scope="col">AOV</th><th scope="col">Cancel %</th><th scope="col">Delayed</th><th scope="col">Avg Prep</th><th scope="col">Discount</th><th scope="col">Commission</th></tr></thead><tbody>${rows}${tot}</tbody></table></div>
       <div class="ex-notes">${notes.map(n => `<div>${n}</div>`).join('')}</div>
-      <div class="ex-fine">Commission is estimated from each aggregator's contract terms (Commission page). Discount is a share of gross; cancel rate leaves out duplicated orders.</div>`,
+      <div class="ex-fine">Commission is each channel's platform cost as on Platform Costs: tax invoices and bank settlements where they cover the month, else the contract; card fees on own channels. Discount is a share of gross; cancel rate leaves out duplicated orders.</div>`,
     focus: canc && canc.f.cancelRate > 0.05 ? [exB(`Cancellations on ${aggChName(canc.k)}`, `${pc(canc.f.cancelRate, 1)} of its orders cancelled; take it up with the account manager.`)] : []
   };
 }
@@ -446,7 +448,11 @@ function exBrands(X) {
 
 function exKitchens(X) {
   if (X.loc !== 'All') return null;
-  const kc = KITCHENS.map(k => ({ k, c: exFig(X.c.all.filter(o => o.location === k)), p: exFig(X.p.all.filter(o => o.location === k)) }));
+  // A kitchen whose first order day falls inside last month after the 1st
+  // (Jaddaf from 10 Nov 2026) has no full month to compare against.
+  const firstOf = k => S.orders.reduce((m, o) => { if (o.location !== k) return m; const d = oDay(o); return !m || d < m ? d : m; }, '');
+  const late = k => { const d = firstOf(k); return d.slice(0, 7) >= X.P && d > X.P + '-01'; };
+  const kc = KITCHENS.map(k => ({ k, c: exFig(X.c.all.filter(o => o.location === k)), p: late(k) ? exFig([]) : exFig(X.p.all.filter(o => o.location === k), undefined, X.cutDay) }));
   if (kc.some(x => !x.c.orders)) return null;
   const metrics = [
     ['Net Sales', f => f.net, aed, {}], ['Net after Per-order Costs', f => f.afterComm, aed, {}], ['Orders', f => f.orders, cnt, {}], ['AOV', f => f.aov, aed, {}],
@@ -545,9 +551,11 @@ function exFinance(X) {
     const off = hl ? hl.m : null;
     const s = off ? FHPnl.fromStatements(off) : FHPnl.fromDashboard({ net: pf.net, orders: O.length, food: pf.cg.foodCogs, packaging: pf.cg.packaging, platformTotal: pf.platform.total, card: pf.platform.card || 0, byCat: pf.byCat });
     const x = s.lines;
-    return { label: t.label, inc: x.net, comm: x.platform + x.card, contribution: x.contribution, cm: s.ratios.cmPct, prime: s.ratios.primePct, costs: x.food + x.packaging + x.labour + x.occupancy + x.marketing + x.ga, np: x.ebitda, net: x.netResult, zohoNp: sum(O, o => o.netSales) - zexp, est: !off && pf.cg.estimated > 0, off: !!off, flash: !!(hl && hl.flash), dash: pf.opProfit };
+    return { k: t.k, label: t.label, inc: x.net, comm: x.platform + x.card, contribution: x.contribution, cm: s.ratios.cmPct, prime: s.ratios.primePct, costs: x.food + x.packaging + x.labour + x.occupancy + x.marketing + x.ga, np: x.ebitda, net: x.netResult, zohoNp: sum(O, o => o.netSales) - zexp, est: !off && pf.cg.estimated > 0, off: !!off, flash: !!(hl && hl.flash), dash: pf.opProfit };
   });
-  const cur = rows[rows.length - 1], prv = rows.length > 1 ? rows[rows.length - 2] : null;
+  // Chips only against a whole earlier month: not for a month to date, a
+  // first part-month, or a month missing from the trend.
+  const cur = rows[rows.length - 1], prv = !X.noCompare && !X.partial && rows.length > 1 && rows[rows.length - 2].k === X.P ? rows[rows.length - 2] : null;
   const id = exCid(), id2 = exCid();
   const k = (l, v, pv, note) => `<div class="ex-kc"><div class="ex-kl">${l}</div><div class="ex-kv ${v < 0 ? 'ex-neg' : ''}">${aed(v)}</div><div class="ex-kp">${pv != null ? exChip(v, pv) : ''}</div>${note ? `<div class="ex-kn">${note}</div>` : ''}</div>`;
   return {

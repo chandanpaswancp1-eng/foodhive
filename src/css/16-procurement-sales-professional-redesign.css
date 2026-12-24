@@ -324,5 +324,7 @@
 /* "More figures": clusters past the headline ones on crowded pages (KPI_MORE) */
 .kpis--collapsed .kpi-cluster--more { display: none; }
 .kpi-more-btn { align-self: center; flex: 0 0 auto; border: 1px solid #d9dfe1; background: #fff; color: #1d1d1d; border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.kpi-hide-btn { display: block; margin: 0 0 8px; }
+.kpis--hidden { display: none !important; }
 .kpi-more-btn:hover, .kpi-more-btn:focus-visible { border-color: #1d1d1d; background: #fff8e1; }
 

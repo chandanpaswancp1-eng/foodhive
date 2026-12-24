@@ -149,7 +149,6 @@
     ['Collection %', 'Cash & receivables', 'Received ÷ expected payouts for tracked sales', '%', 1, 'Bank settlements, Zoho', 'acctsales'],
     ['Overdue Payouts', 'Cash & receivables', 'Expected payouts more than 7 days past their contract due date with no payout', 'AED', -1, 'Contracts, payouts', 'acctsales'],
     ['Operating Profit', 'Cash & receivables', 'Net Sales − platform costs − COGS − expenses (same as EBITDA from the dashboard build-up)', 'AED', 1, 'As EBITDA', 'acctsales'],
-    ['Management Accounts', 'Cash & receivables', 'EBITDA in the management accounts for whole months', 'AED', 1, 'Mgmt accounts', 'acctsales'],
     // ---- Procurement ----
     ['Actual Food Cost %', 'Procurement', 'Food & beverage cost ÷ Net Sales (stock basis when counted, else purchases)', '%', -1, 'Zoho bills, counts', 'procsales'],
     ['Food Cost vs Target', 'Procurement', 'Actual food cost % against the target (25% default)', '%', -1, 'Settings', 'procsales'],

@@ -99,6 +99,8 @@ const book = () => [
     assert.strictEqual(c.s.headcount, 4);
     assert.strictEqual(c.payPct['2026-08'], null); // order history starts mid-month
     close(c.payPct['2026-09'], 12340 / 24680);
+    const live = Deck.context(doc, { month: '2026-09', netByMonth: { '2026-09': 24680 }, firstSalesDay: '2026-08-17', now: Date.parse('2026-09-20T10:00:00+04:00') });
+    assert.strictEqual(live.payPct['2026-09'], null, 'no payroll % for the month still in progress');
     assert.deepStrictEqual(c.joiners.map(j => [j.name, j.ok]), [['Beta Two', true], ['Gamma Three', true]]);
     assert.ok(c.actions.some(a => a.area === 'WPS' && /Gamma Three/.test(a.action)));
     assert.ok(c.actions.some(a => a.area === 'Payroll' && /Delta Four/.test(a.action)));

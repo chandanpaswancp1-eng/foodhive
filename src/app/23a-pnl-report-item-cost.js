@@ -136,14 +136,16 @@ function renderPnlReport() {
   if (waiting) { el.innerHTML = '<div class="muted small">Loading each branch\'s figures (finance entries and Zoho bills) for the split…</div>'; return; }
   const cols = picked.map(m => ({ month: m, data: dataBy[m], est: isFlash(m), note: isFlash(m) ? (flash.data.partial ? `est. to ${+flash.through.slice(8)} ${lbl(m).slice(0, 3)}` : 'flash est.') : '' }));
   const om = prOrderMonths();
-  const okey = m => (branch === 'All' ? m : `${m}@${branch === 'Head office' ? 'All' : branch}`);
-  // The dashboard's orders per month (ex-VAT). A flash month scales its to-date
-  // orders to the flash revenue, so its difference line is nil.
+  // The dashboard's orders per month (ex-VAT), that branch's own: Head office
+  // has none, and a kitchen with no orders never borrows the group's. A flash
+  // month scales its to-date orders to that view's flash revenue, so its
+  // difference line is nil.
   const ordersBy = {};
   need.forEach(m => {
-    const x = om[okey(m)] || om[m];
+    const x = branch === 'All' ? om[m] : om[`${m}@${branch}`];
     if (!x) return;
-    const k = isFlash(m) && x.net > 0 && flash.data.revenue ? flash.data.revenue.total / x.net : 1;
+    const rev = isFlash(m) && dataBy[m] && dataBy[m].revenue ? dataBy[m].revenue.total : null;
+    const k = rev != null && x.net > 0 ? rev / x.net : 1;
     ordersBy[m] = { gross: Math.round(x.gross * k * 100) / 100, disc: Math.round(x.disc * k * 100) / 100, net: Math.round(x.net * k * 100) / 100 };
   });
   const prev = picked.length === 1 && before ? { month: before, data: dataBy[before] } : null;
@@ -151,7 +153,7 @@ function renderPnlReport() {
   const showRem = PR.edit || rep.hasRemarks;
   const hopts = { budget: PR.budget, remarks: showRem, prior: true };
   // Notes: source, branch basis, the sales split, revenue gaps, the flash basis, typed changes.
-  const notes = [`Source: FoodHive management accounts (financial statements workbook${FB.docs.statements && FB.docs.statements.savedAt ? `, saved ${new Date(FB.docs.statements.savedAt).toISOString().slice(0, 10)}` : ''}). The accounts' figures tie to their net revenue, EBITDA and net result.`];
+  const notes = [`Source: FoodHive management accounts (financial statements workbook${FB.docs.statements && FB.docs.statements.savedAt ? `, saved ${dkey(FB.docs.statements.savedAt)}` : ''}). The accounts' figures tie to their net revenue, EBITDA and net result.`];
   if (branch !== 'All') {
     const salesPay = need.filter(m => { const sh = FIN.cache[`prs|${m}|${isFlash(m) ? flash.through : ''}|${FE.ver}|${S.orders.length}|${HR.roster ? 'hr' : ''}`]; return sh && sh.payBy !== 'hr'; });
     notes.push(`${branch}: the management accounts are group-level, so each line is allocated by the dashboard's own figures for the month: sales from orders, food and packaging from bills and counts per branch, platform costs per kitchen, rent from the leases, other costs as booked${branch === 'Head office' ? ' (Head office = group costs no kitchen carries: total − Motor City − Jaddaf)' : ''}. Payroll follows where staff work (HR salary sheet; staff with no kitchen count as Head office)${salesPay.length ? `, except ${salesPay.map(lbl).join(', ')}, which ${HR.roster ? 'the sheet does not cover' : 'need the HR sheet (not loaded)'} and use the Net Sales split` : ''}. Depreciation follows the Net Sales split. Lines with no dashboard figure follow the Net Sales split. Motor City + Jaddaf + Head office = the group.`);

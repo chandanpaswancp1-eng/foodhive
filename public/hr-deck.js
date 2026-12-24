@@ -20,7 +20,7 @@
   const countBy = (list, key) => { const o = {}; list.forEach(p => { const k = key(p); o[k] = (o[k] || 0) + 1; }); return Object.entries(o).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])); };
 
   // Everything the slides show, for one month and team selection.
-  function context(roster, { month, team = 'All', netByMonth = {}, firstSalesDay = null, docs: scans = null } = {}) {
+  function context(roster, { month, team = 'All', netByMonth = {}, firstSalesDay = null, docs: scans = null, now = Date.now() } = {}) {
     const all = !team || team === 'All' || (Array.isArray(team) && !team.length);
     const r = Object.assign({}, roster, {
       // Branch = where people work (location picked on the dashboard, else the team sheet's kitchen).
@@ -36,9 +36,11 @@
     const checks = HR.checks(r, { asOf, docs: scans });
     const active = r.staff.filter(p => HR.activeIn(p, M));
     // A month the order history only partly covers gets no payroll %.
+    // The month in progress (Dubai) has only part of its sales, so no payroll % either.
     const partialMonth = firstSalesDay && firstSalesDay.slice(8) > '02' ? firstSalesDay.slice(0, 7) : null;
+    const nowMonth = new Date(now + 4 * 3600e3).toISOString().slice(0, 7);
     const payPct = {};
-    months.forEach(m => { payPct[m] = netByMonth[m] && m !== partialMonth ? totals[m] / netByMonth[m] : null; });
+    months.forEach(m => { payPct[m] = netByMonth[m] && m !== partialMonth && m < nowMonth ? totals[m] / netByMonth[m] : null; });
     const comp = ['basic', 'housing', 'travel', 'other'].map(c => active.reduce((a, p) => a + p[c], 0));
     const bands = [[0, 2500], [2500, 3500], [3500, 5000], [5000, Infinity]].map(([a, b]) => {
       const ps = active.filter(p => p.total >= a && p.total < b);

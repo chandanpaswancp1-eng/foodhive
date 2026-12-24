@@ -1080,6 +1080,11 @@ const KPI_HEADLINE_ONLY = ['finance', 'ebitda', 'commission', 'expenses'];
 const KPI_MORE_KEY = 'fh_kpi_more_v1';
 const kpiMoreOpen = page => { try { return !!(JSON.parse(localStorage.getItem(KPI_MORE_KEY) || '{}')[page]); } catch (_) { return false; } };
 const kpiMoreSet = (page, on) => { try { const m = JSON.parse(localStorage.getItem(KPI_MORE_KEY) || '{}'); if (on) m[page] = 1; else delete m[page]; localStorage.setItem(KPI_MORE_KEY, JSON.stringify(m)); } catch (_) {} };
+// Pages whose whole tile area can be hidden by a button (user, 24 Dec 2026), remembered per page.
+const KPI_HIDEABLE = ['acctsales'];
+const KPI_HIDDEN_KEY = 'fh_kpi_hidden_v1';
+const kpiHidden = page => { try { return !!(JSON.parse(localStorage.getItem(KPI_HIDDEN_KEY) || '{}')[page]); } catch (_) { return false; } };
+const kpiHiddenSet = (page, on) => { try { const m = JSON.parse(localStorage.getItem(KPI_HIDDEN_KEY) || '{}'); if (on) m[page] = 1; else delete m[page]; localStorage.setItem(KPI_HIDDEN_KEY, JSON.stringify(m)); } catch (_) {} };
 const KPI_CLUSTERS = {
   kitchendocs: [['Kitchen documents', ['Required on File', 'Missing Documents', 'Expiring in 60 Days', 'Expired or Not Signed', 'AMC Cost a Year']]],
   brandstatus: [['Brand status', ['Brands Live Everywhere', 'Brands With an Offline Listing', 'Offline Listings', 'Oldest Capture']]],
@@ -1099,7 +1104,7 @@ const KPI_CLUSTERS = {
   targets: [['Target', ['Net Sales Target', 'Status']], ['Progress', ['Projected Net Sales', 'Achieved MTD', 'Projected % of Target', 'Achievement %', 'Target Achieved To Date', 'Gap to Target']], ['Pace', ['Target / Day vs Run-rate / Day', 'Need / Day vs Current / Day', 'Projected Month-End', 'Projected Orders', 'Orders vs Target']]],
   comparison: [['Sales', ['Net Sales Today', 'Net Sales Yesterday']], ['Change', ['Day-over-Day', 'Week-over-Week']], ['Brands', ['Top Gaining Brand', 'Top Declining Brand']]],
   finance: [['Profit', ['EBITDA', 'EBITDA Margin %', 'Net Sales']], ['Month-end outlook', ['Projected Month-End EBITDA']], ['Margins', ['Gross Profit %', 'Contribution %', 'Prime Cost %']], ['Outlook', ['Net Sales vs Target', 'Break-even Gap']], ['Cash & working capital', ['Cash at Bank', 'Aggregator Receivable', 'Days Sales Outstanding', 'Overdue to Suppliers', 'Stock on Hand']]],
-  acctsales: [['Reconciliation', ['Recon Variance', 'Not Declared', 'Cash Short/Excess', 'Till Count Variance', 'Days Reconciled']], ['Receivables', ['Aggregator Payout (incl. VAT)', 'Aggregator Outstanding', 'Days Sales Outstanding', 'Collection %', 'Overdue Payouts', 'Next Aggregator Payout']], ['Cash · today', ['Bank Balance', 'Cash']], ['Owed · today', ['A/R Outstanding', 'A/P Outstanding', 'Overdue Invoices', 'Overdue Bills', 'Top Vendor Owed']], ['Balance Sheet · today', ['Total Assets', 'Total Liabilities', 'Total Equity']], ['Result', ['Operating Profit', 'Management Accounts', 'Net Sales']]],
+  acctsales: [['Reconciliation', ['Recon Variance', 'Not Declared', 'Cash Short/Excess', 'Till Count Variance', 'Days Reconciled']], ['Receivables', ['Aggregator Payout (incl. VAT)', 'Aggregator Outstanding', 'Days Sales Outstanding', 'Collection %', 'Overdue Payouts', 'Next Aggregator Payout']], ['Cash · today', ['Bank Balance', 'Cash']], ['Owed · today', ['A/R Outstanding', 'A/P Outstanding', 'Overdue Invoices', 'Overdue Bills', 'Top Vendor Owed']], ['Balance Sheet · today', ['Total Assets', 'Total Liabilities', 'Total Equity']], ['Result', ['Operating Profit', 'Net Sales']]],
   payouts: [['Income (cash)', ['Payouts Received', 'Zoho Income', 'Received vs Zoho Income']], ['Zoho', ['Booked in Zoho', 'Not in Zoho']], ['Bank · today', ['Zoho Bank Balance', 'Not Yet in Zoho', 'Adjusted Bank Balance']]],
   expenses: [['Budget', ['Expenses vs Budget', 'Budget Variance', 'Categories Over Budget']], ['Expenses', ['Total Expenses', 'Expense % of Net Sales', 'Payroll', 'Staff Provisions', 'Top Expense Category', 'Estimated Costs']]],
   procsales: [['Cost', ['Actual Food Cost %', 'Food Cost vs Target', 'COGS', 'Packaging %']], ['Purchases', ['Purchases % of Sales', 'Total Purchases', 'Purchases / Order']], ['Stock', ['Closing Stock', 'Stock Days on Hand']], ['Suppliers', ['Top Supplier', 'Price Increases']], ['Payables · today', ['Supplier Payables', 'Overdue to Suppliers', 'Over Credit Limit']], ['Price list', ['Paid Above Approved Price', 'Off-list Supplier Buys']]]
@@ -1353,10 +1358,33 @@ function kpis(id, list) {
   const extraActive = extra && clusters.slice(keepN).some(c => c.items.some(([t]) => t[4]));
   const open = !extra || extraActive || kpiMoreOpen(page);
   container.classList.toggle('kpis--collapsed', !open);
+  // Hide figures: a selected tile keeps them shown.
+  const hideable = KPI_HIDEABLE.includes(page);
+  const hideLabel = h => (h ? `Show figures (${list.length}) ▾` : 'Hide figures ▴');
+  const hidden = hideable && kpiHidden(page) && !list.some(t => t[4]);
+  container.classList.toggle('kpis--hidden', hidden);
+  // The button sits just above the tile area, outside it, so redraws keep it.
+  let hideBtn = container.previousElementSibling && container.previousElementSibling.classList.contains('kpi-hide-btn') ? container.previousElementSibling : null;
+  if (hideable && !hideBtn) {
+    hideBtn = document.createElement('button');
+    hideBtn.type = 'button';
+    hideBtn.className = 'kpi-more-btn kpi-hide-btn';
+    container.parentNode.insertBefore(hideBtn, container);
+  }
+  if (hideBtn) { hideBtn.textContent = hideLabel(hidden); hideBtn.setAttribute('aria-expanded', String(!hidden)); }
   container.innerHTML = clusters.map((c, ci) => `<section class="kpi-cluster${extra && ci >= keepN ? ' kpi-cluster--more' : ''}" style="flex-grow:${weight(c)}"${c.g ? ` aria-label="${esc(label(c.g))}"` : ''}>
       ${c.g ? `<div class="kpi-cluster-h">${esc(label(c.g))}</div>` : ''}
       <div class="kpi-cluster-row">${c.items.map(([t, idx]) => tileHtml(t, idx)).join('')}</div>
     </section>`).join('') + (extra ? `<button type="button" class="kpi-more-btn" aria-expanded="${open}">${open ? 'Fewer figures ▴' : `More figures (${clusters.slice(keepN).reduce((a, c) => a + c.items.length, 0)}) ▾`}</button>` : '');
+  if (hideBtn) hideBtn.onclick = e => {
+    e.stopPropagation();
+    const nowHidden = !container.classList.contains('kpis--hidden');
+    kpiHiddenSet(page, nowHidden);
+    container.classList.toggle('kpis--hidden', nowHidden);
+    hideBtn.setAttribute('aria-expanded', String(!nowHidden));
+    hideBtn.textContent = hideLabel(nowHidden);
+    if (!nowHidden) { fitKpiTitles(container); fitKpiValues(container); }
+  };
   const moreBtn = extra && container.querySelector('.kpi-more-btn');
   if (moreBtn) moreBtn.onclick = e => {
     e.stopPropagation();
@@ -5300,19 +5328,21 @@ function exRange(k, latest, days) {
 }
 
 // Every figure the deck uses, from one set of orders.
-function exFig(all, perOrderCost) {
+// dropDay: the part-day left out of the daily average (today while it trades,
+// or last month's day cut at the current time of day).
+function exFig(all, perOrderCost, dropDay = dkey(Date.now())) {
   const O = all.filter(o => !o.cancelled);
   const C = all.filter(o => o.cancelled && !isDupCancel(o));
   const rateBase = all.length - all.filter(isDupCancel).length;
   const net = sum(O, o => o.netSales), gross = sum(O, o => o.receiptTotal), disc = sum(O, o => o.discount);
-  // Per-order platform cost (Platform Costs' Net after Per-order Costs). The headline
-  // periods pass the full figure; breakdowns fall back to the contract model per order.
-  const comm = perOrderCost != null ? perOrderCost : sum(O, o => FHCommission.platformCostForOrder(o));
+  // Per-order platform cost (Platform Costs' Net after Per-order Costs): invoices,
+  // bank settlements, contracts and card fees, for every subset the deck shows.
+  const comm = perOrderCost != null ? perOrderCost : (all.length ? platformCosts(all, null, null, {}).perOrder : 0);
   const dayKeys = new Set(all.map(oDay)); // a day counts when it had any order, cancelled too (as the Sales tile)
   // Whole days only, as Avg Orders / Day: today is left out while it is still trading.
-  const today = dkey(Date.now()), partialToday = dayKeys.size > 1 && dayKeys.has(today);
-  if (partialToday) dayKeys.delete(today);
-  const wholeNet = partialToday ? sum(O.filter(o => oDay(o) !== today), o => o.netSales) : net;
+  const partialToday = !!dropDay && dayKeys.size > 1 && dayKeys.has(dropDay);
+  if (partialToday) dayKeys.delete(dropDay);
+  const wholeNet = partialToday ? sum(O.filter(o => oDay(o) !== dropDay), o => o.netSales) : net;
   const days = dayKeys.size;
   const timed = [];
   O.forEach(o => { const p = prepOf(o); if (p != null) timed.push({ o, p, d: p - (o.estPrep != null ? o.estPrep : EST_DEFAULT) }); });
@@ -5370,12 +5400,12 @@ function exContext() {
   // A partial live month is compared with the same elapsed time of the last
   // month (as the Sales page does), not with that whole day, or every
   // month-on-month figure is biased down by up to a day of sales.
-  const cutMs = partial ? Date.parse(prev[1] + 'T00:00:00Z') - DUBAI_OFFSET_MS + ((Date.now() + DUBAI_OFFSET_MS) % 86400000) : null;
+  const cutMs = partial && cur[1] === dkey(Date.now()) && cur[1].slice(8) === prev[1].slice(8) ? Date.parse(prev[1] + 'T00:00:00Z') - DUBAI_OFFSET_MS + ((Date.now() + DUBAI_OFFSET_MS) % 86400000) : null;
   const curAll = scope(cur), prevAll = noCompare ? [] : scope(prev).filter(o => cutMs == null || oDay(o) < prev[1] || o.receivedAt <= cutMs);
   return {
-    M, P, loc, latest, months, cur, prev, partial, trend, noCompare, firstDay,
+    M, P, loc, latest, months, cur, prev, partial, trend, noCompare, firstDay, cutDay: cutMs != null ? prev[1] : '',
     c: exFig(curAll, platformCosts(curAll, cur[0], cur[1], {}).perOrder),
-    p: exFig(prevAll, noCompare ? undefined : platformCosts(prevAll, prev[0], prev[1], {}).perOrder),
+    p: exFig(prevAll, noCompare ? undefined : platformCosts(prevAll, prev[0], prev[1], {}).perOrder, cutMs != null ? prev[1] : ''),
     ev: exEvents(cur, loc), evP: noCompare ? [] : exEvents(prev, loc),
     mName: monthLabel(M) + fromTxt(M) + (partial ? ` (1–${+cur[1].slice(8)})` : ''),
     pShort: noCompare ? `${shortMonth(P)} (no full month)` : partial ? `${shortMonth(P)} 1–${+prev[1].slice(8)}` : shortMonth(P)
@@ -5394,7 +5424,7 @@ function exChip(cur, prev, { mode = 'rel', goodUp = true, unit = '', dp = 1 } = 
 }
 const exVerb = (c, p) => (c == null || p == null ? 'came to' : c > p ? 'increased to' : c < p ? 'decreased to' : 'held at');
 const exFrom = (c, p, fmt, X) => (p == null || (!p && !X.p.orders) ? '' : ` from ${fmt(p)} in ${X.pShort}`);
-const exSent = (name, c, p, fmt, X) => `${name} ${exVerb(c, p)} <b>${fmt(c)}</b>${exFrom(c, p, fmt, X)}`;
+const exSent = (name, c, p, fmt, X) => `${name} ${exVerb(c, X.noCompare ? null : p)} <b>${fmt(c)}</b>${exFrom(c, p, fmt, X)}`;
 const exB = (title, text) => `<b>${esc(title)}</b> — ${text}`;
 
 // Ranked groups with their figures, e.g. channels or brands.
@@ -5659,7 +5689,7 @@ function exChannels(X) {
     title: 'Aggregator Scorecard',
     body: `<div class="ex-tablewrap"><table class="ex-table"><thead><tr><th scope="col" class="ex-tl">Channel</th><th scope="col">Net Sales</th><th scope="col">Share</th><th scope="col">vs ${esc(X.pShort)}</th><th scope="col">Net after Comm.</th><th scope="col">Orders</th><th scope="col">AOV</th><th scope="col">Cancel %</th><th scope="col">Delayed</th><th scope="col">Avg Prep</th><th scope="col">Discount</th><th scope="col">Commission</th></tr></thead><tbody>${rows}${tot}</tbody></table></div>
       <div class="ex-notes">${notes.map(n => `<div>${n}</div>`).join('')}</div>
-      <div class="ex-fine">Commission is estimated from each aggregator's contract terms (Commission page). Discount is a share of gross; cancel rate leaves out duplicated orders.</div>`,
+      <div class="ex-fine">Commission is each channel's platform cost as on Platform Costs: tax invoices and bank settlements where they cover the month, else the contract; card fees on own channels. Discount is a share of gross; cancel rate leaves out duplicated orders.</div>`,
     focus: canc && canc.f.cancelRate > 0.05 ? [exB(`Cancellations on ${aggChName(canc.k)}`, `${pc(canc.f.cancelRate, 1)} of its orders cancelled; take it up with the account manager.`)] : []
   };
 }
@@ -5714,7 +5744,11 @@ function exBrands(X) {
 
 function exKitchens(X) {
   if (X.loc !== 'All') return null;
-  const kc = KITCHENS.map(k => ({ k, c: exFig(X.c.all.filter(o => o.location === k)), p: exFig(X.p.all.filter(o => o.location === k)) }));
+  // A kitchen whose first order day falls inside last month after the 1st
+  // (Jaddaf from 10 Nov 2026) has no full month to compare against.
+  const firstOf = k => S.orders.reduce((m, o) => { if (o.location !== k) return m; const d = oDay(o); return !m || d < m ? d : m; }, '');
+  const late = k => { const d = firstOf(k); return d.slice(0, 7) >= X.P && d > X.P + '-01'; };
+  const kc = KITCHENS.map(k => ({ k, c: exFig(X.c.all.filter(o => o.location === k)), p: late(k) ? exFig([]) : exFig(X.p.all.filter(o => o.location === k), undefined, X.cutDay) }));
   if (kc.some(x => !x.c.orders)) return null;
   const metrics = [
     ['Net Sales', f => f.net, aed, {}], ['Net after Per-order Costs', f => f.afterComm, aed, {}], ['Orders', f => f.orders, cnt, {}], ['AOV', f => f.aov, aed, {}],
@@ -5813,9 +5847,11 @@ function exFinance(X) {
     const off = hl ? hl.m : null;
     const s = off ? FHPnl.fromStatements(off) : FHPnl.fromDashboard({ net: pf.net, orders: O.length, food: pf.cg.foodCogs, packaging: pf.cg.packaging, platformTotal: pf.platform.total, card: pf.platform.card || 0, byCat: pf.byCat });
     const x = s.lines;
-    return { label: t.label, inc: x.net, comm: x.platform + x.card, contribution: x.contribution, cm: s.ratios.cmPct, prime: s.ratios.primePct, costs: x.food + x.packaging + x.labour + x.occupancy + x.marketing + x.ga, np: x.ebitda, net: x.netResult, zohoNp: sum(O, o => o.netSales) - zexp, est: !off && pf.cg.estimated > 0, off: !!off, flash: !!(hl && hl.flash), dash: pf.opProfit };
+    return { k: t.k, label: t.label, inc: x.net, comm: x.platform + x.card, contribution: x.contribution, cm: s.ratios.cmPct, prime: s.ratios.primePct, costs: x.food + x.packaging + x.labour + x.occupancy + x.marketing + x.ga, np: x.ebitda, net: x.netResult, zohoNp: sum(O, o => o.netSales) - zexp, est: !off && pf.cg.estimated > 0, off: !!off, flash: !!(hl && hl.flash), dash: pf.opProfit };
   });
-  const cur = rows[rows.length - 1], prv = rows.length > 1 ? rows[rows.length - 2] : null;
+  // Chips only against a whole earlier month: not for a month to date, a
+  // first part-month, or a month missing from the trend.
+  const cur = rows[rows.length - 1], prv = !X.noCompare && !X.partial && rows.length > 1 && rows[rows.length - 2].k === X.P ? rows[rows.length - 2] : null;
   const id = exCid(), id2 = exCid();
   const k = (l, v, pv, note) => `<div class="ex-kc"><div class="ex-kl">${l}</div><div class="ex-kv ${v < 0 ? 'ex-neg' : ''}">${aed(v)}</div><div class="ex-kp">${pv != null ? exChip(v, pv) : ''}</div>${note ? `<div class="ex-kn">${note}</div>` : ''}</div>`;
   return {
@@ -7741,12 +7777,7 @@ function renderAcctSales() {
     (() => { const d = feDso(f); return ['Days Sales Outstanding', d.days == null ? '–' : `${d.days.toFixed(1)} days`, false, () => feDrillReceivables(f, false), false, FHMetrics.tip('Days Sales Outstanding') + (d.days == null ? ' No aggregator sales in the range.' : ` ${money(d.balance)} still to come (outstanding, due not recorded and not yet due) ÷ ${money(d.perDay)} of expected payouts a day over ${d.daysN} days. Contract payout cycles are weekly or fortnightly, so about 7–21 days is normal.`), 'drill']; })(),
     ['Collection %', f.recv.collection == null ? '–' : pc(f.recv.collection, 1), false, feScroll('fe-recv'), false, 'Payouts received ÷ expected payouts for the range, for sales up to each channel\'s last recorded payout. "–" when no payout is recorded for the range\'s sales.', 'nav'],
     ['Overdue Payouts', f.recv.expected ? money(f.recv.overdue) : '–', false, () => feDrillReceivables(f, true), false, `Recorded sales more than ${FHEntries.PAYOUT_GRACE_DAYS} days past their contract payout date that no payout has reached. Sales after the last recorded payout are "due, not recorded", never overdue. Click for each payout period.`, 'drill'],
-    ['Operating Profit', f.opProfit == null ? '–' : money(f.opProfit) + (f.cg.estimated || f.estExp ? ' <small class="kv-note">est.</small>' : ''), false, () => feDrillProfit(f.partial ? fAll : f), false, f.partial ? `Profit needs every cost, so it is not shown for one ${f.sel.tender ? 'tender' : 'expense category'}. Clear the selection to see it.` : `Net Sales ${money(f.net)} − aggregator costs ${money(f.commission)} (commission, Keeta subsidy, Careem marketing, fixed fees) − cost of goods ${money(f.goods)} (Procurement page, ${f.cg.basis} basis${f.cg.estimated ? `; ${money(f.cg.estimated)} estimated at ${pc(FE.settings.foodCostTarget, 0)} of sales where no purchases are entered` : ''}) − expenses ${money(f.expTotal)} (payroll included${f.estExp ? `; ${money(f.estExp)} of it estimated: regular monthly costs Zoho has not booked for the month, at the median of their last 3 bookings` : ''}) This is the dashboard build-up; Management Accounts (next tile) uses the accounts' own basis, so the two can differ..${(() => { const hq = sum(f.exp.filter(x => x.location === 'Group'), x => x.amount || 0); return hq && S.f.location === 'All' ? ` The MC | JD figures below leave out head-office (Group) costs of ${money(hq)}, which count only in the company total, so they do not add up to it.` : ''; })()} Click for the breakdown.`, 'drill'],
-    ...(() => {
-      const h = !f.partial && pcAll(S.f.location) ? fbHeadline(f.from, f.to) : null;
-      const wm = h && h.months, o = h && h.m;
-      return o ? [['Management Accounts', money(o.ebitda) + fbHeadBadge(h), false, () => { fbScrollMgmt(); }, false, `${h.flash ? `EBITDA on the management accounts' basis for ${fbMonthsLabel(wm)}${fbFlashWhy(h)} Net result after depreciation ${money(o.net)}.` : `EBITDA in the management accounts for ${fbMonthsLabel(wm)} (official; net result after depreciation ${money(o.net)}).`} Operating Profit here is the dashboard's own build-up: ${money(f.opProfit)}, a gap of ${money(o.ebitda - f.opProfit)}. Click for the line-by-line reconciliation on Profit & Loss.`, 'nav']] : [];
-    })(),
+    ['Operating Profit', f.opProfit == null ? '–' : money(f.opProfit) + (f.cg.estimated || f.estExp ? ' <small class="kv-note">est.</small>' : ''), false, () => feDrillProfit(f.partial ? fAll : f), false, f.partial ? `Profit needs every cost, so it is not shown for one ${f.sel.tender ? 'tender' : 'expense category'}. Clear the selection to see it.` : `Net Sales ${money(f.net)} − aggregator costs ${money(f.commission)} (commission, Keeta subsidy, Careem marketing, fixed fees) − cost of goods ${money(f.goods)} (Procurement page, ${f.cg.basis} basis${f.cg.estimated ? `; ${money(f.cg.estimated)} estimated at ${pc(FE.settings.foodCostTarget, 0)} of sales where no purchases are entered` : ''}) − expenses ${money(f.expTotal)} (payroll included${f.estExp ? `; ${money(f.estExp)} of it estimated: regular monthly costs Zoho has not booked for the month, at the median of their last 3 bookings` : ''}) This is the dashboard build-up; Profit & Loss shows the management accounts' figure.${(() => { const hq = sum(f.exp.filter(x => x.location === 'Group'), x => x.amount || 0); return hq && S.f.location === 'All' ? ` The MC | JD figures below leave out head-office (Group) costs of ${money(hq)}, which count only in the company total, so they do not add up to it.` : ''; })()} Click for the breakdown.`, 'drill'],
     ['Net Sales', money(f.net), false, null, false, f.sel.tender ? `Net Sales (ex-VAT) of ${f.sel.tender} orders.` : 'Net Sales (ex-VAT) from orders, whole kitchen, all brands and channels.'],
     ...zohoCashTiles()
   ]);
@@ -12486,14 +12517,16 @@ function renderPnlReport() {
   if (waiting) { el.innerHTML = '<div class="muted small">Loading each branch\'s figures (finance entries and Zoho bills) for the split…</div>'; return; }
   const cols = picked.map(m => ({ month: m, data: dataBy[m], est: isFlash(m), note: isFlash(m) ? (flash.data.partial ? `est. to ${+flash.through.slice(8)} ${lbl(m).slice(0, 3)}` : 'flash est.') : '' }));
   const om = prOrderMonths();
-  const okey = m => (branch === 'All' ? m : `${m}@${branch === 'Head office' ? 'All' : branch}`);
-  // The dashboard's orders per month (ex-VAT). A flash month scales its to-date
-  // orders to the flash revenue, so its difference line is nil.
+  // The dashboard's orders per month (ex-VAT), that branch's own: Head office
+  // has none, and a kitchen with no orders never borrows the group's. A flash
+  // month scales its to-date orders to that view's flash revenue, so its
+  // difference line is nil.
   const ordersBy = {};
   need.forEach(m => {
-    const x = om[okey(m)] || om[m];
+    const x = branch === 'All' ? om[m] : om[`${m}@${branch}`];
     if (!x) return;
-    const k = isFlash(m) && x.net > 0 && flash.data.revenue ? flash.data.revenue.total / x.net : 1;
+    const rev = isFlash(m) && dataBy[m] && dataBy[m].revenue ? dataBy[m].revenue.total : null;
+    const k = rev != null && x.net > 0 ? rev / x.net : 1;
     ordersBy[m] = { gross: Math.round(x.gross * k * 100) / 100, disc: Math.round(x.disc * k * 100) / 100, net: Math.round(x.net * k * 100) / 100 };
   });
   const prev = picked.length === 1 && before ? { month: before, data: dataBy[before] } : null;
@@ -12501,7 +12534,7 @@ function renderPnlReport() {
   const showRem = PR.edit || rep.hasRemarks;
   const hopts = { budget: PR.budget, remarks: showRem, prior: true };
   // Notes: source, branch basis, the sales split, revenue gaps, the flash basis, typed changes.
-  const notes = [`Source: FoodHive management accounts (financial statements workbook${FB.docs.statements && FB.docs.statements.savedAt ? `, saved ${new Date(FB.docs.statements.savedAt).toISOString().slice(0, 10)}` : ''}). The accounts' figures tie to their net revenue, EBITDA and net result.`];
+  const notes = [`Source: FoodHive management accounts (financial statements workbook${FB.docs.statements && FB.docs.statements.savedAt ? `, saved ${dkey(FB.docs.statements.savedAt)}` : ''}). The accounts' figures tie to their net revenue, EBITDA and net result.`];
   if (branch !== 'All') {
     const salesPay = need.filter(m => { const sh = FIN.cache[`prs|${m}|${isFlash(m) ? flash.through : ''}|${FE.ver}|${S.orders.length}|${HR.roster ? 'hr' : ''}`]; return sh && sh.payBy !== 'hr'; });
     notes.push(`${branch}: the management accounts are group-level, so each line is allocated by the dashboard's own figures for the month: sales from orders, food and packaging from bills and counts per branch, platform costs per kitchen, rent from the leases, other costs as booked${branch === 'Head office' ? ' (Head office = group costs no kitchen carries: total − Motor City − Jaddaf)' : ''}. Payroll follows where staff work (HR salary sheet; staff with no kitchen count as Head office)${salesPay.length ? `, except ${salesPay.map(lbl).join(', ')}, which ${HR.roster ? 'the sheet does not cover' : 'need the HR sheet (not loaded)'} and use the Net Sales split` : ''}. Depreciation follows the Net Sales split. Lines with no dashboard figure follow the Net Sales split. Motor City + Jaddaf + Head office = the group.`);
