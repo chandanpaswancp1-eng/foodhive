@@ -66,6 +66,13 @@ async function clearKey(key) {
   lockCache = { at: 0, doc: {} };
 }
 
+// The owner PIN opens everything, so besides 5 wrong per address it locks for
+// everyone after PIN_ALL_MAX wrong from anywhere in 15 minutes (addresses are
+// cheap to rotate). A signed-in person keeps their token meanwhile.
+const PIN_ALL_KEY = 'pin:*', PIN_ALL_MAX = 30;
+async function pinLocked(ip) { return (await lockedUntil('pin:' + ip)) || (await lockedUntil(PIN_ALL_KEY)); }
+async function pinFailed(ip) { await noteFail('pin:' + ip); await noteFail(PIN_ALL_KEY, Date.now(), PIN_ALL_MAX); }
+
 // action: 'view' (default) or 'edit'; see T.canUse.
 async function checkAccess(headers, ip, need, env = process.env, team, action = 'view') {
   const sec = secret(env);
@@ -73,12 +80,12 @@ async function checkAccess(headers, ip, need, env = process.env, team, action = 
   // The team is read only for a person's token: the owner PIN needs no storage.
   const hasToken = !!(headers && headers['x-team-token']);
   const t = team || (hasToken && (await active().readDoc('team.json'))) || T.freshTeam();
-  const pinKey = 'pin:' + ip;
   const pinGiven = !!(headers && headers['x-hr-pin']);
-  if (pinGiven && (await lockedUntil(pinKey))) return { refusal: { status: 429, json: { ok: false, error: 'Too many wrong PINs. Try again in 15 minutes.' } }, access: null };
+  if (pinGiven && (await pinLocked(ip))) return { refusal: { status: 429, json: { ok: false, error: 'Too many wrong PINs. Try again in 15 minutes.' } }, access: null };
   const r = T.authorize({ headers: headers || {}, ip, need, action, team: t, secret: sec, env, now: Date.now() });
+  // A wrong PIN counts even when a valid token let the request in.
+  if (pinGiven && r.pinWrong) await pinFailed(ip);
   if (r.ok) return { refusal: null, access: r.access };
-  if (pinGiven && r.status === 401 && r.error === 'Wrong PIN') await noteFail(pinKey);
   return { refusal: { status: r.status, json: { ok: false, error: r.error } }, access: null };
 }
 
@@ -120,4 +127,4 @@ async function guardRead(req, res) {
   return false;
 }
 
-module.exports = { guardPages, guardRead, readRefusal, checkRequest, checkAccess, secret, useTeamIo, active, storeIo, lockedUntil, noteFail, clearKey };
+module.exports = { guardPages, guardRead, readRefusal, checkRequest, checkAccess, secret, useTeamIo, active, storeIo, lockedUntil, noteFail, clearKey, pinLocked, pinFailed };

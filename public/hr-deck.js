@@ -30,7 +30,9 @@
     });
     const months = r.months || [];
     const M = months.includes(month) ? month : months[months.length - 1];
-    const asOf = HR.monthEnd(M);
+    // The month in progress is measured as of today (as the HR page is), not its last day.
+    const todayKey = new Date(now + 4 * 3600e3).toISOString().slice(0, 10);
+    const asOf = HR.monthEnd(M) < todayKey ? HR.monthEnd(M) : todayKey;
     const s = HR.summary(r, M, { asOf });
     const totals = HR.monthlyTotals(r);
     const checks = HR.checks(r, { asOf, docs: scans });

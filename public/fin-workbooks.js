@@ -417,7 +417,7 @@
 
   // POST { fin: kind, data, fileName } -> error text or null.
   function validate(body) {
-    if (!body || !DOC_KEYS[body.fin]) return 'fin must be ' + Object.keys(DOC_KEYS).join(', ');
+    if (!body || !Object.hasOwn(DOC_KEYS, body.fin)) return 'fin must be ' + Object.keys(DOC_KEYS).join(', ');
     const d = body.data;
     if (!d || typeof d !== 'object') return 'No data';
     if (JSON.stringify(d).length > 600000) return 'Too large';

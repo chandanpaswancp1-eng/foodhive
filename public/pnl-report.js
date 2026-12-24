@@ -67,7 +67,7 @@
     { kind: 'gap' }, { label: 'INCOME BEFORE INT.& DEP', kind: 'F', id: 'ebitda', calc: ['gm', '-pay', '-ctl', '-occ'] },
     { label: 'Interest', kind: 'l', id: 'int', get: null },
     { label: 'Depreciation', kind: 'l', id: 'dep', get: x => x.depreciation },
-    { label: 'Corporate income tax (est.)', kind: 'l', id: 'tax', get: (x, o, m) => taxOf(x, m), note: 'Estimate: 9% of profit above AED 375,000 a year, pro-rated to the month (the rule on the P&L statement)' },
+    { label: 'Corporate income tax (est.)', kind: 'l', id: 'tax', get: (x, o, m) => (x.tax != null ? x.tax : taxOf(x, m)), note: 'Estimate: 9% of profit above AED 375,000 a year, pro-rated to the month (the rule on the P&L statement)' },
     { kind: 'gap' }, { label: 'NET INCOME', kind: 'F', id: 'netinc', calc: ['ebitda', '-int', '-dep', '-tax'] }
   ];
   // Every opex key the accounts carry must land on a line, or the totals
@@ -470,14 +470,17 @@
   function taxOf(x, month) {
     const P = typeof FHPnl !== 'undefined' ? FHPnl : require('./pnl.js');
     const [y, mo] = String(month || '').slice(0, 7).split('-').map(Number);
-    const days = y && mo ? new Date(Date.UTC(y, mo, 0)).getUTCDate() : 30;
+    // A flash month to date gets the allowance for the days it covers.
+    const days = x.partial && x.elapsed ? x.elapsed : y && mo ? new Date(Date.UTC(y, mo, 0)).getUTCDate() : 30;
     return P.corporateTax((x.ebitda || 0) - (x.depreciation || 0), days) || 0;
   }
   function withProvision(d, pv) {
     const B = typeof FHBooks !== 'undefined' ? FHBooks : require('./fin-workbooks.js');
     return B.withProvision(d, pv);
   }
-  function splitMonth(x, shares, branch) {
+  // month: tax is worked out once on the group month and split by Net Sales,
+  // so the branches add up to the group (tax is not linear per branch).
+  function splitMonth(x, shares, branch, month) {
     const share = line => (line === 'unallocated' ? (branch === 'Head office' ? 1 : 0) : ((shares[line] || {})[branch] || 0));
     const part = (v, line) => {
       if (!v) return 0;
@@ -495,7 +498,8 @@
     ox.total = r2(Object.values(ox).reduce((a, v) => a + v, 0));
     const dep = part(x.depreciation, splitLineOf('depreciation'));
     const ebitda = r2(rv.total - cg.total - ox.total);
-    return { revenue: rv, cogs: cg, opex: ox, grossProfit: r2(rv.total - cg.total), ebitda, depreciation: dep, net: r2(ebitda - dep), branch };
+    const tax = month ? part(taxOf(x, month), 'net') : null;
+    return { revenue: rv, cogs: cg, opex: ox, grossProfit: r2(rv.total - cg.total), ebitda, depreciation: dep, net: r2(ebitda - dep), branch, tax, partial: x.partial, elapsed: x.elapsed };
   }
   // Shares from per-branch amounts of each line: { line: { branch: amount } }.
   // Negative or missing amounts count as 0; a line with nothing falls back
@@ -684,5 +688,5 @@
   // The document as the API sends it: the newest 50 log entries.
   const publicDoc = d => { const D = normDoc(d); return Object.assign({}, D, { log: D.log.slice(-50) }); };
 
-  return { BRANCHES, bookKey, withProvision, splitMonth, sharesFrom, LAYOUT, OPEX_KEYS, monDash, monLabel, build, html, sheet, headers, plan, cellValue, fmt, pct, resolveLayout, emptyDoc, normDoc, validateEdit, applyEdit, publicDoc, DOC_KEY: 'pnl_report.json' };
+  return { BRANCHES, bookKey, withProvision, splitMonth, taxOf, sharesFrom, LAYOUT, OPEX_KEYS, monDash, monLabel, build, html, sheet, headers, plan, cellValue, fmt, pct, resolveLayout, emptyDoc, normDoc, validateEdit, applyEdit, publicDoc, DOC_KEY: 'pnl_report.json' };
 });

@@ -219,6 +219,27 @@ async function syncCatalog(token, io, now) {
 
 // One sync. Returns { ok, ... } and never throws; errors are also recorded
 // in meta.atlasError so Data Sources shows them.
+// An order placed this close to the list read may not be listed yet.
+const LIST_MARGIN_MS = 2 * 60 * 1000;
+
+// After a merge: drop orders Atlas no longer lists for the window, but only
+// those placed well before the list was read (a webhook order that arrived
+// while the details were read, 15-40 s, is new, not deleted); move statuses
+// folded from webhooks since then forward again (mergeOrders replaced those
+// orders with the earlier Atlas copy); drop lines whose order is gone, also
+// any left by an earlier run killed between its two writes.
+function settleMerge(r, expected, win, t0, wh) {
+  const listedBy = t0 - LIST_MARGIN_MS;
+  const removed = r.orders.filter(o => {
+    const d = dubaiDay(o.receivedAt);
+    return d >= win.from && d <= win.to && !expected.has(o.id) && (new Date(o.receivedAt).getTime() || 0) < listedBy;
+  });
+  const gone = new Set(removed.map(o => o.id));
+  const orders = r.orders.filter(o => !gone.has(o.id)).map(o => (wh[o.id] && wh[o.id].statuses && wh[o.id].statuses.length ? FHAtlas.applyStatuses(o, wh[o.id].statuses) : o));
+  const keep = new Set(orders.map(o => o.id));
+  return { orders, lines: r.lines.filter(l => keep.has(l.orderId)), removed };
+}
+
 async function syncAtlas(io, opts = {}) {
   const now = Date.now();
   const meta = (await io.readMeta()) || {};
@@ -247,14 +268,10 @@ async function syncAtlas(io, opts = {}) {
     const r = FHAtlas.mergeOrders(stored, lines, capture);
     // Reconcile: stored Jaddaf orders in the window == listed non-test orders.
     const expected = new Set(orders.filter(o => !FHAtlas.isTest(o)).map(o => 'up_' + o.id));
-    const inWindow = r.orders.filter(o => { const d = dubaiDay(o.receivedAt); return d >= win.from && d <= win.to; });
-    const extra = inWindow.filter(o => !expected.has(o.id));
     const missing = [...expected].filter(id => !r.orders.some(o => o.id === id));
     if (missing.length) throw new Error(`Reconciliation failed: ${missing.length} Atlas orders missing after merge; nothing was saved`);
-    // Orders stored earlier but no longer listed by Atlas for these days were
-    // deleted or turned out to be tests there; drop them so totals match.
-    const finalOrders = extra.length ? r.orders.filter(o => !extra.some(x => x.id === o.id)) : r.orders;
-    const finalLines = extra.length ? r.lines.filter(l => !extra.some(x => x.id === l.orderId)) : r.lines;
+    const wh = io.readWh ? (await io.readWh()) || {} : {};
+    const { orders: finalOrders, lines: finalLines, removed: extra } = settleMerge(r, expected, win, t0, wh);
     await Promise.all([io.writeOrders(finalOrders), io.writeOrderItems(finalLines)]);
     const result = { ok: true, from: win.from, to: win.to, listed: ids.length, saved: expected.size, added: r.added, updated: r.updated, removed: extra.length, skippedTests: r.tests, purgedPreLive: r.purgedPreLive || 0, total: finalOrders.length, ms: Date.now() - t0 };
     const fresh = (await io.readMeta()) || {};
@@ -262,7 +279,7 @@ async function syncAtlas(io, opts = {}) {
     let reconcile = fresh.reconcile || null;
     if (fresh.firstWebhookAt && io.readWh) {
       const inWin = finalOrders.filter(o => { const d = dubaiDay(o.receivedAt); return d >= win.from && d <= win.to; });
-      reconcile = { at: now, ...UpWebhooks.reconcile(inWin, (await io.readWh()) || {}, fresh.firstRelayAt || null, win.from, win.to) };
+      reconcile = { at: now, ...UpWebhooks.reconcile(inWin, wh, fresh.firstRelayAt || null, win.from, win.to) };
       result.reconcile = { compared: reconcile.compared, diffs: reconcile.diffCount, missingInWebhook: reconcile.missingInWebhook.length, extraInWebhook: reconcile.extraInWebhook.length };
     }
     await io.writeMeta({ ...fresh, lastCaptureAt: now, atlasSyncTo: win.to, capturedRange: [win.from, win.to], orderCount: finalOrders.length, atlasError: null, atlasLast: result, reconcile,
@@ -337,4 +354,4 @@ async function fetchOrderDetail(io, id) {
   } catch (_) { return null; }
 }
 
-module.exports = { dubaiDay, fetchOrderDetail, listCheck, listIds, syncAtlas, syncAtlasOnce, upFacts, syncCatalog, connect, connectionState, syncWindow, tokenClaims, claimTime, CONNECT_TTL_MS, RENEW_WARN_MS, EXPECTED_BIZ_ID };
+module.exports = { settleMerge, dubaiDay, fetchOrderDetail, listCheck, listIds, syncAtlas, syncAtlasOnce, upFacts, syncCatalog, connect, connectionState, syncWindow, tokenClaims, claimTime, CONNECT_TTL_MS, RENEW_WARN_MS, EXPECTED_BIZ_ID };

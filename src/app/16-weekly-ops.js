@@ -39,7 +39,8 @@ const wkTgt = (m, v) => (m.unit === 'pct' ? pc(v, 1) : m.unit === 'min' ? `${+v.
 const wkScoreTxt = s => (s == null ? '–' : String(+s.toFixed(2)));
 const wkCls = p => (p === 2 ? 'wk-ok' : p === 1 ? 'wk-near' : p === 0 ? 'wk-bad' : '');
 
-// Monday–Sunday weeks of month k, clipped to the month and to today.
+// Monday–Sunday weeks of month k, clipped to the month and to today. A week
+// ending today is partial: today is still trading.
 function wkWeeks(k, today) {
   const end = monthEndKey(k), last = end < today ? end : today;
   const weeks = [];
@@ -50,7 +51,7 @@ function wkWeeks(k, today) {
     }
     weeks[weeks.length - 1].to = d;
   }
-  return weeks.map((w, i) => ({ ...w, i, key: 'w' + (i + 1), label: `Week ${i + 1}`, partial: w.to < w.full, sub: `${+w.from.slice(8)}–${+w.full.slice(8)} ${shortMonth(k)}` }));
+  return weeks.map((w, i) => ({ ...w, i, key: 'w' + (i + 1), label: `Week ${i + 1}`, partial: w.to < w.full || w.to === today, sub: `${+w.from.slice(8)}–${+w.full.slice(8)} ${shortMonth(k)}` }));
 }
 
 // The 7 measures for a set of orders and 86 events.

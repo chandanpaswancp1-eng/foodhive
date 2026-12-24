@@ -28,12 +28,15 @@ const call = async (name, headers = {}, method = 'GET') => {
 };
 
 const team = {
-  roles: { Viewer: { perms: { sales: 'view', hrattend: 'view' } }, Clerk: { perms: { hrattend: 'edit' } }, Cook: { perms: { sales: 'view' } }, Compliance: { perms: { kitchendocs: 'view' } } },
+  roles: { Viewer: { perms: { sales: 'view', hrattend: 'view' } }, Clerk: { perms: { hrattend: 'edit' } }, Cook: { perms: { sales: 'view' } }, Compliance: { perms: { kitchendocs: 'view' } }, Safety: { perms: { foodsafety: 'view' } }, Docs: { perms: { hrdocs: 'view' } }, Payroll: { perms: { hr: 'view' } } },
   people: [
     { id: 'vw', name: 'Vee', role: 'Viewer', pinSetAt: 0 },
     { id: 'clk', name: 'Clerk', role: 'Clerk', pinSetAt: 0 },
     { id: 'cook', name: 'Cook', role: 'Cook', pinSetAt: 0 },
     { id: 'kd', name: 'Kay', role: 'Compliance', pinSetAt: 0 },
+    { id: 'fs', name: 'Fay', role: 'Safety', pinSetAt: 0 },
+    { id: 'dc', name: 'Dee', role: 'Docs', pinSetAt: 0 },
+    { id: 'py', name: 'Pye', role: 'Payroll', pinSetAt: 0 },
   ],
 };
 const tok = id => ({ 'x-team-token': T.makeToken(id, process.env.TEAM_SECRET) });
@@ -81,6 +84,30 @@ const tok = id => ({ 'x-team-token': T.makeToken(id, process.env.TEAM_SECRET) })
     assert.ok(!read.some(k => /hr_roster/.test(k)), 'roster never read');
     const kd = await HR.handle({ method: 'GET', headers: tok('kd'), query: { kdocs: '1' }, ip: '10.0.0.8' }, io);
     assert.notStrictEqual(kd.status, 403, 'kitchen documents allowed');
+  });
+  await t('roster: pay only for Staff & Payroll; Staff Documents without pay; Food Safety names only', async () => {
+    const HR = require('../api/hr.js');
+    const roster = { version: 1, months: ['2026-11'], staff: [{ id: 'S1', firstName: 'Ann', lastName: 'B', team: 'DMC', location: 'Motor City', joiningDate: '2026-01-01', role: 'Cook', visaStatus: 'Done', basic: 2000, total: 3000, paid: { '2026-11': 3000 } }], sheetTotals: { '2026-11': 3000 } };
+    const io = { readDoc: async k => (k === 'team.json' ? team : /hr_roster/.test(k) ? JSON.parse(JSON.stringify(roster)) : null), writeDoc: async () => {}, withLock: async (_n, fn) => fn() };
+    const get = async id => (await HR.handle({ method: 'GET', headers: tok(id), query: {}, ip: '10.3.0.1' }, io)).json.roster;
+    assert.strictEqual((await get('py')).staff[0].total, 3000, 'payroll sees pay');
+    const d = await get('dc');
+    assert.ok(d.staff[0].visaStatus === 'Done' && d.staff[0].total === undefined && d.staff[0].paid === undefined && !d.sheetTotals, 'documents: no pay');
+    const f = await get('fs');
+    assert.deepStrictEqual(Object.keys(f.staff[0]).sort(), ['firstName', 'id', 'joiningDate', 'lastName', 'location', 'team'], 'food safety: names only');
+  });
+  await t('owner PIN: locks for everyone after 30 wrong from many addresses; a wrong PIN beside a token counts', async () => {
+    const docs = {};
+    const mem = { readDoc: async k => (k === 'team.json' ? team : docs[k] ? JSON.parse(docs[k]) : null), writeDoc: async (k, d) => { docs[k] = JSON.stringify(d); }, withLock: async (_n, fn) => fn() };
+    TG.useTeamIo(mem);
+    // A wrong PIN sent with a valid token: the request passes, the wrong PIN is counted.
+    const r1 = await TG.checkAccess(Object.assign({ 'x-hr-pin': 'wrong-guess-0' }, tok('vw')), '10.1.0.1', ['sales'], process.env, team);
+    assert.strictEqual(r1.refusal, null, 'token still works');
+    assert.ok(JSON.parse(docs['lockouts.json'])['pin:*'].n === 1, 'counted company-wide');
+    for (let i = 1; i < 30; i++) await TG.checkAccess({ 'x-hr-pin': 'wrong-guess-' + i }, '10.2.' + i + '.1', ['sales'], process.env, team);
+    const fresh = await TG.checkAccess({ 'x-hr-pin': process.env.HR_PIN }, '10.9.9.9', ['sales'], process.env, team);
+    assert.strictEqual(fresh.refusal && fresh.refusal.status, 429, 'locked from a new address too, even with the right PIN');
+    TG.useTeamIo(noStore);
   });
   console.log(`\n${n} passed`);
   process.exit(0);

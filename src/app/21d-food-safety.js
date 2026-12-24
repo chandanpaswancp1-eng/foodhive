@@ -13,7 +13,9 @@ function renderFoodSafety() {
   if (HX.docs == null) { view.innerHTML = `<div class="panel hx-empty"><p>${HX.error ? `<span class="fe-bad">${esc(HX.error)}</span>` : 'Loading certificates…'}</p></div>`; hxLoad(); return; }
   const rows = FHHR.foodSafety(r.staff, HX.docs, hxToday());
   const photos = {}; FHHR.docSummary(r, HX.docs, hxToday()).people.forEach(x => { photos[x.p.id] = x.photo; });
-  const has = rows.filter(x => x.doc), n = rows.length;
+  // An expired certificate (when an expiry was typed) does not count as certified.
+  const ok = x => !!x.doc && x.status !== 'expired';
+  const has = rows.filter(ok), n = rows.length;
   const latest = has.map(x => x.doc.issued).filter(Boolean).sort().pop();
   const tile = (h, v, k, tip) => [h, v, false, () => { FS.only = FS.only === k ? null : k; render(); }, FS.only === k, tip, 'filter'];
   kpis('kpi-foodsafety', [
@@ -22,7 +24,7 @@ function renderFoodSafety() {
     tile('No Certificate', cnt(n - has.length), 'no', 'Staff with no food safety certificate on file. Click to show only them.'),
     ['Latest Course', latest ? hrDate(latest) : '–', false, null, false, 'The most recent course date on file.']
   ]);
-  const shown = rows.filter(x => !FS.only || (FS.only === 'yes') === !!x.doc)
+  const shown = rows.filter(x => !FS.only || (FS.only === 'yes') === ok(x))
     .sort((a, b) => (!!b.doc - !!a.doc) || FHHR.fullName(a.p).localeCompare(FHHR.fullName(b.p)));
   const row = x => {
     const d = x.doc;
@@ -33,7 +35,7 @@ function renderFoodSafety() {
   };
   const filt = FS.only ? `<span class="hr-chip">Showing: <b>${FS.only === 'yes' ? 'Certified' : 'No certificate'}</b> <button type="button" data-clear aria-label="Show everyone">✕</button></span>` : '';
   view.innerHTML = `<div class="hr-bar hx-bar">${filt}<span class="hx-sp"></span><button type="button" class="fe-btn ghost" id="fsCsv">⤓ CSV</button><button type="button" class="btn-yellow" id="fsAdd">+ Add certificate</button></div>
-    ${shown.length ? hrByLocation(shown, x => x.p.location).map(g => `<div class="panel"><div class="hr-grp-h"><b>${esc(g.label)}</b> <span class="muted small">${g.items.filter(x => x.doc).length} of ${g.items.length} certified</span></div>
+    ${shown.length ? hrByLocation(shown, x => x.p.location).map(g => `<div class="panel"><div class="hr-grp-h"><b>${esc(g.label)}</b> <span class="muted small">${g.items.filter(ok).length} of ${g.items.length} certified</span></div>
       <div class="tbl-wrap"><table class="fe-table fs-table"><thead><tr><th scope="col"></th><th scope="col">Employee</th><th scope="col">Course</th><th scope="col">Course date</th><th scope="col">Status</th><th scope="col"></th></tr></thead><tbody>${g.items.map(row).join('')}</tbody></table></div></div>`).join('')
       : '<div class="panel hx-empty"><p>No staff match.</p></div>'}`;
   $$('.fs-table', view).forEach((t, i) => pageRows(t, { key: 'fs-' + i }));

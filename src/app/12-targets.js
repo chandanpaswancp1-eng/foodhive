@@ -5,7 +5,7 @@
 // channel the user edits is locked as manual. Rules live in growth.js (FHGrowth).
 const TARGETS_KEY = 'fh_targets_v1';
 const EMPTY_MONTH_TARGETS = () => ({ company: { sales: 0, orders: 0 }, channels: {} });
-const RAG_LABEL = { on: 'On track', risk: 'At risk', off: 'Off track', none: 'No target' };
+const RAG_LABEL = { on: 'On track', risk: 'At risk', off: 'Off track', none: 'No target', early: 'Too early' };
 const ragChip = r => `<span class="rag rag-${r}">${RAG_LABEL[r]}</span>`;
 const STANCE_CLASS = { 'Push volume': 'st-push', 'Protect margin': 'st-protect', 'Fix first': 'st-fix', 'Balanced': 'st-bal' };
 let allTargets = (() => { try { const raw = localStorage.getItem(TARGETS_KEY); return raw ? JSON.parse(raw) : {}; } catch (_) { return {}; } })();

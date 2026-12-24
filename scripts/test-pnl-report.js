@@ -271,6 +271,16 @@ const twoCols = [{ month: '2026-10', data: oct }, { month: '2026-11', data: nov 
     near(s, g, 'branches add up: ' + p, 0.02);
   });
   near(parts[0].depreciation, nov.depreciation * 0.75, 'depreciation follows the Net Sales share', 0.01);
+  { // Tax: worked out once on the group and split, so branches add up even when one makes a loss.
+    const prof = JSON.parse(JSON.stringify(nov)); prof.revenue.total = (prof.revenue.total || 0) + 2e6; Object.keys(prof.revenue).filter(k => k !== 'total').slice(0, 1).forEach(k => { prof.revenue[k] += 2e6; }); prof.ebitda += 2e6; prof.net += 2e6;
+    const groupTax = R.taxOf ? R.taxOf(prof, '2026-11') : null;
+    const tp = R.BRANCHES.map(b => R.splitMonth(prof, sh, b, '2026-11'));
+    const sumTax = tp.reduce((a, x) => a + x.tax, 0);
+    ok(sumTax > 0, 'a profitable month carries tax');
+    if (groupTax != null) near(sumTax, groupTax, 'branch tax adds up to the group tax', 0.02);
+    // A flash month to date gets the allowance for its own days only.
+    if (R.taxOf) { const part = Object.assign({}, prof, { partial: true, elapsed: 8 }); ok(R.taxOf(part, '2026-11') > R.taxOf(prof, '2026-11'), 'part month: smaller allowance, more tax'); }
+  }
   parts.forEach(p => { const rep = R.build([{ month: '2026-11', data: p }], {}, null, null, { branch: p.branch }); ok(rep.problems.length === 0, 'branch statement ties: ' + p.branch + ' ' + rep.problems.join('; ')); });
 }
 // ---------- API round trip ----------

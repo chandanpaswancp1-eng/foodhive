@@ -76,7 +76,7 @@
   // then the newest upload.
   const signedOf = d => d.signed !== false;
   function bestOf(list) {
-    return list.slice().sort((a, b) => (signedOf(b) - signedOf(a)) || String(b.expiry || '9999').localeCompare(String(a.expiry || '9999')) || (b.uploadedAt || 0) - (a.uploadedAt || 0))[0] || null;
+    return list.slice().sort((a, b) => (signedOf(b) - signedOf(a)) || String(b.expiry || '').localeCompare(String(a.expiry || '')) || (b.uploadedAt || 0) - (a.uploadedAt || 0))[0] || null;
   }
   // Per kitchen: one row per type (required ones always; Other only when held),
   // each with every copy and the status of the copy that counts.
@@ -96,7 +96,8 @@
         branch, rows, amcCost,
         required: req.length, onFile: req.filter(r => r.best).length,
         missing: req.filter(r => !r.best), expired: req.filter(r => r.status === 'expired'),
-        expiring: req.filter(r => r.status === 'soon30' || r.status === 'soon60'), unsigned: req.filter(r => r.status === 'unsigned')
+        expiring: req.filter(r => r.status === 'soon30' || r.status === 'soon60'), // A contract held only unsigned is "Not signed" even when it is also expiring.
+        unsigned: req.filter(r => r.best && r.status !== 'expired' && r.type.group === 'amc' && !signedOf(r.best))
       };
     });
   }

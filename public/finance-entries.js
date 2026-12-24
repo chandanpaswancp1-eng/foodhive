@@ -1269,7 +1269,7 @@
   // POST { ref: 'terms'|'prices'|'items', rows, fileName } -> error text or null.
   const REF_ROW = { terms: ['supplier', 'supplier'], prices: ['item', 'item'], items: ['item', 'item'], recipes: ['item', 'menu item'], menu_costs: ['item', 'menu item'] };
   function validateRef(body) {
-    if (!body || !REF_KEYS[body.ref]) return 'ref must be ' + Object.keys(REF_KEYS).join(', ');
+    if (!body || !Object.hasOwn(REF_KEYS, body.ref)) return 'ref must be ' + Object.keys(REF_KEYS).join(', ');
     if (!Array.isArray(body.rows) || !body.rows.length) return 'No rows';
     if (body.rows.length > REF_MAX[body.ref]) return `At most ${REF_MAX[body.ref]} rows`;
     const [field, label] = REF_ROW[body.ref];

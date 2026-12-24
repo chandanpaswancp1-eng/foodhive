@@ -1504,7 +1504,7 @@ http.createServer(async (req, res) => {
       if (stale && !syncBusy()) {
         // Honour a short explicit range (e.g. the user opened a specific day
         // that isn't cached yet), but never fan out to the whole selection.
-        const bgTo = to || today();
+        const bgTo = to && to <= today() ? to : today();
         const bgFrom = from && from >= daysAgo(2) && from <= bgTo ? from : daysAgo(1);
         syncGrubcenter(bgFrom, bgTo, bgFrom).catch(() => {});
       }

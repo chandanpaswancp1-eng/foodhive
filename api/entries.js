@@ -61,7 +61,7 @@ async function handle({ method, query, body, meta }, io) {
     }
     // Finance workbooks (management accounts, bank settlements, verified rates).
     if (query.fin) {
-      if (!FHBooks.DOC_KEYS[query.fin]) return { status: 400, json: { ok: false, error: 'fin must be ' + Object.keys(FHBooks.DOC_KEYS).join(', ') } };
+      if (!Object.hasOwn(FHBooks.DOC_KEYS, query.fin)) return { status: 400, json: { ok: false, error: 'fin must be ' + Object.keys(FHBooks.DOC_KEYS).join(', ') } };
       if (query.fin === 'portal') {
         // Monthly documents; until the first monthly save, the old single document.
         const ix = await io.readDoc(FHBooks.PORTAL_INDEX_KEY);
@@ -87,7 +87,7 @@ async function handle({ method, query, body, meta }, io) {
     }
     // Supplier terms and the approved price list (uploaded on Procurement & Sales).
     if (query.ref) {
-      if (!FHEntries.REF_KEYS[query.ref]) return { status: 400, json: { ok: false, error: 'ref must be terms, prices, items, recipes or menu_costs' } };
+      if (!Object.hasOwn(FHEntries.REF_KEYS, query.ref)) return { status: 400, json: { ok: false, error: 'ref must be terms, prices, items, recipes or menu_costs' } };
       return { status: 200, json: (await io.readDoc(FHEntries.REF_KEYS[query.ref])) || { rows: [], savedAt: 0 } };
     }
     // Zoho Books data for the finance pages (written by the Zoho sync,

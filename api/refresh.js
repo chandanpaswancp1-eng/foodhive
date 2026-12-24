@@ -20,7 +20,7 @@ const MAX_ON_DEMAND_DAYS = 3;
 // range is honoured; anything wider falls back to `to` rather than fanning
 // out to the whole selection.
 function clampFrom(from, to) {
-  if (!from) return to;
+  if (!from || !/^\d{4}-\d{2}-\d{2}$/.test(from)) return to;
   const toMs = new Date(to + 'T00:00:00Z').getTime();
   const minFrom = new Date(toMs - MAX_ON_DEMAND_DAYS * 864e5).toISOString().slice(0, 10);
   return from < minFrom || from > to ? to : from;
@@ -80,7 +80,9 @@ module.exports = async (req, res) => {
     return;
   }
 
-  const to = url.searchParams.get('to') || dubaiDateKey(Date.now());
+  const today = dubaiDateKey(Date.now()), askedTo = url.searchParams.get('to');
+  // A date in the shape YYYY-MM-DD, never past today; anything else is today.
+  const to = /^\d{4}-\d{2}-\d{2}$/.test(askedTo || '') && askedTo <= today ? askedTo : today;
   const from = clampFrom(url.searchParams.get('from'), to);
   // Orders now; line items for today (or yesterday until it is closed) in
   // their own run, started by the client's next /api/order-items call.

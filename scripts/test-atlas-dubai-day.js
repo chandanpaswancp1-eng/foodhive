@@ -1,7 +1,7 @@
 /* Atlas sync's Dubai day uses the shared helper and still throws on a bad time.
    Run: node scripts/test-atlas-dubai-day.js */
 const assert = require('assert');
-const { dubaiDay, listCheck, listIds } = require('../api/_lib/atlas-sync.js');
+const { dubaiDay, listCheck, listIds, settleMerge } = require('../api/_lib/atlas-sync.js');
 const FHAtlas = require('../public/atlas.js');
 
 // 22:00 UTC is 02:00 the next day in Dubai (UTC+4).
@@ -11,6 +11,24 @@ assert.strictEqual(dubaiDay(Date.parse('2026-12-08T19:59:00Z')), '2026-12-08');
 // A missing or invalid time must throw, never return "NaN-NaN-NaN".
 assert.throws(() => dubaiDay(undefined), RangeError);
 assert.throws(() => dubaiDay(NaN), RangeError);
+
+// settleMerge: an order no longer listed is dropped only when it was placed
+// before the list was read; a webhook order that arrived meanwhile stays, as
+// does its later webhook status; lines without an order go.
+{
+  const t0 = Date.parse('2026-12-24T10:00:00Z');
+  const o = (id, at) => ({ id, receivedAt: at, status: 'ACKNOWLEDGED' });
+  const r = {
+    orders: [o('up_1', t0 - 3600e3), o('up_2', t0 - 3600e3), o('up_3', t0 + 20e3)],
+    lines: [{ orderId: 'up_1' }, { orderId: 'up_2' }, { orderId: 'up_3' }, { orderId: 'up_9' }],
+  };
+  const wh = { up_1: { statuses: [{ status: 'FOOD_READY', created: '2026-12-24 14:01:00' }] } };
+  const out = settleMerge(r, new Set(['up_1']), { from: '2026-12-24', to: '2026-12-24' }, t0, wh);
+  assert.deepStrictEqual(out.removed.map(x => x.id), ['up_2'], 'only the old unlisted order is removed');
+  assert.deepStrictEqual(out.orders.map(x => x.id), ['up_1', 'up_3'], 'the order that arrived during the sync stays');
+  assert.strictEqual(out.orders[0].status, 'FOOD_READY', 'webhook status moves forward again');
+  assert.deepStrictEqual(out.lines.map(l => l.orderId), ['up_1', 'up_3'], 'lines of removed or missing orders go');
+}
 
 // The order list asks for Atlas's count. If the query text ever changes so the insert misses, the count is silently never asked for.
 assert.ok(FHAtlas.QUERIES.list.includes('hasNext nextCursor objects'), 'list query still has the anchor the count is inserted at');

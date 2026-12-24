@@ -9,8 +9,10 @@
 // of every Cancellations figure unless the Reason filter picks them, and are
 // never counted as real orders in the Cancel Rate denominator.
 const DUP_REASON = 'Duplicated order';
-const isDupCancel = o => o.cancelled && o.reason === DUP_REASON;
-const dupPicked = () => { const r = S.f.reason; return r !== 'All' && (Array.isArray(r) ? r.includes(DUP_REASON) : r === DUP_REASON); };
+// UrbanPiper (Jaddaf) sends the same reason as the code DUPLICATE_ORDER.
+const isDupReason = r => r === DUP_REASON || /^DUPLICATE_?ORDER$/i.test(String(r || ''));
+const isDupCancel = o => o.cancelled && isDupReason(o.reason);
+const dupPicked = () => { const r = S.f.reason; return r !== 'All' && (Array.isArray(r) ? r.some(isDupReason) : isDupReason(r)); };
 // Cancelled orders for the page's filters (duplicates out unless picked), the
 // duplicates left out, and the order base for Cancel Rate: the same date,
 // brand, kitchen, cuisine and channel filters but NOT the Reason / Post

@@ -152,10 +152,6 @@ async function serveApi(req, res, url, route) {
     return;
   }
   req.query = queryOf(url);
-  req.cookies = Object.fromEntries(String(req.headers.cookie || '').split(';').map(s => s.trim()).filter(Boolean).map(s => {
-    const i = s.indexOf('=');
-    return i < 0 ? [s, ''] : [s.slice(0, i), decodeURIComponent(s.slice(i + 1))];
-  }));
   try {
     await handlerFor(route)(req, res);
   } catch (e) {

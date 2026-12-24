@@ -25,6 +25,14 @@ const ok = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok
     assert.strictEqual(s.amcCost, 5772);
     assert.strictEqual(s.onFile, 2);
   });
+  await ok('an undated copy never hides a dated one; unsigned and expiring counts in both', () => {
+    const docs = [d({ type: 'tradelicence' }), d({ type: 'tradelicence', expiry: '2026-11-30' }), d({ type: 'pest', signed: false, expiry: '2027-01-10' })];
+    const [s] = K.summary(docs, day, ['Jaddaf']);
+    assert.strictEqual(s.rows.find(r => r.type.key === 'tradelicence').status, 'expired', 'the dated, expired copy counts');
+    assert.strictEqual(s.rows.find(r => r.type.key === 'pest').status, 'soon30');
+    assert.strictEqual(s.unsigned.length, 1, 'still counted as Not signed');
+    assert.strictEqual(s.expiring.length, 1);
+  });
   await ok('expiry statuses at 30 and 60 days', () => {
     assert.strictEqual(K.docStatus({ expiry: '2026-12-21' }, day), 'expired');
     assert.strictEqual(K.docStatus({ expiry: '2027-01-21' }, day), 'soon30');

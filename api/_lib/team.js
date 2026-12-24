@@ -189,14 +189,16 @@ function ownerAccess(env) {
 function authorize({ headers = {}, ip, need, action = 'view', team, secret, env = process.env, now = Date.now() }) {
   const pin = headers['x-hr-pin'];
   const tok = headers['x-team-token'];
+  let pinWrong = false;
   if (pin) {
     const r = checkPin(headers, ip, env);
+    pinWrong = !!r && r.json && r.json.error === 'Wrong PIN';
     if (!r) {
       const access = ownerAccess(env);
       if (need !== undefined && !canUse(access, need, action)) return { ok: false, status: 403, error: 'The owner PIN is for recovery only: sign in as a superadmin' };
-      return { ok: true, access };
+      return { ok: true, access, pinWrong };
     }
-    if (!tok) return { ok: false, status: r.status, error: r.json.error };
+    if (!tok) return { ok: false, status: r.status, error: r.json.error, pinWrong };
   }
   if (!tok) return { ok: false, status: 401, error: 'PIN required' };
   const p = readPayload(tok, secret, now);
@@ -205,7 +207,7 @@ function authorize({ headers = {}, ip, need, action = 'view', team, secret, env 
     if (!env.HR_PIN || typeof p.ps !== 'string' || p.ps !== ownerStamp(secret, env.HR_PIN)) return { ok: false, status: 401, error: 'Sign in again' };
     const access = ownerAccess(env);
     if (need !== undefined && !canUse(access, need, action)) return { ok: false, status: 403, error: 'The owner PIN is for recovery only: sign in as a superadmin' };
-    return { ok: true, access };
+    return { ok: true, access, pinWrong };
   }
   // The token must name a person whose PIN has not been set since it was issued.
   const person = p && ((team && team.people) || []).find(x => x.id === p.id);
@@ -217,7 +219,7 @@ function authorize({ headers = {}, ip, need, action = 'view', team, secret, env 
     const viewOnly = action === 'edit' && need && canUse(access, need, 'view');
     return { ok: false, status: 403, error: viewOnly ? 'Your role can view this page but not change it' : 'Your role does not include this page' };
   }
-  return { ok: true, access };
+  return { ok: true, access, pinWrong };
 }
 
 // Roles a new team starts with (only while team.json does not exist yet: once
@@ -269,7 +271,23 @@ function applyChange(team, op, args, ctx) {
   const t = JSON.parse(JSON.stringify(team || freshTeam()));
   const find = id => { const p = t.people.find(x => x.id === id); if (!p) fail(404, 'No such person'); return p; };
   // An admin may not touch another admin or a superadmin.
-  const target = id => { const p = find(id); if (tier !== 'super' && (p.admin || p.superadmin)) fail(403, 'Only a superadmin can change an admin'); return p; };
+  // An admin (not super) may only hand out or manage roles within their own
+  // pages: otherwise they could add a person with the HR role, set its PIN and
+  // sign in as them.
+  const mine = tier === 'super' ? null : rolePerms(t.roles[me.role]);
+  const RANK = { view: 1, edit: 2 };
+  const within = roleName => {
+    if (!mine || !roleName) return true;
+    const want = rolePerms(t.roles[roleName]);
+    return Object.keys(want).every(pg => (RANK[mine[pg]] || 0) >= (RANK[want[pg]] || 0));
+  };
+  const mayAssign = roleName => { if (!within(roleName)) fail(403, 'You can only give roles within your own pages'); };
+  const target = id => {
+    const p = find(id);
+    if (tier !== 'super' && (p.admin || p.superadmin)) fail(403, 'Only a superadmin can change an admin');
+    if (!within(p.role)) fail(403, 'Only a superadmin can change someone with pages beyond yours');
+    return p;
+  };
   if (op === 'addRole') {
     const name = String(args.name || '').trim();
     if (!name || name.length > 40) fail(400, 'Role name is required (40 characters at most)');
@@ -288,6 +306,7 @@ function applyChange(team, op, args, ctx) {
     if (t.people.some(p => p.name.toLowerCase() === name.toLowerCase())) fail(400, 'A person with that name already exists');
     if (args.role && !t.roles[args.role]) fail(400, 'No such role');
     if (tier !== 'super' && (args.admin || args.superadmin)) fail(403, 'Only a superadmin can add an admin');
+    mayAssign(args.role);
     const err = checkNewPin(args.pin, ctx.ownerPin, t.people, null);
     if (err) fail(400, err);
     const id = crypto.randomBytes(6).toString('hex');
@@ -295,6 +314,7 @@ function applyChange(team, op, args, ctx) {
   } else if (op === 'setRole') {
     const p = target(args.id);
     if (args.role && !t.roles[args.role]) fail(400, 'No such role');
+    mayAssign(args.role);
     p.role = args.role || null;
   } else if (op === 'setAdmin') {
     const p = find(args.id);

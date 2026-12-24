@@ -111,7 +111,7 @@ function renderPnlReport() {
     if (branch === 'All') return g;
     const sh = prShares(m, isFlash(m) ? flash.through : null);
     if (!sh) { waiting = true; return null; }
-    return FHPnlReport.splitMonth(g, sh.shares, branch);
+    return FHPnlReport.splitMonth(g, sh.shares, branch, m);
   };
   const dataBy = {};
   need.forEach(m => { dataBy[m] = dataOf(m); });

@@ -86,7 +86,9 @@
     // What the month will still miss at the current pace: the part promotions
     // need to close (the gap to date also holds sales the run-rate brings in).
     const shortfall = Math.max(0, target - projected);
-    let rag = 'none';
+    // No complete day yet (the 1st while still trading): nothing to judge pace
+    // on, so "early" rather than "No target".
+    let rag = target > 0 ? 'early' : 'none';
     if (target > 0 && paceRatio != null) {
       rag = paceRatio >= CONFIG.ragOnTrack ? 'on' : paceRatio >= CONFIG.ragAtRisk ? 'risk' : 'off';
     }

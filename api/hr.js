@@ -24,6 +24,9 @@ const { ENDPOINT_PAGES } = require('./_lib/team.js');
 const { ipOf } = require('./_lib/pin.js');
 
 // Who is calling, from the team document in the same store (tests pass an in-memory io).
+// Pay and what the sheet said before an edit (p.sheet holds the sheet's pay).
+const PAY_KEYS = ['basic', 'housing', 'travel', 'other', 'total', 'paid', 'sheet', 'edited'];
+
 async function callerOf(headers, ip, need, env, io, action = 'view') {
   const team = headers && headers['x-team-token'] ? (await io.readDoc('team.json')) || undefined : undefined;
   return checkAccess(headers, ip, need, env, team, action);
@@ -80,7 +83,15 @@ async function route({ method, headers = {}, body, query = {}, ip = '' }, io, en
   // Attendance: the same code as the open /api/attendance (api/_lib/attendance.js).
   if (method === 'GET' && query.absence) return { status: 200, json: { ok: true, months: await Attendance.readMonths(io) } };
   if (method === 'POST' && body && (body.absence || body.absenceUndo)) return Attendance.handleAttendance({ method, body: body.absenceUndo ? { undo: body.absenceUndo } : body, ip, headers, env }, io);
-  if (method === 'GET') return { status: 200, json: { ok: true, roster: FHHR.applyLocations(FHHR.applyEdits(FHHR.applyScans(await io.readDoc(FHHR.DOC_KEY)))) } };
+  if (method === 'GET') {
+    const roster = FHHR.applyLocations(FHHR.applyEdits(FHHR.applyScans(await io.readDoc(FHHR.DOC_KEY))));
+    // Pay is for Staff & Payroll and the HR deck; Food Safety and Staff Documents need names only.
+    if (!roster || !(await callerOf(headers, ip, ['hr', 'hrdeck'], env, io)).refusal) return { status: 200, json: { ok: true, roster } };
+    const docsPage = !(await callerOf(headers, ip, ['hrdocs'], env, io)).refusal;
+    const noPay = p => Object.fromEntries(Object.entries(p).filter(([k]) => !PAY_KEYS.includes(k)));
+    const staff = (roster.staff || []).map(docsPage ? noPay : FHHR.publicStaff);
+    return { status: 200, json: { ok: true, roster: { version: roster.version, months: roster.months, staff, locations: roster.locations } } };
+  }
   if (method !== 'POST') return { status: 405, allow: 'GET, POST', json: { ok: false, error: 'Method not allowed' } };
   // Roster changes HR confirmed from a document scan (Staff Documents).
   if (body && body.scanUpdate) {

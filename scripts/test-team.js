@@ -232,10 +232,18 @@ ok('an admin manages ordinary staff only; roles and admins are a superadmin\'s',
   no('addPerson', { name: 'Neo', admin: true, pin: 'neo-pin-123' });
   no('remove', { id: 'boss' });
   no('resetPin', { id: 'boss', pin: 'take-over-1' });
-  let tm = T.applyChange(rbacTeam(), 'addPerson', { name: 'Neo', role: 'Clerk', pin: 'neo-pin-123' }, ctx);
+  // An admin hands out only roles within their own pages (Viewer has expenses view, Clerk needs edit).
+  no('addPerson', { name: 'Neo', role: 'Clerk', pin: 'neo-pin-123' });
+  no('setRole', { id: 'vw', role: 'Clerk' });
+  no('resetPin', { id: 'clk', pin: 'clerk-pin-2' });
+  no('remove', { id: 'clk' });
+  assert.ok(T.applyChange(rbacTeam(), 'addPerson', { name: 'Neo', role: 'Viewer', pin: 'neo-pin-123' }, ctx).people.some(p => p.name === 'Neo'), 'own role is fine');
+  const wide = () => { const t = rbacTeam(); t.roles.Viewer.perms.expenses = 'edit'; return t; };
+  let tm = T.applyChange(wide(), 'addPerson', { name: 'Neo', role: 'Clerk', pin: 'neo-pin-123' }, ctx);
   tm = T.applyChange(tm, 'setRole', { id: 'vw', role: 'Clerk' }, ctx);
   tm = T.applyChange(tm, 'resetPin', { id: 'clk', pin: 'clerk-pin-2' }, ctx);
-  tm = T.applyChange(tm, 'setDisabled', { id: 'old', disabled: true }, ctx);
+  tm = T.applyChange(tm, 'setDisabled', { id: 'clk', disabled: true }, ctx);
+  no('setDisabled', { id: 'old', disabled: true }); // Olu has HR, beyond the admin's pages
   assert.strictEqual(tm.people.find(p => p.id === 'vw').role, 'Clerk');
   assert.throws(() => T.applyChange(rbacTeam(), 'setRole', { id: 'clk', role: 'Viewer' }, { now: NOW, actorId: 'vw' }), e => e.status === 403, 'not an admin');
 });

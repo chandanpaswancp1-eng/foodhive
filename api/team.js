@@ -38,14 +38,13 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
   if (method === 'GET') {
     // Who is signed in: the owner PIN, or a person's token. Any role counts.
     if (query.whoami) {
-      const r = T.authorize({ headers, ip, need: undefined, team: await readTeam(), secret: sec, now: Date.now() });
-      if (!r.ok) return { status: r.status, json: { ok: false, error: r.error } };
-      const a = r.access;
+      const { refusal, access: a } = await G.checkAccess(headers, ip, undefined, env, await readTeam());
+      if (refusal) return refusal;
       return { status: 200, json: { ok: true, who: whoOf(a) } };
     }
     // The admin view: people (no PIN hashes), roles, and the recent log.
-    const r = T.authorize({ headers, ip, need: null, team: await readTeam(), secret: sec, now: Date.now() });
-    if (!r.ok) return { status: r.status, json: { ok: false, error: r.error } };
+    const { refusal } = await G.checkAccess(headers, ip, null, env, await readTeam());
+    if (refusal) return refusal;
     const log = ((await io.readDoc('team_log.json')) || []).slice(-100).reverse();
     return { status: 200, json: { ok: true, ...publicTeam(await readTeam()), pages: T.LOCKED_PAGES, catalogue: T.PAGES, log } };
   }
@@ -57,14 +56,13 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
   // browser keeps the sign-in (user, 19 Dec 2026) and never stores the PIN itself.
   if (b.signin && b.signin.owner) {
     if (!sec) return { status: 503, json: { ok: false, error: 'Owner sign-in needs TEAM_SECRET on the server.' } };
-    const pinKey = 'pin:' + ip;
-    if (await G.lockedUntil(pinKey)) return { status: 429, json: { ok: false, error: 'Too many wrong PINs. Try again in 15 minutes.' } };
+    if (await G.pinLocked(ip)) return { status: 429, json: { ok: false, error: 'Too many wrong PINs. Try again in 15 minutes.' } };
     const r = T.authorize({ headers: { 'x-hr-pin': String(b.signin.pin || '') }, ip, need: undefined, team: T.freshTeam(), secret: sec, env, now: Date.now() });
     if (!r.ok) {
-      if (r.error === 'Wrong PIN') await G.noteFail(pinKey); // an empty PIN is refused, not counted
+      if (r.error === 'Wrong PIN') await G.pinFailed(ip); // an empty PIN is refused, not counted
       return { status: r.status, json: { ok: false, error: r.error } };
     }
-    await G.clearKey(pinKey);
+    await G.clearKey('pin:' + ip);
     await appendLog(io, { at: Date.now(), who: 'Owner', what: 'signed in' });
     return { status: 200, json: { ok: true, token: T.makeOwnerToken(sec, env, Date.now()), who: whoOf(r.access) } };
   }
@@ -73,6 +71,8 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
     const name = String(b.signin.name || '').trim();
     const pin = String(b.signin.pin || '');
     if (!name) return { status: 400, json: { ok: false, error: 'Name is required' } };
+    // Names are at most 60 characters (addPerson); a longer one would only bloat the lockout keys.
+    if (name.length > 60 || pin.length > 64) return { status: 400, json: { ok: false, error: 'Name or PIN is not right' } };
     if (!sec) return { status: 503, json: { ok: false, error: 'Team sign-in needs TEAM_SECRET on the server.' } };
     // Locked per name and address, so a stranger cannot lock someone out; 30
     // wrong tries from anywhere still lock the name against spread-out guessing.
@@ -97,8 +97,9 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
   }
 
   if (b.change) {
-    const r = T.authorize({ headers, ip, need: null, team: await readTeam(), secret: sec, now: Date.now() });
-    if (!r.ok) return { status: r.status, json: { ok: false, error: r.error } };
+    const { refusal, access: who } = await G.checkAccess(headers, ip, null, env, await readTeam(), 'edit');
+    if (refusal) return refusal;
+    const r = { access: who };
     const { op, ...args } = b.change;
     const actor = r.access.name;
     const before = await readTeam();

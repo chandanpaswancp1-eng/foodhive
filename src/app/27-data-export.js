@@ -66,10 +66,14 @@ function downloadXLSX(filename, sheetName, headers, rows, moneyHeaders) {
   headers.forEach((h, c) => {
     const addr = XLSX.utils.encode_cell({ r: totalR, c });
     if (c === 0) { ws[addr] = { t: 's', v: `TOTAL (${rows.length})`, s: XLS_TOTAL_STYLE }; return; }
-    const isNumericCol = rows.length > 0 && typeof rows[0][h] === 'number';
-    if (!isNumericCol) { ws[addr] = { t: 's', v: '', s: XLS_TOTAL_STYLE }; return; }
+    // Only amounts and quantities add up (a rating or prep-time total means
+    // nothing); any row with a number counts, not just the first. A formula
+    // cell needs its value too, or xlsx-js-style drops it.
+    const summable = (moneySet.has(h) || /quantity|qty/i.test(h)) && rows.some(x => typeof x[h] === 'number');
+    if (!summable) { ws[addr] = { t: 's', v: '', s: XLS_TOTAL_STYLE }; return; }
     const col = XLSX.utils.encode_col(c);
-    ws[addr] = { t: 'n', f: `SUM(${col}2:${col}${rows.length + 1})`, s: XLS_TOTAL_STYLE, ...(moneySet.has(h) ? { z: XLS_MONEY_FMT } : {}) };
+    const total = round2(rows.reduce((a, x) => a + (typeof x[h] === 'number' ? x[h] : 0), 0));
+    ws[addr] = { t: 'n', v: total, f: `SUM(${col}2:${col}${rows.length + 1})`, s: XLS_TOTAL_STYLE, ...(moneySet.has(h) ? { z: XLS_MONEY_FMT } : {}) };
   });
   ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: totalR, c: headers.length - 1 } });
   ws['!cols'] = headers.map(h => ({ wch: Math.max(h.length + 2, 12) }));
@@ -96,16 +100,17 @@ function downloadPlXlsx(filename, pl) {
   // of Net Sales as formulas.
   const money = v => ({ t: 'n', v: round2(v), z: XLS_MONEY_FMT });
   const NET_R = 2 + pl.rows.findIndex(r => r.k === 'net');
-  const pct = r => ({ t: 'n', f: `B${r + 1}/$B$${NET_R + 1}`, z: XLS_PCT_FMT });
+  const netAmt = (pl.rows.find(x => x.k === 'net') || {}).amount || 0;
+  const pct = (r, amt) => ({ t: 'n', v: netAmt ? (amt || 0) / netAmt : 0, f: `B${r + 1}/$B$${NET_R + 1}`, z: XLS_PCT_FMT });
   pl.rows.forEach((x, i) => {
     const r = 2 + i;
     const st = x.kind === 'total' ? XLS_TOTAL_STYLE : x.kind === 'sub' || x.k === 'net' ? XLS_SUBTOTAL_STYLE : undefined;
     set(r, 0, { t: 's', v: x.label, s: st });
     set(r, 1, st ? { ...money(x.amount), s: st } : money(x.amount));
-    set(r, 2, st ? { ...pct(r), s: st } : pct(r));
+    set(r, 2, st ? { ...pct(r, x.amount), s: st } : pct(r, x.amount));
   });
   const last = 2 + pl.rows.length + 1;
-  set(last, 0, { t: 's', v: 'Prime cost (food, packaging and labour)' }); set(last, 1, money(pl.primeCost)); set(last, 2, pct(last));
+  set(last, 0, { t: 's', v: 'Prime cost (food, packaging and labour)' }); set(last, 1, money(pl.primeCost)); set(last, 2, pct(last, pl.primeCost));
   ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: last, c: 2 } });
   ws['!cols'] = [{ wch: 34 }, { wch: 16 }, { wch: 14 }];
   ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 2 } }];

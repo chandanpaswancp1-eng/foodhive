@@ -150,6 +150,9 @@ check('Need / Day vs Current / Day', f => {
   close(a.requiredDaily, 925);
   assert.match(f, /\(Target − achieved\)|Need \/ Day/);
 });
+// The 1st while still trading: no complete day, so the status is "early", not "No target".
+assert.strictEqual(G.achievement({ achieved: 900, target: 500000, elapsedDays: 1, totalDays: 31, partialDay: true, todaySoFar: 900 }).rag, 'early');
+assert.strictEqual(G.achievement({ achieved: 0, target: 0, elapsedDays: 1, totalDays: 31 }).rag, 'none');
 check('Gap to Target', f => { assert.match(f, /achieved to date/); close(G.achievement({ achieved: 40000, target: 100000, elapsedDays: 10, totalDays: 30 }).gap, 60000); });
 check('Status', f => {
   assert.match(f, /98%/); assert.match(f, /90/);

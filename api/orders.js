@@ -43,7 +43,8 @@ module.exports = async (req, res) => {
   const dbOk = storeStatus().ok;
   const stale = dbOk && configured() && Date.now() - (meta.lastSync || 0) > SYNC_INTERVAL_MS;
   if (stale) {
-    const bgTo = to || dubaiDateKey(Date.now());
+    const today = dubaiDateKey(Date.now());
+    const bgTo = to && to <= today ? to : today;
     const earliest = dubaiDateKey(Date.now() - 2 * 864e5);
     // Honour a short explicit range (a specific day the client opened), but
     // never fan out to a wide selection.

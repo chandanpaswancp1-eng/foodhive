@@ -25,7 +25,7 @@
 .rag-on { background: #e3f5e7; color: #1f7a36; }
 .rag-risk { background: #fff3cc; color: #8a6100; }
 .rag-off { background: #fde2e1; color: #a11c1c; }
-.rag-none { background: #eceff1; color: #555; }
+.rag-none, .rag-early { background: #eceff1; color: #555; }
 .tgt-plans { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; padding: 12px; }
 .cp-card { border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: #fff; display: flex; flex-direction: column; gap: 8px; }
 .cp-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 15px; }

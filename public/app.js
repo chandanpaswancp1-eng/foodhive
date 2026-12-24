@@ -1947,8 +1947,10 @@ function patchPct(id, rows, totalOrders) {
 // of every Cancellations figure unless the Reason filter picks them, and are
 // never counted as real orders in the Cancel Rate denominator.
 const DUP_REASON = 'Duplicated order';
-const isDupCancel = o => o.cancelled && o.reason === DUP_REASON;
-const dupPicked = () => { const r = S.f.reason; return r !== 'All' && (Array.isArray(r) ? r.includes(DUP_REASON) : r === DUP_REASON); };
+// UrbanPiper (Jaddaf) sends the same reason as the code DUPLICATE_ORDER.
+const isDupReason = r => r === DUP_REASON || /^DUPLICATE_?ORDER$/i.test(String(r || ''));
+const isDupCancel = o => o.cancelled && isDupReason(o.reason);
+const dupPicked = () => { const r = S.f.reason; return r !== 'All' && (Array.isArray(r) ? r.some(isDupReason) : isDupReason(r)); };
 // Cancelled orders for the page's filters (duplicates out unless picked), the
 // duplicates left out, and the order base for Cancel Rate: the same date,
 // brand, kitchen, cuisine and channel filters but NOT the Reason / Post
@@ -4387,7 +4389,7 @@ function zohoSyncLine() {
 // channel the user edits is locked as manual. Rules live in growth.js (FHGrowth).
 const TARGETS_KEY = 'fh_targets_v1';
 const EMPTY_MONTH_TARGETS = () => ({ company: { sales: 0, orders: 0 }, channels: {} });
-const RAG_LABEL = { on: 'On track', risk: 'At risk', off: 'Off track', none: 'No target' };
+const RAG_LABEL = { on: 'On track', risk: 'At risk', off: 'Off track', none: 'No target', early: 'Too early' };
 const ragChip = r => `<span class="rag rag-${r}">${RAG_LABEL[r]}</span>`;
 const STANCE_CLASS = { 'Push volume': 'st-push', 'Protect margin': 'st-protect', 'Fix first': 'st-fix', 'Balanced': 'st-bal' };
 let allTargets = (() => { try { const raw = localStorage.getItem(TARGETS_KEY); return raw ? JSON.parse(raw) : {}; } catch (_) { return {}; } })();
@@ -6093,7 +6095,8 @@ const wkTgt = (m, v) => (m.unit === 'pct' ? pc(v, 1) : m.unit === 'min' ? `${+v.
 const wkScoreTxt = s => (s == null ? '–' : String(+s.toFixed(2)));
 const wkCls = p => (p === 2 ? 'wk-ok' : p === 1 ? 'wk-near' : p === 0 ? 'wk-bad' : '');
 
-// Monday–Sunday weeks of month k, clipped to the month and to today.
+// Monday–Sunday weeks of month k, clipped to the month and to today. A week
+// ending today is partial: today is still trading.
 function wkWeeks(k, today) {
   const end = monthEndKey(k), last = end < today ? end : today;
   const weeks = [];
@@ -6104,7 +6107,7 @@ function wkWeeks(k, today) {
     }
     weeks[weeks.length - 1].to = d;
   }
-  return weeks.map((w, i) => ({ ...w, i, key: 'w' + (i + 1), label: `Week ${i + 1}`, partial: w.to < w.full, sub: `${+w.from.slice(8)}–${+w.full.slice(8)} ${shortMonth(k)}` }));
+  return weeks.map((w, i) => ({ ...w, i, key: 'w' + (i + 1), label: `Week ${i + 1}`, partial: w.to < w.full || w.to === today, sub: `${+w.from.slice(8)}–${+w.full.slice(8)} ${shortMonth(k)}` }));
 }
 
 // The 7 measures for a set of orders and 86 events.
@@ -12049,7 +12052,9 @@ function renderFoodSafety() {
   if (HX.docs == null) { view.innerHTML = `<div class="panel hx-empty"><p>${HX.error ? `<span class="fe-bad">${esc(HX.error)}</span>` : 'Loading certificates…'}</p></div>`; hxLoad(); return; }
   const rows = FHHR.foodSafety(r.staff, HX.docs, hxToday());
   const photos = {}; FHHR.docSummary(r, HX.docs, hxToday()).people.forEach(x => { photos[x.p.id] = x.photo; });
-  const has = rows.filter(x => x.doc), n = rows.length;
+  // An expired certificate (when an expiry was typed) does not count as certified.
+  const ok = x => !!x.doc && x.status !== 'expired';
+  const has = rows.filter(ok), n = rows.length;
   const latest = has.map(x => x.doc.issued).filter(Boolean).sort().pop();
   const tile = (h, v, k, tip) => [h, v, false, () => { FS.only = FS.only === k ? null : k; render(); }, FS.only === k, tip, 'filter'];
   kpis('kpi-foodsafety', [
@@ -12058,7 +12063,7 @@ function renderFoodSafety() {
     tile('No Certificate', cnt(n - has.length), 'no', 'Staff with no food safety certificate on file. Click to show only them.'),
     ['Latest Course', latest ? hrDate(latest) : '–', false, null, false, 'The most recent course date on file.']
   ]);
-  const shown = rows.filter(x => !FS.only || (FS.only === 'yes') === !!x.doc)
+  const shown = rows.filter(x => !FS.only || (FS.only === 'yes') === ok(x))
     .sort((a, b) => (!!b.doc - !!a.doc) || FHHR.fullName(a.p).localeCompare(FHHR.fullName(b.p)));
   const row = x => {
     const d = x.doc;
@@ -12069,7 +12074,7 @@ function renderFoodSafety() {
   };
   const filt = FS.only ? `<span class="hr-chip">Showing: <b>${FS.only === 'yes' ? 'Certified' : 'No certificate'}</b> <button type="button" data-clear aria-label="Show everyone">✕</button></span>` : '';
   view.innerHTML = `<div class="hr-bar hx-bar">${filt}<span class="hx-sp"></span><button type="button" class="fe-btn ghost" id="fsCsv">⤓ CSV</button><button type="button" class="btn-yellow" id="fsAdd">+ Add certificate</button></div>
-    ${shown.length ? hrByLocation(shown, x => x.p.location).map(g => `<div class="panel"><div class="hr-grp-h"><b>${esc(g.label)}</b> <span class="muted small">${g.items.filter(x => x.doc).length} of ${g.items.length} certified</span></div>
+    ${shown.length ? hrByLocation(shown, x => x.p.location).map(g => `<div class="panel"><div class="hr-grp-h"><b>${esc(g.label)}</b> <span class="muted small">${g.items.filter(ok).length} of ${g.items.length} certified</span></div>
       <div class="tbl-wrap"><table class="fe-table fs-table"><thead><tr><th scope="col"></th><th scope="col">Employee</th><th scope="col">Course</th><th scope="col">Course date</th><th scope="col">Status</th><th scope="col"></th></tr></thead><tbody>${g.items.map(row).join('')}</tbody></table></div></div>`).join('')
       : '<div class="panel hx-empty"><p>No staff match.</p></div>'}`;
   $$('.fs-table', view).forEach((t, i) => pageRows(t, { key: 'fs-' + i }));
@@ -12546,7 +12551,7 @@ function renderPnlReport() {
     if (branch === 'All') return g;
     const sh = prShares(m, isFlash(m) ? flash.through : null);
     if (!sh) { waiting = true; return null; }
-    return FHPnlReport.splitMonth(g, sh.shares, branch);
+    return FHPnlReport.splitMonth(g, sh.shares, branch, m);
   };
   const dataBy = {};
   need.forEach(m => { dataBy[m] = dataOf(m); });
@@ -14022,10 +14027,14 @@ function downloadXLSX(filename, sheetName, headers, rows, moneyHeaders) {
   headers.forEach((h, c) => {
     const addr = XLSX.utils.encode_cell({ r: totalR, c });
     if (c === 0) { ws[addr] = { t: 's', v: `TOTAL (${rows.length})`, s: XLS_TOTAL_STYLE }; return; }
-    const isNumericCol = rows.length > 0 && typeof rows[0][h] === 'number';
-    if (!isNumericCol) { ws[addr] = { t: 's', v: '', s: XLS_TOTAL_STYLE }; return; }
+    // Only amounts and quantities add up (a rating or prep-time total means
+    // nothing); any row with a number counts, not just the first. A formula
+    // cell needs its value too, or xlsx-js-style drops it.
+    const summable = (moneySet.has(h) || /quantity|qty/i.test(h)) && rows.some(x => typeof x[h] === 'number');
+    if (!summable) { ws[addr] = { t: 's', v: '', s: XLS_TOTAL_STYLE }; return; }
     const col = XLSX.utils.encode_col(c);
-    ws[addr] = { t: 'n', f: `SUM(${col}2:${col}${rows.length + 1})`, s: XLS_TOTAL_STYLE, ...(moneySet.has(h) ? { z: XLS_MONEY_FMT } : {}) };
+    const total = round2(rows.reduce((a, x) => a + (typeof x[h] === 'number' ? x[h] : 0), 0));
+    ws[addr] = { t: 'n', v: total, f: `SUM(${col}2:${col}${rows.length + 1})`, s: XLS_TOTAL_STYLE, ...(moneySet.has(h) ? { z: XLS_MONEY_FMT } : {}) };
   });
   ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: totalR, c: headers.length - 1 } });
   ws['!cols'] = headers.map(h => ({ wch: Math.max(h.length + 2, 12) }));
@@ -14052,16 +14061,17 @@ function downloadPlXlsx(filename, pl) {
   // of Net Sales as formulas.
   const money = v => ({ t: 'n', v: round2(v), z: XLS_MONEY_FMT });
   const NET_R = 2 + pl.rows.findIndex(r => r.k === 'net');
-  const pct = r => ({ t: 'n', f: `B${r + 1}/$B$${NET_R + 1}`, z: XLS_PCT_FMT });
+  const netAmt = (pl.rows.find(x => x.k === 'net') || {}).amount || 0;
+  const pct = (r, amt) => ({ t: 'n', v: netAmt ? (amt || 0) / netAmt : 0, f: `B${r + 1}/$B$${NET_R + 1}`, z: XLS_PCT_FMT });
   pl.rows.forEach((x, i) => {
     const r = 2 + i;
     const st = x.kind === 'total' ? XLS_TOTAL_STYLE : x.kind === 'sub' || x.k === 'net' ? XLS_SUBTOTAL_STYLE : undefined;
     set(r, 0, { t: 's', v: x.label, s: st });
     set(r, 1, st ? { ...money(x.amount), s: st } : money(x.amount));
-    set(r, 2, st ? { ...pct(r), s: st } : pct(r));
+    set(r, 2, st ? { ...pct(r, x.amount), s: st } : pct(r, x.amount));
   });
   const last = 2 + pl.rows.length + 1;
-  set(last, 0, { t: 's', v: 'Prime cost (food, packaging and labour)' }); set(last, 1, money(pl.primeCost)); set(last, 2, pct(last));
+  set(last, 0, { t: 's', v: 'Prime cost (food, packaging and labour)' }); set(last, 1, money(pl.primeCost)); set(last, 2, pct(last, pl.primeCost));
   ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: last, c: 2 } });
   ws['!cols'] = [{ wch: 34 }, { wch: 16 }, { wch: 14 }];
   ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 2 } }];
