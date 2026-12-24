@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const { checkPin, ipOf } = require('./pin.js');
 
 // Pages a role can open. Must match PIN_PAGES in public/app.js (test-team.js checks).
-const LOCKED_PAGES = ['kitchendocs', 'finance', 'commission', 'ebitda', 'acctsales', 'payouts', 'zoholive', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'foodsafety', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs'];
+const LOCKED_PAGES = ['kitchendocs', 'finance', 'breakeven', 'commission', 'ebitda', 'acctsales', 'payouts', 'zoholive', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'foodsafety', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs'];
 
 // Every page a role may hold, by menu section (index.html .nav-sec). 'team' is
 // left out: Team & Access belongs to admins and superadmins, never to a role.
@@ -14,7 +14,7 @@ const PAGES = {
   sales: ['sales', 'comparison', 'targets'],
   operations: ['cancel', 'prep', 'delayed', 'ratings', 'brandstatus', 'kitchendocs'],
   menu: ['items', 'itemcost', 'competitors'],
-  finance: ['finance', 'ebitda', 'commission', 'zoholive', 'acctsales', 'payouts', 'expenses'],
+  finance: ['finance', 'ebitda', 'breakeven', 'commission', 'zoholive', 'acctsales', 'payouts', 'expenses'],
   procurement: ['procsales', 'procpos', 'payables', 'inventory'],
   hr: ['hr', 'hrdocs', 'foodsafety', 'hrattend'],
   reports: ['pnlreport', 'exec', 'weekly', 'hrdeck'],
@@ -24,15 +24,15 @@ const ALL_PAGES = Object.values(PAGES).flat();
 const LEVELS = ['view', 'edit'];
 
 // Finance and procurement page sets, for the shared data endpoints.
-const FIN_PAGES = ['finance', 'commission', 'ebitda', 'acctsales', 'payouts', 'zoholive', 'expenses', 'exec', 'pnlreport'];
+const FIN_PAGES = ['finance', 'commission', 'ebitda', 'breakeven', 'acctsales', 'payouts', 'zoholive', 'expenses', 'exec', 'pnlreport'];
 const PROC_PAGES = ['procsales', 'procpos', 'payables', 'inventory', 'itemcost'];
 const FIN_OR_PROC = [...FIN_PAGES, ...PROC_PAGES];
 
 // Which pages each guarded endpoint serves. null = admins only.
 const ENDPOINT_PAGES = {
-  entries: ['finance', 'commission', 'ebitda', 'acctsales', 'payouts', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'pnlreport', 'exec'],
+  entries: ['finance', 'commission', 'ebitda', 'breakeven', 'acctsales', 'payouts', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'pnlreport', 'exec'],
   accounting: [...FIN_OR_PROC],
-  'accounting-refresh': ['finance', 'commission', 'ebitda', 'acctsales', 'payouts', 'zoholive', 'expenses', 'exec', 'pnlreport'],
+  'accounting-refresh': ['finance', 'commission', 'ebitda', 'breakeven', 'acctsales', 'payouts', 'zoholive', 'expenses', 'exec', 'pnlreport'],
   'ops-review': ['weekly', 'exec'],
   // Not kitchendocs: that page reads only its own documents (checked in api/hr.js);
   // listing it here let Viewer, Manager and Kitchen staff read the salary roster.
@@ -228,9 +228,9 @@ const edit = pages => Object.fromEntries(pages.map(p => [p, 'edit']));
 const view = pages => Object.fromEntries(pages.map(p => [p, 'view']));
 const DEFAULT_ROLES = {
   Buyer: { perms: edit(['procsales', 'procpos', 'payables', 'inventory', 'itemcost']) },
-  Accountant: { perms: edit(['finance', 'ebitda', 'commission', 'acctsales', 'payouts', 'expenses', 'exec', 'weekly']) },
+  Accountant: { perms: edit(['finance', 'ebitda', 'breakeven', 'commission', 'acctsales', 'payouts', 'expenses', 'exec', 'weekly']) },
   HR: { perms: edit(['hr', 'hrdocs', 'foodsafety', 'hrattend', 'hrdeck']) },
-  Manager: { perms: { ...view(['finance']), ...edit(['exec', 'weekly', 'kitchendocs']) } },
+  Manager: { perms: { ...view(['finance', 'breakeven']), ...edit(['exec', 'weekly', 'kitchendocs']) } },
   // Read-only across the dashboard, except HR (personal data).
   Viewer: { perms: view(ALL_PAGES.filter(p => !PAGES.hr.includes(p) && p !== 'hrdeck')) },
   // Kitchen tablets: sales and operations to read, attendance to mark.

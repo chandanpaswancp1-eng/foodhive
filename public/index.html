@@ -88,6 +88,7 @@
       <div class="nav-sec" data-sec="finance"><button type="button" class="nav-sec-h">Finance</button>
       <a data-page="finance" href="#finance"><svg class="ni" aria-hidden="true"><use href="#i-finance"/></svg><span>Finance Overview</span></a>
       <a data-page="ebitda" href="#pnl"><svg class="ni" aria-hidden="true"><use href="#i-trend"/></svg><span>Profit &amp; Loss</span></a>
+      <a data-page="breakeven" href="#breakeven"><svg class="ni" aria-hidden="true"><use href="#i-trend"/></svg><span>Break-even</span></a>
       <a data-page="commission" href="#commission"><svg class="ni" aria-hidden="true"><use href="#i-percent"/></svg><span>Platform Costs</span></a>
       <a data-page="zoholive" href="#zoho"><svg class="ni" aria-hidden="true"><use href="#i-wallet"/></svg><span>Zoho Live</span></a>
       <a data-page="acctsales" href="#cash"><svg class="ni" aria-hidden="true"><use href="#i-wallet"/></svg><span>Cash &amp; Receivables</span></a>
@@ -565,6 +566,22 @@
       <div class="sync-msg" id="acctSyncMsg"></div>
     </section>
 
+    <!-- PAGE : BREAK-EVEN (app.js renderBreakEven) -->
+    <section class="page" id="page-breakeven">
+      <div class="pg-head">
+        <h2 class="pg-title">Break-even</h2>
+        <p class="pg-sub">Where the business stands against break-even, and what has to change to reach it: sales, orders, order value or costs.</p>
+      </div>
+      <header class="filters" id="filters-breakeven"></header>
+      <div class="fe-status muted small" id="fe-status-breakeven"></div>
+      <div class="fe-status muted small" id="be-note"></div>
+      <div class="kpis" id="kpi-breakeven"></div>
+      <div class="grid fe-grid">
+        <div class="panel fe-full fe-tblp"><div class="ph">Ways to Break Even <span class="muted small">(each lever alone closes the whole gap; the mixed plan combines two)</span><button type="button" class="btn-mini" data-csv="levers">⤓ CSV</button></div><div class="tbl-wrap" id="be-levers"></div></div>
+        <div class="panel fe-full fe-chart"><div class="ph">Net Sales a Day vs Break-even a Day <span class="muted small">(last 6 months, both kitchens; management accounts where they cover the month)</span></div><div class="pb"><canvas id="c-be-trend"></canvas></div></div>
+      </div>
+    </section>
+
     <!-- PAGE : PAYOUTS RECEIVED (app.js renderPayoutsReceived) -->
     <section class="page" id="page-payouts">
       <div class="pg-head">
@@ -1020,11 +1037,11 @@
 <script src="finance-entries.js?v=2.47"></script>
 <script src="fin-workbooks.js?v=2.9"></script>
 <script src="grpo.js?v=1.2"></script>
-<script src="pnl.js?v=1.5"></script>
+<script src="pnl.js?v=1.6"></script>
 <script src="pnl-figures.js?v=1.3"></script>
 <script src="kpi-figures.js?v=1.1"></script>
 <script src="pnl-report.js?v=1.10"></script>
-<script src="metrics.js?v=1.28"></script>
+<script src="metrics.js?v=1.29"></script>
 <script src="inventory-sheet.js?v=1.2.3"></script>
 <script src="inventory-valuation.js?v=1.1"></script>
 <script src="hr.js?v=1.13"></script>
@@ -1032,6 +1049,6 @@
 <script src="hr-deck.js?v=1.4"></script>
 <script src="hr-ocr.js?v=1.0"></script>
 <script src="hr-crop.js?v=1.2"></script>
-<script src="app.js?v=5.88"></script>
+<script src="app.js?v=5.89"></script>
 </body>
 </html>

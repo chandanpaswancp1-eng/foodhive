@@ -243,6 +243,18 @@ http://localhost:3000
   - **First live Jaddaf day** per channel (non-cancelled orders): Keeta 16 Nov, Deliveroo and Careem 17 Nov, Talabat 18 Nov, noon 19 Nov 2026.
   - Split rows keep the source badge, carry the share in `ref` and `splitOf` (the whole credit), and add up to the credit to the fils.
 
+## Break-even (`#breakeven`, nav Finance after Profit & Loss; 24 Dec 2026)
+- The user asked to "add the KPI how can we achieve the break even" and chose a new page with sales needed, orders needed, cost cuts needed and a lever table.
+- Rules: `FHPnl.breakEvenPlan(st, { days, orders, foodTarget })` (`public/pnl.js`, pure) on the same statement as Finance Overview (management accounts for whole months they cover, else `pnlStatement`); days = days in the dates up to today; orders = non-cancelled.
+  - fixed = labour + occupancy + marketing + G&A; break-even = fixed ÷ contribution margin; gap = break-even − Net Sales; Safety Margin = (Net − break-even) ÷ Net when above.
+  - Volume levers keep today's order value and cost ratios: Break-even Orders / Day = fixed ÷ contribution per order ÷ days; AOV Needed = break-even ÷ orders.
+  - Cost levers at today's sales: Fixed Cost Cut Needed = −EBITDA; Contribution Margin Needed = fixed ÷ Net; platform or variable cost % needed = (cost − deficit) ÷ Net.
+  - Mixed plan: food cost to the finance-settings target first (saving = food − target × Net), then the rest ÷ the better margin in more sales.
+  - Contribution ≤ 0: sales and orders read "not reachable"; no Net Sales: "–".
+- Page `src/app/18d-break-even.js` (`renderBreakEven`): filters dates and Branch, opens on the month to date; tiles in `KPI_CLUSTERS.breakeven` (Where we are, Sales, Orders, Costs); **Ways to Break Even** table (⤓ CSV); **Net Sales a Day vs Break-even a Day**, last 6 months, group level (`finMonthStatement`). A single kitchen carries only its own fixed costs.
+- Access: a finance page (`FIN_PAGES`, `LOCKED_PAGES`, `PIN_PAGES`, `ENDPOINT_PAGES.entries` and `accounting-refresh`); default roles Accountant edit, Manager view. Saved teams need a superadmin to tick it under Team & Access.
+- Tests: `scripts/test-formulas.js` (each figure by hand, above and below break-even, no margin, no sales, mixed plan), `scripts/test-team.js`.
+
 ## Payouts Received (`#payouts`, nav Finance after Cash & Receivables; 22 Dec 2026)
 - The user asked for a page that takes the amounts received from the portals as income and bank balance and does the calculation with Zoho. They chose: compare only (nothing is written to Zoho), income in the month paid, bank = Zoho's balance + payouts Zoho has not booked.
 - Rows: `FHBooks.mergePayouts([], settlements, mail, portal)`, the company-wide credits with no Zoho rows (each credit once, same precedence as receivables). Zoho side: the transfers out of each aggregator's Zoho account (`zoho_payouts.json` `transfers`, `?zoho=payouts`).

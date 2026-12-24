@@ -166,5 +166,53 @@
   }
   const uniqBasis = ok => { const b = Array.from(new Set(ok.map(s => s.basis))); return b.length === 1 ? b[0] : 'mixed'; };
 
-  return { LINES, COSTS, CT_THRESHOLD, CT_RATE, corporateTax, CATEGORY_LINE, STATEMENT_LINE, lineOfCategory, compute, fromDashboard, fromStatements, rows, add };
+  // What it takes to break even (Break-even page). st: a statement from
+  // compute(); o: { days, orders, foodTarget }. Each lever closes the whole
+  // gap alone at today's other figures; the mixed plan takes food cost to its
+  // target first, then the Net Sales still needed at the better margin.
+  // Volume levers keep today's order value and cost ratios.
+  function breakEvenPlan(st, o) {
+    o = o || {};
+    const x = st.lines, net = x.net || 0;
+    if (!(net > 0)) return null;
+    const days = o.days > 0 ? o.days : null, orders = o.orders > 0 ? o.orders : null;
+    const fixed = r2(x.labour + x.occupancy + x.marketing + x.ga);
+    const contribution = x.contribution, cm = contribution / net;
+    const reach = cm > 0;
+    const be = reach ? r2(fixed / cm) : null;
+    const deficit = r2(Math.max(0, -x.ebitda));
+    const above = x.ebitda >= 0;
+    const perDay = v => (v == null || !days ? null : r2(v / days));
+    const cpo = orders ? contribution / orders : null;
+    const beOrders = reach && cpo > 0 ? fixed / cpo : null;
+    const variable = x.food + x.packaging + x.platform + x.card;
+    const saving = o.foodTarget > 0 ? r2(Math.max(0, x.food - o.foodTarget * net)) : null;
+    const cm2 = saving == null ? null : (contribution + saving) / net;
+    const rest = saving == null ? null : r2(Math.max(0, deficit - saving));
+    const mixSales = rest == null ? null : rest === 0 ? 0 : cm2 > 0 ? r2(rest / cm2) : null;
+    return {
+      net, fixed, contribution, cm, ebitda: x.ebitda, above, deficit, reach,
+      breakEven: be,
+      gap: be == null ? null : r2(be - net),
+      safety: above && be != null ? (net - be) / net : null,
+      netPerDay: perDay(net), bePerDay: perDay(be),
+      salesUpPct: be == null ? null : Math.max(0, (be - net) / net),
+      ordersPerDay: orders && days ? orders / days : null,
+      beOrdersPerDay: beOrders == null || !days ? null : beOrders / days,
+      extraOrdersPerDay: beOrders == null || !days ? null : Math.max(0, (beOrders - orders) / days),
+      aov: orders ? r2(net / orders) : null,
+      aovNeeded: orders && be != null ? r2(Math.max(be, net) / orders) : null,
+      fixedCut: deficit, fixedCutPct: fixed > 0 ? deficit / fixed : null,
+      cmNeeded: fixed / net, cmGapPts: Math.max(0, fixed / net - cm),
+      variablePct: variable / net,
+      variableNeededPct: (variable - deficit) / net,
+      platformPct: (x.platform + x.card) / net,
+      platformNeededPct: (x.platform + x.card - deficit) / net,
+      foodPct: x.food / net, foodTarget: o.foodTarget || null,
+      foodSaving: saving, foodAlone: saving == null ? null : saving >= deficit,
+      mix: saving == null ? null : { saving, rest, sales: mixSales, salesUpPct: mixSales == null ? null : mixSales / net }
+    };
+  }
+
+  return { LINES, COSTS, CT_THRESHOLD, CT_RATE, corporateTax, CATEGORY_LINE, STATEMENT_LINE, lineOfCategory, compute, fromDashboard, fromStatements, rows, add, breakEvenPlan };
 });

@@ -65,6 +65,7 @@ const FILTERS = {
   hrdocs: [['location', 'Branch']],
   foodsafety: [['location', 'Branch']],
   finance: [['dates', 'Received At'], ['location', 'Branch']],
+  breakeven: [['dates', 'Received At'], ['location', 'Branch']],
   expenses: [['dates', 'Received At'], ['location', 'Branch']],
   // Payouts are company-wide credits: no Branch filter.
   payouts: [['dates', 'Paid On'], ['channel', 'Channel']],

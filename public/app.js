@@ -484,6 +484,7 @@ const FILTERS = {
   hrdocs: [['location', 'Branch']],
   foodsafety: [['location', 'Branch']],
   finance: [['dates', 'Received At'], ['location', 'Branch']],
+  breakeven: [['dates', 'Received At'], ['location', 'Branch']],
   expenses: [['dates', 'Received At'], ['location', 'Branch']],
   // Payouts are company-wide credits: no Branch filter.
   payouts: [['dates', 'Paid On'], ['channel', 'Channel']],
@@ -1100,6 +1101,7 @@ const KPI_CLUSTERS = {
   kitchendocs: [['Kitchen documents', ['Required on File', 'Missing Documents', 'Expiring in 60 Days', 'Expired or Not Signed', 'AMC Cost a Year']]],
   brandstatus: [['Brand status', ['Brands Live Everywhere', 'Brands With an Offline Listing', 'Offline Listings', 'Oldest Capture']]],
   hrattend: [['Pay', ['Calculated Payroll', 'Deductions', 'Sheet vs Calculated']], ['Attendance', ['Absent Days', 'Unpaid Days', 'Leave & Sick Days', 'Leave Over Balance']]],
+  breakeven: [['Where we are', ['Break-even Sales', 'Break-even Gap', 'Safety Margin %']], ['Sales', ['Break-even Sales / Day', 'Sales Increase Needed %']], ['Orders', ['Break-even Orders / Day', 'Extra Orders / Day', 'AOV Needed']], ['Costs', ['Fixed Cost Cut Needed', 'Contribution Margin Needed']]],
   foodsafety: [['Certificates', ['Staff Certified', 'Certified %', 'No Certificate', 'Latest Course']]],
   hrdocs: [['People', ['Staff Complete', 'Photos on File']], ['Renewals', ['Expired', 'Expiring ≤ 30 Days', 'Expiring ≤ 60 Days']], ['Gaps', ['Missing Scans', 'No Expiry Date', 'Files Stored']]],
   hr: [['People', ['Headcount', 'New Joiners', 'Avg Tenure']], ['Payroll', ['Payroll % of Net Sales', 'Paid in Month', 'Monthly Package', 'Avg Package']], ['Compliance', ['Missing IBAN (WPS)', 'Visa Pending', 'Missing Emirates ID', 'Missing MOL']], ['Liabilities (estimates)', ['Gratuity Accrued', 'Leave Accrued', 'In Probation']]],
@@ -6550,7 +6552,7 @@ function feEnsure(books) {
 // latest month that has entries (month to date for the current month); the
 // range it replaced comes back when you leave for another page, unless you
 // changed it meanwhile. A range picked by hand is never changed.
-const FE_RANGE_PAGES = ['acctsales', 'payouts', 'finance', 'expenses', 'procsales', 'procpos', 'inventory'];
+const FE_RANGE_PAGES = ['acctsales', 'payouts', 'finance', 'breakeven', 'expenses', 'procsales', 'procpos', 'inventory'];
 FE.index = null;
 FE.auto = null; // { range: [from, to], prev: [from, to] }
 let feIndexReq = null;
@@ -6572,7 +6574,7 @@ function feDefaultMonth(page) {
   const book = PROC_PAGES.includes(page) ? 'proc' : 'acct';
   const today = feToday(), cur = today.slice(0, 7);
   // Finance Overview opens on the month to date.
-  if (page === 'finance' || page === 'payouts') return [cur + '-01', today];
+  if (page === 'finance' || page === 'payouts' || page === 'breakeven') return [cur + '-01', today];
   const months = Object.keys((FE.index && FE.index[book] && FE.index[book].months) || {}).filter(m => m <= cur).sort();
   const m = months.length ? months[months.length - 1] : cur;
   return [m + '-01', m === cur ? today : `${m}-${pad(FHEntries.daysInMonth(m))}`];
@@ -8176,6 +8178,90 @@ function renderPayoutsReceived() {
     zoho: () => feCsvDownload(`zoho-transfers-no-payout-${from}-${to}.csv`, ['Date', 'Platform', 'Amount', 'From account', 'To account'], zOnly.map(t => [t.date, t.channel, (+t.amount).toFixed(2), t.account || '', t.to || '']))
   };
   document.querySelectorAll('#page-payouts [data-csv]').forEach(b => { b.onclick = () => csv[b.dataset.csv](); });
+}
+// Break-even (#breakeven, nav Finance; user 24 Dec 2026: "add the KPI how can
+// we achieve the break even"). The same statement as Finance Overview (the
+// management accounts for whole months they cover, else the build-up), and
+// what has to change to reach break-even: sales, orders, order value, food
+// cost, platform cost, fixed costs, each alone, and one mixed plan.
+// Rules: FHPnl.breakEvenPlan (public/pnl.js).
+function beDays(from, to) {
+  const today = feToday(), end = to < today ? to : today;
+  if (end < from) return 0;
+  return Math.round((Date.parse(end + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 864e5) + 1;
+}
+function renderBreakEven() {
+  const ready = feEnsure(['acct', 'proc']);
+  feStatus('breakeven', ['acct'], ready);
+  const [from, to] = feRange();
+  const hl = fbHeadline(from, to);
+  const offE = hl ? hl.m : null;
+  const st = pnlStatement(S.f.location, from, to, offE ? offE.depreciation : null);
+  const H = offE ? FHPnl.fromStatements(offE) : st;
+  const days = beDays(from, to);
+  const P = FHPnl.breakEvenPlan(H, { days, orders: st.orders, foodTarget: FE.settings.foodCostTarget });
+  const pcv = (v, d = 1) => (v == null || !isFinite(v) ? '–' : pc(v, d));
+  const num = (v, d = 1) => (v == null || !isFinite(v) ? '–' : v.toLocaleString(LOCALE, { maximumFractionDigits: d, minimumFractionDigits: d }));
+  const tip = k => FHMetrics.tip(k);
+  const basis = offE ? (hl.flash ? 'flash estimate' : 'management accounts') : 'dashboard build-up';
+  const NR = 'not reachable';
+  const none = !P;
+  const above = P && P.above;
+  const toPl = () => show('ebitda');
+  kpis('kpi-breakeven', [
+    ['Break-even Sales', none ? '–' : P.breakEven == null ? NR : money(P.breakEven), false, toPl, false, tip('Break-even Sales') + (P ? ` Fixed costs ${money(P.fixed)} ÷ contribution margin ${pcv(P.cm)}.` : ''), 'nav'],
+    ['Break-even Gap', none || P.gap == null ? (P && !P.reach ? NR : '–') : money(P.gap), false, toPl, false, tip('Break-even Gap') + (P && P.gap != null ? ` Net Sales ${money(P.net)}.` : ''), 'nav'],
+    ['Safety Margin %', none ? '–' : above && P.safety != null ? pcv(P.safety) : 'below break-even', false, null, false, tip('Safety Margin %') + ' How far sales can fall before EBITDA turns negative.'],
+    ['Break-even Sales / Day', none || P.bePerDay == null ? (P && !P.reach ? NR : '–') : `${money(P.bePerDay)} <small class="kv-note">now ${money(P.netPerDay)}</small>`, false, null, false, tip('Break-even Sales / Day') + ` ${days} day${days === 1 ? '' : 's'} in the dates up to today.`],
+    ['Sales Increase Needed %', none ? '–' : !P.reach ? NR : above ? 'none' : pcv(P.salesUpPct), false, null, false, tip('Sales Increase Needed %')],
+    ['Break-even Orders / Day', none || P.beOrdersPerDay == null ? (P && !P.reach ? NR : '–') : `${num(P.beOrdersPerDay)} <small class="kv-note">now ${num(P.ordersPerDay)}</small>`, false, null, false, tip('Break-even Orders / Day') + (P && P.aov ? ` Net Sales per order ${money(P.aov)}.` : '')],
+    ['Extra Orders / Day', none || P.extraOrdersPerDay == null ? (P && !P.reach ? NR : '–') : above ? 'none' : num(P.extraOrdersPerDay), false, null, false, tip('Extra Orders / Day')],
+    ['AOV Needed', none || P.aovNeeded == null ? (P && !P.reach ? NR : '–') : `${money(P.aovNeeded)} <small class="kv-note">now ${money(P.aov)}</small>`, false, null, false, tip('AOV Needed') + ' Ex-VAT, after discounts, with the same cost ratios.'],
+    ['Fixed Cost Cut Needed', none ? '–' : above ? 'none' : `${money(P.fixedCut)} <small class="kv-note">${pcv(P.fixedCutPct)} of fixed</small>`, false, toPl, false, tip('Fixed Cost Cut Needed') + (P ? ` Fixed costs ${money(P.fixed)} for the dates.` : ''), 'nav'],
+    ['Contribution Margin Needed', none ? '–' : `${pcv(P.cmNeeded)} <small class="kv-note">now ${pcv(P.cm)}</small>`, false, toPl, false, tip('Contribution Margin Needed') + ' Contribution = Net Sales − food, packaging, platform costs and card fees.', 'nav']
+  ]);
+
+  const note = $('#be-note');
+  if (note) note.innerHTML = none ? 'No Net Sales in these dates.'
+    : `Basis: ${basis} for ${esc(shortDay(from))} – ${esc(shortDay(to))}, ${days} day${days === 1 ? '' : 's'} up to today. Each lever alone closes the whole gap with every other figure as today; volume levers keep today's order value and cost ratios. `
+      + (pcAll(S.f.location) ? 'Head-office costs are included.' : 'A single kitchen carries only its own fixed costs; head-office costs show under Branch All.')
+      + (offE ? (() => { const B = FHPnl.breakEvenPlan(st, { days, orders: st.orders }); return B ? ` On the dashboard build-up instead (orders, bills, payroll, Zoho): contribution margin ${pcv(B.cm)}, fixed costs ${money(B.fixed)}, break-even ${B.breakEven == null ? NR : money(B.breakEven)} (${B.bePerDay == null ? '–' : money(B.bePerDay)} a day).` : ''; })() : '');
+
+  // Ways to break even.
+  const rows = [];
+  if (P) {
+    const ok = alone => (above ? '<span class="muted">Above break-even</span>' : alone == null ? '–' : alone ? '<b>Yes</b>' : 'No');
+    const reachTxt = v => (P.reach ? v : NR);
+    rows.push(['More sales', `${money(P.netPerDay)} a day`, reachTxt(P.bePerDay == null ? '–' : `${money(P.bePerDay)} a day`), reachTxt(above ? '–' : `+${pcv(P.salesUpPct)}`), P.reach ? ok(true) : ok(false)]);
+    rows.push(['More orders', `${num(P.ordersPerDay)} a day`, reachTxt(P.beOrdersPerDay == null ? '–' : `${num(P.beOrdersPerDay)} a day`), reachTxt(above || P.extraOrdersPerDay == null ? '–' : `+${num(P.extraOrdersPerDay)} a day`), P.reach ? ok(P.beOrdersPerDay != null) : ok(false)]);
+    rows.push(['Higher order value', money(P.aov), reachTxt(P.aovNeeded == null ? '–' : money(P.aovNeeded)), reachTxt(above || P.aov == null || P.aovNeeded == null ? '–' : `+${money(P.aovNeeded - P.aov)}`), P.reach ? ok(P.aovNeeded != null) : ok(false)]);
+    if (P.foodTarget) rows.push(['Food cost to target', pcv(P.foodPct), pcv(P.foodTarget, 0), P.foodSaving ? `saves ${money(P.foodSaving)}` : 'already at target', ok(P.foodAlone)]);
+    rows.push(['Lower platform costs', pcv(P.platformPct), P.platformNeededPct < 0 ? 'not enough alone' : pcv(P.platformNeededPct), above ? '–' : `−${pcv(P.platformPct - Math.max(0, P.platformNeededPct))} pts`, ok(P.platformNeededPct >= 0)]);
+    rows.push(['Lower variable costs (food, packaging, platform, card)', pcv(P.variablePct), pcv(Math.max(0, P.variableNeededPct)), above ? '–' : `−${money(P.deficit)}`, ok(P.variableNeededPct >= 0)]);
+    rows.push(['Cut fixed costs', money(P.fixed), money(Math.max(0, P.fixed - P.deficit)), above ? '–' : `−${money(P.fixedCut)} (${pcv(P.fixedCutPct)})`, ok(P.fixedCut <= P.fixed)]);
+    if (P.mix && !above) rows.push(['Mixed plan: food cost to target, then more sales', '', P.mix.sales == null ? NR : `${money(P.net + P.mix.sales)} Net Sales`, P.mix.sales == null ? '–' : `saves ${money(P.mix.saving)}, then +${pcv(P.mix.salesUpPct)} sales`, P.mix.sales == null ? 'No' : '<b>Yes</b>']);
+  }
+  const strip = h => String(h).replace(/<[^>]*>/g, '');
+  const tb = $('#be-levers');
+  if (tb) tb.innerHTML = rows.length
+    ? `<table class="fe-table" id="be-levers-t"><thead><tr><th scope="col">Lever</th><th scope="col" class="num">Today</th><th scope="col" class="num">Needed</th><th scope="col" class="num">Change</th><th scope="col">Closes the gap alone?</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r[0])}</td><td class="num">${r[1]}</td><td class="num">${r[2]}</td><td class="num">${r[3]}</td><td>${r[4]}</td></tr>`).join('')}</tbody></table>`
+      + `<p class="muted small">EBITDA for the dates: ${money(P.ebitda)}. ${above ? `Sales could fall ${pcv(P.safety)} before break-even.` : `The gap to close: ${money(P.deficit)} of EBITDA.`}</p>`
+    : '<p class="muted small">No Net Sales in these dates.</p>';
+  const csvBtn = document.querySelector('#page-breakeven [data-csv="levers"]');
+  if (csvBtn) csvBtn.onclick = () => feCsvDownload(`break-even-levers-${from}-${to}.csv`, ['Lever', 'Today', 'Needed', 'Change', 'Closes the gap alone'], rows.map(r => r.map(strip)));
+
+  // Last 6 months, group level: Net Sales a day vs break-even a day.
+  const months = FHEntries.monthsBetween(FHEntries.addMonths(feToday().slice(0, 7), -5), feToday().slice(0, 7)).filter(m => m >= '2026-08');
+  const T = feEnsureMonths(months) ? months.map(m => {
+    const s = finMonthStatement(m), d = s.partial ? +feToday().slice(8) : FHEntries.daysInMonth(m);
+    const p = FHPnl.breakEvenPlan(s, { days: d });
+    return { label: feMonthName(m) + (s.partial ? ' (to date)' : '') + (s.official ? ' (mgmt)' : s.flash ? ' (flash est.)' : ''), net: p ? p.netPerDay : null, be: p ? p.bePerDay : null };
+  }) : [];
+  if (!T.length) mk('c-be-trend', { __empty: true, __emptyText: 'Loading the finance months…' });
+  else lineChart('c-be-trend', T.map(t => t.label), [
+    { name: 'Net Sales a day', color: Y, data: T.map(t => t.net) },
+    { name: 'Break-even a day', color: '#e53935', data: T.map(t => t.be) }
+  ], { fmt: money });
 }
 // ---------- upload purchases to Procurement & Sales ----------
 async function feUploadPurchases(file) {
@@ -10370,7 +10456,7 @@ const hrSetPin = p => { hrPinMem = p ? String(p) : ''; };
 // refreshed or locked (hrPin, memory only). The APIs behind them (/api/entries, /api/accounting,
 // /api/ops-review, /api/hr) check it too (api/_lib/pin.js), so the lock is
 // not only on screen.
-const PIN_PAGES = new Set(['kitchendocs', 'finance', 'commission', 'ebitda', 'acctsales', 'payouts', 'zoholive', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'foodsafety', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs']);
+const PIN_PAGES = new Set(['kitchendocs', 'finance', 'breakeven', 'commission', 'ebitda', 'acctsales', 'payouts', 'zoholive', 'expenses', 'procsales', 'procpos', 'payables', 'inventory', 'itemcost', 'hr', 'hrdocs', 'foodsafety', 'exec', 'weekly', 'hrdeck', 'pnlreport', 'sources', 'export', 'defs']);
 // ---------- Team access (per-person sign-in; the owner PIN still works) ----------
 // accessNow(): the owner PIN (full access) or a signed-in person's access.
 // A sign-in (a person's, or the owner's since 19 Dec 2026) is kept in this browser
@@ -10469,7 +10555,7 @@ function pinUnlocked() {
   show(S.page);
 }
 
-const PIN_TITLES = { team: 'Team & Access', finance: 'Finance Overview', commission: 'Platform Costs', ebitda: 'Profit & Loss', acctsales: 'Cash & Receivables', payouts: 'Payouts Received', kitchendocs: 'Kitchen Compliance', zoholive: 'Zoho Live', expenses: 'Expenses & Budget', procsales: 'Purchasing', procpos: 'POs & Invoices', payables: 'Payables & Terms', inventory: 'Inventory & COGS', hr: 'Staff & Payroll', hrdocs: 'Staff Documents', foodsafety: 'Food Safety', exec: 'Executive Summary', weekly: 'Weekly Ops Metrics', hrdeck: 'HR Review', sources: 'Data Sources', export: 'Data Export', defs: 'Definitions' };
+const PIN_TITLES = { team: 'Team & Access', finance: 'Finance Overview', breakeven: 'Break-even', commission: 'Platform Costs', ebitda: 'Profit & Loss', acctsales: 'Cash & Receivables', payouts: 'Payouts Received', kitchendocs: 'Kitchen Compliance', zoholive: 'Zoho Live', expenses: 'Expenses & Budget', procsales: 'Purchasing', procpos: 'POs & Invoices', payables: 'Payables & Terms', inventory: 'Inventory & COGS', hr: 'Staff & Payroll', hrdocs: 'Staff Documents', foodsafety: 'Food Safety', exec: 'Executive Summary', weekly: 'Weekly Ops Metrics', hrdeck: 'HR Review', sources: 'Data Sources', export: 'Data Export', defs: 'Definitions' };
 function renderPinGate() {
   const g = $('#pin-gate');
   if (!g) return;
@@ -13696,7 +13782,7 @@ async function bsSave() {
   }
 }
 
-const RENDER = { team: renderTeam,  brandstatus: renderBrandStatus,  competitors: renderCompetitors, itemcost: renderItemCost, hr: renderHr, hrdocs: renderHrDocs, foodsafety: renderFoodSafety, payouts: renderPayoutsReceived, kitchendocs: renderKitchenDocs, hrattend: renderHrAttend, hrdeck: renderHrDeck, sources: renderSources, sales: renderSales, comparison: renderComparison, cancel: renderCancel, prep: renderPrep, ratings: renderRatings, items: renderItemsPage, delayed: renderDelayed, commission: renderCommission, ebitda: renderEbitda, targets: renderTargets, finance: renderFinance, expenses: renderExpenses, procpos: renderProcPos, payables: renderPayablesPage, inventory: renderInventoryPage, acctsales: renderAcctSales, zoholive: renderZohoLive, procsales: renderProcSales, export: renderExport, exec: renderExec, weekly: renderWeekly, pnlreport: renderPnlReport, defs: renderDefs };
+const RENDER = { breakeven: renderBreakEven, team: renderTeam,  brandstatus: renderBrandStatus,  competitors: renderCompetitors, itemcost: renderItemCost, hr: renderHr, hrdocs: renderHrDocs, foodsafety: renderFoodSafety, payouts: renderPayoutsReceived, kitchendocs: renderKitchenDocs, hrattend: renderHrAttend, hrdeck: renderHrDeck, sources: renderSources, sales: renderSales, comparison: renderComparison, cancel: renderCancel, prep: renderPrep, ratings: renderRatings, items: renderItemsPage, delayed: renderDelayed, commission: renderCommission, ebitda: renderEbitda, targets: renderTargets, finance: renderFinance, expenses: renderExpenses, procpos: renderProcPos, payables: renderPayablesPage, inventory: renderInventoryPage, acctsales: renderAcctSales, zoholive: renderZohoLive, procsales: renderProcSales, export: renderExport, exec: renderExec, weekly: renderWeekly, pnlreport: renderPnlReport, defs: renderDefs };
 // Public names in the address bar (#pnl) for pages whose internal id kept
 // its old name; old links (#ebitda) still open them.
 const HASH_OF = { ebitda: 'pnl', acctsales: 'cash', procsales: 'purchasing', brandstatus: 'brands', zoholive: 'zoho' };

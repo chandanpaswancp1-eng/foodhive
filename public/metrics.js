@@ -12,12 +12,12 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.FHMetrics = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
-  const AREAS = ['Finance overview', 'Sales', 'Operations', 'Menu', 'Profit & Loss', 'Platform costs', 'Cash & receivables', 'Expenses & budget', 'Procurement', 'Targets', 'HR'];
+  const AREAS = ['Finance overview', 'Break-even', 'Sales', 'Operations', 'Menu', 'Profit & Loss', 'Platform costs', 'Cash & receivables', 'Expenses & budget', 'Procurement', 'Targets', 'HR'];
   // [label, area, formula, unit, better (+1 higher, -1 lower, 0 neutral), source, pages]
   const M = [
     // ---- Finance overview ----
     ['Net Sales vs Target', 'Finance overview', 'Net Sales ÷ the company target for the dates, up to today (monthly target × days ÷ days in month, Targets & Growth)', '%', 1, 'Orders, targets', 'finance'],
-    ['Break-even Gap', 'Finance overview', 'Break-even sales − Net Sales for the dates (negative = above break-even)', 'AED', -1, 'As EBITDA', 'finance'],
+    ['Break-even Gap', 'Finance overview', 'Break-even sales − Net Sales for the dates (negative = above break-even)', 'AED', -1, 'As EBITDA', 'finance breakeven'],
     ['Cash at Bank', 'Finance overview', 'Σ bank and cash account balances in Zoho Books today', 'AED', 1, 'Zoho Books', 'finance'],
     ['Aggregator Receivable', 'Finance overview', 'Aggregator payouts still owed as of today, whole history (not changed by the date filter): outstanding (tracked, due or not) + every unpaid sale after each platform’s last recorded payout (untracked). Same balance as Days Sales Outstanding, so each sale counts once', 'AED', 0, 'Orders, settlements, contracts', 'finance'],
     ['Days Sales Outstanding', 'Cash & receivables', 'Aggregator receivable as of today (whole history) ÷ expected aggregator payouts per day over the last 30 days; not changed by the date filter', 'days', -1, 'Orders, settlements, contracts', 'finance acctsales'],
@@ -93,8 +93,17 @@
     ['Platform Cost %', 'Profit & Loss', '(platform commission & fees + card fees) ÷ Net Sales', '%', -1, 'Bank settlements, contracts', 'ebitda'],
     ['Labour %', 'Profit & Loss', 'Labour ÷ Net Sales', '%', -1, 'HR salary sheet, Zoho, payroll setting', 'ebitda'],
     ['Contribution / Order', 'Profit & Loss', 'Contribution ÷ orders not cancelled', 'AED', 1, 'As Contribution', 'ebitda'],
-    ['Break-even Sales', 'Profit & Loss', 'Fixed costs (labour + occupancy + marketing + G&A) ÷ contribution margin', 'AED', -1, 'As EBITDA', 'ebitda'],
+    ['Break-even Sales', 'Profit & Loss', 'Fixed costs (labour + occupancy + marketing + G&A) ÷ contribution margin', 'AED', -1, 'As EBITDA', 'ebitda breakeven'],
     ['Download P&L (PDF)', 'Profit & Loss', 'The statement above as a PDF', '', 0, '', 'ebitda'],
+    // ---- Break-even ----
+    ['Safety Margin %', 'Break-even', '(Net Sales − break-even sales) ÷ Net Sales, when above break-even', '%', 1, 'As EBITDA', 'breakeven'],
+    ['Break-even Sales / Day', 'Break-even', 'Break-even sales ÷ days in the dates up to today, beside Net Sales ÷ the same days', 'AED', -1, 'As EBITDA', 'breakeven'],
+    ['Sales Increase Needed %', 'Break-even', '(Break-even sales − Net Sales) ÷ Net Sales, at today’s cost ratios and fixed costs', '%', -1, 'As EBITDA', 'breakeven'],
+    ['Break-even Orders / Day', 'Break-even', 'Fixed costs ÷ contribution per order ÷ days (same order value and cost ratios)', 'orders', -1, 'Orders, as EBITDA', 'breakeven'],
+    ['Extra Orders / Day', 'Break-even', 'Break-even orders per day − orders not cancelled per day', 'orders', -1, 'Orders, as EBITDA', 'breakeven'],
+    ['AOV Needed', 'Break-even', 'Break-even sales ÷ orders not cancelled (Net Sales per order, ex-VAT, at today’s orders)', 'AED', -1, 'Orders, as EBITDA', 'breakeven'],
+    ['Fixed Cost Cut Needed', 'Break-even', 'Negative EBITDA as a cut to fixed costs (labour, occupancy, marketing, G&A) at today’s sales; 0 when above break-even', 'AED', -1, 'As EBITDA', 'breakeven'],
+    ['Contribution Margin Needed', 'Break-even', 'Fixed costs ÷ Net Sales: the contribution margin at which today’s sales cover fixed costs', '%', -1, 'As EBITDA', 'breakeven'],
     // ---- Platform costs ----
     ['Net after Per-order Costs', 'Platform costs', 'Net Sales − per-order platform costs (commission, Keeta subsidy, Careem marketing, bank costs above contract, card fees, cancellation fees); the Executive Summary figure. Fixed fees and one-off deductions are not in it (see Net after Platform Costs)', 'AED', 1, 'Orders, contracts', 'sales'],
     ['Net after Platform Costs', 'Platform costs', 'Net Sales − total platform cost', 'AED', 1, 'Orders, bank, contracts', 'commission'],

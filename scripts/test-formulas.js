@@ -41,6 +41,35 @@ check('Labour %', () => close(R.labourPct, 0.15));
 check('Contribution / Order', () => close(R.perOrder.contribution, 500 / 50));
 check('Break-even Sales', f => { assert.match(f, /contribution margin/); close(R.breakEven, (150 + 100 + 30 + 40) / 0.5); });
 check('Break-even Gap', () => close(R.breakEven - L.net, 640 - 1000));
+// Break-even plan. Above break-even (the statement above: EBITDA 180), then a
+// loss-making one: Net 1,000, food 350 (target 25% = 250), packaging 50,
+// platform 200 (card 20), fixed 500 (labour 300, rent 100, marketing 50,
+// other 50), 50 orders over 10 days. Contribution 400 (40%), EBITDA −100.
+{
+  const up = P.breakEvenPlan(st, { days: 10, orders: 50, foodTarget: 0.25 });
+  check('Safety Margin %', () => { close(up.safety, (1000 - 640) / 1000); assert.strictEqual(up.fixedCut, 0); assert.strictEqual(up.salesUpPct, 0); });
+  const lo = P.fromDashboard({ net: 1000, orders: 50, food: 350, packaging: 50, platformTotal: 200, card: 20, byCat: { 'Salaries & Staff': 300, Rent: 100, Marketing: 50, Other: 50 } });
+  const b = P.breakEvenPlan(lo, { days: 10, orders: 50, foodTarget: 0.25 });
+  check('Break-even Sales / Day', () => { close(b.breakEven, 500 / 0.4); close(b.bePerDay, 1250 / 10); close(b.netPerDay, 100); });
+  check('Sales Increase Needed %', () => close(b.salesUpPct, 250 / 1000, 1e-9));
+  check('Break-even Orders / Day', () => close(b.beOrdersPerDay, 500 / (400 / 50) / 10));
+  check('Extra Orders / Day', () => close(b.extraOrdersPerDay, (62.5 - 50) / 10));
+  check('AOV Needed', () => { close(b.aovNeeded, 1250 / 50); close(b.aovNeeded * 50 * b.cm - b.fixed, 0); });
+  check('Fixed Cost Cut Needed', () => { close(b.fixedCut, 100); close(b.fixedCutPct, 0.2, 1e-9); });
+  check('Contribution Margin Needed', () => { close(b.cmNeeded, 0.5, 1e-9); close(b.cmGapPts, 0.1, 1e-9); });
+  // Levers: food to 25% saves 100, which alone closes the 100 gap; platform
+  // must fall to 10% alone; the mixed plan then needs no extra sales.
+  assert.strictEqual(b.foodSaving, 100); assert.strictEqual(b.foodAlone, true);
+  close(b.platformNeededPct, (200 - 100) / 1000, 1e-9); // platformTotal includes card
+  assert.deepStrictEqual([b.mix.rest, b.mix.sales], [0, 0]);
+  // Food target 30%: saves 50; the other 50 at the better margin (45%) needs 111.11 more sales.
+  const m = P.breakEvenPlan(lo, { days: 10, orders: 50, foodTarget: 0.3 }).mix;
+  close(m.sales, 50 / 0.45); close((400 + 50) + 0.45 * m.sales - 500, 0);
+  // No margin: sales cannot reach it; no sales: nothing to compute.
+  const neg = P.breakEvenPlan(P.fromDashboard({ net: 100, orders: 5, food: 80, packaging: 10, platformTotal: 30, byCat: { Rent: 50 } }), { days: 1, orders: 5 });
+  assert.ok(neg.breakEven === null && neg.reach === false && neg.beOrdersPerDay === null && neg.fixedCut === 70);
+  assert.strictEqual(P.breakEvenPlan(P.fromDashboard({ net: 0, byCat: { Rent: 50 } }), { days: 1 }), null);
+}
 check('Operating Profit', f => { assert.match(f, /EBITDA/); close(L.ebitda, 1000 - 200 - 300 - 320); });
 
 // ---------- Flash estimate (FHBooks) ----------

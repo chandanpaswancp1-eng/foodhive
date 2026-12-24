@@ -283,6 +283,13 @@ ok('the guard passes the action through: a view-only role cannot save', async ()
 });
 
 console.log('Lockout by name');
+ok('Break-even is a finance page: Accountant edits, Manager views, Buyer has none', () => {
+  const R = T.DEFAULT_ROLES || T.freshTeam().roles;
+  assert.strictEqual(T.rolePerms(R.Accountant).breakeven, 'edit');
+  assert.strictEqual(T.rolePerms(R.Manager).breakeven, 'view');
+  assert.strictEqual(T.rolePerms(R.Buyer).breakeven, undefined);
+  assert.ok(T.LOCKED_PAGES.includes('breakeven') && T.FIN_PAGES.includes('breakeven'));
+});
 ok('five wrong PINs lock a name for 15 minutes, then it opens', () => {
   const name = 'Locked Person';
   for (let i = 0; i < 5; i++) T.failSignIn(name, NOW);
