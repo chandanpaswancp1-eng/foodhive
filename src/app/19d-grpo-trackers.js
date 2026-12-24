@@ -233,7 +233,7 @@ function feInvCountPlan(loc, month) {
   const prevM = Object.keys(FE.inv.months).filter(m => m < month && FE.inv.months[m].counts && FE.inv.months[m].counts[loc]).sort().pop();
   const prev = prevM ? FE.inv.months[prevM].counts[loc].rows : [];
   const prevBy = new Map(prev.map(r => [FHEntries.itemKey(r.matched || r.item), r]));
-  const catOrder = ['Meat & Poultry','Seafood','Dairy','Vegetables & Fruit','Dry Goods','Beverages','Other Food','Packaging','Cleaning & Disposables'];
+  const catOrder = ['Meat & Poultry','Seafood','Dairy','Vegetables & Fruit','Dry Goods','Beverages','Other Food','Packaging','Cleaning & Disposables','Non-food (booked to COGS)'];
   const byCat = {};
   let totalReceived = 0;
   items.forEach(it => {
@@ -731,10 +731,11 @@ function feRenderOtherFood(cg) {
   const panel = $('#fe-otherfood-panel'), tb = $('#fe-otherfood');
   if (!panel || !tb) return;
   const rows = (cg.purchases || []).filter(p => p.category === 'Other Food');
-  panel.hidden = !rows.length;
-  if (!rows.length) return;
+  const nf = (cg.purchases || []).filter(p => p.category === FHEntries.NONFOOD_CAT);
+  panel.hidden = !rows.length && !nf.length;
+  if (!rows.length && !nf.length) return;
   const lt = p => (p.qty || 0) * (p.unitCost || 0);
-  const all = rows.reduce((a, p) => a + lt(p), 0);
+  const all = rows.reduce((a, p) => a + lt(p), 0) || 1;
   const WHY = {
     'No item names on the bill': 'A lump sum ("COGS", "Foodstuff supply, see invoice"): the supplier has no itemised bills to take a food group from. Ask for item lines in Zoho.',
     'Freight & invoice adjustments': 'Delivery charges and rounding or adjustment lines on food bills.',
@@ -748,8 +749,11 @@ function feRenderOtherFood(cg) {
   }).filter(g => g.rs.length);
   tb.innerHTML = `<thead><tr><th scope="col">Why it is in Other Food</th><th scope="col" class="num">Amount</th><th scope="col" class="num">Share</th><th scope="col" class="num">Lines</th><th scope="col">Biggest suppliers</th><th scope="col">What it means</th></tr></thead><tbody>${
     groups.map((g, i) => `<tr data-key="${i}" class="fe-click" title="Click for its bill lines"><td>${esc(g.r)}</td><td class="num">${feAmt(g.amt)}</td><td class="num">${pc(g.amt / all, 1)}</td><td class="num">${cnt(g.rs.length)}</td><td class="small">${g.top.map(([k, v]) => `${esc(k)} ${feAmt(v)}`).join(' · ')}</td><td class="small muted">${esc(WHY[g.r] || '')}</td></tr>`).join('')
-  }<tr class="fe-total"><td>Other Food</td><td class="num">${feAmt(all)}</td><td class="num">${pc(1, 0)}</td><td class="num">${cnt(rows.length)}</td><td colspan="2"></td></tr></tbody>`;
-  tb.onclick = e => { const tr = e.target.closest('tr[data-key]'); if (!tr) return; const g = groups[+tr.dataset.key]; feLinesModal(`Other Food · ${g.r}`, WHY[g.r], g.rs); };
+  }${rows.length ? `<tr class="fe-total"><td>Other Food</td><td class="num">${feAmt(all)}</td><td class="num">${pc(1, 0)}</td><td class="num">${cnt(rows.length)}</td><td colspan="2"></td></tr>` : ''}${nf.length ? (() => {
+    const amt = nf.reduce((a, p) => a + lt(p), 0), sup = {}; nf.forEach(p => { sup[p.supplier] = (sup[p.supplier] || 0) + lt(p); });
+    return `<tr data-key="nf" class="fe-click" title="Click for its bill lines"><td><b>Not in Other Food:</b> non-food booked to cost of goods</td><td class="num">${feAmt(amt)}</td><td class="num">–</td><td class="num">${cnt(nf.length)}</td><td>${Object.entries(sup).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${esc(k)} ${feAmt(v)}`).join(' · ')}</td><td class="muted small">Uniforms, equipment and services Zoho booked to a cost-of-goods account. Left out of food cost and counted as an Office &amp; Supplies expense, so profit is unchanged. Re-book them in Zoho.</td></tr>`;
+  })() : ''}</tbody>`;
+  tb.onclick = e => { const tr = e.target.closest('tr[data-key]'); if (!tr) return; if (tr.dataset.key === 'nf') return feLinesModal('Non-food booked to cost of goods', 'Not food: left out of food cost and counted as an Office & Supplies expense.', nf); const g = groups[+tr.dataset.key]; feLinesModal(`Other Food · ${g.r}`, WHY[g.r], g.rs); };
 }
 function feRenderItems() {
   const tb = $('#fe-items'), note = $('#fe-items-note');

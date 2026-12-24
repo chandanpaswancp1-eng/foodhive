@@ -180,7 +180,15 @@ function feProcBoard(f, prev, only) {
     T('Net Sales', M(f.net), { sub: 'ex-VAT, after discounts', s: sp(x => x.net, money) }),
     T('Purchases % of Gross Sales', f.grossPct != null && cg.total ? P1(f.grossPct) : '–', { sub: `AED ${money(cg.total)} bought on AED ${money(f.gross || 0)} gross sales`, s: sp(x => x.grossPct, P1) }),
   ] });
-  groups.push({ t: 'Cost of goods', note: 'food & beverage, ex-VAT', tiles: [
+  // Other Food by reason (FHEntries.otherFoodReason), for its tile.
+  const ofRows = (cg.purchases || []).filter(p => p.category === 'Other Food'), ofAmt = cg.byCat['Other Food'] || 0;
+  const ofWhy = {}; ofRows.forEach(p => { const r = FHEntries.otherFoodReason(p); ofWhy[r] = (ofWhy[r] || 0) + cg.lineTotal(p); });
+  const ofTop = Object.entries(ofWhy).sort((a, b) => b[1] - a[1])[0];
+  const nonFood = cg.byCat[FHEntries.NONFOOD_CAT] || 0, other = (cg.cleaning || 0) + nonFood;
+  groups.push({ t: 'Cost of goods', note: 'amounts and food & beverage cost, ex-VAT', tiles: [
+    T('Net Sales', M(f.net), { sub: `${cnt(f.orders)} orders · ex-VAT, after discounts`, d: vs(f.net, pf && pf.net, M, 'up'), s: sp(x => x.net, money) }),
+    T('Total Purchases', M(cg.total), { sub: `food AED ${money(cg.food)} · packaging AED ${money(cg.byCat.Packaging || 0)}${other ? ` · cleaning & non-food AED ${money(other)}` : ''}`, d: vs(cg.total, pf && pf.cg.total, M, null), s: sp(x => x.cg.total, money), go: feOpenTab('purchases') }),
+    T('Other Food', ofAmt ? M(ofAmt) : 'AED 0.00', { sub: ofAmt ? `${pc(cg.food ? ofAmt / cg.food : 0, 1)} of food bought · mostly ${esc(String(ofTop[0]).toLowerCase())}` : 'every food line has a food group', tone: cg.food && ofAmt / cg.food > 0.05 ? 'warn' : '', s: sp(x => x.cg.byCat['Other Food'] || 0, money), go: () => { const el = $('#fe-otherfood-panel'); if (el && !el.hidden) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }),
     T('Food Cost %', f.foodPct != null && has ? P1(f.foodPct) + est : '–', { sub: f.foodPct == null ? 'needs purchases and sales' : `${feVsWord(f.foodPct - tgt)} · target ${pc(tgt, 0)}${gapAed != null && f.vsTarget != null ? ` · ${gapAed > 0 ? 'AED ' + money(gapAed) + ' over' : 'AED ' + money(-gapAed) + ' under'}` : ''}`, d: vs(f.foodPct, pf && pf.foodPct, P1, 'down', true), s: sp(x => x.net >= FE_MIN_NET ? x.foodPct : null, P1), tone: fcTone, go: () => feDrillCogs(f) }),
     T('Cost of Goods', has ? M(cg.foodCogs) + est : '–', { sub: cg.basis === 'stock' ? 'opening + purchases − closing' : cg.basis === 'estimate' ? 'estimate at target' : cg.basis === 'mixed' ? 'counts where available, else purchases' : 'purchases basis (no count)', d: vs(cg.foodCogs, pf && pf.cg.foodCogs, M, 'down'), s: sp(x => x.cg.foodCogs, money), go: () => feDrillCogs(f) }),
     T('Packaging % of Sales', f.packPct != null && cg.packaging ? P1(f.packPct) : '–', { sub: `AED ${money(cg.packaging || 0)} packaging used`, d: vs(f.packPct, pf && pf.packPct, P1, 'down', true), s: sp(x => x.net >= FE_MIN_NET ? x.packPct : null, P1) }),

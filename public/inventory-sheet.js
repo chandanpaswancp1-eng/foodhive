@@ -138,7 +138,7 @@
       rows.push({ sku: r.sku || '', item: r.item, category: r.stockCategory || E.invCategory(r.category, null, r.item), uom: r.uom || '', pack: '', cost: r.basis === 'sheet' ? r.price : null, opening: own ? own.qty : null, received: null, lastBought: '', supplier: '', notBought: true });
     });
     const sections = CAT_ORDER.map(cat => ({ category: cat, rows: rows.filter(r => r.category === cat).sort((a, b) => a.item.localeCompare(b.item)) }))
-      .concat([{ category: 'Other', rows: rows.filter(r => !CAT_ORDER.includes(r.category)).sort((a, b) => a.item.localeCompare(b.item)) }])
+      .concat([{ category: 'Other', rows: rows.filter(r => !CAT_ORDER.includes(r.category) && r.category !== 'Non-food (booked to COGS)').sort((a, b) => a.item.localeCompare(b.item)) }])
       .filter(s => s.rows.length);
     return {
       branch, month, label: monthLabel(month), countDate: end, today: today || new Date().toISOString().slice(0, 10), daysInMonth: +end.slice(8, 10),

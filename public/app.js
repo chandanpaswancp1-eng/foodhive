@@ -6839,7 +6839,9 @@ function feZohoExpenses(from, to, kitchen) {
   // from salary booked in Zoho, so that booking is left out here.
   const hr = (FE.settings && FE.settings.payrollActual) || {};
   return FHEntries.zohoExpenseRows(z.trend, from, to, feToday(), feLocs(kitchen)).filter(r => (r.location === 'Group' ? kitchen === 'All' : eq(r.location, kitchen)))
-    .filter(r => !(r.category === 'Salaries & Staff' && hr[r.month] != null && isFinite(hr[r.month])));
+    .filter(r => !(r.category === 'Salaries & Staff' && hr[r.month] != null && isFinite(hr[r.month])))
+    // Uniforms and equipment Zoho booked to cost of goods: out of food cost, so counted here.
+    .concat(FHEntries.nonFoodExpenseRows(Object.values(feProcDocs()).flatMap(d => (d && d.purchases) || []), from, to, feLocs(kitchen)));
 }
 function fePayroll(from, to, kitchen) {
   // Salary booked in Zoho, or typed, makes that month's payroll an actual.
@@ -7393,7 +7395,7 @@ function feDrillProfit(f) {
 }
 function feDrillCogs(f) {
   const rows = f.cg.detail.filter(r => r.bought || r.counted || r.basis === 'estimate');
-  const isCost = r => r.category !== 'Cleaning & Disposables';
+  const isCost = r => !FHEntries.notCogs(r.category);
   const target = pc(FE.settings.foodCostTarget, 0);
   const tot = (cats) => ({ location: 'Total', category: cats, bought: sum(rows.filter(isCost), r => r.bought), open: sum(rows.filter(isCost), r => r.open), close: sum(rows.filter(isCost), r => r.close), used: sum(rows.filter(isCost), r => r.used), basis: '' });
   feModal('Cost of goods: how it is built', 'Per branch and category. A category counted at the end of a full month and of the month before uses opening + purchases − closing; otherwise its purchases count as used. COGS is food & beverage; packaging is shown on its own; cleaning is not a cost of goods. Click a row to narrow the tables to that category.', feTable([
@@ -8327,7 +8329,15 @@ function feProcBoard(f, prev, only) {
     T('Net Sales', M(f.net), { sub: 'ex-VAT, after discounts', s: sp(x => x.net, money) }),
     T('Purchases % of Gross Sales', f.grossPct != null && cg.total ? P1(f.grossPct) : '–', { sub: `AED ${money(cg.total)} bought on AED ${money(f.gross || 0)} gross sales`, s: sp(x => x.grossPct, P1) }),
   ] });
-  groups.push({ t: 'Cost of goods', note: 'food & beverage, ex-VAT', tiles: [
+  // Other Food by reason (FHEntries.otherFoodReason), for its tile.
+  const ofRows = (cg.purchases || []).filter(p => p.category === 'Other Food'), ofAmt = cg.byCat['Other Food'] || 0;
+  const ofWhy = {}; ofRows.forEach(p => { const r = FHEntries.otherFoodReason(p); ofWhy[r] = (ofWhy[r] || 0) + cg.lineTotal(p); });
+  const ofTop = Object.entries(ofWhy).sort((a, b) => b[1] - a[1])[0];
+  const nonFood = cg.byCat[FHEntries.NONFOOD_CAT] || 0, other = (cg.cleaning || 0) + nonFood;
+  groups.push({ t: 'Cost of goods', note: 'amounts and food & beverage cost, ex-VAT', tiles: [
+    T('Net Sales', M(f.net), { sub: `${cnt(f.orders)} orders · ex-VAT, after discounts`, d: vs(f.net, pf && pf.net, M, 'up'), s: sp(x => x.net, money) }),
+    T('Total Purchases', M(cg.total), { sub: `food AED ${money(cg.food)} · packaging AED ${money(cg.byCat.Packaging || 0)}${other ? ` · cleaning & non-food AED ${money(other)}` : ''}`, d: vs(cg.total, pf && pf.cg.total, M, null), s: sp(x => x.cg.total, money), go: feOpenTab('purchases') }),
+    T('Other Food', ofAmt ? M(ofAmt) : 'AED 0.00', { sub: ofAmt ? `${pc(cg.food ? ofAmt / cg.food : 0, 1)} of food bought · mostly ${esc(String(ofTop[0]).toLowerCase())}` : 'every food line has a food group', tone: cg.food && ofAmt / cg.food > 0.05 ? 'warn' : '', s: sp(x => x.cg.byCat['Other Food'] || 0, money), go: () => { const el = $('#fe-otherfood-panel'); if (el && !el.hidden) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }),
     T('Food Cost %', f.foodPct != null && has ? P1(f.foodPct) + est : '–', { sub: f.foodPct == null ? 'needs purchases and sales' : `${feVsWord(f.foodPct - tgt)} · target ${pc(tgt, 0)}${gapAed != null && f.vsTarget != null ? ` · ${gapAed > 0 ? 'AED ' + money(gapAed) + ' over' : 'AED ' + money(-gapAed) + ' under'}` : ''}`, d: vs(f.foodPct, pf && pf.foodPct, P1, 'down', true), s: sp(x => x.net >= FE_MIN_NET ? x.foodPct : null, P1), tone: fcTone, go: () => feDrillCogs(f) }),
     T('Cost of Goods', has ? M(cg.foodCogs) + est : '–', { sub: cg.basis === 'stock' ? 'opening + purchases − closing' : cg.basis === 'estimate' ? 'estimate at target' : cg.basis === 'mixed' ? 'counts where available, else purchases' : 'purchases basis (no count)', d: vs(cg.foodCogs, pf && pf.cg.foodCogs, M, 'down'), s: sp(x => x.cg.foodCogs, money), go: () => feDrillCogs(f) }),
     T('Packaging % of Sales', f.packPct != null && cg.packaging ? P1(f.packPct) : '–', { sub: `AED ${money(cg.packaging || 0)} packaging used`, d: vs(f.packPct, pf && pf.packPct, P1, 'down', true), s: sp(x => x.net >= FE_MIN_NET ? x.packPct : null, P1) }),
@@ -8523,7 +8533,7 @@ function renderInventoryPage() {
   const f = renderProcPage('inventory', 'Inventory & COGS', 'Cost of goods per branch and category (opening + purchases − closing where counted), month-end stock, the count plan and sheets, saved counts and the Inventory Valuation.');
   const t = $('#invCogs');
   if (t) {
-    const rows = (f.cg.detail || []).filter(r => r.category !== 'Cleaning & Disposables' && (r.bought || r.counted || r.basis === 'estimate')).sort((a, b) => a.location.localeCompare(b.location) || String(a.category).localeCompare(String(b.category)));
+    const rows = (f.cg.detail || []).filter(r => !FHEntries.notCogs(r.category) && (r.bought || r.counted || r.basis === 'estimate')).sort((a, b) => a.location.localeCompare(b.location) || String(a.category).localeCompare(String(b.category)));
     const sumK = k => rows.reduce((a, r) => a + (+r[k] || 0), 0);
     const B = { stock: 'counts', purchases: 'purchases', mixed: 'counts + purchases', estimate: 'estimate at target' };
     t.innerHTML = `<thead><tr><th scope="col">Branch</th><th scope="col">Category</th><th scope="col" class="num">Opening</th><th scope="col" class="num">+ Purchases</th><th scope="col" class="num">− Closing</th><th scope="col" class="num">= Cost of goods</th><th scope="col">Basis</th></tr></thead><tbody>${
@@ -9366,7 +9376,7 @@ function feInvCountPlan(loc, month) {
   const prevM = Object.keys(FE.inv.months).filter(m => m < month && FE.inv.months[m].counts && FE.inv.months[m].counts[loc]).sort().pop();
   const prev = prevM ? FE.inv.months[prevM].counts[loc].rows : [];
   const prevBy = new Map(prev.map(r => [FHEntries.itemKey(r.matched || r.item), r]));
-  const catOrder = ['Meat & Poultry','Seafood','Dairy','Vegetables & Fruit','Dry Goods','Beverages','Other Food','Packaging','Cleaning & Disposables'];
+  const catOrder = ['Meat & Poultry','Seafood','Dairy','Vegetables & Fruit','Dry Goods','Beverages','Other Food','Packaging','Cleaning & Disposables','Non-food (booked to COGS)'];
   const byCat = {};
   let totalReceived = 0;
   items.forEach(it => {
@@ -9864,10 +9874,11 @@ function feRenderOtherFood(cg) {
   const panel = $('#fe-otherfood-panel'), tb = $('#fe-otherfood');
   if (!panel || !tb) return;
   const rows = (cg.purchases || []).filter(p => p.category === 'Other Food');
-  panel.hidden = !rows.length;
-  if (!rows.length) return;
+  const nf = (cg.purchases || []).filter(p => p.category === FHEntries.NONFOOD_CAT);
+  panel.hidden = !rows.length && !nf.length;
+  if (!rows.length && !nf.length) return;
   const lt = p => (p.qty || 0) * (p.unitCost || 0);
-  const all = rows.reduce((a, p) => a + lt(p), 0);
+  const all = rows.reduce((a, p) => a + lt(p), 0) || 1;
   const WHY = {
     'No item names on the bill': 'A lump sum ("COGS", "Foodstuff supply, see invoice"): the supplier has no itemised bills to take a food group from. Ask for item lines in Zoho.',
     'Freight & invoice adjustments': 'Delivery charges and rounding or adjustment lines on food bills.',
@@ -9881,8 +9892,11 @@ function feRenderOtherFood(cg) {
   }).filter(g => g.rs.length);
   tb.innerHTML = `<thead><tr><th scope="col">Why it is in Other Food</th><th scope="col" class="num">Amount</th><th scope="col" class="num">Share</th><th scope="col" class="num">Lines</th><th scope="col">Biggest suppliers</th><th scope="col">What it means</th></tr></thead><tbody>${
     groups.map((g, i) => `<tr data-key="${i}" class="fe-click" title="Click for its bill lines"><td>${esc(g.r)}</td><td class="num">${feAmt(g.amt)}</td><td class="num">${pc(g.amt / all, 1)}</td><td class="num">${cnt(g.rs.length)}</td><td class="small">${g.top.map(([k, v]) => `${esc(k)} ${feAmt(v)}`).join(' · ')}</td><td class="small muted">${esc(WHY[g.r] || '')}</td></tr>`).join('')
-  }<tr class="fe-total"><td>Other Food</td><td class="num">${feAmt(all)}</td><td class="num">${pc(1, 0)}</td><td class="num">${cnt(rows.length)}</td><td colspan="2"></td></tr></tbody>`;
-  tb.onclick = e => { const tr = e.target.closest('tr[data-key]'); if (!tr) return; const g = groups[+tr.dataset.key]; feLinesModal(`Other Food · ${g.r}`, WHY[g.r], g.rs); };
+  }${rows.length ? `<tr class="fe-total"><td>Other Food</td><td class="num">${feAmt(all)}</td><td class="num">${pc(1, 0)}</td><td class="num">${cnt(rows.length)}</td><td colspan="2"></td></tr>` : ''}${nf.length ? (() => {
+    const amt = nf.reduce((a, p) => a + lt(p), 0), sup = {}; nf.forEach(p => { sup[p.supplier] = (sup[p.supplier] || 0) + lt(p); });
+    return `<tr data-key="nf" class="fe-click" title="Click for its bill lines"><td><b>Not in Other Food:</b> non-food booked to cost of goods</td><td class="num">${feAmt(amt)}</td><td class="num">–</td><td class="num">${cnt(nf.length)}</td><td>${Object.entries(sup).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${esc(k)} ${feAmt(v)}`).join(' · ')}</td><td class="muted small">Uniforms, equipment and services Zoho booked to a cost-of-goods account. Left out of food cost and counted as an Office &amp; Supplies expense, so profit is unchanged. Re-book them in Zoho.</td></tr>`;
+  })() : ''}</tbody>`;
+  tb.onclick = e => { const tr = e.target.closest('tr[data-key]'); if (!tr) return; if (tr.dataset.key === 'nf') return feLinesModal('Non-food booked to cost of goods', 'Not food: left out of food cost and counted as an Office & Supplies expense.', nf); const g = groups[+tr.dataset.key]; feLinesModal(`Other Food · ${g.r}`, WHY[g.r], g.rs); };
 }
 function feRenderItems() {
   const tb = $('#fe-items'), note = $('#fe-items-note');

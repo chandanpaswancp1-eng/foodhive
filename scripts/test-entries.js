@@ -567,6 +567,20 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     assert.strictEqual(cat('SANITIZED BASIL LEAVES'), 'Vegetables & Fruit', 'sanitized produce is food');
     assert.strictEqual(cat('HAND SANITIZER 5L'), 'Cleaning & Disposables');
     assert.strictEqual(cat('PET BOTTLE 330 ML 170PCS'), 'Packaging');
+    assert.strictEqual(cat('TAJMAHAL SAFFRON - 4GM - SPAIN'), 'Dry Goods');
+    assert.strictEqual(cat('MANGO EGYPT'), 'Vegetables & Fruit');
+    assert.strictEqual(cat('CHICK PEAS'), 'Dry Goods');
+    assert.strictEqual(cat('Wet Wips Large size (White Color)'), 'Cleaning & Disposables');
+    // Uniforms and equipment booked to cost of goods: their own line, out of food cost, an expense instead.
+    const nfBill = { id: 'nf', date: '2026-12-10', vendor: 'AL BARAKAH  UNIFORMS', number: 'U1', lines: [{ name: 'PANTS', account: 'Cost of Goods Sold', total: 2300, quantity: 10, rate: 230 }, { name: 'CHICKEN BREAST', account: 'Cost of Goods Sold', total: 100, quantity: 10, rate: 10 }] };
+    const nfP = E.zohoBillToPurchases(nfBill);
+    assert.strictEqual(nfP[0].category, E.NONFOOD_CAT);
+    assert.strictEqual(nfP[1].category, 'Meat & Poultry', 'a food name stays food whoever sells it');
+    const nfC = E.cogs({ '2026-12': { purchases: nfP, stock: [] } }, '2026-12-01', '2026-12-31', 'All');
+    close(nfC.total, 2400); close(nfC.foodCogs, 100);
+    const nfX = E.nonFoodExpenseRows(nfP, '2026-12-01', '2026-12-31', ['Motor City']);
+    assert.strictEqual(nfX.length, 1); assert.strictEqual(nfX[0].category, 'Office & Supplies'); close(nfX[0].amount, 2300);
+    assert.strictEqual(E.nonFoodExpenseRows(nfP, '2026-12-01', '2026-12-31', ['Jaddaf']).length, 0);
     const rows = [
       { supplier: 'Gulf Bagel Factory LLC', item: 'Plain bagel', category: 'Dry Goods', qty: 10, unitCost: 3 },
       { supplier: 'Gulf Bagel Factory LLC', item: 'Cream cheese', category: 'Dairy', qty: 1, unitCost: 5 },

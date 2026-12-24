@@ -34,10 +34,15 @@
   // Food cost covers food and beverage only; packaging has its own ratio and
   // cleaning is an operating supply (in Total Purchases, not in COGS).
   const FOOD_CATS = ['Meat & Poultry', 'Seafood', 'Vegetables & Fruit', 'Dairy', 'Dry Goods', 'Beverages', 'Other Food'];
-  const PURCHASE_CATS = FOOD_CATS.concat(['Packaging', 'Cleaning & Disposables']);
+  // Uniforms, equipment and services Zoho booked to a cost-of-goods account:
+  // in Total Purchases, never in cost of goods; Operating Profit counts them as
+  // an Office & Supplies expense (nonFoodExpenseRows), so no cost is lost.
+  const NONFOOD_CAT = 'Non-food (booked to COGS)';
+  const PURCHASE_CATS = FOOD_CATS.concat(['Packaging', 'Cleaning & Disposables', NONFOOD_CAT]);
+  const notCogs = cat => cat === 'Cleaning & Disposables' || cat === NONFOOD_CAT;
   // Detail row for food cost estimated from the target (cogs opts).
   const ESTIMATE_CAT = 'Food (estimate)';
-  const CAT_ORDER = FOOD_CATS.concat([ESTIMATE_CAT, 'Packaging', 'Cleaning & Disposables']);
+  const CAT_ORDER = FOOD_CATS.concat([ESTIMATE_CAT, 'Packaging', 'Cleaning & Disposables', NONFOOD_CAT]);
   const UNITS = ['kg', 'g', 'L', 'ml', 'pcs', 'box', 'carton', 'pack', 'tray', 'bag', 'bottle', 'can', 'dozen'];
   const PAYOUT_DUE_DAYS = 14;
   // With contract payout dates (receivables' dueFor), a payout is overdue
@@ -827,6 +832,13 @@
   // out by its share of the month's sales: a day carries the month's food
   // cost %. Total Purchases and the purchase list stay what was bought in
   // the window. Full months in the window are worked out as they are.
+  // Non-food lines booked to cost of goods, as read-only Office & Supplies
+  // expense rows for Operating Profit and the P&L (G&A), one per line.
+  function nonFoodExpenseRows(purchases, from, to, locs) {
+    return (purchases || []).filter(p => p.category === NONFOOD_CAT && (!from || p.date >= from) && (!to || p.date <= to) && (!locs || locs.includes(p.location)))
+      .map(p => ({ id: 'nf-' + p.id, source: 'zoho', readOnly: true, nonFood: true, date: p.date, location: p.location, month: String(p.date).slice(0, 7), category: 'Office & Supplies', vendor: p.supplier,
+        account: 'Cost of goods (non-food)', note: (p.item || '') + ': booked to cost of goods in Zoho, not food', amount: round2((p.qty || 0) * (p.unitCost || 0)) }));
+  }
   function cogs(docs, from, to, location, opts) {
     const whole = opts && opts.netWholeLocMonth;
     if (!whole || !from || !to) return cogsCore(docs, from, to, location, opts);
@@ -867,7 +879,7 @@
     })).filter(r => r.used || r.bought || r.counted)
       .sort((a, b) => a.location.localeCompare(b.location) || CAT_ORDER.indexOf(a.category) - CAT_ORDER.indexOf(b.category));
     const usedOf = cats => round2(detail.filter(r => cats.includes(r.category)).reduce((t, r) => t + r.used, 0));
-    const scope = detail.filter(r => r.category !== 'Cleaning & Disposables');
+    const scope = detail.filter(r => !notCogs(r.category));
     const kinds = new Set(scope.map(r => r.basis));
     return Object.assign({}, actual, {
       detail, foodCogs: usedOf(FOOD_CATS.concat([ESTIMATE_CAT])), packaging: usedOf(['Packaging']), estimated: usedOf([ESTIMATE_CAT]),
@@ -927,10 +939,10 @@
     const rows = [...detail.values()].map(c => c.category === ESTIMATE_CAT ? Object.assign(c, { used: round2(c.estimated), basis: 'estimate' }) : Object.assign(c, {
       bought: round2(c.bought), open: round2(c.open), close: round2(c.close),
       used: round2(c.bought + c.open - c.close),
-      basis: c.category === 'Cleaning & Disposables' ? 'not in COGS' : c.counted && c.uncounted > 0.004 ? 'mixed' : c.counted ? 'stock' : 'purchases'
+      basis: notCogs(c.category) ? 'not in COGS' : c.counted && c.uncounted > 0.004 ? 'mixed' : c.counted ? 'stock' : 'purchases'
     })).sort((a, b) => a.location.localeCompare(b.location) || CAT_ORDER.indexOf(a.category) - CAT_ORDER.indexOf(b.category));
     const usedOf = cats => round2(rows.filter(r => cats.includes(r.category)).reduce((s, r) => s + r.used, 0));
-    const scope = rows.filter(r => r.category !== 'Cleaning & Disposables' && (r.bought || r.counted || r.basis === 'estimate'));
+    const scope = rows.filter(r => !notCogs(r.category) && (r.bought || r.counted || r.basis === 'estimate'));
     const kinds = new Set(scope.map(r => r.basis));
     const estimated = usedOf([ESTIMATE_CAT]);
     // Closing stock: food & beverage in the latest month in the window with a count.
@@ -1000,11 +1012,14 @@
   // or an invoice adjustment, something that is not food but was booked to a
   // cost-of-goods account, or a food name the word list does not know.
   const OTHER_FOOD_REASONS = ['No item names on the bill', 'Freight & invoice adjustments', 'Not food, booked to cost of goods', 'Item name not recognised'];
+  // Not food by its name (services, equipment) or its supplier (uniforms, testing labs).
+  const isNonFood = row => /\bamc\b|equipment|maintenance|service|repair|installation|rental|calibration|printer/i.test(String(row && row.item || '')) ||
+    /uniform|security|safety|equipment|fixing|stationer|printing|laborator|testing/i.test(String(row && row.supplier || ''));
   function otherFoodReason(row) {
     const n = String(row && row.item || '');
     if (row && row.credit) return OTHER_FOOD_REASONS[1];
     if (/freight|transport|delivery charge|adjustment|round(ing)? ?off|discount/i.test(n)) return OTHER_FOOD_REASONS[1];
-    if (/\bamc\b|equipment|maintenance|service|repair|installation|rental/i.test(n) || /uniform|security|safety|equipment|fixing|stationer|printing/i.test(String(row && row.supplier || ''))) return OTHER_FOOD_REASONS[2];
+    if (isNonFood(row)) return OTHER_FOOD_REASONS[2];
     if (isGenericLine(row)) return OTHER_FOOD_REASONS[0];
     return OTHER_FOOD_REASONS[3];
   }
@@ -1813,7 +1828,7 @@
     return uniq.length ? priceIndex({ rows: uniq.map(r => Object.assign({}, r, { lowest: r.lowest > 0 ? r.lowest : 1 })) }) : null;
   }
   // Category codes for dashboard SKUs ("5010-007").
-  const INV_CAT_CODE = { 'Meat & Poultry': '5010', Seafood: '5020', Dairy: '5030', 'Vegetables & Fruit': '5040', 'Dry Goods': '5050', Beverages: '5060', 'Other Food': '5070', Packaging: '5080', 'Cleaning & Disposables': '5090' };
+  const INV_CAT_CODE = { 'Meat & Poultry': '5010', Seafood: '5020', Dairy: '5030', 'Vegetables & Fruit': '5040', 'Dry Goods': '5050', Beverages: '5060', 'Other Food': '5070', Packaging: '5080', 'Cleaning & Disposables': '5090', [NONFOOD_CAT]: '5095' };
   const INV_CAT_ORDER = Object.keys(INV_CAT_CODE);
   // Count unit and count units per purchase pack, from the purchase unit and
   // every pack written for the item (its UOM pack, its names). A container
@@ -2153,9 +2168,9 @@
     ['Meat & Poultry', /chicken|beef|\blamb\b|mutton|meat|mince|burger patt|patty|steak|turkey|sausage|bacon|wing|breast|thigh|kofta|shawarma|liver/i],
     ['Seafood', /shrimp|prawn|fish|salmon|tuna|calamari|squid|seafood|crab|hammour|sea ?bass/i],
     ['Dairy', /milk|chee?se|chhese|parmesan|mozzarella|cheddar|labneh|laban|yogh?urt|butter|cream|halloumi|feta|ghee|\beggs?\b|kashkaval|akkawi|emmental|gouda|ricotta|mascarpone|whip/i],
-    ['Vegetables & Fruit', /kiwi|melon|edamame|tomato|onion|potato|lettuce|cabb?a?ge|cabge|spi?a?nach|capc?i?cum|avacado|pomm?o?granate|chives|rosemar+y|lolo|lollo|iceberg|romaine|cucumber|pepper|capsicum|carrot|garlic|ginger|lemon|lime|apple|banana|orange|berr|avocado|mushroom|cabbage|spinach|pars[le]+y|mint|coriander|herb|thyme|basil|rosemary|dill leaves|broccoli|cauliflower|zucchini|eggplant|radish|beetroot|celery|leek|corn|veg|fruit|salad leaves|rocket|arugula|jalape|olive|pomegranate(?! molasses)/i],
+    ['Vegetables & Fruit', /kiwi|melon|edamame|tomato|onion|potato|lettuce|cabb?a?ge|cabge|spi?a?nach|capc?i?cum|avacado|pomm?o?granate|chives|rosemar+y|lolo|lollo|iceberg|romaine|cucumber|pepper|capsicum|carrot|garlic|ginger|lemon|lime|apple|banana|orange|berr|avocado|mushroom|cabbage|spinach|pars[le]+y|mint|coriander|herb|thyme|basil|rosemary|dill leaves|broccoli|cauliflower|zucchini|eggplant|radish|beetroot|celery|leek|corn|veg|fruit|salad leaves|rocket|rocca|arugula|mango|(?:green|garden) peas|jalape|olive|pomegranate(?! molasses)/i],
     ['Beverages', /\bwater\b|juice|soda|cola|pepsi|7 ?up|sprite|drink|beverage|coffee|tea\b|syrup|\bcan\b|energy|fizz/i],
-    ['Dry Goods', /sause|snack|dessert|tart shell|shell sweet|rice|flour|oil|sugar|salt|spice|chill?(i|y)|cardamom|quin[oa]+|bulgh?u[rl]|burghul|bran\b|zat?h?a+r|masala|bicarbonate|almond|sauce|mayo|ketchup|mustard|vinegar|pasta|noodle|bread|bun|roll\b|bagel|begal|tortilla|wrap|pita|seed|nut|bean|lentil|chick ?peas?|tahin|honey|powder|crumb|starch|stock|seasoning|dough|frozen|fries|wedges|zaatar|za'atar|molasses|semolina|pickle|dill chips|chile|chili|paprika|cumin|sumac|oregano|yeast|vanilla|chocolate|syrup|jam|dates/i]
+    ['Dry Goods', /sause|snack|dessert|tart shell|shell sweet|rice|flour|oil|sugar|salt|spice|chill?(i|y)|cardamom|quin[oa]+|bulgh?u[rl]|burghul|bran\b|zat?h?a+r|masala|bicarbonate|almond|sauce|mayo|ketchup|mustard|vinegar|pasta|noodle|bread|bun|roll\b|bagel|begal|tortilla|wrap|pita|seed|nut|bean|lentil|chick ?peas?|tahin|honey|powder|saffron|cashew|\bpaste\b|papdi|crumb|starch|stock|seasoning|dough|frozen|fries|wedges|zaatar|za'atar|molasses|semolina|pickle|dill chips|chile|chili|paprika|cumin|sumac|oregano|yeast|vanilla|chocolate|syrup|jam|dates/i]
   ];
   // Words that outrank a produce or meat word in the same name: "MIRINDA ORANGE
   // 300ML" is a drink, "OLIVE OIL" and "POTATO BUN" are dry goods. Dry Goods first:
@@ -2165,7 +2180,7 @@
     ['Beverages', /mirinda|mountain dew|pepsi|7 ?up|\bcola\b|sprite|\bsoda\b|juice|\d+ ?ml\b/i]
   ];
   const foodCategoryOf = name => { const hit = FOOD_PRIORITY.find(([, re]) => re.test(name || '')) || FOOD_WORDS.find(([, re]) => re.test(name || '')); return hit ? hit[0] : null; };
-  const CLEANING_WORDS = /baking (sheet|paper)|hair ?net|glove|tissue|napkin|wipe|detergent|sanitiz(?:er|ing)\b|soap|bleach|apron|garbage|trash bag|cling|foil|cleaning|mop|sponge|microfib|towel|pot wash|dish ?wash|thermal roll|maxi roll|kitchen roll/i;
+  const CLEANING_WORDS = /baking (sheet|paper)|hair ?net|glove|tissue|napkin|wip(?:e|es|s)\b|broom|dustpan|detergent|sanitiz(?:er|ing)\b|soap|bleach|apron|garbage|trash bag|cling|foil|cleaning|mop|sponge|microfib|towel|pot wash|dish ?wash|thermal roll|maxi roll|kitchen roll/i;
   // Packaging booked to a cost-of-goods account is still packaging.
   const PACKAGING_WORDS = /ctlry|\bbox\b|boxes|\bbag\b|bags|\btub\b|container|\bcont\b|\blid\b|lids|\bcups?\b|cutlery|liner|grease ?proof|kraft|bagasse|pet bottle|pizza stand|straw|sleeve|sticker|label|takeaway|take away/i;
   const isFoodAccount = a => /^cost of goods sold$|^cogs\b|inventory asset|food cost|raw material/i.test(a || '');
@@ -2282,8 +2297,9 @@
     if (/rejected/i.test((bill && bill.status) || '')) return [];
     const out = [];
     (bill.lines || []).forEach((l, i) => {
-      const category = zohoLineCategory(l);
-      if (!category || !l.total) return;
+      const cat0 = zohoLineCategory(l);
+      if (!cat0 || !l.total) return;
+      const category = cat0 === 'Other Food' && isNonFood({ item: l.name, supplier: bill.vendor }) ? NONFOOD_CAT : cat0;
       // A bill entered VAT-inclusive carries VAT in its line totals: take it
       // out (the line's tax %, else 5%) so every purchase is ex-VAT.
       const net = billLineNet(bill, l);
@@ -2766,7 +2782,7 @@
   return { zohoStale, salesByBranch, receivableCheck, receivableSummary, zohoOpenItems, zohoPendingItems, zohoAgingBuckets, zohoStatusLabel, AGE_BUCKETS, ageBucket, isPendingBill, billBranch, zohoPendingBills, splitPayouts,
     zohoLineCategory, zohoBillToPurchases, billLineNet, zohoBranch, zohoNoKitchen, INV_INDEX_KEY, invDocKey, parseInventory, invLocationOf, invMonthOf, invUnit, invPackSize, invPurchaseUnit, invCategory, valueInventory, validateInventory, cleanInventory, inventoryStock, inventorySummary, supplierCategories, applySupplierCategory, poUnbilled, poUndelivered, poReceivedNotBilled, poIsDraft, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows, zohoReconRows, zohoReconLastDay,
     SETTINGS_KEY, ESTIMATE_CAT, defaultSettings, validateSettings, cleanSettings, payrollFor, payrollCost, budgetFor, budgetVsActual, daysOutstanding, poMatch, PO_MATCH_TOL, PO_MATCH_DAYS, priceInflation, stockTurns,
-    BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, OTHER_FOOD_REASONS, otherFoodReason, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,
+    BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, OTHER_FOOD_REASONS, otherFoodReason, NONFOOD_CAT, notCogs, isNonFood, nonFoodExpenseRows, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,
     PAYOUT_DUE_DAYS, PAYOUT_GRACE_DAYS, PRICE_RISE, MAX_POST_ROWS, INDEX_KEY,
     isMonth, isDate, docKey, monthOf, addMonths, monthsBetween, daysInMonth,
     emptyDoc, emptyIndex, cleanRow, validate, merge, changedFields, touchIndex, rowCount, newId,

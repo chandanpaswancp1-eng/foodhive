@@ -291,7 +291,7 @@ function feDrillProfit(f) {
 }
 function feDrillCogs(f) {
   const rows = f.cg.detail.filter(r => r.bought || r.counted || r.basis === 'estimate');
-  const isCost = r => r.category !== 'Cleaning & Disposables';
+  const isCost = r => !FHEntries.notCogs(r.category);
   const target = pc(FE.settings.foodCostTarget, 0);
   const tot = (cats) => ({ location: 'Total', category: cats, bought: sum(rows.filter(isCost), r => r.bought), open: sum(rows.filter(isCost), r => r.open), close: sum(rows.filter(isCost), r => r.close), used: sum(rows.filter(isCost), r => r.used), basis: '' });
   feModal('Cost of goods: how it is built', 'Per branch and category. A category counted at the end of a full month and of the month before uses opening + purchases − closing; otherwise its purchases count as used. COGS is food & beverage; packaging is shown on its own; cleaning is not a cost of goods. Click a row to narrow the tables to that category.', feTable([

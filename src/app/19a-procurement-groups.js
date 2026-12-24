@@ -99,7 +99,7 @@ function renderInventoryPage() {
   const f = renderProcPage('inventory', 'Inventory & COGS', 'Cost of goods per branch and category (opening + purchases − closing where counted), month-end stock, the count plan and sheets, saved counts and the Inventory Valuation.');
   const t = $('#invCogs');
   if (t) {
-    const rows = (f.cg.detail || []).filter(r => r.category !== 'Cleaning & Disposables' && (r.bought || r.counted || r.basis === 'estimate')).sort((a, b) => a.location.localeCompare(b.location) || String(a.category).localeCompare(String(b.category)));
+    const rows = (f.cg.detail || []).filter(r => !FHEntries.notCogs(r.category) && (r.bought || r.counted || r.basis === 'estimate')).sort((a, b) => a.location.localeCompare(b.location) || String(a.category).localeCompare(String(b.category)));
     const sumK = k => rows.reduce((a, r) => a + (+r[k] || 0), 0);
     const B = { stock: 'counts', purchases: 'purchases', mixed: 'counts + purchases', estimate: 'estimate at target' };
     t.innerHTML = `<thead><tr><th scope="col">Branch</th><th scope="col">Category</th><th scope="col" class="num">Opening</th><th scope="col" class="num">+ Purchases</th><th scope="col" class="num">− Closing</th><th scope="col" class="num">= Cost of goods</th><th scope="col">Basis</th></tr></thead><tbody>${

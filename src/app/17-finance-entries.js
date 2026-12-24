@@ -391,7 +391,9 @@ function feZohoExpenses(from, to, kitchen) {
   // from salary booked in Zoho, so that booking is left out here.
   const hr = (FE.settings && FE.settings.payrollActual) || {};
   return FHEntries.zohoExpenseRows(z.trend, from, to, feToday(), feLocs(kitchen)).filter(r => (r.location === 'Group' ? kitchen === 'All' : eq(r.location, kitchen)))
-    .filter(r => !(r.category === 'Salaries & Staff' && hr[r.month] != null && isFinite(hr[r.month])));
+    .filter(r => !(r.category === 'Salaries & Staff' && hr[r.month] != null && isFinite(hr[r.month])))
+    // Uniforms and equipment Zoho booked to cost of goods: out of food cost, so counted here.
+    .concat(FHEntries.nonFoodExpenseRows(Object.values(feProcDocs()).flatMap(d => (d && d.purchases) || []), from, to, feLocs(kitchen)));
 }
 function fePayroll(from, to, kitchen) {
   // Salary booked in Zoho, or typed, makes that month's payroll an actual.
