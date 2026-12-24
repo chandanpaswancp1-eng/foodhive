@@ -119,7 +119,7 @@ function feRenderGrpo(inv) {
   const inK = b => ks.includes(FHGrpo.branchOf(b));
   const ix = (FE.grpo.index && FE.grpo.index.months) || {};
   const saved = Object.keys(ix).sort();
-  const savedList = saved.length ? saved.map(m => `<span class="grpo-chip" title="${esc(ix[m].fileName || '')} · ${cnt(ix[m].lines)} lines · saved ${ix[m].savedAt ? new Date(ix[m].savedAt).toLocaleString() : ''}">${esc(FHPnlReport.monLabel(m))} <button type="button" class="fe-ico" data-gdel="${m}" title="Delete this month's tracker" aria-label="Delete ${esc(m)}">✕</button></span>`).join(' ') : '<span class="muted small">none saved yet</span>';
+  const savedList = saved.length ? saved.map(m => `<span class="grpo-chip" title="${esc(ix[m].fileName || '')} · ${cnt(ix[m].lines)} lines · saved ${ix[m].savedAt ? fmtDubaiTs(ix[m].savedAt).slice(0, 16) : ''}">${esc(FHPnlReport.monLabel(m))} <button type="button" class="fe-ico" data-gdel="${m}" title="Delete this month's tracker" aria-label="Delete ${esc(m)}">✕</button></span>`).join(' ') : '<span class="muted small">none saved yet</span>';
   const head = `<div class="grpo-bar"><b>PO & invoice trackers (GRPO)</b> <span class="small muted">months saved:</span> ${savedList}
     <label class="btn-yellow grpo-up" title="The procurement team's item-wise PO & invoice workbook for a month (.xlsx); uploading a month again replaces it">⤒ Upload GRPO<input type="file" accept=".xlsx,.xls" id="grpoFile" hidden></label>
     ${g.ready && g.newCount ? `<span class="small muted">· ${cnt(g.newCount)} invoices not in Zoho (AED ${feAmt(g.newNet)}) are in Purchasing with the badge GRPO</span>` : ''}</div>`;

@@ -33,25 +33,32 @@
     estPrep: ['estimatedpreptime', 'estimatedpreparationtime', 'estprep', 'estimatedtime', 'preptimeestimate', 'brandestimatedtime']
   };
 
+  // Files without a zone are Dubai local time (UTC+4, no daylight saving),
+  // whatever the viewer's own zone: Excel serials and date cells, zone-less ISO,
+  // dd/mm/yyyy (day first) and other zone-less text.
+  const DXB = 4 * 3600e3;
+  // A Date built in the reader's own zone (SheetJS cellDates, Date.parse of
+  // zone-less text): its wall clock is the Dubai time the file meant.
+  const wallAsDubai = d => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds(), d.getMilliseconds()) - DXB;
   const toDate = v => {
     if (v == null || v === '') return null;
-    if (v instanceof Date) return isNaN(v) ? null : v.getTime();
-    // Files without a zone are Dubai local time (UTC+4, no daylight saving),
-    // whatever the viewer's own zone: Excel serials, zone-less ISO, dd/mm/yyyy.
-    const DXB = 4 * 3600e3;
+    if (v instanceof Date) return isNaN(v) ? null : wallAsDubai(v);
     if (typeof v === 'number') return v > 1e11 ? v : (v > 20000 && v < 80000 ? Math.round((v - 25569) * 864e5) - DXB : v * 1000); // ms | excel serial | s
     const s = String(v).trim();
     const iso = s.match(/^\d{4}-\d{2}-\d{2}(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?))?$/);
     if (iso) return Date.parse(s.slice(0, 10) + 'T' + (iso[1] ? (iso[1].length === 5 ? iso[1] + ':00' : iso[1]) : '00:00:00') + '+04:00');
-    const t = Date.parse(s);
-    if (!isNaN(t)) return t;
-    // dd/mm/yyyy [hh:mm[:ss]]
-    const m = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+    // dd/mm/yyyy [hh:mm[:ss]] before Date.parse, which reads 05/12 as 12 May.
+    const m = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?)?$/);
     if (m) {
       const y = +m[3] < 100 ? 2000 + +m[3] : +m[3];
-      return Date.UTC(y, +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) - DXB;
+      let h = +(m[4] || 0);
+      if (m[7]) h = h % 12 + (/p/i.test(m[7]) ? 12 : 0);
+      return Date.UTC(y, +m[2] - 1, +m[1], h, +(m[5] || 0), +(m[6] || 0)) - DXB;
     }
-    return null;
+    const t = Date.parse(s);
+    if (isNaN(t)) return null;
+    // Text with its own zone is that moment; without one, Dubai wall clock.
+    return /:\d{2}(?::\d{2})?(?:\.\d+)?\s*(?:[AP]M\s*)?(?:Z|[+-]\d{2}:?\d{2})$|\b(?:GMT|UTC)\b/i.test(s) ? t : wallAsDubai(new Date(t));
   };
   const num = v => {
     if (v == null || v === '') return 0;

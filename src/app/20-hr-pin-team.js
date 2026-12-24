@@ -213,7 +213,7 @@ function renderTeam() {
       <td><select data-tm="role">${roleOpts(p.role)}</select></td>
       <td><label><input type="checkbox" data-tm="admin"${p.admin ? ' checked' : ''}${sup ? '' : ' disabled'}> Admin</label>
         <label><input type="checkbox" data-tm="super"${p.superadmin ? ' checked' : ''}${sup ? '' : ' disabled'}> Superadmin</label></td>
-      <td class="muted small">${p.pinSetAt ? 'PIN set ' + new Date(p.pinSetAt).toLocaleDateString('en-GB') : ''}</td>
+      <td class="muted small">${p.pinSetAt ? 'PIN set ' + new Date(p.pinSetAt).toLocaleDateString('en-GB', { timeZone: 'Asia/Dubai' }) : ''}</td>
       <td class="tm-acts"><button class="btn-dark" data-act="disable">${p.disabled ? 'Enable' : 'Disable'}</button>
         <input type="text" placeholder="New PIN" data-tm="pin" minlength="6" maxlength="64" style="width:110px"><button class="btn-dark" data-act="reset">Set PIN</button>
         <button class="btn-dark" data-act="remove">Remove</button></td></tr>`).join('');

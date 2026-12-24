@@ -363,7 +363,7 @@ function mailSyncText(m) {
 function atlasSyncText(a) {
   if (!a) return { ok: false, text: 'Jaddaf: no answer from the UrbanPiper sync' };
   if (a.ok && a.via === 'webhook') {
-    const at = a.lastWebhookAt ? new Date(a.lastWebhookAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null;
+    const at = a.lastWebhookAt ? new Date(a.lastWebhookAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dubai' }) : null;
     return { ok: true, text: `✓ Jaddaf: live via UrbanPiper webhook${at ? ` (last order event ${at})` : ''}` };
   }
   if (a.ok) {

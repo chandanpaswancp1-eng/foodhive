@@ -415,7 +415,7 @@ http://localhost:3000
   - A drill-down (`#kpiModal`) closes when the page changes (`show`).
   - **Bill discounts**: `slimBill` keeps `discount`, `discountBeforeTax`, `adjustment`, `subTotal`; `zohoBillToPurchases` adds the purchase lines' share of the discount as one credit line. Bills stored before this (`state.bills[id].v` < `SLIM_V` = 2) are read again after new and changed bills, within the per-run and daily caps.
   - **Open POs**: an authorisation error mid-run stops detail reads but every open PO is still listed; the document says `error: 'partial'`.
-  - Import files: a date with no zone (zone-less ISO, dd/mm/yyyy, Excel serial) is Dubai time, whatever the viewer's zone (`NZ.toDate`).
+  - **Dubai time everywhere** (user, 24 Dec 2026): every date computed or shown is Dubai time whatever the viewer's or server's zone (`dkey`, `dubaiHour`, `fmtDubaiTs`, `timeZone: 'Asia/Dubai'` on any `toLocale…` of a moment). Import files: a date with no zone (zone-less ISO, dd/mm/yyyy read day first before `Date.parse`, Excel serials, SheetJS `cellDates` Date cells, other zone-less text) is Dubai wall-clock time (`NZ.toDate`, `wallAsDubai`); text with Z, an offset, GMT or UTC keeps its moment. Tested under several `TZ`s in `scripts/test-grubcenter-timeouts.js`.
   - Finance entries refuse text shaped like an IBAN or Emirates ID (`ID_SHAPES` in `cleanRow`); long invoice numbers are allowed.
   - Typed purchases may be negative (`neg` fields): a credit note, stored with `credit: true`. Excel dates in `cellText` are read in the reader's own day (rounded to the minute). HR amounts "(1,200)" read as −1200.
   - Accounting's "Check in Zoho" lists expense accounts below zero in the last 3 P&L months (Dec 2026: Administrative & Professional −12,488).

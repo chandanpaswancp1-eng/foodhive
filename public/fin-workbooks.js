@@ -954,7 +954,7 @@
       const id = 'fin' + k[0].toUpperCase() + k.slice(1);
       if (refIndex && refIndex.__error) { out[id] = { configured: true, error: refIndex.__error }; return; }
       if (!i || !i.asOf) { out[id] = { configured: true, note: 'Not uploaded yet (Data Sources → Finance workbooks)' }; return; }
-      out[id] = { configured: true, lastSync: Date.parse(i.asOf + 'T23:59:59+04:00'), staleAfter: STALE_DAYS[k] * 86400000, note: `As of ${i.asOf} · ${i.summary || ''} · uploaded ${new Date(i.savedAt).toISOString().slice(0, 10)}`.slice(0, 200) };
+      out[id] = { configured: true, lastSync: Date.parse(i.asOf + 'T23:59:59+04:00'), staleAfter: STALE_DAYS[k] * 86400000, note: `As of ${i.asOf} · ${i.summary || ''} · uploaded ${new Date(i.savedAt + 4 * 3600e3).toISOString().slice(0, 10)}`.slice(0, 200) };
     });
     return out;
   }

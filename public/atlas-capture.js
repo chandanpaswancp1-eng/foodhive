@@ -80,7 +80,7 @@
       if (e.data.type === 'fh-atlas-ready') { w.postMessage({ type: 'fh-atlas-token', token: t }, DASH); return; }
       if (e.data.type === 'fh-atlas-connected') {
         finished = true; clearTimeout(timer); window.removeEventListener('message', onMsg);
-        say(e.data.ok ? '<b style="color:#1e8e3e">Connected.</b> The dashboard now syncs Jaddaf with Motor City until ' + esc(new Date(e.data.useUntil).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) + '. Data Sources reminds you a day before it ends.' : '<span style="color:#c0392b">Not connected: ' + esc(e.data.error || 'unknown error') + '</span>');
+        say(e.data.ok ? '<b style="color:#1e8e3e">Connected.</b> The dashboard now syncs Jaddaf with Motor City until ' + esc(new Date(e.data.useUntil).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dubai' })) + '. Data Sources reminds you a day before it ends.' : '<span style="color:#c0392b">Not connected: ' + esc(e.data.error || 'unknown error') + '</span>');
       }
     }
     window.addEventListener('message', onMsg);

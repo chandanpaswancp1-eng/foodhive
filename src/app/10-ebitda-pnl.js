@@ -266,7 +266,7 @@ async function downloadPLPdf() {
   fy += 12;
   doc.setDrawColor(217, 223, 225); doc.line(20, fy - 5, pageW - 20, fy - 5);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(90, 90, 90);
-  doc.text(`Prepared by: FoodHive Operations & Sales Dashboard | Date: ${new Date().toLocaleDateString()} | FoodHive.com`, pageW / 2, fy, { align: 'center' });
+  doc.text(`Prepared by: FoodHive Operations & Sales Dashboard | Date: ${dkey(Date.now())} | FoodHive.com`, pageW / 2, fy, { align: 'center' });
 
   doc.save(`FoodHive_PL_${from}_to_${to}.pdf`);
 }

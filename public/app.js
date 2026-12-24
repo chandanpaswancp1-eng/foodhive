@@ -3649,7 +3649,7 @@ async function downloadPLPdf() {
   fy += 12;
   doc.setDrawColor(217, 223, 225); doc.line(20, fy - 5, pageW - 20, fy - 5);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(90, 90, 90);
-  doc.text(`Prepared by: FoodHive Operations & Sales Dashboard | Date: ${new Date().toLocaleDateString()} | FoodHive.com`, pageW / 2, fy, { align: 'center' });
+  doc.text(`Prepared by: FoodHive Operations & Sales Dashboard | Date: ${dkey(Date.now())} | FoodHive.com`, pageW / 2, fy, { align: 'center' });
 
   doc.save(`FoodHive_PL_${from}_to_${to}.pdf`);
 }
@@ -9296,7 +9296,7 @@ function feRenderGrpo(inv) {
   const inK = b => ks.includes(FHGrpo.branchOf(b));
   const ix = (FE.grpo.index && FE.grpo.index.months) || {};
   const saved = Object.keys(ix).sort();
-  const savedList = saved.length ? saved.map(m => `<span class="grpo-chip" title="${esc(ix[m].fileName || '')} · ${cnt(ix[m].lines)} lines · saved ${ix[m].savedAt ? new Date(ix[m].savedAt).toLocaleString() : ''}">${esc(FHPnlReport.monLabel(m))} <button type="button" class="fe-ico" data-gdel="${m}" title="Delete this month's tracker" aria-label="Delete ${esc(m)}">✕</button></span>`).join(' ') : '<span class="muted small">none saved yet</span>';
+  const savedList = saved.length ? saved.map(m => `<span class="grpo-chip" title="${esc(ix[m].fileName || '')} · ${cnt(ix[m].lines)} lines · saved ${ix[m].savedAt ? fmtDubaiTs(ix[m].savedAt).slice(0, 16) : ''}">${esc(FHPnlReport.monLabel(m))} <button type="button" class="fe-ico" data-gdel="${m}" title="Delete this month's tracker" aria-label="Delete ${esc(m)}">✕</button></span>`).join(' ') : '<span class="muted small">none saved yet</span>';
   const head = `<div class="grpo-bar"><b>PO & invoice trackers (GRPO)</b> <span class="small muted">months saved:</span> ${savedList}
     <label class="btn-yellow grpo-up" title="The procurement team's item-wise PO & invoice workbook for a month (.xlsx); uploading a month again replaces it">⤒ Upload GRPO<input type="file" accept=".xlsx,.xls" id="grpoFile" hidden></label>
     ${g.ready && g.newCount ? `<span class="small muted">· ${cnt(g.newCount)} invoices not in Zoho (AED ${feAmt(g.newNet)}) are in Purchasing with the badge GRPO</span>` : ''}</div>`;
@@ -10562,7 +10562,7 @@ function renderTeam() {
       <td><select data-tm="role">${roleOpts(p.role)}</select></td>
       <td><label><input type="checkbox" data-tm="admin"${p.admin ? ' checked' : ''}${sup ? '' : ' disabled'}> Admin</label>
         <label><input type="checkbox" data-tm="super"${p.superadmin ? ' checked' : ''}${sup ? '' : ' disabled'}> Superadmin</label></td>
-      <td class="muted small">${p.pinSetAt ? 'PIN set ' + new Date(p.pinSetAt).toLocaleDateString('en-GB') : ''}</td>
+      <td class="muted small">${p.pinSetAt ? 'PIN set ' + new Date(p.pinSetAt).toLocaleDateString('en-GB', { timeZone: 'Asia/Dubai' }) : ''}</td>
       <td class="tm-acts"><button class="btn-dark" data-act="disable">${p.disabled ? 'Enable' : 'Disable'}</button>
         <input type="text" placeholder="New PIN" data-tm="pin" minlength="6" maxlength="64" style="width:110px"><button class="btn-dark" data-act="reset">Set PIN</button>
         <button class="btn-dark" data-act="remove">Remove</button></td></tr>`).join('');
@@ -11668,7 +11668,7 @@ function hrBarHtml(r) {
   const months = (full && full.months) || [];
   return `<label class="hr-month">Month <select id="hrMonth">${months.map(mm => `<option value="${mm}"${mm === HR.month ? ' selected' : ''}>${FHHR.monthLabel(mm)}</option>`).join('')}</select></label>
     <label class="btn-yellow hr-up">Upload salary sheet<input type="file" id="hrFile" accept=".xlsx,.xls" hidden></label>
-    <span class="muted small">${full && full.uploadedAt ? `From ${esc(full.fileName || 'the salary sheet')}, uploaded ${new Date(full.uploadedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}. ${cnt(full.staff.length)} staff, ${months.length} month${months.length === 1 ? '' : 's'}.` : 'No sheet uploaded yet.'} Bank, passport, Emirates ID, MOL and mobile numbers are never stored: only whether each is on file.</span>
+    <span class="muted small">${full && full.uploadedAt ? `From ${esc(full.fileName || 'the salary sheet')}, uploaded ${new Date(full.uploadedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Dubai' })}. ${cnt(full.staff.length)} staff, ${months.length} month${months.length === 1 ? '' : 's'}.` : 'No sheet uploaded yet.'} Bank, passport, Emirates ID, MOL and mobile numbers are never stored: only whether each is on file.</span>
     ${full && (full.removedUnmatched || []).length ? `<span class="muted small">${full.removedUnmatched.length} team-sheet name${full.removedUnmatched.length === 1 ? '' : 's'} removed (${esc(full.removedUnmatched.map(u => u.name).join(', '))}) · <button type="button" class="fe-link" id="hrRestore">Restore</button></span>` : ''}
     ${HR.sel ? `<span class="hr-chip">${HR.sel.kind === 'role' ? 'Role' : 'Location'}: <b>${esc(HR.sel.value)}</b> <button type="button" id="hrSelClear" aria-label="Clear selection" title="Show everyone">✕</button></span>` : '<span class="muted small hr-hint">Click a tile, a role bar or location slice, or a person for details.</span>'}
     ${full && full.staff.some(p => !p.location) ? `<button type="button" class="fe-btn hr-locbtn" id="hrLocMissing" title="Staff with no location show only under Branch: All">${full.staff.filter(p => !p.location).length} with no location · Assign</button>` : full ? '<button type="button" class="fe-btn ghost" id="hrLocEdit">Locations</button>' : ''}
@@ -14319,7 +14319,7 @@ function mailSyncText(m) {
 function atlasSyncText(a) {
   if (!a) return { ok: false, text: 'Jaddaf: no answer from the UrbanPiper sync' };
   if (a.ok && a.via === 'webhook') {
-    const at = a.lastWebhookAt ? new Date(a.lastWebhookAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null;
+    const at = a.lastWebhookAt ? new Date(a.lastWebhookAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dubai' }) : null;
     return { ok: true, text: `✓ Jaddaf: live via UrbanPiper webhook${at ? ` (last order event ${at})` : ''}` };
   }
   if (a.ok) {

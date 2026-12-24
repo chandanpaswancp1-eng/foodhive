@@ -93,6 +93,15 @@ async function t(name, fn) { try { await fn(); pass++; console.log('ok  ', name)
     for (const v of ['2026-11-15 23:50', '2026-11-15T23:50:00', '15/11/2026 23:50']) assert.strictEqual(new Date(N.toDate(v)).toISOString(), z, v);
     assert.strictEqual(new Date(N.toDate(46341.5)).toISOString(), '2026-11-15T08:00:00.000Z', 'Excel serial, noon Dubai');
     assert.strictEqual(new Date(N.toDate('2026-11-15T23:50:00Z')).toISOString(), '2026-11-15T23:50:00.000Z', 'a zone is kept');
+    // An Excel date cell (SheetJS cellDates) is built in the reader's zone: its wall clock is Dubai.
+    assert.strictEqual(new Date(N.toDate(new Date(2026, 10, 15, 23, 50))).toISOString(), z, 'Date cell');
+    // Day first, before Date.parse (which reads 05/12 as 12 May).
+    assert.strictEqual(new Date(N.toDate('05/12/2026 22:00')).toISOString(), '2026-12-05T18:00:00.000Z', 'dd/mm');
+    assert.strictEqual(new Date(N.toDate('05/12/2026 10:00 PM')).toISOString(), '2026-12-05T18:00:00.000Z', 'dd/mm with PM');
+    assert.strictEqual(new Date(N.toDate('Dec 5, 2026 10:00 PM')).toISOString(), '2026-12-05T18:00:00.000Z', 'month-name text');
+    assert.strictEqual(new Date(N.toDate('Sat, 05 Dec 2026 18:00:00 GMT')).toISOString(), '2026-12-05T18:00:00.000Z', 'GMT text kept');
+    assert.strictEqual(new Date(N.toDate('5-Dec-2026 22:00')).toISOString(), '2026-12-05T18:00:00.000Z', 'a dash in the date is not a zone');
+    assert.strictEqual(new Date(N.toDate('2026-12-05T22:00:00+04:00')).toISOString(), '2026-12-05T18:00:00.000Z', 'offset kept');
   });
   await t('formulaNet restates an old stored netSales from the receipt', () => {
     const N = require('../public/normalize.js');
