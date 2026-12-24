@@ -466,6 +466,8 @@ function feCogs(from, to, kitchen, flt) {
 // Percentages on a kitchen with under AED 1,000 of Net Sales are not shown
 // in split lines or the kitchen table (e.g. Jaddaf at 4252.9% expenses).
 const FE_MIN_NET = 1000;
+// Purchases under this share of a kitchen's Net Sales: booked under the other kitchen (procFigures).
+const FE_UNDERBOOKED = 0.05;
 
 // Figures for Accounts & Sales. By default they follow the page's selection
 // (FE.sel.acctsales): a day narrows everything to that day; a tender narrows
@@ -555,18 +557,22 @@ function procFigures(loc, opts) {
   const rises = prices.filter(p => p.change > FHEntries.PRICE_RISE && p.change <= 1 && !p.pack);
   const perDay = cg.foodCogs / days;
   const target = FE.settings.foodCostTarget;
-  const foodPct = net && cg.foodCogs ? cg.foodCogs / net : null;
+  // A kitchen with under 5% of its Net Sales bought: Zoho books its bills under
+  // the other kitchen's location (Jaddaf under Motor City), so its ratios would
+  // mislead (Nov 2026: Jaddaf 2.2% food cost). Amounts still show what is booked.
+  const underBooked = typeof kitchen === 'string' && FHEntries.BRANCHES.includes(kitchen) && !narrowed && net >= FE_MIN_NET && cg.total < FE_UNDERBOOKED * net;
+  const foodPct = net && cg.foodCogs && !underBooked ? cg.foodCogs / net : null;
   // Gross and Net Sales of the same kitchen and dates (FHEntries.salesByBranch: the
   // definitions of the Order Details tiles). Branch 'All' is the total of both kitchens.
   const sales = FHEntries.salesByBranch(S.orders, o => dkey(o.receivedAt), from, to, FHEntries.BRANCHES);
   const sold = kitchen === 'All' || !kitchen ? sales.total : (sales.byBranch[kitchen] || { gross: 0, discount: 0, net: 0, orders: 0 });
   return {
     from, to, sel, narrowed, net, gross: sold.gross, discount: sold.discount, orders: live.length, cg, days, suppliers, prices, rises, target,
-    foodPct, packPct: net ? cg.packaging / net : null, purchPct: net ? cg.total / net : null, grossPct: sold.gross && !narrowed ? cg.total / (sold.gross / 1.05) : null, // purchases are ex-VAT, so gross is taken ex-VAT too (÷ 1.05)
+    foodPct, underBooked, packPct: net && !underBooked ? cg.packaging / net : null, purchPct: net && !underBooked ? cg.total / net : null, grossPct: sold.gross && !narrowed && !underBooked ? cg.total / (sold.gross / 1.05) : null, // purchases are ex-VAT, so gross is taken ex-VAT too (÷ 1.05)
     // Only an estimate (equals the target by construction), or one category,
     // supplier or item (the target is for all food): no comparison.
     vsTarget: foodPct == null || cg.basis === 'estimate' || narrowed ? null : foodPct - target, gapAed: foodPct == null ? null : cg.foodCogs - target * net,
-    perOrder: live.length ? cg.total / live.length : null,
+    perOrder: live.length && !underBooked ? cg.total / live.length : null,
     // Against the cost of goods of the kitchens the count covers only.
     daysOnHand: (() => { if (cg.closing == null) return null; const pd = (cg.foodCogsOf ? cg.foodCogsOf(cg.closingLocs) : cg.foodCogs) / days; return pd > 0 ? cg.closing / pd : null; })()
   };

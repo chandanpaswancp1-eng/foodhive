@@ -3788,12 +3788,14 @@ function renderEbitda() {
   const fmtV = (v, k) => (v == null ? '<span class="muted">–</span>' : `<span class="${v < 0 && (k === 'gp' || k === 'contribution' || k === 'ebitda' || k === 'netResult') ? 'kv-neg' : ''}">${money(v)}</span>`);
   const rowsT = FHPnl.rows(st);
   const offRows = off ? FHPnl.rows(off) : null;
+  // Only the headline lines from the management accounts (user, 24 Dec 2026).
+  const PL_MGMT_KEY = ['net', 'gp', 'contribution', 'ebitda', 'netResult'];
   const sign = r => (r.kind === 'cost' ? '(−) ' : r.kind === 'sub' || r.kind === 'total' ? '= ' : '');
   const cls = r => (r.kind === 'sub' ? 'pl-sub' : r.kind === 'total' ? 'pl-total' : '');
   const pl = $('#plTable');
   if (pl) {
-    pl.innerHTML = `<thead><tr><th scope="col">Line</th>${cols.map(c => `<th scope="col" class="cost-amt">${esc(c.h)}</th>`).join('')}<th scope="col" class="cost-amt">${cols.length ? 'Total' : 'AED'}${off ? ' (dashboard)' : ''}</th><th scope="col" class="cost-amt">% of Net Sales</th>${off ? `<th scope="col" class="cost-amt" title="${hl && hl.flash ? esc(fbFlashWhy(hl).trim()) : 'Official management accounts'}">${hl && hl.flash ? 'Mgmt accounts / flash est.' : 'Mgmt accounts'}</th><th scope="col" class="cost-amt">%</th>` : ''}<th scope="col">Source</th></tr></thead><tbody>
-      ${rowsT.map((r, i) => `<tr class="${cls(r)}" title="${esc(r.note + plLineParts(st, r.k))}"><td>${sign(r)}${esc(r.label)}</td>${cols.map(c => `<td class="cost-amt">${fmtV(c.s.lines[r.k], r.k)}</td>`).join('')}<td class="cost-amt">${fmtV(r.value, r.k)}</td><td class="cost-amt">${r.pct == null ? '–' : pc(r.pct, 1)}</td>${off ? `<td class="cost-amt">${fmtV(offRows[i].value, r.k)}</td><td class="cost-amt">${offRows[i].pct == null ? '–' : pc(offRows[i].pct, 1)}</td>` : ''}<td class="muted small">${esc(r.source || '')}</td></tr>`).join('')}
+    pl.innerHTML = `<thead><tr><th scope="col">Line</th>${cols.map(c => `<th scope="col" class="cost-amt">${esc(c.h)}</th>`).join('')}<th scope="col" class="cost-amt">${cols.length ? 'Total' : 'AED'}${off ? ' (dashboard)' : ''}</th><th scope="col" class="cost-amt">% of Net Sales</th>${off ? `<th scope="col" class="cost-amt" title="${hl && hl.flash ? esc(fbFlashWhy(hl).trim()) : 'Official management accounts'}">${hl && hl.flash ? 'Mgmt accounts / flash est.' : 'Mgmt accounts'}</th>` : ''}<th scope="col">Source</th></tr></thead><tbody>
+      ${rowsT.map((r, i) => `<tr class="${cls(r)}" title="${esc(r.note + plLineParts(st, r.k))}"><td>${sign(r)}${esc(r.label)}</td>${cols.map(c => `<td class="cost-amt">${fmtV(c.s.lines[r.k], r.k)}</td>`).join('')}<td class="cost-amt">${fmtV(r.value, r.k)}</td><td class="cost-amt">${r.pct == null ? '–' : pc(r.pct, 1)}</td>${off ? `<td class="cost-amt">${PL_MGMT_KEY.includes(r.k) ? fmtV(offRows[i].value, r.k) : ''}</td>` : ''}<td class="muted small">${esc(r.source || '')}</td></tr>`).join('')}
     </tbody>`;
   }
   const memo = $('#plMemo');
@@ -6914,6 +6916,8 @@ function feCogs(from, to, kitchen, flt) {
 // Percentages on a kitchen with under AED 1,000 of Net Sales are not shown
 // in split lines or the kitchen table (e.g. Jaddaf at 4252.9% expenses).
 const FE_MIN_NET = 1000;
+// Purchases under this share of a kitchen's Net Sales: booked under the other kitchen (procFigures).
+const FE_UNDERBOOKED = 0.05;
 
 // Figures for Accounts & Sales. By default they follow the page's selection
 // (FE.sel.acctsales): a day narrows everything to that day; a tender narrows
@@ -7003,18 +7007,22 @@ function procFigures(loc, opts) {
   const rises = prices.filter(p => p.change > FHEntries.PRICE_RISE && p.change <= 1 && !p.pack);
   const perDay = cg.foodCogs / days;
   const target = FE.settings.foodCostTarget;
-  const foodPct = net && cg.foodCogs ? cg.foodCogs / net : null;
+  // A kitchen with under 5% of its Net Sales bought: Zoho books its bills under
+  // the other kitchen's location (Jaddaf under Motor City), so its ratios would
+  // mislead (Nov 2026: Jaddaf 2.2% food cost). Amounts still show what is booked.
+  const underBooked = typeof kitchen === 'string' && FHEntries.BRANCHES.includes(kitchen) && !narrowed && net >= FE_MIN_NET && cg.total < FE_UNDERBOOKED * net;
+  const foodPct = net && cg.foodCogs && !underBooked ? cg.foodCogs / net : null;
   // Gross and Net Sales of the same kitchen and dates (FHEntries.salesByBranch: the
   // definitions of the Order Details tiles). Branch 'All' is the total of both kitchens.
   const sales = FHEntries.salesByBranch(S.orders, o => dkey(o.receivedAt), from, to, FHEntries.BRANCHES);
   const sold = kitchen === 'All' || !kitchen ? sales.total : (sales.byBranch[kitchen] || { gross: 0, discount: 0, net: 0, orders: 0 });
   return {
     from, to, sel, narrowed, net, gross: sold.gross, discount: sold.discount, orders: live.length, cg, days, suppliers, prices, rises, target,
-    foodPct, packPct: net ? cg.packaging / net : null, purchPct: net ? cg.total / net : null, grossPct: sold.gross && !narrowed ? cg.total / (sold.gross / 1.05) : null, // purchases are ex-VAT, so gross is taken ex-VAT too (÷ 1.05)
+    foodPct, underBooked, packPct: net && !underBooked ? cg.packaging / net : null, purchPct: net && !underBooked ? cg.total / net : null, grossPct: sold.gross && !narrowed && !underBooked ? cg.total / (sold.gross / 1.05) : null, // purchases are ex-VAT, so gross is taken ex-VAT too (÷ 1.05)
     // Only an estimate (equals the target by construction), or one category,
     // supplier or item (the target is for all food): no comparison.
     vsTarget: foodPct == null || cg.basis === 'estimate' || narrowed ? null : foodPct - target, gapAed: foodPct == null ? null : cg.foodCogs - target * net,
-    perOrder: live.length ? cg.total / live.length : null,
+    perOrder: live.length && !underBooked ? cg.total / live.length : null,
     // Against the cost of goods of the kitchens the count covers only.
     daysOnHand: (() => { if (cg.closing == null) return null; const pd = (cg.foodCogsOf ? cg.foodCogsOf(cg.closingLocs) : cg.foodCogs) / days; return pd > 0 ? cg.closing / pd : null; })()
   };
@@ -8213,8 +8221,10 @@ const feProcPrevAsked = new Set();
 function feProcPrev(from, to, kitchen, sel) {
   const { day, ...narrow } = sel || {};
   if (day) from = to = day;
-  const days = feDayCount(from, to);
-  const pTo = addDays(from, -1), pFrom = addDays(from, -days);
+  // Whole months against the months before, month to date against the same
+  // days last month; a clicked day against the day before (FHEntries.prevPeriod).
+  const pp = day ? { from: addDays(day, -1), to: addDays(day, -1), kind: 'days' } : FHEntries.prevPeriod(from, to);
+  const pTo = pp.to, pFrom = pp.from;
   const ms = FHEntries.monthsBetween(FHEntries.addMonths(pFrom.slice(0, 7), -1), pTo.slice(0, 7));
   // Request each month once; only a load that really finished redraws (a
   // redraw on every draw while nothing was left to load froze the page).
@@ -8223,10 +8233,10 @@ function feProcPrev(from, to, kitchen, sel) {
   const zFresh = ms.filter(m => !(m in FE.zoho.proc) && !feProcPrevAsked.has(m));
   if (zFresh.length) { zFresh.forEach(m => feProcPrevAsked.add(m)); feLoadZoho(zFresh); } // redraws itself when done
   const zReady = ms.every(m => m in FE.zoho.proc || (feProcPrevAsked.has(m) && !FE.zoho.pending.has(m)));
-  if (docMissing.length || !zReady) return { from: pFrom, to: pTo, f: null };
+  if (docMissing.length || !zReady) return { from: pFrom, to: pTo, kind: pp.kind, f: null };
   const key = [FE.ver, pFrom, pTo, JSON.stringify(kitchen), JSON.stringify(narrow), Object.keys(FE.docs.proc).length, Object.keys(FE.zoho.proc).length, S.orders.length].join('|');
   if (feProcPrevCache.key !== key) feProcPrevCache = { key, f: procFigures(kitchen, { sel: Object.keys(narrow).length ? narrow : false, range: [pFrom, pTo] }) };
-  return { from: pFrom, to: pTo, f: feProcPrevCache.f };
+  return { from: pFrom, to: pTo, kind: pp.kind, f: feProcPrevCache.f };
 }
 // Distinct bills (supplier + invoice) behind purchase lines.
 const feBillCount = rows => new Set(rows.map(p => `${p.supplier}|${p.invoiceNo || p.billId || p.date}`)).size;
@@ -8338,8 +8348,8 @@ function feProcBoard(f, prev, only) {
     T('Net Sales', M(f.net), { sub: `${cnt(f.orders)} orders · ex-VAT, after discounts`, d: vs(f.net, pf && pf.net, M, 'up'), s: sp(x => x.net, money) }),
     T('Total Purchases', M(cg.total), { sub: `food AED ${money(cg.food)} · packaging AED ${money(cg.byCat.Packaging || 0)}${other ? ` · cleaning & non-food AED ${money(other)}` : ''}`, d: vs(cg.total, pf && pf.cg.total, M, null), s: sp(x => x.cg.total, money), go: feOpenTab('purchases') }),
     T('Other Food', ofAmt ? M(ofAmt) : 'AED 0.00', { sub: ofAmt ? `${pc(cg.food ? ofAmt / cg.food : 0, 1)} of food bought · mostly ${esc(String(ofTop[0]).toLowerCase())}` : 'every food line has a food group', tone: cg.food && ofAmt / cg.food > 0.05 ? 'warn' : '', s: sp(x => x.cg.byCat['Other Food'] || 0, money), go: () => { const el = $('#fe-otherfood-panel'); if (el && !el.hidden) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }),
-    T('Food Cost %', f.foodPct != null && has ? P1(f.foodPct) + est : '–', { sub: f.foodPct == null ? 'needs purchases and sales' : `${feVsWord(f.foodPct - tgt)} · target ${pc(tgt, 0)}${gapAed != null && f.vsTarget != null ? ` · ${gapAed > 0 ? 'AED ' + money(gapAed) + ' over' : 'AED ' + money(-gapAed) + ' under'}` : ''}`, d: vs(f.foodPct, pf && pf.foodPct, P1, 'down', true), s: sp(x => x.net >= FE_MIN_NET ? x.foodPct : null, P1), tone: fcTone, go: () => feDrillCogs(f) }),
-    T('Cost of Goods', has ? M(cg.foodCogs) + est : '–', { sub: cg.basis === 'stock' ? 'opening + purchases − closing' : cg.basis === 'estimate' ? 'estimate at target' : cg.basis === 'mixed' ? 'counts where available, else purchases' : 'purchases basis (no count)', d: vs(cg.foodCogs, pf && pf.cg.foodCogs, M, 'down'), s: sp(x => x.cg.foodCogs, money), go: () => feDrillCogs(f) }),
+    T('Food Cost %', f.foodPct != null && has ? P1(f.foodPct) + est : '–', { sub: f.underBooked ? 'not shown: its bills are booked under the other kitchen in Zoho' : f.foodPct == null ? 'needs purchases and sales' : `${feVsWord(f.foodPct - tgt)} · target ${pc(tgt, 0)}${gapAed != null && f.vsTarget != null ? ` · ${gapAed > 0 ? 'AED ' + money(gapAed) + ' over' : 'AED ' + money(-gapAed) + ' under'}` : ''}`, d: vs(f.foodPct, pf && pf.foodPct, P1, 'down', true), s: sp(x => x.net >= FE_MIN_NET ? x.foodPct : null, P1), tone: fcTone, go: () => feDrillCogs(f) }),
+    T('Cost of Goods', has ? M(cg.foodCogs) + est : '–', { sub: (cg.basis === 'stock' ? 'opening + purchases − closing' : cg.basis === 'estimate' ? 'estimate at target' : cg.basis === 'mixed' ? 'counts where available, else purchases' : 'purchases basis (no count)'), d: vs(cg.foodCogs, pf && pf.cg.foodCogs, M, 'down'), s: sp(x => x.cg.foodCogs, money), go: () => feDrillCogs(f) }),
     T('Packaging % of Sales', f.packPct != null && cg.packaging ? P1(f.packPct) : '–', { sub: `AED ${money(cg.packaging || 0)} packaging used`, d: vs(f.packPct, pf && pf.packPct, P1, 'down', true), s: sp(x => x.net >= FE_MIN_NET ? x.packPct : null, P1) }),
     T('Purchases % of Sales', f.purchPct != null && cg.total ? P1(f.purchPct) : '–', { sub: `AED ${money(cg.total)} bought on AED ${money(f.net)} net sales`, d: vs(f.purchPct, pf && pf.purchPct, P1, 'down', true), s: sp(x => x.net >= FE_MIN_NET ? x.purchPct : null, P1) }),
     T('Purchases per Order', f.perOrder != null && cg.total ? 'AED ' + f.perOrder.toFixed(2) : '–', { sub: `${cnt(f.orders)} orders`, d: vs(f.perOrder, pf && pf.perOrder, v => 'AED ' + v.toFixed(2), 'down'), s: sp(x => x.perOrder, v => v.toFixed(2)) })
@@ -8426,7 +8436,7 @@ function feProcBoard(f, prev, only) {
   const tile = (t, gi, ti) => `<div class="pob-tile${t.tone ? ' pob-' + t.tone : ''}${t.go ? ' pob-go' : ''}${t.wide ? ' pob-wide' : ''}"${t.go ? ` data-g="${gi}.${ti}" role="button" tabindex="0"` : ''}${FHMetrics.tip(t.k) ? ` title="${esc(FHMetrics.tip(t.k))}"` : ''}>
       <div class="pob-k">${t.k}</div><div class="pob-v">${t.v}</div>${t.d}${t.sub ? `<div class="pob-sub">${t.sub}</div>` : ''}${t.s ? `<div class="pob-s">${t.s}</div>` : ''}</div>`;
   const html = `<div class="pob-board">
-    <div class="pob-legend muted small">${pf ? `▲▼ compare with the previous ${f.days} day${f.days === 1 ? '' : 's'} (${prevLbl}); green is better, red worse.` : 'Loading the previous period for comparison…'}${D.split ? ' MC | JD = Motor City | Jaddaf.' : ''} Click a figure for the detail behind it.</div>
+    <div class="pob-legend muted small">${pf ? `▲▼ compare with ${prev.kind === 'months' ? (prev.from.slice(0, 7) === prev.to.slice(0, 7) ? 'the previous month' : 'the same number of months before') : prev.kind === 'mtd' ? 'the same days last month' : `the previous ${f.days} day${f.days === 1 ? '' : 's'}`} (${prevLbl}); green is better, red worse.` : 'Loading the previous period for comparison…'}${D.split ? ' MC | JD = Motor City | Jaddaf.' : ''} Click a figure for the detail behind it.${(D.split || []).filter(x => x.f.underBooked).map(x => ` <b>${x.k === 'Motor City' ? 'MC' : 'JD'}:</b> AED ${money(x.f.cg.total)} of purchases on AED ${money(x.f.net)} of sales, so its bills are booked under the other kitchen in Zoho and its food cost and other ratios are not shown. Upload the GRPO tracker (POs &amp; Invoices) or set the "- J" / "- MC" location on its Zoho bills.`).join('')}</div>
     ${groups.map((g, gi) => (only && !only.includes(g.t) ? '' : `<section class="pob-group"><header class="pob-gh"><h3>${g.t}</h3><span>${g.note}</span></header><div class="pob-tiles">${g.tiles.map((t, ti) => tile(t, gi, ti)).join('')}</div></section>`)).join('')}
   </div>`;
   return { html, wire: el => $$('.pob-go', el).forEach(n => { const [gi, ti] = n.dataset.g.split('.').map(Number); const go = groups[gi].tiles[ti].go; n.onclick = () => go(); n.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }; }) };

@@ -168,6 +168,22 @@
   const addMonths = (m, n) => { const [y, mo] = m.split('-').map(Number); const d = new Date(Date.UTC(y, mo - 1 + n, 1)); return d.toISOString().slice(0, 7); };
   const monthsBetween = (a, b) => { const out = []; for (let m = a; m <= b && out.length < 240; m = addMonths(m, 1)) out.push(m); return out; };
   const daysInMonth = m => { const [y, mo] = m.split('-').map(Number); return new Date(Date.UTC(y, mo, 0)).getUTCDate(); };
+  // The period a range is compared with, as a month-end review does: whole
+  // months against the same number of months before, a month to date against
+  // the same days of the month before (clipped to its last day), anything else
+  // against the same number of days before. kind: 'months' | 'mtd' | 'days'.
+  function prevPeriod(from, to) {
+    const iso = t => new Date(t).toISOString().slice(0, 10);
+    if (from.slice(8) === '01') {
+      const f = from.slice(0, 7), l = to.slice(0, 7);
+      const n = monthsBetween(f, l).length;
+      const pf = addMonths(f, -n), pl = addMonths(l, -n);
+      if (to === `${l}-${String(daysInMonth(l)).padStart(2, '0')}`) return { from: pf + '-01', to: `${pl}-${String(daysInMonth(pl)).padStart(2, '0')}`, kind: 'months' };
+      if (n === 1) return { from: pf + '-01', to: `${pf}-${String(Math.min(+to.slice(8), daysInMonth(pf))).padStart(2, '0')}`, kind: 'mtd' };
+    }
+    const days = Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / DAY) + 1;
+    return { from: iso(Date.parse(from + 'T00:00:00Z') - days * DAY), to: iso(Date.parse(from + 'T00:00:00Z') - DAY), kind: 'days' };
+  }
   const round2 = n => Math.round(n * 100) / 100;
 
   function emptyDoc(book, month) {
@@ -2787,7 +2803,7 @@
     SETTINGS_KEY, ESTIMATE_CAT, defaultSettings, validateSettings, cleanSettings, payrollFor, payrollCost, budgetFor, budgetVsActual, daysOutstanding, poMatch, PO_MATCH_TOL, PO_MATCH_DAYS, priceInflation, stockTurns,
     BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, OTHER_FOOD_REASONS, otherFoodReason, NONFOOD_CAT, notCogs, isNonFood, nonFoodExpenseRows, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,
     PAYOUT_DUE_DAYS, PAYOUT_GRACE_DAYS, PRICE_RISE, MAX_POST_ROWS, INDEX_KEY,
-    isMonth, isDate, docKey, monthOf, addMonths, monthsBetween, daysInMonth,
+    isMonth, isDate, docKey, monthOf, addMonths, monthsBetween, daysInMonth, prevPeriod,
     emptyDoc, emptyIndex, cleanRow, validate, merge, changedFields, touchIndex, rowCount, newId,
     parseTable, parseDate, parseNum, matchOption, mapHeaders, rowsFromTable, templateCsv, dupKey,
     daysPayable, tenderOf, paidOf, systemByTender, reconcile, cancelledPaid, refundSuggestions, refundSummary, REFUND_KINDS, REFUND_STATUS, expectedPayout, VAT_ON_FEES, receivables, cogs, priceChanges, itemKey, isGenericLine, itemCatalog, packOf, supplierMatrix, supplierKey, recurringEstimates, isRecurringAccount, CONTRACT_COSTS,

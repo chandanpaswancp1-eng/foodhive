@@ -420,12 +420,14 @@ function renderEbitda() {
   const fmtV = (v, k) => (v == null ? '<span class="muted">–</span>' : `<span class="${v < 0 && (k === 'gp' || k === 'contribution' || k === 'ebitda' || k === 'netResult') ? 'kv-neg' : ''}">${money(v)}</span>`);
   const rowsT = FHPnl.rows(st);
   const offRows = off ? FHPnl.rows(off) : null;
+  // Only the headline lines from the management accounts (user, 24 Dec 2026).
+  const PL_MGMT_KEY = ['net', 'gp', 'contribution', 'ebitda', 'netResult'];
   const sign = r => (r.kind === 'cost' ? '(−) ' : r.kind === 'sub' || r.kind === 'total' ? '= ' : '');
   const cls = r => (r.kind === 'sub' ? 'pl-sub' : r.kind === 'total' ? 'pl-total' : '');
   const pl = $('#plTable');
   if (pl) {
-    pl.innerHTML = `<thead><tr><th scope="col">Line</th>${cols.map(c => `<th scope="col" class="cost-amt">${esc(c.h)}</th>`).join('')}<th scope="col" class="cost-amt">${cols.length ? 'Total' : 'AED'}${off ? ' (dashboard)' : ''}</th><th scope="col" class="cost-amt">% of Net Sales</th>${off ? `<th scope="col" class="cost-amt" title="${hl && hl.flash ? esc(fbFlashWhy(hl).trim()) : 'Official management accounts'}">${hl && hl.flash ? 'Mgmt accounts / flash est.' : 'Mgmt accounts'}</th><th scope="col" class="cost-amt">%</th>` : ''}<th scope="col">Source</th></tr></thead><tbody>
-      ${rowsT.map((r, i) => `<tr class="${cls(r)}" title="${esc(r.note + plLineParts(st, r.k))}"><td>${sign(r)}${esc(r.label)}</td>${cols.map(c => `<td class="cost-amt">${fmtV(c.s.lines[r.k], r.k)}</td>`).join('')}<td class="cost-amt">${fmtV(r.value, r.k)}</td><td class="cost-amt">${r.pct == null ? '–' : pc(r.pct, 1)}</td>${off ? `<td class="cost-amt">${fmtV(offRows[i].value, r.k)}</td><td class="cost-amt">${offRows[i].pct == null ? '–' : pc(offRows[i].pct, 1)}</td>` : ''}<td class="muted small">${esc(r.source || '')}</td></tr>`).join('')}
+    pl.innerHTML = `<thead><tr><th scope="col">Line</th>${cols.map(c => `<th scope="col" class="cost-amt">${esc(c.h)}</th>`).join('')}<th scope="col" class="cost-amt">${cols.length ? 'Total' : 'AED'}${off ? ' (dashboard)' : ''}</th><th scope="col" class="cost-amt">% of Net Sales</th>${off ? `<th scope="col" class="cost-amt" title="${hl && hl.flash ? esc(fbFlashWhy(hl).trim()) : 'Official management accounts'}">${hl && hl.flash ? 'Mgmt accounts / flash est.' : 'Mgmt accounts'}</th>` : ''}<th scope="col">Source</th></tr></thead><tbody>
+      ${rowsT.map((r, i) => `<tr class="${cls(r)}" title="${esc(r.note + plLineParts(st, r.k))}"><td>${sign(r)}${esc(r.label)}</td>${cols.map(c => `<td class="cost-amt">${fmtV(c.s.lines[r.k], r.k)}</td>`).join('')}<td class="cost-amt">${fmtV(r.value, r.k)}</td><td class="cost-amt">${r.pct == null ? '–' : pc(r.pct, 1)}</td>${off ? `<td class="cost-amt">${PL_MGMT_KEY.includes(r.k) ? fmtV(offRows[i].value, r.k) : ''}</td>` : ''}<td class="muted small">${esc(r.source || '')}</td></tr>`).join('')}
     </tbody>`;
   }
   const memo = $('#plMemo');

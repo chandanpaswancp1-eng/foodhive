@@ -1692,5 +1692,15 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     assert.ok(csv.includes('Amount (AED)') && csv.includes('Customer'), 'template has the fields and an example');
     assert.ok(E.dupKey('refunds', { kind: 'Customer', party: 'Website', ref: '1', amount: 115 }) === E.dupKey('refunds', { kind: 'Customer', party: ' website ', ref: '1', amount: 115 }), 'same kind, party and reference is a duplicate');
   });
+  await t('prevPeriod compares months with months and month to date with the same days', () => {
+    const P = (a, b) => { const r = E.prevPeriod(a, b); return [r.from, r.to, r.kind].join(' '); };
+    assert.strictEqual(P('2026-11-01', '2026-11-30'), '2026-10-01 2026-10-31 months');
+    assert.strictEqual(P('2026-12-01', '2026-12-24'), '2026-11-01 2026-11-24 mtd');
+    assert.strictEqual(P('2026-03-01', '2026-03-31'), '2026-02-01 2026-02-28 months');
+    assert.strictEqual(P('2026-03-01', '2026-03-30'), '2026-02-01 2026-02-28 mtd');
+    assert.strictEqual(P('2026-10-01', '2026-11-30'), '2026-08-01 2026-09-30 months');
+    assert.strictEqual(P('2026-03-31', '2026-03-31'), '2026-03-30 2026-03-30 days');
+    assert.strictEqual(P('2026-11-10', '2026-11-20'), '2026-10-30 2026-11-09 days');
+  });
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
 })();

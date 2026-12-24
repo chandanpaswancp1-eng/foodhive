@@ -150,7 +150,7 @@
     ['Overdue Payouts', 'Cash & receivables', 'Expected payouts more than 7 days past their contract due date with no payout', 'AED', -1, 'Contracts, payouts', 'acctsales'],
     ['Operating Profit', 'Cash & receivables', 'Net Sales − platform costs − COGS − expenses (same as EBITDA from the dashboard build-up)', 'AED', 1, 'As EBITDA', 'acctsales'],
     // ---- Procurement ----
-    ['Actual Food Cost %', 'Procurement', 'Food & beverage cost ÷ Net Sales (stock basis when counted, else purchases)', '%', -1, 'Zoho bills, counts', 'procsales'],
+    ['Actual Food Cost %', 'Procurement', 'Food & beverage cost ÷ Net Sales (stock basis when counted, else purchases). Not shown for a kitchen whose purchases are under 5% of its Net Sales (its bills are booked under the other kitchen in Zoho)', '%', -1, 'Zoho bills, counts', 'procsales'],
     ['Food Cost vs Target', 'Procurement', 'Actual food cost % against the target (25% default)', '%', -1, 'Settings', 'procsales'],
     ['COGS', 'Procurement', 'Food & beverage + packaging cost of goods', 'AED', -1, 'Zoho bills, counts', 'procsales inventory'],
     ['Packaging %', 'Procurement', 'Packaging cost ÷ Net Sales', '%', -1, 'Zoho bills', 'procsales'],
@@ -163,7 +163,7 @@
     ['Stock Days on Hand', 'Procurement', 'Closing stock ÷ (COGS per day)', 'days', -1, 'Counts, COGS', 'inventory'],
     ['Top Supplier', 'Procurement', 'Supplier with the largest spend in the range', 'name', 0, 'Zoho bills', 'procsales'],
     // Procurement officer board (feProcBoard)
-    ['Cost of Goods', 'Procurement', 'Food & beverage cost of goods: opening + purchases − closing per branch-month when counted, else purchases, else the food-cost target × Net Sales (est.)', 'AED', -1, 'Zoho bills, typed, counts', 'procsales inventory'],
+    ['Cost of Goods', 'Procurement', 'Food & beverage cost of goods: opening + purchases − closing per branch-month when counted, else purchases, else the food-cost target × Net Sales (est.). Compared with the previous calendar month (or the same days last month for a month to date)', 'AED', -1, 'Zoho bills, typed, counts', 'procsales inventory'],
     ['Packaging % of Sales', 'Procurement', 'Packaging used ÷ Net Sales', '%', -1, 'Zoho bills, counts', 'procsales inventory'],
     ['Purchases per Order', 'Procurement', 'Total purchases ÷ non-cancelled orders', 'AED', -1, 'Bills, orders', 'procsales inventory'],
     ['Average per Day', 'Procurement', 'Total purchases ÷ days in the range', 'AED', 0, 'Zoho bills, typed', 'procsales'],
