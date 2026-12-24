@@ -50,11 +50,11 @@ function renderKitchenDocs() {
     const inst = (d.instruments || []).length ? ` <button type="button" class="btn-mini" data-inst="${d.id}">${d.instruments.length} instruments</button>` : '';
     return `<div class="kd-copy">${sig} ${bits || esc(d.fileName)}${inst}
       <span class="kd-acts"><button type="button" class="btn-mini" data-view="${d.id}">View</button>${canEdit ? ` <button type="button" class="btn-mini" data-edit="${d.id}">Edit</button> <button type="button" class="btn-mini${KD.armDel === d.id ? ' danger' : ''}" data-del="${d.id}">${KD.armDel === d.id ? 'Confirm delete' : 'Delete'}</button>` : ''}</span>
-      ${KD.open.has(d.id) ? `<div class="kd-inst"><table class="fe-table"><thead><tr><th>Instrument</th><th>Location</th><th>Asset</th></tr></thead><tbody>${d.instruments.map(i => `<tr><td>${esc(i.name)}</td><td>${esc(i.location)}</td><td>${esc(i.asset)}</td></tr>`).join('')}</tbody></table></div>` : ''}</div>`;
+      ${KD.open.has(d.id) ? `<div class="kd-inst"><table class="fe-table"><thead><tr><th scope="col">Instrument</th><th scope="col">Location</th><th scope="col">Asset</th></tr></thead><tbody>${d.instruments.map(i => `<tr><td>${esc(i.name)}</td><td>${esc(i.location)}</td><td>${esc(i.asset)}</td></tr>`).join('')}</tbody></table></div>` : ''}</div>`;
   };
   $('#kd-view').innerHTML = sum.map(s => `
     <div class="panel kd-card"><div class="ph">${esc(s.branch)} <span class="muted small">${s.onFile} of ${s.required} required on file${s.amcCost ? ` · AMC ${money(s.amcCost)} a year` : ''}</span>${canEdit ? ` <button type="button" class="btn-mini" data-up="${esc(s.branch)}|">+ Add document</button>` : ''}</div>
-      <div class="tbl-wrap"><table class="fe-table kd-table"><thead><tr><th>Document</th><th>Status</th><th>Expiry</th><th class="num">Visits a year</th><th class="num">Cost a year</th><th>Copies</th></tr></thead><tbody>
+      <div class="tbl-wrap"><table class="fe-table kd-table"><thead><tr><th scope="col">Document</th><th scope="col">Status</th><th scope="col">Expiry</th><th scope="col" class="num">Visits a year</th><th scope="col" class="num">Cost a year</th><th scope="col">Copies</th></tr></thead><tbody>
       ${FHKitchenDocs.GROUPS.map(([g, gl]) => {
         const rows = s.rows.filter(r => r.type.group === g);
         if (!rows.length) return '';

@@ -401,6 +401,14 @@
     (d.open || []).forEach(r => slot(r.periodTo.slice(0, 7)).open.push(r));
     return out;
   }
+  // One stored month (or null) with the import's part of it: payouts and
+  // itemised rows of a channel the part has are replaced, other channels kept;
+  // open amounts are the import's snapshot, so a period since paid drops out.
+  function mergePortalMonth(was, part) {
+    const p = part || { payouts: [], itemised: [], open: [] }, w = was || {};
+    const keep = k => (w[k] || []).filter(r => !(p[k] || []).some(x => x.channel === r.channel));
+    return { payouts: keep('payouts').concat(p.payouts || []), itemised: keep('itemised').concat(p.itemised || []), open: p.open || [] };
+  }
   function joinPortal(docs, meta) {
     const months = Object.keys(docs).sort();
     const pick = k => months.reduce((a, m) => a.concat((docs[m] && docs[m][k]) || []), []);
@@ -958,5 +966,5 @@
     const gap = r2(ordersNet - statementRevenue), pct = gap / ordersNet;
     return { month, statement: r2(statementRevenue), orders: r2(ordersNet), gap, pct, ok: Math.abs(pct) <= tol };
   }
-  return { matchZohoPayouts, revenueTieOut, DOC_KEYS, PORTAL_INDEX_KEY, portalMonthKey, splitPortal, joinPortal, LABELS, asOfOf, summaryOf, sourceFacts, PLATFORM_OF, SETTLED_LOCATION, bankCost, cardFeeFor, adjustmentsIn, feeCountsFrom, feeCoverage, feeList, payoutRows, mailPayoutRows, portalPayoutRows, mergePayouts, cleanPortal,mailCharges, chargePart, CHARGE_PARTS, cleanMail, monthsSum, flashMonth, flashHistory, withFlash, withProvision, FLASH_HISTORY, reconcileLines, costStructure, contractsRegister, PLATFORMS, CHANNEL, OPEX_LABEL, sheetsFrom, detect, parse, parseStatements, parseSettlements, parseRates, clean, validate, serialDay, monthOf, runsOf, vatOnFees, cardFee, costRate, coveredTo, talabatBrands };
+  return { matchZohoPayouts, revenueTieOut, DOC_KEYS, PORTAL_INDEX_KEY, portalMonthKey, splitPortal, mergePortalMonth, joinPortal, LABELS, asOfOf, summaryOf, sourceFacts, PLATFORM_OF, SETTLED_LOCATION, bankCost, cardFeeFor, adjustmentsIn, feeCountsFrom, feeCoverage, feeList, payoutRows, mailPayoutRows, portalPayoutRows, mergePayouts, cleanPortal,mailCharges, chargePart, CHARGE_PARTS, cleanMail, monthsSum, flashMonth, flashHistory, withFlash, withProvision, FLASH_HISTORY, reconcileLines, costStructure, contractsRegister, PLATFORMS, CHANNEL, OPEX_LABEL, sheetsFrom, detect, parse, parseStatements, parseSettlements, parseRates, clean, validate, serialDay, monthOf, runsOf, vatOnFees, cardFee, costRate, coveredTo, talabatBrands };
 });

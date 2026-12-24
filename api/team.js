@@ -6,6 +6,7 @@ const G = require('./_lib/team-guard.js');
 const { ipOf } = require('./_lib/pin.js');
 
 const LOG_MAX = 500;
+const NAME_ALL_MAX = 30; // wrong PINs for one name from every address before it locks
 
 // The people list for admins: never the PIN hash.
 function publicTeam(t) {
@@ -73,19 +74,22 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
     const pin = String(b.signin.pin || '');
     if (!name) return { status: 400, json: { ok: false, error: 'Name is required' } };
     if (!sec) return { status: 503, json: { ok: false, error: 'Team sign-in needs TEAM_SECRET on the server.' } };
-    const nameKey = 'name:' + name.toLowerCase();
-    if (T.nameLocked(name) || (await G.lockedUntil(nameKey))) return { status: 429, json: { ok: false, error: 'Too many wrong PINs for this name. Try again in 15 minutes.' } };
+    // Locked per name and address, so a stranger cannot lock someone out; 30
+    // wrong tries from anywhere still lock the name against spread-out guessing.
+    const who = name.toLowerCase() + '|' + ip, nameKey = 'name:' + who, nameAllKey = 'name:' + name.toLowerCase();
+    if (T.nameLocked(who) || (await G.lockedUntil(nameKey)) || (await G.lockedUntil(nameAllKey))) return { status: 429, json: { ok: false, error: 'Too many wrong PINs for this name. Try again in 15 minutes.' } };
     const t = await readTeam();
     const p = (t.people || []).find(x => x.name.toLowerCase() === name.toLowerCase());
     const good = p && !p.disabled && T.verifyPin(pin, p.pinHash);
     if (!good) {
-      T.failSignIn(name);
+      T.failSignIn(who);
       await G.noteFail(nameKey);
+      await G.noteFail(nameAllKey, Date.now(), NAME_ALL_MAX);
       // Only a real person's name is logged: anyone can send any name.
       if (p) await appendLog(io, { at: Date.now(), who: p.name, what: 'sign-in failed' });
       return { status: 401, json: { ok: false, error: 'Name or PIN is not right' } };
     }
-    T.clearFails(name);
+    T.clearFails(who);
     await G.clearKey(nameKey);
     await appendLog(io, { at: Date.now(), who: p.name, what: 'signed in' });
     const a = T.accessFor(t, p.id);

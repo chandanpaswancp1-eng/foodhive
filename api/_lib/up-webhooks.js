@@ -41,7 +41,7 @@ function keyOk(given, adopted) {
 // Atlas's own record confirms through the connected session. Then keep the
 // key's SHA-256, so later deliveries pass without the session. At most one
 // check per key per minute per instance.
-const adoptTried = new Map();
+let adoptTriedAt = 0; // one Atlas check a minute in all: a fresh key per request must not multiply calls
 async function tryAdopt(io, given, body, fetchDetail, now = Date.now()) {
   if (typeof given !== 'string' || given.length < 12 || !io.readWhKey || !io.writeWhKey) return { adopted: false, reason: 'not possible' };
   const st = body && body.order_id != null && body.new_state ? FHAtlas.statusFromWebhook(body) : null;
@@ -49,8 +49,8 @@ async function tryAdopt(io, given, body, fetchDetail, now = Date.now()) {
   const hash = sha(given);
   const cur = await io.readWhKey();
   if (cur && cur.hash === hash) return { adopted: true, already: true };
-  if (now - (adoptTried.get(hash) || 0) < 60e3) return { adopted: false, reason: 'checked recently' };
-  adoptTried.set(hash, now);
+  if (now - adoptTriedAt < 60e3) return { adopted: false, reason: 'checked recently' };
+  adoptTriedAt = now;
   const detail = await fetchDetail(st.orderId).catch(() => null);
   if (!detail) return { adopted: false, reason: 'Atlas record not available' };
   const at = FHAtlas.atlasTime(st.created);

@@ -39,7 +39,7 @@ async function lockedUntil(key, now = Date.now()) {
   const r = (await lockDoc())[key];
   return r && r.until > now ? r.until : 0;
 }
-async function noteFail(key, now = Date.now()) {
+async function noteFail(key, now = Date.now(), max = MAX_FAILS) {
   const io = active();
   try {
     await io.withLock('lockouts', async () => {
@@ -48,7 +48,7 @@ async function noteFail(key, now = Date.now()) {
       const f = d[key];
       const r = f && now - f.first < LOCK_MS ? f : { n: 0, first: now, until: 0 };
       r.n++;
-      if (r.n >= MAX_FAILS) r.until = now + LOCK_MS;
+      if (r.n >= max) r.until = now + LOCK_MS;
       d[key] = r;
       await io.writeDoc(LOCK_DOC, d);
     });

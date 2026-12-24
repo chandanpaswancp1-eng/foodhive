@@ -66,8 +66,9 @@ async function handle({ method, query, body, meta }, io) {
         // Monthly documents; until the first monthly save, the old single document.
         const ix = await io.readDoc(FHBooks.PORTAL_INDEX_KEY);
         if (!ix) return { status: 200, json: (await io.readDoc(FHBooks.DOC_KEYS.portal)) || { data: null, savedAt: 0 } };
+        const ms = ix.months || [], got = await Promise.all(ms.map(m => io.readDoc(FHBooks.portalMonthKey(m))));
         const docs = {};
-        for (const m of ix.months || []) docs[m] = ((await io.readDoc(FHBooks.portalMonthKey(m))) || {}).data || null;
+        ms.forEach((m, i) => { docs[m] = (got[i] || {}).data || null; });
         return { status: 200, json: { data: FHBooks.joinPortal(docs, ix), savedAt: ix.savedAt || 0, fileName: 'agg_portal (' + (ix.months || []).length + ' months)' } };
       }
       return { status: 200, json: (await io.readDoc(FHBooks.DOC_KEYS[query.fin])) || { data: null, savedAt: 0 } };
@@ -201,15 +202,20 @@ async function handle({ method, query, body, meta }, io) {
       const data = FHBooks.clean(body.fin, body.data);
       let shown = data;
       if (body.fin === 'portal') {
-        // Each month of payment is its own document; only months in this
-        // import are rewritten, the others stay as they are.
+        // Each month of payment is its own document. Within a month only the
+        // channels this file has are replaced, so rows the noon capture saved
+        // (api/_lib/portal-paste.js) survive an import that lacks them.
         const parts = FHBooks.splitPortal(data);
         const old = (await io.readDoc(FHBooks.PORTAL_INDEX_KEY)) || { months: [] };
-        for (const [m, part] of Object.entries(parts)) await io.writeDoc(FHBooks.portalMonthKey(m), { data: part, savedAt: now });
         const months = [...new Set([...(old.months || []), ...Object.keys(parts)])].sort();
-        await io.writeDoc(FHBooks.PORTAL_INDEX_KEY, { months, asOf: data.asOf, portals: data.portals, savedAt: now });
+        const cur = await Promise.all(months.map(m => io.readDoc(FHBooks.portalMonthKey(m))));
         const docs = {};
-        for (const m of months) docs[m] = ((await io.readDoc(FHBooks.portalMonthKey(m))) || {}).data || null;
+        for (const [i, m] of months.entries()) {
+          const was = (cur[i] || {}).data || null;
+          docs[m] = FHBooks.mergePortalMonth(was, parts[m]);
+          if (JSON.stringify(docs[m]) !== JSON.stringify(was)) await io.writeDoc(FHBooks.portalMonthKey(m), { data: docs[m], savedAt: now });
+        }
+        await io.writeDoc(FHBooks.PORTAL_INDEX_KEY, { months, asOf: data.asOf, portals: data.portals, savedAt: now });
         shown = FHBooks.joinPortal(docs, { asOf: data.asOf, portals: data.portals });
       } else {
         await io.writeDoc(FHBooks.DOC_KEYS[body.fin], { data, fileName: String(body.fileName || '').slice(0, 120), savedAt: now });

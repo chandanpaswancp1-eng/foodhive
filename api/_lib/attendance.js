@@ -34,8 +34,9 @@ function limited(ip) {
 
 async function readMonths(io) {
   const ix = (await io.readDoc(FHHR.ABSENCE_INDEX)) || { months: [] };
+  const ms = (ix.months || []).slice(-36), got = await Promise.all(ms.map(m => io.readDoc(FHHR.absenceKey(m))));
   const months = {};
-  for (const m of (ix.months || []).slice(-36)) { const d = await io.readDoc(FHHR.absenceKey(m)); if (d) months[m] = d; }
+  ms.forEach((m, i) => { if (got[i]) months[m] = got[i]; });
   return months;
 }
 

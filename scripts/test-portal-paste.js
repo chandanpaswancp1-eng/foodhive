@@ -66,5 +66,18 @@ const seed = {
     assert.strictEqual(JSON.stringify([...io.m.entries()]), before);
   });
 
+  await test('a portal file import keeps the noon rows a capture saved when the file has no noon rows', async () => {
+    const io = memoryIo(seed);
+    io.withLock = (name, fn) => fn();
+    await applyNoonCaptures([wallet([pay('2026-12-07', 1000, '2026-11-23', '2026-12-07')])], 99, io);
+    const { handle } = require('../api/entries.js');
+    const r = await handle({ method: 'POST', query: {}, body: { fin: 'portal', data: { asOf: '2026-12-23', portals: 'x',
+      payouts: [{ channel: 'Talabat', periodFrom: '2026-12-04', periodTo: '2026-12-10', paidOn: '2026-12-14', paid: 444, ref: 't' }], itemised: [], open: [] } } }, io);
+    assert.strictEqual(r.status, 200);
+    const dec = io.m.get(decKey).data.payouts.map(p => p.channel + ' ' + p.paidOn + ' ' + p.paid).sort();
+    assert.deepStrictEqual(dec, ['Noon 2026-12-07 1000', 'Talabat 2026-12-14 444']);
+    assert.strictEqual(io.m.get(novKey).data.payouts[0].paid, 333, 'a month the file does not touch stays');
+  });
+
   console.log(`\n${n} tests passed`);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -313,7 +313,9 @@ const run = async (io, req) => { require('../api/_lib/team-guard.js').useTeamIo(
     for (let i = 0; i < 5; i++) await run(io, { method: 'POST', body: { signin: { name: 'Lee', pin: 'nope-nope-1' } } });
     const locked = await run(io, { method: 'POST', body: { signin: { name: 'Lee', pin: 'lee-pin-123' } } });
     assert.strictEqual(locked.status, 429);
-    T.clearFails('Lee');
+    const other = await run(io, { ip: '10.7.7.7', method: 'POST', body: { signin: { name: 'Lee', pin: 'lee-pin-123' } } });
+    assert.strictEqual(other.status, 200, 'wrong PINs from one address do not lock Lee out elsewhere');
+    T.clearFails('lee|10.9.9.9');
     const log = JSON.stringify((await io.readDoc('team_log.json')) || []);
     assert.ok(!log.includes('lee-pin-123') && !log.includes('nope-nope-1'), 'no PIN in the log');
   });
