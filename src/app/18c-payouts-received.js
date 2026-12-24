@@ -19,6 +19,7 @@ function prMatch() {
 }
 function renderPayoutsReceived() {
   feLoadZoho([]);
+  const acctReady = feEnsure(['acct']);
   const m = prMatch();
   const [from, to] = feRange();
   const inDates = d => d >= from && d <= to;
@@ -78,7 +79,23 @@ function renderPayoutsReceived() {
   $('#pr-zoho').innerHTML = zOnly.length ? `<table class="fe-table" id="pr-zoho-t"><thead><tr><th scope="col">Date</th><th scope="col">Platform</th><th scope="col" class="num">Amount</th><th scope="col">From account</th><th scope="col">To account</th></tr></thead><tbody>${zOnly.map(t => `<tr><td>${day(t.date)}</td><td>${esc(t.channel)}</td><td class="num">${money(t.amount)}</td><td>${esc(t.account || '')}</td><td>${esc(t.to || '')}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">Every Zoho transfer in these dates matches a payout.</p>';
   ['pr-months-t', 'pr-rows-t', 'pr-zoho-t'].forEach(id => pageRows(document.getElementById(id), { key: id }));
 
+  // Tie-out with Cash & Receivables: the same payouts and orders it matches
+  // (feRecvInputs), split by the sales each payout paid (FHEntries.receivables paid).
+  const { pays: rp, orders: ro } = feRecvInputs('All', null);
+  const rv = FHEntries.receivables(ro, rp, dkey, feCostFor, from, to, feToday(), FHCommission.payoutDue);
+  const tie = rv.channels.filter(c => chOk(c.channel)).map(c => {
+    const s = FHEntries.receivableSummary(c);
+    return { channel: c.channel, here: s.paidIn - s.paidOther, other: s.paidOther, earlier: s.paidEarlier, later: s.paidLater, extra: s.paidExtra, outside: s.paidOutside, received: s.received };
+  }).filter(r => ['here', 'other', 'earlier', 'later', 'extra', 'outside', 'received'].some(k => Math.abs(r[k]) > 0.005)).sort((a, b) => b.here - a.here);
+  const tot = ['here', 'other', 'earlier', 'later', 'extra', 'outside', 'received'].reduce((o, k) => (o[k] = sumOf(tie, r => r[k]), o), { channel: 'Total' });
+  const tm = v => (Math.abs(v) > 0.005 ? money(v) : '–');
+  const tieRow = (r, b) => `<tr${b ? ' class="fe-total"' : ''}><td>${b ? '<b>Total</b>' : esc(r.channel)}</td><td class="num">${tm(r.here)}</td><td class="num">${tm(r.other)}</td><td class="num">${tm(-r.earlier)}</td><td class="num">${tm(-r.later)}</td><td class="num">${tm(-r.extra)}</td><td class="num">${tm(r.outside)}</td><td class="num"><b>${tm(r.received)}</b></td></tr>`;
+  const tieOff = Math.abs(tot.here - received) > 0.01;
+  $('#pr-tie').innerHTML = (tie.length ? `<table class="fe-table" id="pr-tie-t"><thead><tr><th scope="col">Platform</th><th scope="col" class="num" title="Payouts paid in the dates on this page">Paid in these dates</th><th scope="col" class="num" title="Zoho transfers or typed payouts, which this page leaves out">+ Zoho or typed</th><th scope="col" class="num" title="Paid in the dates for sales before them">− for earlier sales</th><th scope="col" class="num" title="Paid in the dates for sales after them">− for later sales</th><th scope="col" class="num" title="Paid beyond every expected payout">− above expected</th><th scope="col" class="num" title="Paid before or after the dates for sales in them">+ paid outside the dates for these sales</th><th scope="col" class="num" title="Cash &amp; Receivables, Aggregator Receivables table">= Amount Received</th></tr></thead><tbody>${tie.map(r => tieRow(r)).join('')}${tieRow(tot, true)}</tbody></table>` : '<p class="muted small">No payouts and no aggregator sales in these dates.</p>')
+    + `<p class="muted small">${acctReady ? '' : 'Loading typed payouts… '}Amount Received on Cash &amp; Receivables counts payouts by the sales they paid, this page by the day they were paid. Same payouts, Branch All.${tieOff ? ` <span class="fe-warn">Paid in these dates (${money(tot.here)}) differs from the Payouts Received tile (${money(received)}).</span>` : ''}</p>`;
+
   const csv = {
+    tie: () => feCsvDownload(`payouts-tie-out-${from}-${to}.csv`, ['Platform', 'Paid in these dates', 'Zoho or typed', 'For earlier sales', 'For later sales', 'Above expected', 'Paid outside the dates for these sales', 'Amount Received'], tie.concat([tot]).map(r => [r.channel, r.here.toFixed(2), r.other.toFixed(2), (-r.earlier).toFixed(2), (-r.later).toFixed(2), (-r.extra).toFixed(2), r.outside.toFixed(2), r.received.toFixed(2)])),
     month: () => feCsvDownload(`payouts-by-month-${from}-${to}.csv`, ['Month paid', 'Platform', 'Received', 'In Zoho', 'Not in Zoho', 'Zoho income', 'Received - Zoho income'], mRows.map(r => [r.month, r.channel, r.received.toFixed(2), r.inZoho.toFixed(2), r.missing.toFixed(2), r.inc == null ? '' : r.inc.toFixed(2), r.inc == null ? '' : (r.received - r.inc).toFixed(2)])),
     rows: () => feCsvDownload(`payouts-${from}-${to}.csv`, ['Paid on', 'Platform', 'Period from', 'Period to', 'Amount', 'Source', 'Zoho', 'Zoho date', 'Zoho account'], list.map(r => [r.receivedOn, r.channel, r.periodFrom || '', r.periodTo || '', (+r.received).toFixed(2), PRV_SRC[r.source] || r.source || '', r.status === 'zoho' ? 'In Zoho' : 'Not in Zoho', r.zoho ? r.zoho.date : '', r.zoho ? r.zoho.to : ''])),
     zoho: () => feCsvDownload(`zoho-transfers-no-payout-${from}-${to}.csv`, ['Date', 'Platform', 'Amount', 'From account', 'To account'], zOnly.map(t => [t.date, t.channel, (+t.amount).toFixed(2), t.account || '', t.to || '']))

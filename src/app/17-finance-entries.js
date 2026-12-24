@@ -72,8 +72,8 @@ function feEnsure(books) {
   if (Date.now() - FE.failedAt < 30000) return false;
   if (missing.every(b => feMonths(b).every(m => m in FE.docs[b] || FE.pending.has(b + m)))) return false;
   Promise.all(missing.map(b => feFetch(b, feMonths(b)))).then(
-    () => { if (FE_PAGES.includes(S.page)) render(); },
-    () => { if (FE_PAGES.includes(S.page)) render(); }
+    () => { if (FE_PAGES.includes(S.page) || S.page === 'payouts') render(); },
+    () => { if (FE_PAGES.includes(S.page) || S.page === 'payouts') render(); }
   );
   return false;
 }
@@ -330,6 +330,14 @@ function feZohoRecon() {
   const typed = new Set(Object.values(FE.docs.acct).flatMap(d => (d && d.recon) || []).map(r => `${r.date}|${r.location}|${r.tender}`));
   return FHEntries.zohoReconRows(FE.zoho.payouts).filter(r => !typed.has(`${r.date}|${r.location}|${r.tender}`));
 }
+// Payouts and orders receivables match, for Cash & Receivables and Payouts
+// Received alike, so the two pages can never feed it different inputs.
+function feRecvInputs(kitchen, tender) {
+  return {
+    pays: feRows('acct', 'payouts', { loc: kitchen }).filter(p => p.location !== 'Group' && (!tender || p.channel === tender)),
+    orders: S.orders.filter(o => eq(o.location, kitchen) && (!tender || o.channel === tender)),
+  };
+}
 function feRows(book, section, { from, to, loc } = {}) {
   const dk = FHEntries.SECTIONS[book][section].dateKey;
   const kitchen = loc == null ? S.f.location : loc;
@@ -490,10 +498,9 @@ function acctFigures(loc, opts) {
   const byCat = {};
   exp.forEach(r => { byCat[r.category] = (byCat[r.category] || 0) + (r.amount || 0); });
   if (payrollTotal) byCat['Salaries & Staff'] = (byCat['Salaries & Staff'] || 0) + payrollTotal;
-  const pays = feRows('acct', 'payouts', { loc: kitchen }).filter(p => p.location !== 'Group' && (!sel.tender || p.channel === sel.tender));
+  const { pays, orders: kitchenOrders } = feRecvInputs(kitchen, sel.tender);
   // Whole history for the kitchen: a payout crossing the range edge is split
   // by its sales on each side (FHEntries.receivables).
-  const kitchenOrders = S.orders.filter(o => eq(o.location, kitchen) && (!sel.tender || o.channel === sel.tender));
   const recv = FHEntries.receivables(kitchenOrders, pays, dkey, feCostFor, from, to, feToday(), FHCommission.payoutDue);
   // Days Sales Outstanding is measured against a fixed trailing window of
   // expected payouts, not the date filter, so a short range cannot cap it.

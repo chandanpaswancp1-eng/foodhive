@@ -222,7 +222,8 @@ function renderAcctSales() {
     const chkText = chk.ok
       ? `The channel totals equal the sum of their payout periods below (expected ${feAmt(chk.expected)}, received ${feAmt(chk.received)}).`
       : `<span class="fe-warn">Does not agree with the payout periods below: expected differs by ${feAmt(chk.diffExpected)}, received by ${feAmt(chk.diffReceived)}. Check before using these figures.</span>`;
-    const recvCaption = `<caption class="fe-cap small muted">One column per aggregator for the sales in the range, ex-VAT. ${chkText}</caption>`;
+    const bridgeText = S.f.location && S.f.location !== 'All' && !(Array.isArray(S.f.location) && !S.f.location.length) ? ' Paid in these dates is this kitchen\'s share; Payouts Received shows the whole credit.' : '';
+    const recvCaption = `<caption class="fe-cap small muted">One column per aggregator for the sales in the range, ex-VAT. ${chkText} Amount Received counts payouts by the sales they paid; Paid in these dates counts them by the day they were paid, as Payouts Received does.${bridgeText}</caption>`;
     const T = FHCommission.PAYOUT_TERMS;
     const AG = ['Talabat', 'Deliveroo', 'Keeta 2.0', 'Careem', 'Noon'];
     // Gross and discount from the orders (receipt and discount are VAT-inclusive, so ÷ 1.05);
@@ -237,7 +238,7 @@ function renderAcctSales() {
       const disc = rs.reduce((a, o) => a + (+o.discount || 0), 0) / 1.05;
       const commission = (agCost[name] && agCost[name].commission) || 0;
       const sum = FHEntries.receivableSummary(c);
-      return { name, gross, disc, net: gross - disc, commission, cycle: T[name] ? T[name].label : '–', expected: sum.expected, received: sum.received, still: sum.stillToReceive, notTracked: sum.notTracked, next: sum.nextDue };
+      return { name, gross, disc, net: gross - disc, commission, cycle: T[name] ? T[name].label : '–', expected: sum.expected, received: sum.received, paidIn: sum.paidIn, paidEarlier: sum.paidEarlier, paidLater: sum.paidLater, paidExtra: sum.paidExtra, paidOutside: sum.paidOutside, paidOther: sum.paidOther, still: sum.stillToReceive, notTracked: sum.notTracked, next: sum.nextDue };
     });
     // The channel picked on this table (header click or the select) narrows it to one column.
     const chPick = AG.includes(sel.tender) ? sel.tender : null;
@@ -253,6 +254,12 @@ function renderAcctSales() {
       ['Payout cycle as per contract', 'cycle', 'FHCommission.PAYOUT_TERMS: the contract payout cycle (observed where the contract gives no day count)'],
       ['Expected Amount', 'expected', 'Every sale in the range, VAT-inclusive: customer paid incl. VAT − platform costs − VAT on fees (bank-settled where known)'],
       ['Amount Received', 'received', 'Payouts matched to these sales (Finance workbook settlements, mailbox, portal, Zoho or typed)'],
+      ['Paid in these dates', 'paidIn', 'Every payout paid in the dates, whatever sales it was for: the Payouts Received tile, plus Zoho or typed payouts'],
+      ['– for earlier sales', 'paidEarlier', 'Part of it that paid sales before the dates'],
+      ['– for later sales', 'paidLater', 'Part of it that paid sales after the dates'],
+      ['– above expected', 'paidExtra', 'Part of it beyond every expected payout (platform paid more than the estimate)'],
+      ['– Zoho or typed (not on Payouts Received)', 'paidOther', 'Part of it from Zoho transfers or typed payouts, which Payouts Received leaves out'],
+      ['Received for these sales, paid outside the dates', 'paidOutside', 'Paid before or after the dates for sales in them. Amount Received = Paid in these dates − earlier − later − above expected + this'],
       ['Still to receive', 'still', 'Expected for sales with a tracked payout period − Amount Received: the Outstanding tile. Never negative'],
       ['Not tracked (no payout recorded yet)', 'notTracked', 'Sales after the platform\'s last recorded payout. They cannot be matched to a payout yet, so they are not counted as owed'],
       ['Next payout date', 'next', 'Earliest contract due date of the sales still to receive'],

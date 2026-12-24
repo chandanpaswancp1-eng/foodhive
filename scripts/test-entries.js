@@ -117,6 +117,28 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     const r = E.receivables(orders, pays, dayOf, com, '2026-12-01', '2026-12-31', '2026-12-30');
     close(r.outstanding, 50, 'the 50 clawed back is owed again');
   });
+  await t('receivables: money paid in the dates ties to money received for these sales', () => {
+    const at = d => Date.parse(d + 'T12:00:00+04:00');
+    const sale = d => ({ channel: 'Deliveroo', location: 'Motor City', receivedAt: at(d), receiptTotal: 100, discount: 0, netSales: 100 / 1.05 });
+    const os = [sale('2026-11-25'), sale('2026-12-05'), sale('2026-12-20')];
+    const pay = (from, to, on, amt, source = 'bank') => ({ channel: 'Deliveroo', location: 'Motor City', periodFrom: from, periodTo: to, received: amt, receivedOn: on, source });
+    const pays = [
+      pay('2026-11-24', '2026-11-30', '2026-12-02', 130), // November sale (100) plus 30 above expected
+      pay('2026-12-01', '2026-12-07', '2026-12-09', 100, 'zoho'),
+      pay('2026-12-01', '2026-12-07', '2026-12-12', -40), // clawback of the 5 Dec sale
+      pay('2026-12-15', '2026-12-21', '2027-01-03', 100), // December sale paid in January
+    ];
+    const r = E.receivables(os, pays, dayOf, () => 0, '2026-12-01', '2026-12-31', '2027-01-05');
+    const P = r.paid;
+    close(P.inDates, 190, 'paid in December: 130 + 100 − 40');
+    close(P.forEarlier, 100); close(P.extra, 30); close(P.forThese, 60); close(P.forLater, 0);
+    close(P.forTheseOutside, 100, 'the 20 Dec sale was paid on 3 Jan');
+    close(P.other, 100, 'the Zoho row is not on Payouts Received');
+    close(r.received, P.forThese + P.forTheseOutside, 'Amount Received = paid in the dates for these sales + paid outside the dates for them');
+    close(P.inDates, P.forThese + P.forEarlier + P.forLater + P.extra, 'paid in the dates adds up');
+    const s = E.receivableSummary(r.channels[0]);
+    close(s.received, 160); close(s.paidIn, 190); close(s.paidEarlier, 100); close(s.paidOutside, 100);
+  });
   await t('receivables: expected payout, received, overdue when uncovered', () => {
     const com = o => (o.channel === 'Talabat' ? o.netSales * 0.28 : 0);
     const exp = 210 - 200 * 0.28 * 1.05; // 151.2: Talabat adds 5% VAT on its fees (its tax invoices)

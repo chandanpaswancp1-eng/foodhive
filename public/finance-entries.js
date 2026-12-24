@@ -24,6 +24,8 @@
   // Aggregators settle by payout; their sales are reconciled against their own
   // reports. Everything else is the kitchen's own till (cash or card).
   const AGGREGATORS = ['Talabat', 'Keeta 2.0', 'Deliveroo', 'Careem', 'Noon'];
+  // Payout sources Payouts Received counts (bank, mailbox, portal); Zoho and typed rows are not on it.
+  const PAID_SOURCES = ['bank', 'email', 'portal'];
   const TENDERS = ['Cash', 'Card', 'Online'].concat(AGGREGATORS);
   // 'Other' holds only what no other category names (8 Dec 2026, the user asked
   // that "Other" say what is in it: software, professional fees, insurance,
@@ -693,20 +695,30 @@
     }
     const lists = new Map([...days.entries()].map(([k, m]) => [k, [...m.values()].sort((a, b) => a.d.localeCompare(b.d))]));
     const extraBy = new Map();
+    // Where each payout's money went, by sales day against [from, to], so money
+    // paid in the dates (Payouts Received) ties to money for these sales (Received).
+    const paidBy = new Map();
+    const prow = ch => paidBy.get(ch) || paidBy.set(ch, { inDates: 0, forThese: 0, forEarlier: 0, forLater: 0, extra: 0, forTheseOutside: 0, other: 0 }).get(ch);
+    const bucket = d => (from && d < from ? 'forEarlier' : to && d > to ? 'forLater' : 'forThese');
     const pays = (payoutRows || []).slice().sort((a, b) => String(a.periodTo).localeCompare(String(b.periodTo)) || String(a.receivedOn || '').localeCompare(String(b.receivedOn || '')));
     for (const p of pays) {
       let left = +p.received || 0;
       const list = lists.get(p.channel + '|' + p.location) || [];
+      const P = prow(p.channel), paidIn = inWin(String(p.receivedOn || p.periodTo || ''));
+      if (paidIn) { P.inDates += left; if (!PAID_SOURCES.includes(p.source)) P.other += left; }
+      const note = (d, a) => { const b = bucket(d); if (paidIn) P[b] += a; else if (b === 'forThese') P.forTheseOutside += a; };
       // A negative payout is a clawback: it undoes the newest matched payments, so
       // those sales are owed again. Any part with nothing to undo is kept as extra.
       if (left < 0) {
-        for (const x of [...list].reverse()) { if (left >= -0.005) break; const a = Math.min(-left, x.paid); if (a > 0) { x.paid -= a; left += a; } }
+        for (const x of [...list].reverse()) { if (left >= -0.005) break; const a = Math.min(-left, x.paid); if (a > 0) { x.paid -= a; left += a; note(x.d, -a); } }
+        if (paidIn) P.extra += left;
         if (left < -0.005) extraBy.set(p.channel, (extraBy.get(p.channel) || 0) + left);
         continue;
       }
-      const take = ok => { for (const x of list) { if (left <= 0.005) break; if (!ok(x)) continue; const a = Math.min(left, x.e - x.paid); if (a > 0) { x.paid += a; left -= a; } } };
+      const take = ok => { for (const x of list) { if (left <= 0.005) break; if (!ok(x)) continue; const a = Math.min(left, x.e - x.paid); if (a > 0) { x.paid += a; left -= a; note(x.d, a); } } };
       if (!p.fifo) take(x => x.d >= p.periodFrom && x.d <= p.periodTo);
       take(x => x.d <= p.periodTo);
+      if (paidIn) P.extra += left;
       if (left > 0.005) extraBy.set(p.channel, (extraBy.get(p.channel) || 0) + left);
     }
     // Payouts are only known up to each channel's (and kitchen's) last
@@ -767,9 +779,13 @@
       }
     }
     const firstOf = m => { const d = [...m.keys()].sort()[0]; return d ? { date: d, amount: round2(m.get(d)) } : null; };
+    for (const [ch, P] of paidBy) if (Math.abs(P.inDates) > 0.005 || Math.abs(P.forTheseOutside) > 0.005) row(ch);
+    const paidOf = P => Object.fromEntries(Object.entries(P || {}).map(([k, v]) => [k, round2(v)]));
+    const paidAll = {};
+    for (const P of paidBy.values()) for (const [k, v] of Object.entries(P)) paidAll[k] = (paidAll[k] || 0) + v;
     // Extra money shows with the channel when the window reaches its payouts.
     for (const p of pays) if (extraBy.has(p.channel) && inWin(p.periodTo)) { row(p.channel).extra = extraBy.get(p.channel); }
-    const channels = [...byChannel.values()].map(c => ({ channel: c.channel, expected: round2(c.expected), received: round2(c.received), outstanding: round2(Math.max(0, c.expected - c.received)), unsettled: round2(c.unsettled), overdue: round2(c.overdue), extra: round2(c.extra), untracked: round2(c.untracked), trackedTo: c.trackedTo, expectedAll: round2(c.expected + c.untracked), dueUnrecorded: round2(c.dueUnrecorded), notYetDue: round2(c.notYetDue), notYetDueUntracked: round2(c.notYetDueUntracked), nextDue: firstOf(c.next) }))
+    const channels = [...byChannel.values()].map(c => ({ channel: c.channel, expected: round2(c.expected), received: round2(c.received), outstanding: round2(Math.max(0, c.expected - c.received)), unsettled: round2(c.unsettled), overdue: round2(c.overdue), extra: round2(c.extra), untracked: round2(c.untracked), trackedTo: c.trackedTo, expectedAll: round2(c.expected + c.untracked), dueUnrecorded: round2(c.dueUnrecorded), notYetDue: round2(c.notYetDue), notYetDueUntracked: round2(c.notYetDueUntracked), nextDue: firstOf(c.next), paid: paidOf(paidBy.get(c.channel) || prow(c.channel)) }))
       .sort((a, b) => b.expectedAll - a.expectedAll);
     const tracked = [...lastPay.values()].sort();
     // Status per period, from what was matched to its sales.
@@ -784,7 +800,7 @@
       else status = late ? 'Overdue' : (P.received > 0.005 ? 'Part received' : 'Due');
       return { channel: P.channel, location: P.location, from: P.from, to: P.to, dueOn: P.dueOn, orders: P.orders, expected: round2(P.expected), received: round2(Math.min(P.received, P.expected)), remaining: round2(remaining), untracked: round2(P.untracked), status };
     }).sort((a, b) => String(b.dueOn).localeCompare(String(a.dueOn)) || a.channel.localeCompare(b.channel) || a.location.localeCompare(b.location));
-    return { periods, expected: round2(expected), received: round2(received), outstanding: round2(Math.max(0, expected - received)), overdue: round2(overdue), collection: expected ? received / expected : null, untracked: round2(untracked), trackedTo: tracked.length ? tracked[tracked.length - 1] : null, expectedAll: round2(expected + untracked), dueUnrecorded: round2(dueUnrecorded), notYetDue: round2(notYetDue), notYetDueUntracked: round2(notYetDueUntracked), nextDue: firstOf(nextAll), channels };
+    return { periods, expected: round2(expected), received: round2(received), outstanding: round2(Math.max(0, expected - received)), overdue: round2(overdue), collection: expected ? received / expected : null, untracked: round2(untracked), trackedTo: tracked.length ? tracked[tracked.length - 1] : null, expectedAll: round2(expected + untracked), dueUnrecorded: round2(dueUnrecorded), notYetDue: round2(notYetDue), notYetDueUntracked: round2(notYetDueUntracked), nextDue: firstOf(nextAll), channels, paid: paidOf(paidAll) };
   }
 
   // Cost of goods for [from, to], per branch and category. For a calendar
@@ -2691,6 +2707,12 @@
       notTracked: round2(+r.untracked || 0),
       nextDue: r.nextDue || null,
       trackedTo: r.trackedTo || null,
+      paidIn: round2((r.paid && r.paid.inDates) || 0),
+      paidEarlier: round2((r.paid && r.paid.forEarlier) || 0),
+      paidLater: round2((r.paid && r.paid.forLater) || 0),
+      paidExtra: round2((r.paid && r.paid.extra) || 0),
+      paidOutside: round2((r.paid && r.paid.forTheseOutside) || 0),
+      paidOther: round2((r.paid && r.paid.other) || 0),
     };
   }
   function receivableCheck(recv) {
