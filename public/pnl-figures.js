@@ -29,6 +29,21 @@
       const k = o.channel + '|' + dkey(o.receivedAt).slice(0, 7);
       if (out.charges[k]) out.base[k] = (out.base[k] || 0) + mailPaid(o);
     });
+    // The month after each platform's last invoiced month is estimated at that
+    // month's per-order invoiced rate (charges ÷ customer-paid), for orders no
+    // bank settlement or portal payout covers (Jaddaf: the settlements are Motor
+    // City's). shortcut: one month only, so an old statement month (Deliveroo
+    // Sep 2026, 0% commission) never sets a later rate.
+    out.next = {};
+    Object.values(out.charges).forEach(c => {
+      const b = out.base[c.channel + '|' + c.month], P = c.parts || {};
+      const rate = b > 0 ? ((P.commission || 0) + (P.payment || 0) + (P.delivery || 0) + (P.marketing || 0) + (P.other || 0)) / b : 0;
+      const prev = out.next[c.channel];
+      if (rate > 0 && rate < 0.8 && (!prev || c.month > prev.from)) {
+        const [y, m] = c.month.split('-').map(Number);
+        out.next[c.channel] = { from: c.month, month: m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`, rate };
+      }
+    });
     return out;
   }
 
@@ -46,8 +61,36 @@
   function orderCost(o, ctx) {
     const m = mailShareOf(ctx.mail, o, ctx.dkey);
     if (m) { const P = m.c.parts || {}; return ((P.commission || 0) + (P.payment || 0) + (P.delivery || 0) + (P.marketing || 0) + (P.other || 0)) * m.f; }
-    const b = FHBooks.bankCost(o, ctx.settlements, ctx.rates);
+    const b = estimateFor(o, ctx, ctx.settlements ? FHBooks.bankCost(o, ctx.settlements, ctx.rates) : null, portalRatesFor(ctx));
     return b ? b.cost : FHCommission.platformCostForOrder(o);
+  }
+
+  // Portal payouts are company-wide, so their rate is worked out over every
+  // order (ctx.orders), never one kitchen's: on one kitchen the rate set the
+  // whole company's payout against half the sales. Cached per data set.
+  const PR_CACHE = new WeakMap();
+  function portalRatesFor(ctx, fallback) {
+    if (!ctx.settlements || !ctx.portal) return {};
+    const all = ctx.orders || fallback || [];
+    const hit = PR_CACHE.get(ctx.portal);
+    if (hit && hit.o === all && hit.n === all.length && hit.s === ctx.settlements) return hit.r;
+    const r = portalRates(all, ctx);
+    PR_CACHE.set(ctx.portal, { o: all, n: all.length, s: ctx.settlements, r });
+    return r;
+  }
+  // The cost estimate for an order no invoice covers: the bank's actual cost;
+  // else the portal rate inside the portal's paid periods; else the bank
+  // estimate (Motor City after the last settlement); else, the month after
+  // the last invoiced month, that month's invoiced rate. null = the contract.
+  function estimateFor(o, ctx, b0, pr) {
+    if (b0 && b0.actual) return b0;
+    const d = ctx.dkey(o.receivedAt), paid = mailPaid(o);
+    const po = pr && pr[o.channel];
+    if (po && d >= po.from && d <= po.to) return { cost: po.rate * paid, actual: false, portal: true };
+    if (b0) return b0;
+    const n = ctx.mail && ctx.mail.next && ctx.mail.next[o.channel];
+    if (n && d.slice(0, 7) === n.month) return { cost: n.rate * paid, actual: false, invoiced: true };
+    return null;
   }
 
   // Share of a month's net sales by kitchen (equal split when no sales).
@@ -102,7 +145,7 @@
     const byCh = {};
     const chOf = k => byCh[k] || (byCh[k] = { commission: 0, subsidy: 0, marketing: 0, cancel: 0, above: 0, aboveEst: 0, card: 0, adjust: 0, fixed: 0, invoiced: 0, contractInvoiced: 0, bankActual: 0, bankEst: 0, contractOfBank: 0, contractActual: 0, salesActual: 0, salesEst: 0, nActual: 0, nEst: 0 });
     const invMonths = {};
-    const pr = st && ctx.portal ? portalRates(orders, ctx) : {};
+    const pr = portalRatesFor(ctx, orders);
     let invAdjust = 0, invFixed = 0; const invFixedBy = {};
     orders.forEach(o => {
       // Cancelled orders cost nothing except Noon's 2% fee on a cancellation
@@ -137,11 +180,11 @@
       commission += p.commission; subsidy += p.subsidy; marketing += p.marketing;
       c.commission += p.commission; c.subsidy += p.subsidy; c.marketing += p.marketing;
       const b0 = st ? FHBooks.bankCost(o, st, rt) : null;
-      // After the last settlement the bank estimate is replaced by the portal rate, inside the portal's paid periods.
-      const po = pr[o.channel], dOrder = po ? ctx.dkey(o.receivedAt) : null;
-      const b = b0 && !b0.actual && po && dOrder >= po.from && dOrder <= po.to
-        ? { cost: po.rate * ((o.receiptTotal || 0) - (o.discount || 0)), actual: false, portal: true } : b0;
-      if (b) {
+      // After the last settlement: the portal rate inside the portal's paid periods,
+      // else the bank estimate, else the last invoiced month's rate (estimateFor).
+      const b = estimateFor(o, ctx, b0, pr);
+      if (b && b.invoiced) { aboveEst += b.cost - p.total; c.aboveEst += b.cost - p.total; }
+      else if (b) {
         // Actual settlements only in 'above'; estimated days (after the last settlement) in aboveEst, still part of the total.
         if (b.actual) { above += b.cost - p.total; c.above += b.cost - p.total; } else { aboveEst += b.cost - p.total; c.aboveEst += b.cost - p.total; }
         contractOfBank += p.total; c.contractOfBank += p.total;
@@ -182,5 +225,5 @@
     };
   }
 
-  return { pcAll, pcList, mailIndex, mailShareOf, orderCost, shareOf, platformCosts };
+  return { pcAll, pcList, mailIndex, mailShareOf, orderCost, portalRatesFor, estimateFor, shareOf, platformCosts };
 });

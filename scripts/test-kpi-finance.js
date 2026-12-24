@@ -52,6 +52,34 @@ near(pcFee.fixed.total, 250 * 11 / 31, 'Talabat subscription: AED 250 × 11 days
 const pcDeliveroo = PF.platformCosts([], '2026-12-01', '2026-12-31', {}, Object.assign({}, ctx, { today: '2026-12-31' })); // fees count up to today
 near(pcDeliveroo.fixed.total, 50 * 86 + 250, 'December: Deliveroo AED 50 × 86 sites + Talabat AED 250');
 
+// Portal rate: company-wide payouts set against every order (ctx.orders), so
+// one kitchen's costs plus the other's equal the group's.
+{
+  const st = { platforms: {} };
+  const FB = require('../public/fin-workbooks.js');
+  const orig = FB.feeCoverage;
+  FB.feeCoverage = () => ({ from: '2026-11-01', to: '2026-11-30' });
+  const all = [order({ location: 'Motor City', receivedAt: at('2026-12-03') }), order({ location: 'Jaddaf', receivedAt: at('2026-12-04') })];
+  const portal = { payouts: [{ channel: 'Talabat', periodFrom: '2026-12-01', periodTo: '2026-12-07', paid: 150 }] };
+  const c2 = Object.assign({}, ctx, { settlements: st, portal, orders: all, today: '2026-12-10' });
+  const r = PF.portalRatesFor(c2).Talabat;
+  near(r && r.rate, (210 - 150) / 1.05 / 210, 'portal rate over both kitchens: (paid 210 − payouts 150) ÷ 1.05 ÷ 210');
+  const one = PF.portalRatesFor(Object.assign({}, c2, { portal: Object.assign({}, portal) }), [all[0]]).Talabat;
+  near(one && one.rate, r.rate, 'a Motor City-only call still uses every order, so the rate is the same');
+  near(PF.estimateFor(all[1], c2, null, PF.portalRatesFor(c2)).cost, r.rate * 105, 'Jaddaf (no bank settlement) takes the portal rate inside its period');
+  FB.feeCoverage = orig;
+}
+// The month after the last invoiced month: that month's invoiced rate for orders no bank or portal covers.
+{
+  const doc = { charges: [{ channel: 'Talabat', month: '2026-11', charge: 'Commission', net: 50, vat: 2.5 }] };
+  const novO = [order({ receivedAt: at('2026-11-05') }), order({ receivedAt: at('2026-11-06') })];
+  const mail = PF.mailIndex(doc, novO, dkey);
+  near(mail.next.Talabat && mail.next.Talabat.rate, 50 / 210, 'invoiced rate = charges 50 ÷ customer-paid 210');
+  const c3 = Object.assign({}, ctx, { mail });
+  near(PF.orderCost(order({ location: 'Jaddaf', receivedAt: at('2026-12-05') }), c3), 50 / 210 * 105, 'December Jaddaf order: invoiced rate × 105');
+  near(PF.orderCost(order({ location: 'Jaddaf', receivedAt: at('2027-01-05') }), c3), 27.30, 'two months on: back to the contract');
+}
+
 // ---------- Cash & receivables (FHEntries) ----------
 // Expected payout = customer paid − platform cost × (1 + VAT on fees): 105 − 27.30 × 1.05.
 const eo = order({ channel: 'Talabat' });

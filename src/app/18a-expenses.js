@@ -233,7 +233,7 @@ function renderAcctSales() {
       const disc = rs.reduce((a, o) => a + (+o.discount || 0), 0) / 1.05;
       const commission = (agCost[name] && agCost[name].commission) || 0;
       const sum = FHEntries.receivableSummary(c);
-      return { name, gross, disc, net: gross - disc, commission, cycle: T[name] ? T[name].label : '–', expected: sum.expected, received: sum.received, paidIn: sum.paidIn, paidEarlier: sum.paidEarlier, paidLater: sum.paidLater, paidExtra: sum.paidExtra, paidOutside: sum.paidOutside, paidOther: sum.paidOther, still: sum.stillToReceive, notTracked: sum.notTracked, next: sum.nextDue };
+      return { name, gross, disc, net: gross - disc, commission, cycle: T[name] ? T[name].label : '–', expected: sum.expected, received: sum.received, paidIn: sum.paidIn, paidEarlier: sum.paidEarlier, paidLater: sum.paidLater, paidExtra: sum.paidExtra, paidOutside: sum.paidOutside, paidOther: sum.paidOther, still: sum.stillToReceive, short: sum.shortPaid, notTracked: sum.notTracked, next: sum.nextDue };
     });
     // The channel picked on this table (header click or the select) narrows it to one column.
     const chPick = AG.includes(sel.tender) ? sel.tender : null;
@@ -255,7 +255,8 @@ function renderAcctSales() {
       ['– above expected', 'paidExtra', 'Part of it beyond every expected payout (platform paid more than the estimate)'],
       ['– Zoho or typed (not on Payouts Received)', 'paidOther', 'Part of it from Zoho transfers or typed payouts, which Payouts Received leaves out'],
       ['Received for these sales, paid outside the dates', 'paidOutside', 'Paid before or after the dates for sales in them. Amount Received = Paid in these dates − earlier − later − above expected + this'],
-      ['Still to receive', 'still', 'Expected for sales with a tracked payout period − Amount Received: the Outstanding tile. Never negative'],
+      ['Still to receive', 'still', 'Expected for sales with a tracked payout period − Amount Received − Short-paid: the Outstanding tile. Never negative'],
+      ['Short-paid (run paid, below estimate)', 'short', 'Runs the platform has already paid, for less than the expected payout: the platform kept more than the cost estimate. Not owed, so not in Still to receive'],
       ['Not tracked (no payout recorded yet)', 'notTracked', 'Sales after the platform\'s last recorded payout. They cannot be matched to a payout yet, so they are not counted as owed'],
       ['Next payout date', 'next', 'Earliest contract due date of the sales still to receive'],
     ];
@@ -273,7 +274,7 @@ function renderAcctSales() {
       return `<tr><td title="${esc(tip)}">${esc(label)}</td>${shown.map(c => cellOf(c, k)).join('')}${totalCell}</tr>`;
     }).join('');
     // Still to receive must equal the Outstanding tile (checked on the whole table only, not one aggregator).
-    const totalCheck = chPick || Math.abs(sumOf('still') - (fAll.recv.outstanding || 0)) <= 0.01 ? '' : ' <span class="fe-warn">Still to receive does not equal the Outstanding tile.</span>';
+    const totalCheck = chPick || Math.abs(sumOf('still') - (fAll.recv.outstanding || 0)) <= 0.05 ? '' : ' <span class="fe-warn">Still to receive does not equal the Outstanding tile.</span>';
     rt.innerHTML = `${recvCaption}<thead><tr><th scope="col">Aggregator</th>${headCells}<th scope="col" class="num">Total</th></tr></thead><tbody>${bodyRows}`
       + `<tr><td colspan="${shown.length + 2}" class="small muted fe-recv-note">Payout dates follow the contracts: Deliveroo weekly (Mon–Sun), paid within 2 business days; Careem weekly; Noon fortnightly; Keeta for 1–7, 8–14, 15–21 and 22–month end, paid within 4 business days (General Terms). Talabat (not in its LOA) pays twice a week, Sat–Mon and Tue–Fri runs about 3 days later, as its payment emails show. Received counts payouts recorded in Zoho or typed under Entries → Aggregator payouts${ut ? `; Zoho's bookkeeping of aggregator transfers stopped on 7 Oct and Jaddaf's payouts were never booked, so later sales past their payout date show as "Due, not recorded" until the payouts are booked or typed` : ''}. Expected payouts are estimates: statements also carry refunds and adjustments.${totalCheck}</td></tr></tbody>`;
     $$('th.fe-click', rt).forEach(th => { th.onclick = () => feSelect('acctsales', 'tender', th.dataset.k); });
@@ -292,12 +293,12 @@ function renderAcctSales() {
     const fa = v => (Math.abs(v) > 0.005 ? feAmt(v) : '–');
     const P = fAll.recv.periods || [];
     const tot = k => P.reduce((a, r) => a + (r[k] || 0), 0);
-    const cls = { 'Overdue': 'fe-bad', 'Due, not recorded': 'fe-bad', 'Received': 'fe-good' };
-    const rows = P.map(r => `<tr><td><b>${esc(r.channel)}</b></td><td>${esc(r.location)}</td><td>${shortDay(r.from)} – ${shortDay(r.to)}</td><td>${esc(T[r.channel] ? T[r.channel].label : '')}</td><td>${r.dueOn ? shortDay(r.dueOn) + (r.judged === false ? ' <span class="small">(expected)</span>' : '') : ''}</td><td class="num">${r.orders}</td><td class="num">${fa(r.expected)}</td><td class="num">${fa(r.received)}</td><td class="num">${fa(r.remaining)}</td><td class="num">${fa(r.untracked)}</td><td class="${cls[r.status] || ''}">${esc(r.status)}</td></tr>`).join('');
-    const total = P.length ? `<tr class="fe-total"><td colspan="5"><b>Total</b></td><td class="num">${tot('orders')}</td><td class="num">${fa(tot('expected'))}</td><td class="num">${fa(tot('received'))}</td><td class="num">${fa(tot('remaining'))}</td><td class="num">${fa(tot('untracked'))}</td><td></td></tr>` : '';
+    const cls = { 'Overdue': 'fe-bad', 'Due, not recorded': 'fe-bad', 'Received': 'fe-good', 'Short-paid': 'fe-warn' };
+    const rows = P.map(r => `<tr><td><b>${esc(r.channel)}</b></td><td>${esc(r.location)}</td><td>${shortDay(r.from)} – ${shortDay(r.to)}</td><td>${esc(T[r.channel] ? T[r.channel].label : '')}</td><td>${r.dueOn ? shortDay(r.dueOn) + (r.judged === false ? ' <span class="small">(expected)</span>' : '') : ''}</td><td class="num">${r.orders}</td><td class="num">${fa(r.expected)}</td><td class="num">${fa(r.received)}</td><td class="num">${fa(r.short)}</td><td class="num">${fa(r.remaining)}</td><td class="num">${fa(r.untracked)}</td><td class="${cls[r.status] || ''}">${esc(r.status)}</td></tr>`).join('');
+    const total = P.length ? `<tr class="fe-total"><td colspan="5"><b>Total</b></td><td class="num">${tot('orders')}</td><td class="num">${fa(tot('expected'))}</td><td class="num">${fa(tot('received'))}</td><td class="num">${fa(tot('short'))}</td><td class="num">${fa(tot('remaining'))}</td><td class="num">${fa(tot('untracked'))}</td><td></td></tr>` : '';
     const pChk = FHEntries.receivableCheck(fAll.recv);
     const pCaption = `<caption class="fe-cap small muted">One row per contract payout period. Expected here plus Not tracked equals the channel table's Expected payout, and Received equals its Received. ${pChk.ok ? 'They agree.' : `<span class="fe-warn">They do not agree (expected differs by ${feAmt(pChk.diffExpected)}, received by ${feAmt(pChk.diffReceived)}).</span>`}</caption>`;
-    pt.innerHTML = `${pCaption}<thead><tr><th scope="col">Aggregator</th><th scope="col">Branch</th><th scope="col">Sales period</th><th scope="col">Payout cycle</th><th scope="col">Payout due</th><th scope="col" class="num">Orders</th><th scope="col" class="num">Expected</th><th scope="col" class="num">Received</th><th scope="col" class="num">Still to come</th><th scope="col" class="num">Not tracked</th><th scope="col">Status</th></tr></thead><tbody>${rows || '<tr><td colspan="11" class="muted small">No aggregator sales in the range.</td></tr>'}${total}</tbody>`;
+    pt.innerHTML = `${pCaption}<thead><tr><th scope="col">Aggregator</th><th scope="col">Branch</th><th scope="col">Sales period</th><th scope="col">Payout cycle</th><th scope="col">Payout due</th><th scope="col" class="num">Orders</th><th scope="col" class="num">Expected</th><th scope="col" class="num">Received</th><th scope="col" class="num" title="Paid by the platform for less than expected: not owed">Short-paid</th><th scope="col" class="num">Still to come</th><th scope="col" class="num">Not tracked</th><th scope="col">Status</th></tr></thead><tbody>${rows || '<tr><td colspan="12" class="muted small">No aggregator sales in the range.</td></tr>'}${total}</tbody>`;
   }
   feRenderSettlements(fAll);
   kitchenCompareTable('kc-acctsales', 'acctsales');

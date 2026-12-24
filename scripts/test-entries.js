@@ -193,6 +193,18 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     const broken = Object.assign({}, r, { periods: r.periods.slice(1) });
     assert.strictEqual(E.receivableCheck(broken).ok, false, 'a missing period is reported');
   });
+  await t('receivables: a platform credit for its period settles the run; the gap is short-paid, a typed payout stays owed', () => {
+    const dueFor = () => ({ periodFrom: '2026-12-01', periodEnd: '2026-12-07', dueOn: '2026-12-10' });
+    const sales = [{ channel: 'Talabat', location: 'Motor City', receivedAt: Date.parse('2026-12-02T12:00:00+04:00'), netSales: 100, receiptTotal: 105, discount: 0, cancelled: false }];
+    const pay = src => [{ channel: 'Talabat', location: 'Motor City', periodFrom: '2026-12-01', periodTo: '2026-12-07', received: 80, receivedOn: '2026-12-10', source: src }];
+    const bank = E.receivables(sales, pay('bank'), dayOf, () => 0, '2026-12-01', '2026-12-31', '2026-12-20', dueFor);
+    close(bank.outstanding, 0); close(bank.short, 25);
+    assert.strictEqual(bank.periods[0].status, 'Short-paid');
+    close(E.receivableSummary(bank.channels[0]).stillToReceive, 0);
+    close(E.receivableSummary(bank.channels[0]).shortPaid, 25);
+    const typed = E.receivables(sales, pay(undefined), dayOf, () => 0, '2026-12-01', '2026-12-31', '2026-12-20', dueFor);
+    close(typed.outstanding, 25); close(typed.short, 0);
+  });
   await t('receivable summary: still to receive is tracked sales less payouts, never negative; untracked stays apart', () => {
     const com = () => 0;
     const dueFor = () => ({ periodFrom: '2026-12-01', periodEnd: '2026-12-07', dueOn: '2026-12-10' });
