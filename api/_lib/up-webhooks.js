@@ -177,6 +177,9 @@ function foldOnce(io) {
 // copy only if it was created after the first Order placed delivery
 // (firstRelayAt); before that, none are.
 const FIELDS = ['status', 'cancelled', 'brand', 'channel', 'receiptTotal', 'discount', 'netSales', 'charges'];
+// A cancellation Atlas has and the webhook copy never heard of is a missed status update (the
+// sync already stored Atlas's record); only a webhook copy cancelled that Atlas is not is wrong.
+const missedUpdate = d => d.field === 'status' || (d.field === 'cancelled' && d.atlas === true && d.webhook === false);
 function reconcile(atlasOrders, whDoc, firstWebhookAt, from, to) {
   const diffs = [], missing = [], extra = [];
   const atlasIds = new Set(atlasOrders.map(o => o.id));
@@ -201,7 +204,7 @@ function reconcile(atlasOrders, whDoc, firstWebhookAt, from, to) {
   const at = id => (atlasOrders.find(o => o.id === id) || {}).receivedAt || null;
   const missAt = missing.map(at).filter(Boolean);
   return { from, to, compared: atlasOrders.filter(o => whDoc[o.id]).length, diffs: diffs.slice(0, 50), diffCount: diffs.length,
-    statusDiffs: diffs.filter(d => d.field === 'status').length, figureDiffs: diffs.filter(d => d.field !== 'status').length,
+    statusDiffs: diffs.filter(d => d.field === 'status').length, figureDiffs: diffs.filter(d => !missedUpdate(d)).length,
     missingInWebhook: missing, missingFrom: missAt.length ? Math.min(...missAt) : null, missingTo: missAt.length ? Math.max(...missAt) : null, extraInWebhook: extra };
 }
 

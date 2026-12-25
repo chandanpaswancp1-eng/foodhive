@@ -139,6 +139,9 @@ const status = (id, state, at, msg) => ({ order_id: id, new_state: state, prev_s
   assert.strictEqual(rc.diffCount, 0); ok('cross-check: identical records match');
   rc = W.reconcile([{ ...wo, discount: 30 }], io.st.wh, 1, '2026-11-20', '2026-11-20');
   assert.deepStrictEqual([rc.diffCount, rc.diffs[0].field], [1, 'discount']); ok('cross-check: a 3.50 discount difference is reported');
+  // 25 Dec 2026: Atlas cancelled an order whose cancellation update never reached the webhook.
+  rc = W.reconcile([{ ...wo, status: 'CANCELLED', cancelled: true }], io.st.wh, 1, '2026-11-20', '2026-11-20');
+  assert.deepStrictEqual([rc.statusDiffs, rc.figureDiffs], [1, 0]); ok('cross-check: a cancellation the webhook missed is a missed update, not an error');
 
   rc = W.reconcile([{ ...wo, id: 'up_9999', receivedAt: Date.now() }], {}, null, '2026-11-20', '2026-11-20');
   assert.strictEqual(rc.missingInWebhook.length, 0); ok('cross-check: no order expected by webhook before the first Order placed delivery');
