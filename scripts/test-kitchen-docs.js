@@ -31,7 +31,7 @@ const ok = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok
     assert.strictEqual(s.rows.find(r => r.type.key === 'chemsupply').status, 'unsigned');
     const dm = s.rows.find(r => r.type.key === 'chemdm');
     assert.strictEqual(dm.status, 'soon30', 'KG02 expiring shows, though CK20 runs to 2031');
-    assert.strictEqual(dm.best.label, 'CK20');
+    assert.strictEqual(dm.best.label, 'KG02', 'the row shows the copy running out first');
   });
   await ok('an undated copy never hides a dated one; unsigned and expiring counts in both', () => {
     const docs = [d({ type: 'tradelicence' }), d({ type: 'tradelicence', expiry: '2026-11-30' }), d({ type: 'pest', signed: false, expiry: '2027-01-10' })];

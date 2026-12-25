@@ -25,7 +25,7 @@
     { key: 'tradelicence', label: 'Trade licence', group: 'licence', required: true },
     { key: 'ejari', label: 'Tenancy contract (Ejari)', group: 'licence', required: true },
     // User, 25 Dec 2026 (CAPCHEM papers). sign: signed or not counts, like a service contract.
-    // each: one copy per product, so the row shows the worst copy, not the latest.
+    // each: one copy per product, so the row shows the copy that expires first, not the latest.
     { key: 'chemsupply', label: 'Cleaning chemicals supply contract', group: 'chem', required: true, sign: true },
     { key: 'chemdm', label: 'Chemical DM product approval', group: 'chem', required: true, each: true },
     { key: 'msds', label: 'Chemical safety data sheet (MSDS)', group: 'chem', required: true },
@@ -81,7 +81,6 @@
   // then the newest upload.
   const signedOf = d => d.signed !== false;
   const needsSign = t => t.group === 'amc' || !!t.sign;
-  const WORST = ['expired', 'soon30', 'soon60', 'valid'];
   function bestOf(list) {
     return list.slice().sort((a, b) => (signedOf(b) - signedOf(a)) || String(b.expiry || '').localeCompare(String(a.expiry || '')) || (b.uploadedAt || 0) - (a.uploadedAt || 0))[0] || null;
   }
@@ -92,9 +91,9 @@
       const mine = (docs || []).filter(d => d.branch === branch);
       const rows = TYPES.filter(t => t.required || mine.some(d => d.type === t.key)).map(t => {
         const list = mine.filter(d => d.type === t.key).sort((a, b) => (signedOf(b) - signedOf(a)) || String(a.part || '').localeCompare(String(b.part || '')) || (b.uploadedAt || 0) - (a.uploadedAt || 0));
-        const best = bestOf(list);
+        // each: the copy that counts is the one running out first (its expiry is what the row shows).
+        const best = t.each ? list.filter(d => d.expiry).sort((a, b) => a.expiry.localeCompare(b.expiry))[0] || bestOf(list) : bestOf(list);
         let status = best ? docStatus(best, asOf) : 'missing';
-        if (t.each && best) status = list.map(d => docStatus(d, asOf)).sort((a, b) => WORST.indexOf(a) - WORST.indexOf(b))[0];
         if (best && status === 'valid' && needsSign(t) && !signedOf(best)) status = 'unsigned';
         return { type: t, list, best, status };
       });
