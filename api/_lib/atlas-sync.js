@@ -15,6 +15,7 @@
    - After merging, the stored Jaddaf orders in the window must equal the
      listed non-test orders exactly; otherwise nothing is written. */
 const FHAtlas = require('../../public/atlas.js');
+const FHBrandStatus = require('../../public/brand-status.js');
 const UpWebhooks = require('./up-webhooks');
 const { dubaiDateKey } = require('./dubai-calendar.js');
 
@@ -25,6 +26,7 @@ const DEFAULT_BACKFILL_DAYS = 30;
 const MAX_WINDOW_DAYS = 45;
 const OVERLAP_DAYS = 2;
 const CATALOG_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const BRAND_STATUS_EVERY_MS = 9 * 60 * 1000;
 
 // Throws on a bad time: a silent drop in the order filters could save a partial list.
 const dubaiDay = ms => { const d = dubaiDateKey(ms); if (d.includes('NaN')) throw new RangeError('invalid time: ' + ms); return d; };
@@ -201,6 +203,29 @@ async function fetchDetails(token, ids, from, to) {
   return out;
 }
 
+// Jaddaf brand live status from Atlas (Talabat and Keeta; FHBrandStatus.fromAtlas).
+// Read-only on Atlas; saved through io.updateBrandStatus under its own lock.
+async function syncBrandStatus(token, io, now) {
+  if (!io.updateBrandStatus) return null;
+  const s = await gql(token, FHAtlas.QUERIES.stores, { limit: 50, offset: 0 });
+  const stores = ((s && s.stores && s.stores.objects) || []).filter(x => x.isActive !== false);
+  const objects = [];
+  for (const st of stores) {
+    for (let offset = 0, page = 0; page < 20; page++) {
+      const d = await gql(token, FHAtlas.QUERIES.brandPlatforms, { limit: 100, offset, filters: [{ field: 'is_active', value: true }], locationId: Number(st.id) });
+      const l = d && d.brandLocations;
+      if (!l || !Array.isArray(l.objects)) throw new Error('Atlas brand list came back empty-handed');
+      objects.push(...l.objects);
+      offset += l.objects.length;
+      if (!l.objects.length || offset >= l.count) break;
+    }
+  }
+  if (!objects.length) throw new Error('Atlas listed no brands');
+  const byCh = FHBrandStatus.fromAtlas(objects, 'Jaddaf');
+  await io.updateBrandStatus(doc => Object.entries(byCh).reduce((d, [channel, rows]) => rows.length ? FHBrandStatus.merge(d, { channel, rows, capturedAt: now }, now) : d, doc));
+  return { brands: objects.length, online: Object.fromEntries(Object.entries(byCh).map(([c, r]) => [c, r.length])) };
+}
+
 async function syncCatalog(token, io, now) {
   const items = [];
   let offset = 0, total = null;
@@ -266,6 +291,10 @@ async function syncAtlas(io, opts = {}) {
     if (opts.catalog !== false && (opts.catalog === true || !meta.catalogAt || now - meta.catalogAt > CATALOG_MAX_AGE_MS)) {
       try { catalog = await syncCatalog(conn.token, io, now); } catch (e) { catalog = { error: e.message }; }
     }
+    let brandStatus = null;
+    if (!meta.brandStatusAt || now - meta.brandStatusAt >= BRAND_STATUS_EVERY_MS) {
+      try { brandStatus = await syncBrandStatus(conn.token, io, now); } catch (e) { brandStatus = { error: e.message }; }
+    }
     // Read, merge and write under the same lock the webhook fold uses, so
     // neither overwrites the other's orders or meta.
     const locked = io.withLock || (fn => fn());
@@ -291,8 +320,9 @@ async function syncAtlas(io, opts = {}) {
     await io.writeMeta({ ...fresh, lastCaptureAt: now, atlasSyncTo: win.to, capturedRange: [win.from, win.to], orderCount: finalOrders.length, atlasError: null, atlasLast: result, reconcile,
       listCheck: listCheck(ids.length, total, now),
       purgedPreLive: (fresh.purgedPreLive || 0) + (r.purgedPreLive || 0),
-      ...(catalog && !catalog.error ? { catalogAt: now, catalogItems: catalog.items, catalogOff: catalog.off } : {}) });
-    return { ...result, catalog };
+      ...(catalog && !catalog.error ? { catalogAt: now, catalogItems: catalog.items, catalogOff: catalog.off } : {}),
+      ...(brandStatus && !brandStatus.error ? { brandStatusAt: now } : {}), brandStatusError: brandStatus && brandStatus.error ? brandStatus.error : null });
+    return { ...result, catalog, brandStatus };
     });
   } catch (e) {
     if (e instanceof AtlasAuthError) await io.writeConn(null).catch(() => {});
@@ -362,4 +392,4 @@ async function fetchOrderDetail(io, id) {
   } catch (_) { return null; }
 }
 
-module.exports = { settleMerge, dubaiDay, fetchOrderDetail, listCheck, listIds, syncAtlas, syncAtlasOnce, upFacts, syncCatalog, connect, connectionState, syncWindow, tokenClaims, claimTime, CONNECT_TTL_MS, RENEW_WARN_MS, EXPECTED_BIZ_ID };
+module.exports = { syncBrandStatus, settleMerge, dubaiDay, fetchOrderDetail, listCheck, listIds, syncAtlas, syncAtlasOnce, upFacts, syncCatalog, connect, connectionState, syncWindow, tokenClaims, claimTime, CONNECT_TTL_MS, RENEW_WARN_MS, EXPECTED_BIZ_ID };

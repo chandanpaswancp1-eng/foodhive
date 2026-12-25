@@ -15,5 +15,6 @@ module.exports = {
   readWhKey: store.readUpWhKey, writeWhKey: store.writeUpWhKey,
   // Every writer of up_orders.json (webhook fold, Atlas sync, pasted
   // capture) runs inside this lock.
-  withLock: fn => store.withBlobLock('up_orders', fn)
+  withLock: fn => store.withBlobLock('up_orders', fn),
+  updateBrandStatus: fn => store.withBlobLock('brand_status', async () => store.writeBrandStatus(fn(await store.readBrandStatus())))
 };

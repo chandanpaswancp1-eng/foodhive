@@ -1193,7 +1193,8 @@ const upFileIo = {
   delEvents: async names => { names.forEach(n => { try { fs.unlinkSync(path.join(UP_EVENTS_DIR, path.basename(n))); } catch (e) { quietMissing(e); } }); },
   readWh: async () => STORE.upWh || {}, writeWh: upSave('up_wh.json', 'upWh'),
   // One writer of up_orders at a time inside this process.
-  withLock: fn => { const run = upLockChain.then(fn, fn); upLockChain = run.catch(() => {}); return run; }
+  withLock: fn => { const run = upLockChain.then(fn, fn); upLockChain = run.catch(() => {}); return run; },
+  updateBrandStatus: async fn => { STORE.brandStatus = fn(STORE.brandStatus); fs.writeFileSync(path.join(__dirname, 'data', 'brand_status.json'), JSON.stringify(STORE.brandStatus)); }
 };
 const syncAtlas = opts => AtlasSync.syncAtlasOnce(upFileIo, opts).then(r => {
   if (r.ok) console.log(`[Atlas Sync] ${r.from}..${r.to}: ${r.listed} listed, ${r.added} new, ${r.updated} updated, ${r.removed} removed (${r.ms} ms)`);

@@ -248,6 +248,10 @@
     order: 'query($id:Int){order(id:$id){id type created status channel paymentMode subtotal discount totalCharges totalTaxes payableAmount charges{title value} customer{fullName} store{title brand{name}} statusUpdates{status created message} items{id title price quantity total discount}}}',
     // Same without the charge lines, for when Atlas does not offer them.
     orderBasic: 'query($id:Int){order(id:$id){id type created status channel paymentMode subtotal discount totalCharges totalTaxes payableAmount customer{fullName} store{title brand{name}} statusUpdates{status created message} items{id title price quantity total discount}}}',
+    // Each brand at a location with its state per platform ("Enabled" / "Not live"):
+    // UrbanPiper's own switch, the source of Jaddaf's brand live status.
+    stores: 'query($limit:Int,$offset:Int){stores(limit:$limit,offset:$offset,brand:"all"){count objects{id title isActive}}}',
+    brandPlatforms: 'query($limit:Int,$offset:Int,$filters:[ListFilterArgument],$locationId:Int){brandLocations(limit:$limit,offset:$offset,filters:$filters,locationId:$locationId){count objects{brand{name} associatedPlatforms{platformName state}}}}',
     items: 'query($limit:Int,$offset:Int,$filters:[ListFilterArgument],$brand:String){items(limit:$limit,offset:$offset,filters:$filters,brand:$brand){count objects{id itemTitle itemPrice isEnabled merchantRefId category itemDiscreteCategory{name} brandsData{name}}}}'
   };
 

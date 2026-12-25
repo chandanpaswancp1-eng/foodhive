@@ -67,10 +67,17 @@
     const rows = p.rows.map(r => ({
       brand: r.brand.trim(), location: r.location || null, store: r.store ? r.store.trim() : null, state: r.state
     }));
-    const prev = (d.byChannel[p.channel] || {}).rows || [];
+    const pc = d.byChannel[p.channel] || {};
+    const prev = pc.rows || [];
     const coversAll = rows.some(r => !r.location);
     const kept = coversAll ? [] : prev.filter(r => r.location && !rows.some(n => n.location === r.location));
-    d.byChannel = { ...d.byChannel, [p.channel]: { capturedAt, rows: [...kept, ...rows] } };
+    // Capture time per kitchen: Jaddaf refreshes from Atlas while Motor City is
+    // captured by hand, so one channel time would make old rows look fresh.
+    // The channel's capturedAt is the oldest kitchen's.
+    const atBy = {};
+    for (const r of kept) atBy[r.location] = (pc.atBy && pc.atBy[r.location]) || pc.capturedAt || capturedAt;
+    for (const loc of coversAll ? LOCATIONS : rows.map(r => r.location)) atBy[loc] = capturedAt;
+    d.byChannel = { ...d.byChannel, [p.channel]: { capturedAt: Math.min(...Object.values(atBy)), atBy, rows: [...kept, ...rows] } };
     d.aliases = { ...d.aliases };
     for (const [k, v] of Object.entries(p.aliases || {})) if (typeof v === 'string' && v.trim()) d.aliases[norm(k)] = v.trim();
     d.updatedAt = now;
@@ -82,12 +89,13 @@
   function cellOf(doc, brand, location, channel, now = Date.now()) {
     const c = doc && doc.byChannel && doc.byChannel[channel];
     if (!c) return { state: 'notCaptured', capturedAt: 0, stale: false, store: null };
-    const stale = now - c.capturedAt > STALE_MS;
+    const at = (c.atBy && c.atBy[location]) || c.capturedAt;
+    const stale = now - at > STALE_MS;
     // A row for this kitchen wins; a row with no kitchen covers both.
     const row = c.rows.find(r => r.brand === brand && r.location === location)
       || c.rows.find(r => r.brand === brand && !r.location);
-    if (!row) return { state: 'notListed', capturedAt: c.capturedAt, stale, store: null };
-    return { state: row.state, capturedAt: c.capturedAt, stale, store: row.store || null };
+    if (!row) return { state: 'notListed', capturedAt: at, stale, store: null };
+    return { state: row.state, capturedAt: at, stale, store: row.store || null };
   }
 
   // Rows for the brand × kitchen pairs the caller passes (only pairs the
@@ -151,5 +159,26 @@
     return null;
   }
 
-  return { CHANNELS, LOCATIONS, STATES, STALE_MS, OLD_ORDER_MS, QUIET_MS, empty, norm, stateOf, validate, merge, cellOf, matrix, summary, crossCheck, openAt, kitchenOf };
+  // Atlas brandLocations → status rows per channel (Jaddaf runs on UrbanPiper).
+  // Only platforms whose Atlas state matched the portals (26 Dec 2026: Talabat
+  // 11 of 11, Keeta 70 of 71). Deliveroo "Enabled" covered 77 brands against 9
+  // real Jaddaf sites, so Deliveroo, Careem and noon stay with the portal capture.
+  // "Enabled" is online; "Not live" covers both off and not on the platform, so
+  // it is left out (the page shows "not listed").
+  const ATLAS_CHANNELS = { talabat: 'Talabat', keeta: 'Keeta 2.0' };
+  function fromAtlas(objects, location) {
+    const out = {};
+    for (const ch of Object.values(ATLAS_CHANNELS)) out[ch] = [];
+    for (const o of objects || []) {
+      const brand = o && o.brand && String(o.brand.name || '').trim();
+      if (!brand) continue;
+      for (const p of o.associatedPlatforms || []) {
+        const ch = ATLAS_CHANNELS[p.platformName];
+        if (ch && p.state === 'Enabled' && !out[ch].some(r => r.brand === brand)) out[ch].push({ brand, location, store: null, state: 'online' });
+      }
+    }
+    return out;
+  }
+
+  return { ATLAS_CHANNELS, fromAtlas, CHANNELS, LOCATIONS, STATES, STALE_MS, OLD_ORDER_MS, QUIET_MS, empty, norm, stateOf, validate, merge, cellOf, matrix, summary, crossCheck, openAt, kitchenOf };
 });

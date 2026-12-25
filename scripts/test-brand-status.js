@@ -208,3 +208,37 @@ const CAP = { channel: 'Talabat', capturedAt: T0, rows: [
   console.log(`\n${n} passed`);
   process.exit(0);
 })().catch(e => { console.error('FAILED:', e.message); process.exit(1); });
+
+// Atlas brandLocations → Jaddaf rows: Enabled online, Not live left out, only Talabat and Keeta.
+{
+  const FHB = require('../public/brand-status.js');
+  const assert = require('assert');
+  const objs = [
+    { brand: { name: 'Yo Pasta' }, associatedPlatforms: [{ platformName: 'talabat', state: 'Enabled' }, { platformName: 'keeta', state: 'Enabled' }, { platformName: 'deliveroo', state: 'Enabled' }] },
+    { brand: { name: 'Pizza District' }, associatedPlatforms: [{ platformName: 'talabat', state: 'Not live' }, { platformName: 'keeta', state: 'Not live' }] },
+    { brand: { name: '' }, associatedPlatforms: [{ platformName: 'talabat', state: 'Enabled' }] }
+  ];
+  const r = FHB.fromAtlas(objs, 'Jaddaf');
+  assert.deepStrictEqual(Object.keys(r).sort(), ['Keeta 2.0', 'Talabat']);
+  assert.deepStrictEqual(r.Talabat, [{ brand: 'Yo Pasta', location: 'Jaddaf', store: null, state: 'online' }]);
+  assert.strictEqual(r['Keeta 2.0'].length, 1);
+  r.Talabat.forEach(row => assert.strictEqual(FHB.validate({ channel: 'Talabat', rows: [row] }), null));
+  // Saving Jaddaf keeps a Motor City capture of the same channel.
+  const prev = FHB.merge(null, { channel: 'Talabat', rows: [{ brand: 'Yo Pasta', location: 'Motor City', state: 'online' }], capturedAt: 1 }, 2);
+  const d = FHB.merge(prev, { channel: 'Talabat', rows: r.Talabat, capturedAt: 3 }, 4);
+  assert.strictEqual(d.byChannel.Talabat.rows.length, 2);
+  console.log('ok   Atlas brand states become Jaddaf Talabat/Keeta rows; Motor City rows are kept');
+}
+
+// Per-kitchen capture times: a Jaddaf refresh does not make Motor City look fresh.
+{
+  const FHB = require('../public/brand-status.js'), assert = require('assert');
+  const H = 3600e3, t0 = Date.UTC(2026, 11, 26);
+  let d = FHB.merge(null, { channel: 'Keeta 2.0', rows: [{ brand: 'A', location: 'Motor City', state: 'online' }, { brand: 'A', location: 'Jaddaf', state: 'online' }], capturedAt: t0 }, t0);
+  d = FHB.merge(d, { channel: 'Keeta 2.0', rows: [{ brand: 'A', location: 'Jaddaf', state: 'online' }], capturedAt: t0 + 8 * H }, t0 + 8 * H);
+  const now = t0 + 8 * H + 60e3;
+  assert.strictEqual(FHB.cellOf(d, 'A', 'Jaddaf', 'Keeta 2.0', now).stale, false);
+  assert.strictEqual(FHB.cellOf(d, 'A', 'Motor City', 'Keeta 2.0', now).stale, true);
+  assert.strictEqual(d.byChannel['Keeta 2.0'].capturedAt, t0, 'channel time is the oldest kitchen');
+  console.log('ok   capture times are kept per kitchen');
+}
