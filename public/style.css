@@ -3479,3 +3479,9 @@ body.signed-out #page-pinlock { width: 100%; }
 .kd-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
 .kd-form label.kd-check { flex-direction: row; align-items: center; }
 .kd-form-acts { grid-column: 1 / -1; }
+
+/* Data Sources → Connections (FHSources.connections) */
+.src-conns-h { margin: 0 0 8px; font-size: 15px; }
+.src-conn-wrap { background: var(--card); border-radius: 8px; box-shadow: 0 1px 2px rgba(0,0,0,.06); overflow-x: auto; margin-bottom: 18px; }
+.src-conn-table { width: 100%; font-size: 13px; }
+.src-conn-table td:nth-child(4), .src-conn-table td:nth-child(5) { white-space: normal; min-width: 220px; }

@@ -1249,7 +1249,19 @@ http.createServer(async (req, res) => {
         zohoBills: (() => { let st = null; try { st = JSON.parse(fs.readFileSync(path.join(ZOHO_FIN_DIR, 'zoho_bills_state.json'), 'utf8')); } catch (e) { quietMissing(e); } if (!zohoConfigured) return { configured: false }; if (!st || !st.lastRun) return { configured: true, note: 'Starts with the next Zoho sync' }; const read = (st.total || 0) - (st.pending || 0); let pos = null; try { pos = JSON.parse(fs.readFileSync(path.join(ZOHO_FIN_DIR, 'zoho_pos.json'), 'utf8')); } catch (e) { quietMissing(e); } const pn = pos && pos.checkedAt ? (pos.error === 'not-authorised' ? 'Open POs: not authorised (Zoho token needs ZohoBooks.purchaseorders.READ)' : pos.error ? `Open POs: ${pos.error}` : `Open POs: ${pos.pos.length}`) : null; const bn = st.pending ? `${read} of ${st.total} bills read; the rest follow over the next syncs` : null; return { configured: true, lastSync: st.lastRun, records: read, note: [bn, pn].filter(Boolean).join(' · ') || null }; })(),
         zoho: { configured: zohoConfigured, lastSync: STORE.zoho && STORE.zoho.lastSync }
       });
-      return sendGzip(req, res, 200, { checkedAt: Date.now(), summary: FHSources.summarize(sources), sources });
+      const at = (doc, ch) => (doc && doc.byChannel && doc.byChannel[ch] && doc.byChannel[ch].capturedAt) || 0;
+      const mailState = readEntriesFile('mail_sync.json') || {};
+      const connections = FHSources.connections({
+        grubcenter: { set: gcConfigured, lastSync: STORE.lastSync },
+        atlas: { ...AtlasSync.connectionState(STORE.upConn), error: (STORE.upMeta && STORE.upMeta.atlasError) || null },
+        upWebhook: { secretSet: !!process.env.UP_WEBHOOK_SECRET, lastEventAt: (STORE.upMeta && STORE.upMeta.lastWebhookAt) || 0 },
+        upApi: { set: !!(process.env.UP_API_USERNAME && process.env.UP_API_KEY) },
+        gmail: { set: GmailSource.configured(), lastOk: mailState.lastOkAt, error: mailState.error || null },
+        zoho: { set: zohoConfigured, lastSync: STORE.zoho && STORE.zoho.lastSync },
+        database: { ok: true }, blob: { set: !!process.env.BLOB_READ_WRITE_TOKEN },
+        portals: Object.fromEntries(FHRatings.CHANNELS.map(ch => [ch, { ratingsAt: at(STORE.brandRatings, ch), statusAt: at(STORE.brandStatus, ch) }]))
+      });
+      return sendGzip(req, res, 200, { checkedAt: Date.now(), summary: FHSources.summarize(sources), sources, connections });
     }
 
     if (u.pathname === '/api/competitors') {

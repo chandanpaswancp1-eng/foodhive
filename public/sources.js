@@ -91,5 +91,43 @@
     return 'Not on the brand list, left out: ' + list.slice(0, 5).map(x => `${x.brand} (${x.orders})`).join(', ') + (list.length > 5 ? ` +${list.length - 5} more` : '');
   }
 
-  return { SOURCES, describeSources, summarize, lineItemsNote, droppedBrandsNote };
+  // Every connection the dashboard depends on, in one list (Data Sources →
+  // Connections). Input holds only facts (set / not set, times, error text),
+  // never a token or key, so nothing secret can reach the page.
+  // state: ok | renew (ends within a day) | error | off (not set) | manual (a person captures it)
+  const PORTALS = ['Talabat', 'Keeta 2.0', 'Deliveroo', 'Noon', 'Careem'];
+  const NO_LIVE_STATUS = ['Noon'];
+  function connections(c, now = Date.now()) {
+    c = c || {};
+    const when = ms => ms ? new Date(ms).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : null;
+    const rows = [];
+    const add = (id, name, kitchen, state, detail, fix, lastUsed) => rows.push({ id, name, kitchen, state, detail: detail || null, fix: state === 'ok' ? null : (fix || null), lastUsed: lastUsed || 0 });
+    const g = c.grubcenter || {};
+    add('grubcenter', 'GrubCENTER account', 'Motor City', !g.set ? 'off' : g.error ? 'error' : 'ok', g.error || (g.lastSync ? `Last sync ${when(g.lastSync)}` : 'Not synced yet'), 'Set the GrubCENTER sign-in in Vercel', g.lastSync);
+    const a = c.atlas || {};
+    const aState = a.connected ? (a.expiresSoon ? 'renew' : 'ok') : 'error';
+    const aDetail = a.connected ? `Connected until ${when(a.useUntil)}` : (a.error || (a.expired ? 'Session expired' : 'Not connected')) + '. Jaddaf orders still arrive by webhook; catalogue and cross-check wait for it.';
+    add('atlas', 'Atlas session (UrbanPiper)', 'Jaddaf', aState, aDetail, 'Sign in to Atlas in Chrome, run the FoodHive Atlas bookmark and press Connect dashboard (about once a week)', a.connectedAt);
+    const w = c.upWebhook || {};
+    add('upWebhook', 'UrbanPiper webhook key', 'Jaddaf', !w.secretSet ? 'off' : 'ok', w.lastEventAt ? `Last order event ${when(w.lastEventAt)}` : 'No event yet', 'Set UP_WEBHOOK_SECRET in Vercel and the same header in Atlas → Settings → Webhooks', w.lastEventAt);
+    add('upApi', 'UrbanPiper API key', 'Jaddaf', c.upApi && c.upApi.set ? 'ok' : 'off', c.upApi && c.upApi.set ? 'Missed webhook deliveries are re-sent daily' : 'Not set: missed webhook deliveries are not re-sent', 'Create it in Atlas → Settings → API Access, then add UP_API_USERNAME and UP_API_KEY in Vercel');
+    const m = c.gmail || {};
+    add('gmail', 'Gmail (bank & aggregator report)', 'Group', !m.set ? 'off' : m.error ? 'error' : 'ok', m.error || (m.lastOk ? `Last report read ${when(m.lastOk)}` : 'Not read yet'), 'Run node scripts/gmail-auth.js as growth@foodhive.ae and update GMAIL_REFRESH_TOKEN', m.lastOk);
+    const z = c.zoho || {};
+    const scopes = [z.posError === 'not-authorised' && 'purchase orders', z.vcError === 'not-authorised' && 'vendor credits'].filter(Boolean);
+    add('zoho', 'Zoho Books', 'Group', !z.set ? 'off' : z.error ? 'error' : scopes.length ? 'renew' : 'ok', z.error || (scopes.length ? `Missing access: ${scopes.join(', ')}` : z.lastSync ? `Last sync ${when(z.lastSync)}` : 'Not synced yet'), 'Re-authorise the Zoho Self Client with the missing scopes and update ZOHO_REFRESH_TOKEN', z.lastSync);
+    const d = c.database || {};
+    add('database', 'Database (Neon)', 'Group', d.ok === false ? 'error' : 'ok', d.ok === false ? (d.error || 'Unreachable') : 'Reachable', 'Check the Neon project (transfer or compute limits)');
+    add('blob', 'File store (Vercel Blob)', 'Group', c.blob && c.blob.set ? 'ok' : 'off', c.blob && c.blob.set ? 'HR and kitchen documents, saved copy of the data' : 'Not set: documents cannot be stored', 'Set BLOB_READ_WRITE_TOKEN in Vercel');
+    const p = c.portals || {};
+    for (const ch of PORTALS) {
+      const x = p[ch] || {};
+      const parts = [`Ratings ${x.ratingsAt ? when(x.ratingsAt) : 'never'}`, NO_LIVE_STATUS.includes(ch) ? 'no live status in the portal' : `status ${x.statusAt ? when(x.statusAt) : 'never'}`];
+      const fix = ch === 'Careem' ? 'Needs your one-time-code sign-in at partners.careem.com, then capture' : 'Capture from the signed-in portal: Ratings → Update ratings, Brand Status → Update status';
+      add('portal:' + ch, (ch === 'Keeta 2.0' ? 'Keeta' : ch) + ' partner portal', 'Both', 'manual', parts.join(' · '), fix, Math.max(x.ratingsAt || 0, x.statusAt || 0));
+    }
+    return rows;
+  }
+
+  return { SOURCES, describeSources, summarize, lineItemsNote, droppedBrandsNote, connections, PORTALS, NO_LIVE_STATUS };
 });

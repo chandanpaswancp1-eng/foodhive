@@ -38,6 +38,11 @@ function renderSources() {
     ['Not Configured', String(n('off')), false, null, false, 'Sources with no credentials set on this server.', ''],
     ['Checked', agoText(Date.now() - j.checkedAt), false, () => refreshSources(), false, 'When this status was last checked. Click to check again.', 'nav']
   ]);
+  const conns = $('#sourcesConns');
+  const CONN_WORD = { ok: 'connected', renew: 'renew soon', error: 'needs you', off: 'not set', manual: 'captured by hand' };
+  const CONN_CLASS = { ok: 'ok', renew: 'renew', error: 'error', off: 'off', manual: 'waiting' };
+  if (conns) conns.innerHTML = (j.connections || []).length ? `<h3 class="src-conns-h">Connections</h3><div class="src-conn-wrap"><table class="kc-table src-conn-table"><thead><tr><th scope="col">Connection</th><th scope="col">Kitchen</th><th scope="col">State</th><th scope="col">Detail</th><th scope="col">To fix</th></tr></thead><tbody>${j.connections.map(c => `
+    <tr><td>${esc(c.name)}</td><td>${esc(c.kitchen)}</td><td><span class="src-status ${CONN_CLASS[c.state] || ''}">${esc(CONN_WORD[c.state] || c.state)}</span></td><td>${esc(c.detail || '–')}</td><td>${esc(c.fix || '')}</td></tr>`).join('')}</tbody></table></div>` : '';
   const grid = $('#sourcesGrid');
   if (grid) grid.innerHTML = list.map(s => `
     <div class="src-card ${s.status}">

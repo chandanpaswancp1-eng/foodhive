@@ -5,11 +5,11 @@ const FHGrpo = require('../public/grpo.js');
 const gmail = require('./_lib/gmail');
 const { mailSyncFacts } = require('./_lib/mail-sync');
 const { readUpMeta, readUpOrders, readUpConn, readZoho, readBrandRatings, readBrandStatus, readCompetitors, readEntriesIndex, readDoc, readZohoMeta, storeStatus } = require('./_lib/store');
-const { upFacts } = require('./_lib/atlas-sync');
+const { upFacts, connectionState } = require('./_lib/atlas-sync');
 const { dubaiDateKey } = require('./_lib/dubai-calendar.js');
 const FHRatings = require('../public/ratings.js');
 const FHCompetitors = require('../public/competitors.js');
-const { describeSources, summarize, lineItemsNote, droppedBrandsNote } = require('../public/sources.js');
+const { describeSources, summarize, lineItemsNote, droppedBrandsNote, connections, PORTALS, NO_LIVE_STATUS } = require('../public/sources.js');
 const FHZohoBooks = require('../public/zoho-books.js');
 
 // Health of every data source behind the dashboard, for the Data Sources
@@ -94,7 +94,29 @@ function brandStatusFacts(doc) {
   if (doc && doc.__error) return { configured: true, error: doc.__error };
   const at = Math.max(0, ...Object.values((doc && doc.byChannel) || {}).map(c => c.capturedAt || 0));
   const n = Object.keys((doc && doc.byChannel) || {}).length;
-  return { configured: true, lastSync: at || null, records: n || null, note: n ? `${n} of 5 aggregators captured` : 'No portal status captured yet' };
+  // noon's portal shows no live open/closed state, so only 4 can be captured.
+  const of = PORTALS.length - NO_LIVE_STATUS.length;
+  return { configured: true, lastSync: at || null, records: n || null, note: n ? `${n} of ${of} aggregators captured (noon shows no live status)` : 'No portal status captured yet' };
+}
+
+// Facts for Data Sources → Connections (FHSources.connections). Only
+// set / not set, times and error text: never a token, key or password.
+function connectionFacts({ meta, upMeta, upConn, mailState, zoho, zohoConfigured, posDoc, vcDoc, ratings, brandStatus }) {
+  const env = k => !!process.env[k];
+  const ok = d => d && !d.__error ? d : null;
+  const um = ok(upMeta) || {}, conn = ok(upConn), st = connectionState(conn);
+  const at = (doc, ch) => { const c = ok(doc) && doc.byChannel && doc.byChannel[ch]; return (c && c.capturedAt) || 0; };
+  return {
+    grubcenter: { set: configured(), lastSync: meta && meta.lastSync, error: meta && meta.__error },
+    atlas: { ...st, error: st.connected ? null : um.atlasError || null },
+    upWebhook: { secretSet: env('UP_WEBHOOK_SECRET'), lastEventAt: um.lastWebhookAt || 0 },
+    upApi: { set: env('UP_API_USERNAME') && env('UP_API_KEY') },
+    gmail: { set: gmail.configured(), lastOk: ok(mailState) && mailState.lastOkAt, error: (mailState && (mailState.__error || mailState.error)) || null },
+    zoho: { set: zohoConfigured, lastSync: zoho && zoho.lastSync, error: zoho && zoho.__error, posError: ok(posDoc) && posDoc.error, vcError: ok(vcDoc) && vcDoc.error },
+    database: { ok: storeStatus().ok },
+    blob: { set: env('BLOB_READ_WRITE_TOKEN') },
+    portals: Object.fromEntries(FHRatings.CHANNELS.map(ch => [ch, { ratingsAt: at(ratings, ch), statusAt: at(brandStatus, ch) }]))
+  };
 }
 
 function ratingsFacts(doc) {
@@ -108,7 +130,7 @@ module.exports = async (req, res) => {
   const [meta, itemsMeta, upMeta, upOrders, upConn, zoho, ratings, entries, billState, hrDocs, posDoc, refIndex, liMeta, competitors, mailState, brandStatus] = await Promise.all([
     safe(readMeta()), safe(readItemsMeta()), safe(readUpMeta()), safe(readUpOrders()), safe(readUpConn()), safe(readZoho()), safe(readBrandRatings()), safe(readEntriesIndex()), safe(readDoc('zoho_bills_state.json', null)), safe(readDoc('hr_docs.json', null)), safe(readDoc('zoho_pos.json', null)), safe(readDoc('ref_index.json', null)), safe(readLiMeta()), safe(readCompetitors()), safe(readDoc('mail_sync.json', null))
   , safe(readBrandStatus())]);
-  const payoutsDoc = await safe(readDoc('zoho_payouts.json', null));
+  const [payoutsDoc, vcDoc] = await Promise.all([safe(readDoc('zoho_payouts.json', null)), safe(readDoc('zoho_vendor_credits.json', null))]);
   const zohoMeta = await safe(readZohoMeta());
   const zohoConfigured = !!(process.env.ZOHO_CLIENT_ID && process.env.ZOHO_CLIENT_SECRET && process.env.ZOHO_REFRESH_TOKEN && process.env.ZOHO_ORG_ID);
   const facts = {
@@ -132,5 +154,6 @@ module.exports = async (req, res) => {
   };
   const sources = describeSources(facts);
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-  res.status(200).json({ checkedAt: Date.now(), summary: summarize(sources), sources });
+  const conns = connections(connectionFacts({ meta, upMeta, upConn, mailState, zoho, zohoConfigured, posDoc, vcDoc, ratings, brandStatus }));
+  res.status(200).json({ checkedAt: Date.now(), summary: summarize(sources), sources, connections: conns });
 };
