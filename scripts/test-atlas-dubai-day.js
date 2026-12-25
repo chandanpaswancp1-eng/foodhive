@@ -61,7 +61,8 @@ assert.deepStrictEqual(listCheck(10, 12, 1), { listed: 10, atlasCount: 12, at: 1
     const q = JSON.parse(init.body).query;
     const withCount = q.includes('nextCursor count');
     seen.push(withCount);
-    if (withCount) return reply({ errors: [{ message: 'Cannot query field "count" on type "OrdersV2".' }] });
+    // Atlas sends this with HTTP 400 (seen 25 Dec 2026), not 200.
+    if (withCount) return { ok: false, status: 400, json: async () => ({ errors: [{ message: 'Cannot query field "count" on type "OrdersCursorList".' }] }) };
     return reply(page([{ id: 1 }, { id: 2 }], false));
   };
   try {

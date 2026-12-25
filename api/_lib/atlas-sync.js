@@ -67,7 +67,9 @@ async function gql(token, query, variables, attempts = 3) {
       });
       if (r.status === 401 || r.status === 403) throw new AtlasAuthError('Atlas rejected the session (' + r.status + '). Reconnect with the Atlas bookmark.');
       const j = await r.json().catch(() => null);
-      if (!r.ok || !j) throw new Error('Atlas HTTP ' + r.status);
+      // Atlas answers a query error (e.g. an unknown field) with HTTP 400 and its message in
+      // `errors`; read it first so the field fallbacks (count, charges) can catch it.
+      if (!j || (!r.ok && !(j.errors && j.errors.length))) throw new Error('Atlas HTTP ' + r.status);
       if (j.errors && j.errors.length) {
         const m = j.errors[0].message || 'GraphQL error';
         if (/not allowed|auth|token|login|permission|unauthori[sz]ed|forbidden/i.test(m)) throw new AtlasAuthError('Atlas rejected the session: ' + m);

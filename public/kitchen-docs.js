@@ -10,7 +10,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   const DOCS_KEY = 'kitchen_docs.json';
   const BRANCHES = ['Motor City', 'Jaddaf'];
-  const GROUPS = [['amc', 'Service contracts (AMC)'], ['cert', 'Certificates & permits'], ['licence', 'Licences'], ['other', 'Other']];
+  const GROUPS = [['amc', 'Service contracts (AMC)'], ['cert', 'Certificates & permits'], ['licence', 'Licences'], ['chem', 'Cleaning chemicals'], ['other', 'Other']];
   // required: every kitchen should have one; a contract (amc) carries supplier, number, visits and cost.
   const TYPES = [
     { key: 'pest', label: 'Pest control', group: 'amc', required: true },
@@ -24,6 +24,11 @@
     { key: 'civildefence', label: 'Civil Defence certificate', group: 'cert', required: true },
     { key: 'tradelicence', label: 'Trade licence', group: 'licence', required: true },
     { key: 'ejari', label: 'Tenancy contract (Ejari)', group: 'licence', required: true },
+    // User, 25 Dec 2026 (CAPCHEM papers). sign: signed or not counts, like a service contract.
+    // each: one copy per product, so the row shows the worst copy, not the latest.
+    { key: 'chemsupply', label: 'Cleaning chemicals supply contract', group: 'chem', required: true, sign: true },
+    { key: 'chemdm', label: 'Chemical DM product approval', group: 'chem', required: true, each: true },
+    { key: 'msds', label: 'Chemical safety data sheet (MSDS)', group: 'chem', required: true },
     { key: 'other', label: 'Other', group: 'other', required: false }
   ];
   const TYPE = Object.fromEntries(TYPES.map(t => [t.key, t]));
@@ -75,6 +80,8 @@
   // one (documents without the flag count as signed), then the latest expiry,
   // then the newest upload.
   const signedOf = d => d.signed !== false;
+  const needsSign = t => t.group === 'amc' || !!t.sign;
+  const WORST = ['expired', 'soon30', 'soon60', 'valid'];
   function bestOf(list) {
     return list.slice().sort((a, b) => (signedOf(b) - signedOf(a)) || String(b.expiry || '').localeCompare(String(a.expiry || '')) || (b.uploadedAt || 0) - (a.uploadedAt || 0))[0] || null;
   }
@@ -87,7 +94,8 @@
         const list = mine.filter(d => d.type === t.key).sort((a, b) => (signedOf(b) - signedOf(a)) || String(a.part || '').localeCompare(String(b.part || '')) || (b.uploadedAt || 0) - (a.uploadedAt || 0));
         const best = bestOf(list);
         let status = best ? docStatus(best, asOf) : 'missing';
-        if (best && status === 'valid' && t.group === 'amc' && !signedOf(best)) status = 'unsigned';
+        if (t.each && best) status = list.map(d => docStatus(d, asOf)).sort((a, b) => WORST.indexOf(a) - WORST.indexOf(b))[0];
+        if (best && status === 'valid' && needsSign(t) && !signedOf(best)) status = 'unsigned';
         return { type: t, list, best, status };
       });
       const req = rows.filter(r => r.type.required);
@@ -97,9 +105,9 @@
         required: req.length, onFile: req.filter(r => r.best).length,
         missing: req.filter(r => !r.best), expired: req.filter(r => r.status === 'expired'),
         expiring: req.filter(r => r.status === 'soon30' || r.status === 'soon60'), // A contract held only unsigned is "Not signed" even when it is also expiring.
-        unsigned: req.filter(r => r.best && r.status !== 'expired' && r.type.group === 'amc' && !signedOf(r.best))
+        unsigned: req.filter(r => r.best && r.status !== 'expired' && needsSign(r.type) && !signedOf(r.best))
       };
     });
   }
-  return { DOCS_KEY, BRANCHES, GROUPS, TYPES, TYPE, FIELDS, clean, validateMeta, docStatus, STATUS_LABEL, bestOf, summary };
+  return { DOCS_KEY, BRANCHES, GROUPS, TYPES, TYPE, FIELDS, needsSign, clean, validateMeta, docStatus, STATUS_LABEL, bestOf, summary };
 });

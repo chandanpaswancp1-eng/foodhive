@@ -10,8 +10,8 @@ const ok = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok
   const d = (o) => Object.assign({ id: Math.random().toString(36).slice(2), branch: 'Jaddaf', uploadedAt: 1 }, o);
   await ok('every required type shows Missing when nothing is held', () => {
     const [s] = K.summary([], day, ['Jaddaf']);
-    assert.strictEqual(s.required, 11);
-    assert.strictEqual(s.missing.length, 11);
+    assert.strictEqual(s.required, 14);
+    assert.strictEqual(s.missing.length, 14);
     assert.ok(!s.rows.some(r => r.type.key === 'other'));
   });
   await ok('a signed copy counts over an unsigned one; only unsigned shows Not signed', () => {
@@ -24,6 +24,14 @@ const ok = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok
     assert.strictEqual(ac.status, 'unsigned');
     assert.strictEqual(s.amcCost, 5772);
     assert.strictEqual(s.onFile, 2);
+  });
+  await ok('cleaning chemicals: an unsigned contract is Not signed; DM approvals show the worst product', () => {
+    const docs = [d({ type: 'chemsupply', signed: false, issued: '2026-08-07' }), d({ type: 'chemdm', label: 'CK20', expiry: '2031-07-30' }), d({ type: 'chemdm', label: 'KG02', expiry: '2027-01-10' })];
+    const [s] = K.summary(docs, day, ['Jaddaf']);
+    assert.strictEqual(s.rows.find(r => r.type.key === 'chemsupply').status, 'unsigned');
+    const dm = s.rows.find(r => r.type.key === 'chemdm');
+    assert.strictEqual(dm.status, 'soon30', 'KG02 expiring shows, though CK20 runs to 2031');
+    assert.strictEqual(dm.best.label, 'CK20');
   });
   await ok('an undated copy never hides a dated one; unsigned and expiring counts in both', () => {
     const docs = [d({ type: 'tradelicence' }), d({ type: 'tradelicence', expiry: '2026-11-30' }), d({ type: 'pest', signed: false, expiry: '2027-01-10' })];

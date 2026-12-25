@@ -12251,7 +12251,7 @@ function renderKitchenDocs() {
   const canEdit = true; // the API refuses edits from view-only roles
   const copyLine = d => {
     const bits = [d.label ? esc(d.label) : '', d.supplier ? esc(d.supplier) : '', d.contractNo ? 'No. ' + esc(d.contractNo) : '', d.part ? 'part ' + esc(d.part) : ''].filter(Boolean).join(' · ');
-    const sig = FHKitchenDocs.TYPE[d.type].group === 'amc' ? (d.signed === false ? '<span class="fe-badge warn">Unsigned</span>' : '<span class="fe-badge ok">Signed</span>') : '';
+    const sig = FHKitchenDocs.needsSign(FHKitchenDocs.TYPE[d.type]) ? (d.signed === false ? '<span class="fe-badge warn">Unsigned</span>' : '<span class="fe-badge ok">Signed</span>') : '';
     const inst = (d.instruments || []).length ? ` <button type="button" class="btn-mini" data-inst="${d.id}">${d.instruments.length} instruments</button>` : '';
     return `<div class="kd-copy">${sig} ${bits || esc(d.fileName)}${inst}
       <span class="kd-acts"><button type="button" class="btn-mini" data-view="${d.id}">View</button>${canEdit ? ` <button type="button" class="btn-mini" data-edit="${d.id}">Edit</button> <button type="button" class="btn-mini${KD.armDel === d.id ? ' danger' : ''}" data-del="${d.id}">${KD.armDel === d.id ? 'Confirm delete' : 'Delete'}</button>` : ''}</span>
