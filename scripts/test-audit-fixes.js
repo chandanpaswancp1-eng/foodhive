@@ -73,5 +73,17 @@ async function* stream(chunks) { for (const c of chunks) yield c; }
     assert.ok(/cachedCount = Math\.min\(\(await readOrders\(\)\)\.length, 100000\)/.test(fs.readFileSync(path.join(__dirname, '..', 'api', 'status.js'), 'utf8')), 'api/status.js caps it');
     assert.ok(/cachedCount: Math\.min\(STORE\.ordersArray\.length, 100000\)/.test(fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8')), 'server.js caps it');
   });
+  await t('text Postgres jsonb refuses is cleaned before a save (NUL, half an emoji)', () => {
+    const { pgJson } = require('../api/_lib/store.js');
+    assert.deepStrictEqual(JSON.parse(pgJson([{ reason: 'Late\u0000', item: 'Pizza \ud83d', ok: 'Fries 🍟' }])), [{ reason: 'Late', item: 'Pizza \ufffd', ok: 'Fries 🍟' }]);
+  });
+  await t('ops-report times are stored as epoch ms, and a text time stored earlier is converted', () => {
+    for (const f of ['api/_lib/grubcenter.js', 'server.js']) {
+      const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+      assert.ok(/if \(typeof o\[k\] === 'string'\) o\[k\] = N\.toDate\(o\[k\]\);/.test(src) && /o\[k\] = N\.toDate\(op\[from\]\)/.test(src), f);
+      assert.ok(!/o\.acceptedAt = op\.acceptedAt/.test(src), f + ' copies a raw time');
+    }
+    assert.strictEqual(typeof require('../public/normalize.js').toDate('2026-12-24 13:05:00'), 'number');
+  });
   console.log(`\n${n} passed`);
 })().catch(e => { console.error('FAIL', e.message); process.exitCode = 1; });

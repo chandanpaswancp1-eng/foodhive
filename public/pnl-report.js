@@ -275,7 +275,7 @@
   const fmt = v => (v == null ? '' : Math.abs(v) < 0.5 ? '-' : v < 0 ? '(' + Math.round(-v).toLocaleString('en-US') + ')' : Math.round(v).toLocaleString('en-US'));
   const sgn = v => (v < 0 ? '−' : '+') + Math.abs(Math.round(v)).toLocaleString('en-US');
   const pct = (a, b) => (a == null ? '' : !b ? '-' : a / b < 0 ? '(' + (-a / b * 100).toFixed(1) + '%)' : (a / b * 100).toFixed(1) + '%');
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const multi = rep => rep.cols.length > 1;
 
   // ---------- Columns ----------

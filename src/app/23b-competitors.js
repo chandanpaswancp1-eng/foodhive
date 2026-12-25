@@ -4,7 +4,7 @@ let cpLoading = false;
 function loadCompetitors() {
   if (S.competitors || cpLoading) return;
   cpLoading = true;
-  fetch('/api/competitors', { cache: 'no-store' }).then(r => r.json())
+  dataFetch('/api/competitors', { cache: 'no-store' }).then(r => r.json())
     .then(j => { S.competitors = j && j.competitors ? j : FHCompetitors.empty(); })
     .catch(() => { S.competitors = FHCompetitors.empty(); })
     .finally(() => { cpLoading = false; if (S.page === 'competitors') render(); });

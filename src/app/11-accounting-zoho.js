@@ -141,7 +141,7 @@ function topVendorOwedLabel(z) {
   });
   if (!byVendor.size) return 'None owed';
   const [vendor, amount] = [...byVendor.entries()].sort((a, b) => b[1] - a[1])[0];
-  return `${vendor} · ${money(amount)}`;
+  return `${esc(vendor)} · ${money(amount)}`;
 }
 
 // Generic single-record detail popup, reused for both a Bill row and an

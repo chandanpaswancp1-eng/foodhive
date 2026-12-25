@@ -115,6 +115,8 @@
     ['Invoiced vs Contract', 'Platform costs', '(Invoiced commission, payment, delivery and marketing charges − contract model) ÷ contract model, on orders in months the platform\'s tax invoices cover', '%', -1, 'Mailbox tax invoices', 'commission'],
     ['Above Contract (bank)', 'Platform costs', 'Bank-settled cost (sales − received, VAT on fees out) − contract model, on orders a settlement covers', 'AED', -1, 'Bank settlements', 'commission'],
     ['Card Fees', 'Platform costs', '1.62% of own-channel card and prepaid sales', 'AED', -1, 'Rates workbook', 'commission'],
+    ['Estimated Bank Costs (not yet settled)', 'Platform costs', 'Orders after each platform\'s last bank settlement: Net Sales × the bank cost rate of its last three runs, less the contract parts', 'AED', -1, 'Bank settlements', 'commission'],
+    ['Cancellation Fees', 'Platform costs', 'Noon: 2% of the order value on orders cancelled after acceptance, where no bank settlement covers them', 'AED', -1, 'Contracts', 'commission'],
     ['One-off Deductions', 'Platform costs', 'Registration fees, customer compensation and other one-off deductions (settlements, or tax invoices where they cover the month)', 'AED', -1, 'Bank settlements', 'commission'],
     ['Fixed Platform Fees', 'Platform costs', 'Monthly platform and subscription fees, by day, after the last settlement that nets them', 'AED', -1, 'Contracts', 'commission'],
     ['Bank vs Contract', 'Platform costs', 'Bank-settled cost ÷ contract model on the same orders', '%', -1, 'Bank settlements', 'commission'],

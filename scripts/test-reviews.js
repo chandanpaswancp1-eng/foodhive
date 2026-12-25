@@ -194,13 +194,13 @@ const handler = require('../api/reviews.js');
 function call(req) {
   return new Promise(resolve => {
     const res = { headers: {}, code: 200, body: null, setHeader(k, v) { this.headers[k.toLowerCase()] = v; }, status(c) { this.code = c; return this; }, json(b) { this.body = b; resolve(this); return this; }, end() { resolve(this); } };
-    handler(Object.assign({ method: 'GET', url: '/api/reviews', headers: {}, socket: { remoteAddress: '10.1.1.1' } }, req), res);
+    handler(Object.assign({ method: 'GET', url: '/api/reviews', headers: { 'x-hr-pin': process.env.HR_PIN }, socket: { remoteAddress: '10.1.1.1' } }, req), res);
   });
 }
 
 (async () => {
   await (async function () {
-    const refused = await call({ method: 'POST', body: null });
+    const refused = await call({ method: 'POST', body: null, headers: {} });
     assert.strictEqual(refused.code, 401, 'a capture needs the PIN');
     assert.ok(!('rows' in (refused.body || {})));
     passed++; console.log('ok   a capture without the PIN is refused');
@@ -225,6 +225,9 @@ function call(req) {
   assert.strictEqual(out.body.byChannel.Talabat.total, 20);
   assert.strictEqual(out.body.byChannel.Deliveroo.total, 0);
   passed++; console.log('ok   the read sums the saved months, by channel');
+  const anon = await call({ method: 'GET', url: '/api/reviews?from=2026-11-01&to=2026-12-31', headers: {} });
+  assert.strictEqual(anon.code, 401, 'reading needs a sign-in');
+  passed++; console.log('ok   a read without a sign-in is refused');
   const bad = await call({ method: 'GET', url: '/api/reviews?from=2026-12-31&to=2026-12-01' });
   assert.strictEqual(bad.code, 400, 'reversed range is refused');
   passed++; console.log('ok   a reversed range is refused');

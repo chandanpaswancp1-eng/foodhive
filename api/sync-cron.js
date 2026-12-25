@@ -34,11 +34,12 @@ module.exports = async (req, res) => {
     // yesterday's line items (closes the day), Zoho, Atlas, and the bank &
     // aggregator report from the mailbox (user, 19 Dec 2026: nightly, not only
     // on Sync Now; cut off at 25 s, Gmail not set up is a quiet skip).
+    const startedAt = Date.now();
     const yesterday = dubaiDateKey(Date.now() - 864e5);
     const [result, lineItems, zohoResult, atlasResult, mail] = await Promise.all([
       syncOnce(dubaiDateKey(Date.now() - 7 * 864e5), dubaiDateKey(Date.now())),
       syncLineItems({ day: yesterday }).catch(e => ({ ok: false, error: e.message })),
-      syncZohoOnce().catch(e => ({ error: e.message })),
+      syncZohoOnce({ deadline: startedAt + 45 * 1000 }).catch(e => ({ error: e.message })),
       // Jaddaf: ask UrbanPiper to resend failed webhook deliveries, fold
       // what arrived, then the Atlas sync (only while a session is live).
       (async () => {

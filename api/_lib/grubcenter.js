@@ -436,12 +436,12 @@ async function syncOnceInner(from, to) {
   });
   ordersMap.forEach(o => {
     const op = opsMap.get(o.id);
-    if (op) {
-      if (!o.acceptedAt && op.acceptedAt) o.acceptedAt = op.acceptedAt;
-      if (!o.startedAt && op.startedAt) o.startedAt = op.startedAt;
-      if (!o.preparedAt && op.preparedAt) o.preparedAt = op.preparedAt;
-      if (!o.dispatchedAt && op.dispatchedAt) o.dispatchedAt = op.dispatchedAt;
-      if (!o.deliveredAt && op.completedAt) o.deliveredAt = op.completedAt;
+    // Times are epoch ms like normalizeOrders gives; the ops report sends text,
+    // which used to be stored as is (prep time NaN, never corrected). A text
+    // time stored that way is converted on the next sync.
+    for (const [k, from] of [['acceptedAt', 'acceptedAt'], ['startedAt', 'startedAt'], ['preparedAt', 'preparedAt'], ['dispatchedAt', 'dispatchedAt'], ['deliveredAt', 'completedAt']]) {
+      if (typeof o[k] === 'string') o[k] = N.toDate(o[k]);
+      if (!o[k] && op && op[from]) o[k] = N.toDate(op[from]);
     }
     const cl = cancelMap.get(o.id);
     if (cl && !REOPENED_RE.test(cl.reason || '')) {
@@ -465,8 +465,7 @@ async function syncOnceInner(from, to) {
   if (allDaysFailed) console.warn(`[sync] order-details failed for every day in ${f}..${t}; leaving lastSync untouched so the next request retries`);
 
 
-  await writeMeta({
-    ...(await readMeta()),
+  await patchMeta({
     lastSync: allDaysFailed ? (meta.lastSync || 0) : Date.now(),
     session,
     liveOpsCount: rawOps.length,
@@ -585,11 +584,12 @@ async function syncItems() {
     const kept = (await readItems()).filter(x => x && x.source === N.SNAPSHOT_SOURCE);
     const merged = N.mergeItemEvents(N.normalizeItems(SEED_ITEMS), kept, now);
     await writeItems(merged);
+    // `current`: the events for items Unavailable in this snapshot, i.e. what is
+    // switched off right now ("Currently 86'd" on the Items page). Inside the
+    // lock, so an older snapshot's list never lands after a newer one.
+    await writeBlobJson(ITEMS_META_KEY, { lastSync: Date.now(), rows: raw.length, events: merged.length, current: [...new Set(now.map(N.itemEventKey))] });
     return merged;
   }, { ttlMs: 120 * 1000, waitMs: 1000 });
-  // `current`: the events for items Unavailable in this snapshot, i.e. what is
-  // switched off right now ("Currently 86'd" on the Items page).
-  await writeBlobJson(ITEMS_META_KEY, { lastSync: Date.now(), rows: raw.length, events: items.length, current: [...new Set(now.map(N.itemEventKey))] });
   return { ok: true, rows: raw.length, events: items.length };
 }
 
@@ -608,13 +608,19 @@ const readBlobOfficialBrands = () => readBlobJson('official_foodhive_brands.json
 const LIVE_TTL_MS = 10000;
 const live = { at: 0, data: null, promise: null, session: null, official: null, officialAt: 0 };
 
+// meta.json read-modify-write under one lock: the sync, the live view and
+// /api/status all write it, and a session save must not undo a newer lastSync.
+function patchMeta(fields) {
+  return withLock('meta_json', async () => writeMeta({ ...(await readMeta()), ...fields }), { ttlMs: 30 * 1000, waitMs: 10 * 1000 });
+}
+
 async function liveSession() {
   if (live.session && live.session.exp > Date.now()) return live.session;
   const meta = await readMeta();
   const s = await ensureSession(meta.session);
   // Persist a freshly logged-in session so neither the next cold instance
   // nor the sync has to log in again.
-  if (s !== meta.session) await writeMeta({ ...(await readMeta()), session: s }).catch(() => {});
+  if (s !== meta.session) await patchMeta({ session: s }).catch(() => {});
   return (live.session = s);
 }
 
@@ -694,4 +700,4 @@ function liveNormalize(rawSales, rawCancels, official) {
   return out;
 }
 
-module.exports = { emptyPullKeepsLines, CFG, LIMITS, pageKeys, droppedBrandsOf, withDeadline, fetchOnePage, closesDay, configured, ensureSession, findPartnerId, fetchPaged, syncOnce, syncLineItems, readLiMeta, syncItems, readItemsMeta, liveToday, liveNormalize, readOrders, writeOrders, readItems, readOrderItems, writeOrderItems, readMeta, dubaiDateKey };
+module.exports = { patchMeta, emptyPullKeepsLines, CFG, LIMITS, pageKeys, droppedBrandsOf, withDeadline, fetchOnePage, closesDay, configured, ensureSession, findPartnerId, fetchPaged, syncOnce, syncLineItems, readLiMeta, syncItems, readItemsMeta, liveToday, liveNormalize, readOrders, writeOrders, readItems, readOrderItems, writeOrderItems, readMeta, dubaiDateKey };

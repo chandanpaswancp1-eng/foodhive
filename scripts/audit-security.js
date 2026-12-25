@@ -4,7 +4,9 @@
 const base = (() => { const i = process.argv.indexOf('--base'); return i > 0 ? process.argv[i + 1] : 'https://foodhive-ops-dashboard.vercel.app'; })();
 
 // Data endpoints that must refuse a request with no sign-in (RBAC, 19 Dec 2026: every page needs a sign-in).
-const PROTECTED = ['/api/sources', '/api/orders', '/api/order-items', '/api/availability', '/api/live', '/api/status', '/api/refresh', '/api/sync-line-items', '/api/attendance'];
+const PROTECTED = ['/api/sources', '/api/orders', '/api/order-items', '/api/availability', '/api/live', '/api/status', '/api/refresh', '/api/sync-line-items', '/api/attendance', '/api/reviews?from=2026-12-01&to=2026-12-01', '/api/competitors', '/api/brand-ratings', '/api/brand-status'];
+// Only public/ is served: repository files must not be (vercel.json outputDirectory).
+const NOT_SERVED = ['/CLAUDE.md', '/server.js', '/api/_lib/team.js', '/prisma/schema.prisma', '/docker-compose.yml'];
 
 let failed = 0;
 const check = (ok, name, detail = '') => {
@@ -27,6 +29,11 @@ const check = (ok, name, detail = '') => {
   for (const p of PROTECTED) {
     const r = await fetch(base + p);
     check(r.status === 401, `${p} refuses an anonymous read`, 'got HTTP ' + r.status);
+  }
+
+  for (const p of NOT_SERVED) {
+    const r = await fetch(base + p);
+    check(r.status === 404, `${p} is not served`, 'got HTTP ' + r.status);
   }
 
   const cors = await fetch(base + '/api/orders');

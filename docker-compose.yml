@@ -40,7 +40,7 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "${APP_PORT:-3000}:3000"
+      - "127.0.0.1:${APP_PORT:-3000}:3000"   # this machine only: Coolify's proxy (or a local browser) reaches it; nobody can bypass the proxy and fake X-Forwarded-For
     environment:
       DATABASE_URL: postgresql://neondb_owner:${POSTGRES_PASSWORD:-foodhive-local}@db:5432/foodhive
       HR_PIN: ${HR_PIN:-}

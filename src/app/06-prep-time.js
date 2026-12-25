@@ -309,7 +309,7 @@ let aggLoading = null;
 function loadBrandRatings(force) {
   if (S.brandRatings && !force) return Promise.resolve(S.brandRatings);
   if (aggLoading && !force) return aggLoading;
-  aggLoading = fetch('/api/brand-ratings', { cache: 'no-store' })
+  aggLoading = dataFetch('/api/brand-ratings', { cache: 'no-store' })
     .then(r => (r.ok ? r.json() : FHRatings.empty()))
     .catch(() => FHRatings.empty())
     .then(d => { S.brandRatings = d; aggLoading = null; return d; });

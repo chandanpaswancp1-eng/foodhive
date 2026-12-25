@@ -153,8 +153,9 @@ const CAP = { channel: 'Talabat', capturedAt: T0, rows: [
   });
 
   console.log('API handler');
-  await ok('GET is open and returns the empty document before any capture', async () => {
-    const r = await call({ method: 'GET' });
+  await ok('GET needs a sign-in, then returns the empty document before any capture', async () => {
+    assert.strictEqual((await call({ method: 'GET' })).code, 401);
+    const r = await call({ method: 'GET', headers: { 'x-hr-pin': PIN } });
     assert.strictEqual(r.code, 200);
     assert.deepStrictEqual(r.body.byChannel, {});
   });

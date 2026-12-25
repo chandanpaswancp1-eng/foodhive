@@ -12,6 +12,19 @@ assert.strictEqual(dubaiDay(Date.parse('2026-12-08T19:59:00Z')), '2026-12-08');
 assert.throws(() => dubaiDay(undefined), RangeError);
 assert.throws(() => dubaiDay(NaN), RangeError);
 
+// catalogEvents: with the previous capture's off list, an item still off makes
+// no new event on a later day; an item that goes off does.
+{
+  const cat = off => [{ title: 'Fries', brand: 'B', enabled: !off.includes('Fries') }, { title: 'Wrap', brand: 'B', enabled: !off.includes('Wrap') }];
+  const d1 = Date.parse('2026-12-20T08:00:00Z'), d2 = Date.parse('2026-12-21T08:00:00Z');
+  const e1 = FHAtlas.catalogEvents([], cat(['Fries']), d1, undefined);
+  assert.deepStrictEqual(e1.map(e => e.item), ['Fries'], 'first capture: what is off');
+  const e2 = FHAtlas.catalogEvents(e1, cat(['Fries', 'Wrap']), d2, FHAtlas.offKeys(cat(['Fries'])));
+  assert.deepStrictEqual(e2.map(e => e.item), ['Fries', 'Wrap'], 'Fries stayed off: no second event; Wrap went off');
+  const e3 = FHAtlas.catalogEvents([], cat(['Fries']), d2, undefined);
+  assert.strictEqual(e3.length, 1, 'no previous list: one event per day as before');
+}
+
 // settleMerge: an order no longer listed is dropped only when it was placed
 // before the list was read; a webhook order that arrived meanwhile stays, as
 // does its later webhook status; lines without an order go.

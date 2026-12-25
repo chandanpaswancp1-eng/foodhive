@@ -202,14 +202,18 @@
   }
 
   // 86 events for the Items page, in the shape normalize.js gives GrubCENTER
-  // events: one per disabled item per capture day. Older events are kept.
-  function catalogEvents(existing, catalog, capturedAt) {
+  // events. Older events are kept. prevOff (the last capture's offKeys, from
+  // up_meta.catalogOff): an event only when an item goes from on to off, so an
+  // item left off for a week is one event, not one a day. Without it (first
+  // capture, older meta) one event per disabled item per capture day.
+  function catalogEvents(existing, catalog, capturedAt, prevOff) {
     const at = capturedAt || Date.now();
     const key = e => [e.item, e.brand, new Date(e.at + DUBAI_OFFSET_MS).toISOString().slice(0, 10)].join('|');
     const out = (existing || []).slice();
     const seen = new Set(out.map(key));
+    const wasOff = Array.isArray(prevOff) ? new Set(prevOff) : null;
     for (const i of catalog) {
-      if (i.enabled) continue;
+      if (i.enabled || (wasOff && wasOff.has(i.title + '|' + i.brand))) continue;
       const e = { item: i.title, brand: i.brand, cuisine: inferCuisine(i.brand), location: LOCATION, type: 'Menu Item', source: 'Atlas', at };
       if (seen.has(key(e))) continue;
       seen.add(key(e));

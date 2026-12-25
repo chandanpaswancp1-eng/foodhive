@@ -622,12 +622,10 @@ async function runSync(from, to, itemsFrom) {
     // Also enrich any historical orders that match ops/cancel IDs
     STORE.ordersMap.forEach(o => {
       const op = opsMap.get(o.id);
-      if (op) {
-        if (!o.acceptedAt && op.acceptedAt) o.acceptedAt = op.acceptedAt;
-        if (!o.startedAt && op.startedAt) o.startedAt = op.startedAt;
-        if (!o.preparedAt && op.preparedAt) o.preparedAt = op.preparedAt;
-        if (!o.dispatchedAt && op.dispatchedAt) o.dispatchedAt = op.dispatchedAt;
-        if (!o.deliveredAt && op.completedAt) o.deliveredAt = op.completedAt;
+      // Epoch ms, as normalizeOrders gives (the ops report sends text).
+      for (const [k, from] of [['acceptedAt', 'acceptedAt'], ['startedAt', 'startedAt'], ['preparedAt', 'preparedAt'], ['dispatchedAt', 'dispatchedAt'], ['deliveredAt', 'completedAt']]) {
+        if (typeof o[k] === 'string') o[k] = N.toDate(o[k]);
+        if (!o[k] && op && op[from]) o[k] = N.toDate(op[from]);
       }
       const cl = cancelMap.get(o.id);
       if (cl && !REOPENED_RE.test(cl.reason || '')) {
@@ -1255,7 +1253,7 @@ http.createServer(async (req, res) => {
     }
 
     if (u.pathname === '/api/competitors') {
-      if (req.method === 'GET') return sendGzip(req, res, 200, STORE.competitors || FHCompetitors.empty());
+      if (req.method === 'GET') { { const no = await TeamGuard.readRefusal(req.headers, String(req.socket && req.socket.remoteAddress || '')); if (no) return sendGzip(req, res, no.status, no.json); } return sendGzip(req, res, 200, STORE.competitors || FHCompetitors.empty()); }
       if (req.method !== 'POST') return sendGzip(req, res, 405, { ok: false, error: 'Method not allowed' });
       { const no = await checkRequest(req.headers, String(req.socket && req.socket.remoteAddress || ''), ENDPOINT_PAGES.data, undefined, undefined, TeamAccess.actionOf(req.method)); if (no) return sendGzip(req, res, no.status, no.json); }
       let body;
@@ -1274,7 +1272,7 @@ http.createServer(async (req, res) => {
     }
 
     if (u.pathname === '/api/brand-status') {
-      if (req.method === 'GET') return sendGzip(req, res, 200, STORE.brandStatus || FHBrandStatus.empty());
+      if (req.method === 'GET') { { const no = await TeamGuard.readRefusal(req.headers, String(req.socket && req.socket.remoteAddress || '')); if (no) return sendGzip(req, res, no.status, no.json); } return sendGzip(req, res, 200, STORE.brandStatus || FHBrandStatus.empty()); }
       if (req.method !== 'POST') return sendGzip(req, res, 405, { ok: false, error: 'Method not allowed' });
       { const no = await checkRequest(req.headers, String(req.socket && req.socket.remoteAddress || ''), ENDPOINT_PAGES.data, undefined, undefined, TeamAccess.actionOf(req.method)); if (no) return sendGzip(req, res, no.status, no.json); }
       let body;
@@ -1287,7 +1285,7 @@ http.createServer(async (req, res) => {
     }
 
     if (u.pathname === '/api/brand-ratings') {
-      if (req.method === 'GET') return sendGzip(req, res, 200, STORE.brandRatings || FHRatings.empty());
+      if (req.method === 'GET') { { const no = await TeamGuard.readRefusal(req.headers, String(req.socket && req.socket.remoteAddress || '')); if (no) return sendGzip(req, res, no.status, no.json); } return sendGzip(req, res, 200, STORE.brandRatings || FHRatings.empty()); }
       if (req.method !== 'POST') return sendGzip(req, res, 405, { ok: false, error: 'Method not allowed' });
       { const no = await checkRequest(req.headers, String(req.socket && req.socket.remoteAddress || ''), ENDPOINT_PAGES.data, undefined, undefined, TeamAccess.actionOf(req.method)); if (no) return sendGzip(req, res, no.status, no.json); }
       let body;

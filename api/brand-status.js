@@ -1,6 +1,6 @@
 const { readBodyOr400 } = require('./_lib/body.js');
 const { serverError } = require('./_lib/errors.js');
-const { guardPages } = require('./_lib/team-guard.js');
+const { guardPages, guardRead } = require('./_lib/team-guard.js');
 const { ENDPOINT_PAGES } = require('./_lib/team.js');
 const { readBrandStatus, writeBrandStatus, withLock } = require("./_lib/store");
 const FHBrandStatus = require('../public/brand-status.js');
@@ -15,6 +15,8 @@ module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   try {
     if (req.method === 'GET') {
+      // Signed-in reads only, like the rest of the dashboard (user, 25 Dec 2026).
+      if (!(await guardRead(req, res))) return;
       res.status(200).json((await readBrandStatus()) || FHBrandStatus.empty());
       return;
     }

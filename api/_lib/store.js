@@ -189,7 +189,7 @@ async function writeRows(spec, feed, arr) {
     if (legacy) await tx.$executeRawUnsafe(`DELETE FROM "${spec.table}" WHERE "feed" = $1`, feed);
     else await tx.$executeRawUnsafe(`DELETE FROM "${spec.table}" WHERE "feed" = $1 AND "day" = ANY($2::text[])`, feed, changed.concat(removed));
     const rows = changed.flatMap(d => groups.get(d).rows);
-    for (let i = 0; i < rows.length; i += CHUNK) await tx.$executeRawUnsafe(sql, feed, JSON.stringify(rows.slice(i, i + CHUNK)));
+    for (let i = 0; i < rows.length; i += CHUNK) await tx.$executeRawUnsafe(sql, feed, pgJson(rows.slice(i, i + CHUNK)));
 
     if (legacy) await tx.$executeRawUnsafe('DELETE FROM "feed_days" WHERE "kind" = $1 AND "feed" = $2', spec.kind, feed);
     else if (removed.length) await tx.$executeRawUnsafe('DELETE FROM "feed_days" WHERE "kind" = $1 AND "feed" = $2 AND "day" = ANY($3::text[])', spec.kind, feed, removed);
@@ -249,9 +249,15 @@ async function readDocDb(key, fallbackValue) {
   return clone(row.data);
 }
 
+// Postgres jsonb refuses \u0000 and half an emoji (a lone surrogate), and one
+// such character in a GrubCENTER name failed the whole feed's save on every
+// sync. Text is cleaned on the way in (the Blob store used to take it as is).
+const PG_CLEAN = (k, v) => (typeof v === 'string' ? v.toWellFormed().replace(/\u0000/g, '') : v);
+const pgJson = v => JSON.stringify(v, PG_CLEAN);
+
 async function writeDoc(key, data) {
   assertWritable();
-  const json = JSON.stringify(data === undefined ? null : data);
+  const json = pgJson(data === undefined ? null : data);
   const hash = sha1(json);
   const [row] = await db().$queryRawUnsafe(
     'INSERT INTO "documents" ("key", "data", "hash", "updated_at") VALUES ($1, $2::jsonb, $3, now()) ' +
@@ -276,7 +282,13 @@ const readOrderItems = () => readRows(TABLES.orderItems, GC);
 const writeOrderItems = arr => writeRows(TABLES.orderItems, GC, arr);
 const readMeta = () => readDoc('meta.json', { lastSync: 0, session: null, liveOpsCount: 0, liveCancelCount: 0 });
 const writeMeta = meta => writeDoc('meta.json', meta);
-const readZoho = () => readDoc('zoho.json', null);
+// zoho.json is rewritten only when Zoho's figures change; a sync that found
+// nothing new records its time in zoho_meta.json (syncedAt).
+const readZoho = async () => {
+  const [z, m] = await Promise.all([readDoc('zoho.json', null), readDoc('zoho_meta.json', null)]);
+  if (z && m && m.syncedAt > (z.lastSync || 0)) z.lastSync = m.syncedAt;
+  return z;
+};
 const writeZoho = data => writeDoc('zoho.json', data);
 const readZohoMeta = () => readDoc('zoho_meta.json', { session: null });
 const writeZohoMeta = meta => writeDoc('zoho_meta.json', meta);
@@ -379,7 +391,7 @@ async function readAllOrderItems() {
   return withSource(g, 'grubcenter').concat(withSource(u, 'urbanpiper'));
 }
 
-module.exports = {
+module.exports = { pgJson,
   readOrders, writeOrders, readItems, writeItems, readOrderItems, writeOrderItems, readMeta, writeMeta,
   readZoho, writeZoho, readZohoMeta, writeZohoMeta, readDoc, writeDoc,
   // Old names, still used for li_meta.json, items_meta.json and the brand list.

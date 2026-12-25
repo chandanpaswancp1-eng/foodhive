@@ -18,7 +18,8 @@ function renderBreakEven() {
   const st = pnlStatement(S.f.location, from, to, offE ? offE.depreciation : null);
   const H = offE ? FHPnl.fromStatements(offE) : st;
   const days = beDays(from, to);
-  const P = FHPnl.breakEvenPlan(H, { days, orders: st.orders, foodTarget: FE.settings.foodCostTarget });
+  // The statements' own order count goes with their sales (orders before 17 Aug 2026 are not in the dashboard).
+  const P = FHPnl.breakEvenPlan(H, { days, orders: H.orders || st.orders, foodTarget: FE.settings.foodCostTarget });
   const pcv = (v, d = 1) => (v == null || !isFinite(v) ? '–' : pc(v, d));
   const num = (v, d = 1) => (v == null || !isFinite(v) ? '–' : v.toLocaleString(LOCALE, { maximumFractionDigits: d, minimumFractionDigits: d }));
   const tip = k => FHMetrics.tip(k);

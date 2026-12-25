@@ -38,7 +38,7 @@
       .then(function (j) { if (j.errors && j.errors.length) throw new Error(j.errors[0].message); return j.data; });
   }
   function ymd(d) { return new Date(d.getTime() + 4 * 3600e3).toISOString().slice(0, 10); }
-  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 
   var box = document.createElement('div');
   box.id = 'fh-atlas';

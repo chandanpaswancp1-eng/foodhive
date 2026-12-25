@@ -30,6 +30,13 @@ const PAYOUT_EVERY_MS = 6 * 3600 * 1000;
 const PAYOUT_PAGE = 200, PAYOUT_MAX_TXNS = 50000;
 const PAYOUT_MAX_PAGES = Math.ceil(PAYOUT_MAX_TXNS / PAYOUT_PAGE);
 const PAYOUT_BUDGET_MS = 35000;
+// After a full read, later runs read only the last PAYOUT_RECENT_DAYS before
+// the previous check (Zoho edits to older transactions are rare) and keep the
+// stored rows before that; a full read again once a week. The whole history
+// grows every day, and a full read past the 35 s budget every 6 h would leave
+// the payouts frozen.
+const PAYOUT_RECENT_DAYS = 60;
+const PAYOUT_FULL_EVERY_MS = 7 * 86400 * 1000;
 const STATE_KEY = 'zoho_bills_state.json';
 const PAYOUTS_KEY = 'zoho_payouts.json';
 const monthDocKey = m => `zoho_proc_${m}.json`;
@@ -214,6 +221,9 @@ async function syncPayouts({ zget, io, bankAccounts, force = false, log = () => 
   if (!force && Date.now() - (doc.checkedAt || 0) < PAYOUT_EVERY_MS) return { skipped: true };
   const accounts = (bankAccounts || []).filter(a => a.account_type === 'bank');
   const started = Date.now();
+  const stored = (doc.transfers || []).length || (doc.declared || []).length;
+  const full = !stored || (started - (doc.fullAt || 0) > PAYOUT_FULL_EVERY_MS && started - (doc.fullTriedAt || 0) > PAYOUT_FULL_EVERY_MS);
+  const cut = full ? null : new Date(Math.min(doc.checkedAt || started, started) - PAYOUT_RECENT_DAYS * 86400 * 1000).toISOString().slice(0, 10);
   const truncated = [];
   const transfers = [];
   const lastActivity = {};
@@ -234,8 +244,13 @@ async function syncPayouts({ zget, io, bankAccounts, force = false, log = () => 
     if (!acc) continue;
     let more = false;
     for (let page = 1; page <= PAYOUT_MAX_PAGES; page++) {
-      if (Date.now() - started >= budgetMs) throw new Error(`Zoho payouts read passed ${Math.round(budgetMs / 1000)} s at ${channel}, page ${page}; the previous payouts are kept`);
-      const j = await zget('/banktransactions', { account_id: acc.account_id, per_page: PAYOUT_PAGE, page, sort_column: 'date', sort_order: 'A' });
+      if (Date.now() - started >= budgetMs) {
+        // A full read that cannot finish is not tried again for a week; the
+        // recent read keeps the payouts current meanwhile.
+        if (full && stored) await io.writeDoc(PAYOUTS_KEY, { ...doc, fullTriedAt: started });
+        throw new Error(`Zoho payouts read passed ${Math.round(budgetMs / 1000)} s at ${channel}, page ${page}; the previous payouts are kept`);
+      }
+      const j = await zget('/banktransactions', { account_id: acc.account_id, per_page: PAYOUT_PAGE, page, sort_column: 'date', sort_order: 'A', ...(cut ? { date_start: cut } : {}) });
       const rows = j.banktransactions || [];
       rows.forEach(t => {
         if (!t.date) return;
@@ -251,13 +266,21 @@ async function syncPayouts({ zget, io, bankAccounts, force = false, log = () => 
     }
     if (more) { truncated.push(channel); log(`[Zoho payouts] ${channel}: more than ${PAYOUT_MAX_TXNS} transactions, read stopped at the cap`); }
   }
-  transfers.sort((a, b) => a.date.localeCompare(b.date) || a.channel.localeCompare(b.channel));
-  const daily = [...declared.values()].map(d => ({ date: d.date, tender: d.tender, amount: Math.round(d.amount * 100) / 100, n: d.n }))
-    .sort((a, b) => a.date.localeCompare(b.date) || a.tender.localeCompare(b.tender));
-  const out = { transfers, declared: daily, lastActivity, truncated, checkedAt: Date.now() };
+  let daily = [...declared.values()].map(d => ({ date: d.date, tender: d.tender, amount: Math.round(d.amount * 100) / 100, n: d.n }));
+  let allTransfers = transfers;
+  if (cut) {
+    // Stored rows before the cut stay; from the cut on, this read replaces them.
+    allTransfers = (doc.transfers || []).filter(t => t.date < cut).concat(transfers);
+    daily = (doc.declared || []).filter(d => d.date < cut).concat(daily);
+    Object.entries(doc.lastActivity || {}).forEach(([c, d]) => { if (!lastActivity[c] || d > lastActivity[c]) lastActivity[c] = d; });
+  }
+  allTransfers.sort((a, b) => a.date.localeCompare(b.date) || a.channel.localeCompare(b.channel));
+  daily.sort((a, b) => a.date.localeCompare(b.date) || a.tender.localeCompare(b.tender));
+  const now = Date.now();
+  const out = { transfers: allTransfers, declared: daily, lastActivity, truncated, checkedAt: now, fullAt: full ? now : doc.fullAt || 0, readFrom: cut || null };
   await io.writeDoc(PAYOUTS_KEY, out);
-  log(`[Zoho payouts] ${transfers.length} transfers, ${daily.length} daily sales records; last activity ${JSON.stringify(lastActivity)}`);
-  return { transfers: transfers.length, declared: daily.length };
+  log(`[Zoho payouts] ${allTransfers.length} transfers, ${daily.length} daily sales records (${cut ? 'read from ' + cut : 'full read'}); last activity ${JSON.stringify(lastActivity)}`);
+  return { transfers: allTransfers.length, declared: daily.length, readFrom: cut || null };
 }
 
 // ---------- vendor credits (read-only) ----------

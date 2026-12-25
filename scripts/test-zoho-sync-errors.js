@@ -36,6 +36,12 @@ const Z = require('../api/_lib/zoho.js');
     assert.ok(last.lastError.at > 0);
   });
 
+  await t('zoho.json compares equal when only its sync time changed (no rewrite)', () => {
+    const a = { income: 5, trend: [{ key: '2026-11', income: 5, fetchedAt: 1 }], lastSync: 1 };
+    assert.strictEqual(Z.sameZoho(a), Z.sameZoho({ lastSync: 2, trend: [{ fetchedAt: 1, income: 5, key: '2026-11' }], income: 5 }));
+    assert.notStrictEqual(Z.sameZoho(a), Z.sameZoho({ ...a, income: 6 }));
+  });
+
   await t('a busy lock skips the run instead of failing it', async () => {
     lockError = new Error('Jaddaf data is being updated by another request; try again in a minute');
     const r = await Z.syncOnce();

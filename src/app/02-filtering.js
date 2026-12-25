@@ -355,7 +355,10 @@ function toggleMultiFilterValue(key, value) {
   const cur = S.f[key] === 'All' ? [] : selectedValuesFor(key).slice();
   const idx = cur.indexOf(value);
   if (idx >= 0) cur.splice(idx, 1); else cur.push(value);
-  S.f[key] = cur.length ? cur : 'All';
+  // Both kitchens ticked is Branch = All: head-office costs and group figures
+  // count only under All, so the two must not give different totals.
+  const every = key === 'location' && FHEntries.BRANCHES.every(b => cur.includes(b));
+  S.f[key] = cur.length && !every ? cur : 'All';
 }
 function buildMultiSelectBox(key, label) {
   const d = document.createElement('div');
@@ -511,7 +514,7 @@ function pageRows(table, { size = 25, key } = {}) {
   holder.after(bar);
 }
 
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let dateTimer;
 function dateChanged() {
   if (S.source === 'live' && S.f.from && S.f.to && S.loadedRange && (S.f.from < S.loadedRange[0] || S.f.to > S.loadedRange[1])) {

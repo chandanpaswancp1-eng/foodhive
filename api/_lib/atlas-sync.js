@@ -99,8 +99,11 @@ async function connect(token, io, now = Date.now()) {
   }
   const conn = { token, bizId, expiresAt: expiresAt || null, connectedAt: now };
   await io.writeConn(conn);
-  const meta = (await io.readMeta()) || {};
-  await io.writeMeta({ ...meta, atlasConnectedAt: now, atlasUseUntil: connectionState(conn, now).useUntil, atlasError: null });
+  // up_meta is read-modify-written by fold and the Atlas sync under this lock too.
+  await (io.withLock || (fn => fn()))(async () => {
+    const meta = (await io.readMeta()) || {};
+    await io.writeMeta({ ...meta, atlasConnectedAt: now, atlasUseUntil: connectionState(conn, now).useUntil, atlasError: null });
+  });
   return { status: 200, json: { ok: true, ...connectionState(conn, now) } };
 }
 
@@ -211,7 +214,8 @@ async function syncCatalog(token, io, now) {
   if (total != null && items.length !== total) throw new Error(`Atlas catalogue read ${items.length} of ${total} items; nothing was saved`);
   const catalog = FHAtlas.normalizeCatalog({ items });
   await (io.withLock || (fn => fn()))(async () => {
-    const events = FHAtlas.catalogEvents(await io.readItems(), catalog, now);
+    const prevOff = ((await io.readMeta()) || {}).catalogOff;
+    const events = FHAtlas.catalogEvents(await io.readItems(), catalog, now, prevOff);
     await Promise.all([io.writeCatalog({ capturedAt: now, receivedAt: now, source: 'atlas-sync', items: catalog }), io.writeItems(events)]);
   });
   return { items: catalog.length, disabled: catalog.filter(i => !i.enabled).length, off: FHAtlas.offKeys(catalog) };
@@ -290,8 +294,10 @@ async function syncAtlas(io, opts = {}) {
     });
   } catch (e) {
     if (e instanceof AtlasAuthError) await io.writeConn(null).catch(() => {});
-    const fresh = (await io.readMeta().catch(() => null)) || meta;
-    await io.writeMeta({ ...fresh, atlasError: e.message, atlasErrorAt: now }).catch(() => {});
+    await (io.withLock || (fn => fn()))(async () => {
+      const fresh = (await io.readMeta().catch(() => null)) || meta;
+      await io.writeMeta({ ...fresh, atlasError: e.message, atlasErrorAt: now });
+    }).catch(() => {});
     return { ok: false, needsConnect: e instanceof AtlasAuthError, error: e.message, from: win.from, to: win.to };
   }
 }

@@ -19,7 +19,9 @@ const noStore = { readDoc: async k => { touched.push(k); return null; }, writeDo
 TG.useTeamIo(noStore);
 
 // Each handler: (no sign-in) -> 401, from its own module, before any read.
-const READS = ['orders', 'order-items', 'availability', 'live', 'status', 'sync-line-items', 'refresh', 'attendance'];
+const READS = ['orders', 'order-items', 'availability', 'live', 'status', 'sync-line-items', 'refresh', 'attendance', 'reviews', 'competitors', 'brand-ratings', 'brand-status'];
+// Guarded on GET only (their POST takes the Data Sources page check instead).
+const GET_ONLY = ['reviews', 'competitors', 'brand-ratings', 'brand-status'];
 const call = async (name, headers = {}, method = 'GET') => {
   const out = { status: 0, json: null };
   const res = { setHeader() {}, status(c) { out.status = c; return this; }, json(j) { out.json = j; return this; }, end() { return this; } };
@@ -54,7 +56,7 @@ const tok = id => ({ 'x-team-token': T.makeToken(id, process.env.TEAM_SECRET) })
     });
   }
   await t('every guarded handler checks sign-in as its first step', () => {
-    for (const name of READS.filter(x => x !== 'attendance')) {
+    for (const name of READS.filter(x => x !== 'attendance' && !GET_ONLY.includes(x))) {
       const src = fs.readFileSync(path.join(__dirname, '..', 'api', name + '.js'), 'utf8');
       const body = src.slice(src.indexOf('module.exports = async (req, res) => {'));
       assert.ok(/^module\.exports = async \(req, res\) => \{\n(\s*\/\/.*\n)*\s*if \(!\(await guardRead\(req, res\)\)\) return;/.test(body), name);

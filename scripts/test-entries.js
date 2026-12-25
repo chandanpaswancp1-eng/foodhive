@@ -682,6 +682,30 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     await assert.rejects(() => ZF.syncPayouts({ zget, io, force: true, budgetMs: 0, bankAccounts: [{ account_id: 'c', account_name: 'Careem Deliveries A/c', account_type: 'bank' }] }), /passed 0 s/);
     assert.deepStrictEqual(mem['zoho_payouts.json'].transfers, [{ id: 'old' }]);
   });
+  await t('zoho sync: after a full read, payouts read only the recent 60 days and keep older rows', async () => {
+    const now = Date.now(), day = 864e5, iso = ms => new Date(ms).toISOString().slice(0, 10);
+    const old = { id: 'old', channel: 'Careem', date: '2026-01-05', amount: 10 }, recentOld = { id: 'r1', channel: 'Careem', date: iso(now - 10 * day), amount: 20 };
+    const mem = { 'zoho_payouts.json': { transfers: [old, recentOld], declared: [{ date: '2026-01-05', tender: 'Careem', amount: 5, n: 1 }], lastActivity: { Careem: iso(now - 10 * day) }, checkedAt: now - 7 * 3600e3, fullAt: now - 2 * day } };
+    const io = { readDoc: async k => mem[k] || null, writeDoc: async (k, d) => { mem[k] = d; } };
+    const asked = [];
+    const zget = async (p, q) => { asked.push(q.date_start); return { banktransactions: q.account_id === 'c' ? [
+      { transaction_id: 'r2', date: iso(now - day), transaction_type: 'transfer_fund', debit_or_credit: 'credit', amount: 30 }] : [], page_context: { has_more_page: false } }; };
+    const r = await ZF.syncPayouts({ zget, io, bankAccounts: [{ account_id: 'c', account_name: 'Careem Deliveries A/c', account_type: 'bank' }] });
+    assert.strictEqual(r.readFrom, iso(now - 7 * 3600e3 - 60 * day), 'read from 60 days before the last check');
+    assert.ok(asked.every(d => d === r.readFrom));
+    const doc = mem['zoho_payouts.json'];
+    // r1 was inside the window and not returned again: Zoho no longer has it; old stays; r2 is new.
+    assert.deepStrictEqual(doc.transfers.map(t => t.id), ['old', 'r2']);
+    assert.deepStrictEqual(doc.declared.map(d => d.date), ['2026-01-05']);
+    assert.strictEqual(doc.fullAt, mem['zoho_payouts.json'].fullAt);
+    // A full read that runs out of time is not tried again for a week.
+    mem['zoho_payouts.json'] = { ...doc, fullAt: now - 8 * day, checkedAt: 1 };
+    await assert.rejects(() => ZF.syncPayouts({ zget, io, force: true, budgetMs: 0, bankAccounts: [{ account_id: 'c', account_name: 'Careem Deliveries A/c', account_type: 'bank' }] }), /passed 0 s/);
+    assert.ok(mem['zoho_payouts.json'].fullTriedAt >= now, 'full attempt recorded');
+    asked.length = 0;
+    const r3 = await ZF.syncPayouts({ zget, io, force: true, bankAccounts: [{ account_id: 'c', account_name: 'Careem Deliveries A/c', account_type: 'bank' }] });
+    assert.ok(r3.readFrom, 'the next run reads the recent window only');
+  });
   await t('VAT-inclusive bill: lines already ex-VAT are not divided again (SNH 202612-404538)', async () => {
     // Zoho: sub-total 537 (ex-VAT) = the sum of the line totals; the rate carries the 5%.
     const bill = { id: 'snh', date: '2026-12-02', vendor: 'SNH', inclusive: true, subTotal: 537, location: 'Motor City', lines: [

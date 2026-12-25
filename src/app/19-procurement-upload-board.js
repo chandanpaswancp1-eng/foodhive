@@ -184,7 +184,7 @@ function feProcBoard(f, prev, only) {
   groups.push({ t: 'Sales by branch', note: 'gross and net sales in the dates, both kitchens', tiles: [
     T('Gross Sales', M(f.gross), { sub: `discounts AED ${money(f.discount || 0)} · incl. VAT, before discounts`, s: sp(x => x.gross, money) }),
     T('Net Sales', M(f.net), { sub: 'ex-VAT, after discounts', s: sp(x => x.net, money) }),
-    T('Purchases % of Gross Sales', f.grossPct != null && cg.total ? P1(f.grossPct) : '–', { sub: `AED ${money(cg.total)} bought on AED ${money(f.gross || 0)} gross sales`, s: sp(x => x.grossPct, P1) }),
+    T('Purchases % of Gross Sales', f.grossPct != null && cg.total ? P1(f.grossPct) : '–', { sub: `AED ${money(cg.total)} bought on AED ${money((f.gross || 0) / 1.05)} gross sales ex-VAT`, s: sp(x => x.grossPct, P1) }),
   ] });
   // Other Food by reason (FHEntries.otherFoodReason), for its tile.
   const ofRows = (cg.purchases || []).filter(p => p.category === 'Other Food'), ofAmt = cg.byCat['Other Food'] || 0;

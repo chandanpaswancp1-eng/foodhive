@@ -195,12 +195,14 @@ let zohoSyncInFlight = false;
 // used to write older data over newer, last writer wins. A run that finds the
 // lock held is skipped, not failed. A failed run is recorded in zoho_meta
 // (lastError) so Data Sources can show it; the next good run clears it.
-async function syncOnce() {
+// opts.deadline (ms): the nightly cron's limit; slow optional parts (payouts,
+// purchase orders, vendor credits) are skipped when it is near.
+async function syncOnce(opts = {}) {
   if (!configured()) return { skipped: true, reason: 'not configured' };
   if (zohoSyncInFlight) return { skipped: true, reason: 'sync already in progress on this instance' };
   zohoSyncInFlight = true;
   try {
-    return await withLock('zoho_sync', () => syncOnceInner(), { ttlMs: 120 * 1000, waitMs: 1000 });
+    return await withLock('zoho_sync', () => syncOnceInner(opts), { ttlMs: 120 * 1000, waitMs: 1000 });
   } catch (e) {
     if (/being updated by another request/.test(e.message)) return { skipped: true, reason: 'sync already running' };
     await recordFailure(e);
@@ -212,11 +214,12 @@ async function syncOnce() {
 
 async function recordFailure(e) {
   const meta = await readZohoMeta().catch(() => ({}));
-  await writeZohoMeta({ session: meta.session, lastError: { message: String(e && e.message || e).slice(0, 300), at: Date.now() } }).catch(() => {});
+  await writeZohoMeta({ session: meta.session, syncedAt: meta.syncedAt, lastError: { message: String(e && e.message || e).slice(0, 300), at: Date.now() } }).catch(() => {});
 }
 
-async function syncOnceInner() {
+async function syncOnceInner(opts = {}) {
   const startedAt = Date.now();
+  const left = () => (opts.deadline ? opts.deadline - Date.now() : Infinity);
   const meta = await readZohoMeta();
   const session = await ensureSession(meta.session);
 
@@ -249,7 +252,13 @@ async function syncOnceInner() {
   for (const offset of offsetsToFetch) {
     const { key, label, from, to } = monthRange(offset);
     const { income, expenses, netProfit, rawTree } = await fetchPLTotals(from, to, session);
-    fetched.push({ key, label, income, expenses, netProfit, accounts: ZohoFinance.plAccounts(rawTree), fetchedAt: Date.now() });
+    const month = { key, label, income, expenses, netProfit, accounts: ZohoFinance.plAccounts(rawTree) };
+    // Same figures as stored: keep the stored read time, so an unchanged sync
+    // leaves zoho.json as it was (staleTrendMonths still sees the old stamp,
+    // which at worst costs one more read of that month).
+    const prev = prevByKey.get(key);
+    const same = prev && prev.fetchedAt && sameZoho({ ...prev, fetchedAt: 0 }) === sameZoho({ ...month, fetchedAt: 0 });
+    fetched.push({ ...month, fetchedAt: same ? prev.fetchedAt : Date.now() });
     if (offset === 0) currentMonthTree = rawTree;
   }
   fetched.forEach(f => prevByKey.set(f.key, f));
@@ -308,7 +317,11 @@ async function syncOnceInner() {
     lastSync: Date.now()
   };
 
-  await writeZoho(zoho);
+  // Written only when something in it changed: every instance that reads
+  // zoho.json downloads it again after a write (2.7 MB; Neon bills transfer).
+  // The sync time itself lives in zoho_meta.json (syncedAt).
+  const changed = !prevZoho || sameZoho(prevZoho) !== sameZoho(zoho);
+  if (changed) await writeZoho(zoho);
 
   // Finance pages: bill line items (a few per run, newest first) and
   // aggregator payouts. Their own failures never undo the sync above.
@@ -316,21 +329,32 @@ async function syncOnceInner() {
   try {
     const io = { readDoc: k => readDoc(k, null), writeDoc: (k, d) => writeDoc(k, d), withLock };
     const zg = (p, q) => zget(p, q, session);
-    const bills = await ZohoFinance.syncBillLines({ zget: zg, io, allBills, perRun: 25, deadline: startedAt + 35 * 1000 });
-    let payouts;
-    try { payouts = await ZohoFinance.syncPayouts({ zget: zg, io, bankAccounts: bankResp.bankaccounts }); } catch (e) { payouts = { error: e.message }; }
-    let pos;
-    try { pos = await ZohoFinance.syncPurchaseOrders({ zget: zg, io }); } catch (e) { pos = { error: e.message }; }
-    let vendorCredits;
-    try { vendorCredits = await ZohoFinance.syncVendorCredits({ zget: zg, io }); } catch (e) { vendorCredits = { error: e.message }; }
+    const bills = await ZohoFinance.syncBillLines({ zget: zg, io, allBills, perRun: 25, deadline: Math.min(startedAt + 35 * 1000, opts.deadline || Infinity) });
+    // Near the cron's limit these wait for the next run (the page-load sync
+    // picks them up within the hour); a run killed mid-way saves nothing.
+    const later = { skipped: true, reason: 'time' };
+    let payouts = later;
+    if (left() > 25 * 1000) { try { payouts = await ZohoFinance.syncPayouts({ zget: zg, io, bankAccounts: bankResp.bankaccounts }); } catch (e) { payouts = { error: e.message }; } }
+    let pos = later;
+    if (left() > 10 * 1000) { try { pos = await ZohoFinance.syncPurchaseOrders({ zget: zg, io }); } catch (e) { pos = { error: e.message }; } }
+    let vendorCredits = later;
+    if (left() > 10 * 1000) { try { vendorCredits = await ZohoFinance.syncVendorCredits({ zget: zg, io }); } catch (e) { vendorCredits = { error: e.message }; } }
     finance = { bills, payouts, pos, vendorCredits, error: payouts.error || null };
   } catch (e) {
     finance = { error: e.message };
   }
   // Written last: a good run clears the previous error (no lastError).
-  await writeZohoMeta({ session, financeError: finance.error || null });
+  await writeZohoMeta({ session, financeError: finance.error || null, syncedAt: zoho.lastSync });
 
-  return { ok: true, income: zoho.income, expenses: zoho.expenses, netProfit: zoho.netProfit, finance };
+  return { ok: true, written: changed, income: zoho.income, expenses: zoho.expenses, netProfit: zoho.netProfit, finance };
 }
 
-module.exports = { CFG, configured, syncOnce, readZoho, zget, RETRY };
+// zoho.json without its sync time (lastSync), keys sorted (jsonb
+// stores keys in its own order), so an unchanged sync compares equal.
+function sameZoho(z) {
+  const canon = v => (Array.isArray(v) ? v.map(canon) : v && typeof v === 'object'
+    ? Object.keys(v).sort().filter(k => k !== 'lastSync').reduce((o, k) => (o[k] = canon(v[k]), o), {}) : v);
+  return JSON.stringify(canon(z));
+}
+
+module.exports = { CFG, configured, syncOnce, readZoho, zget, RETRY, sameZoho };

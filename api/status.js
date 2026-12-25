@@ -1,6 +1,5 @@
 const { guardRead } = require('./_lib/team-guard.js');
-const { configured, ensureSession, readMeta, readOrders } = require('./_lib/grubcenter');
-const { writeMeta } = require('./_lib/store');
+const { configured, ensureSession, readMeta, readOrders, patchMeta } = require('./_lib/grubcenter');
 
 module.exports = async (req, res) => {
   // Signed in (the owner PIN, a person's token) or CRON_SECRET for the Neon copy job.
@@ -11,7 +10,7 @@ module.exports = async (req, res) => {
     try {
       const meta = await readMeta();
       const session = await ensureSession(meta.session);
-      if (session !== meta.session) await writeMeta({ ...(await readMeta()), session });
+      if (session !== meta.session) await patchMeta({ session }).catch(() => {});
       out.connected = true;
       out.lastSync = meta.lastSync;
       // Capped: the stored order count is not shared.

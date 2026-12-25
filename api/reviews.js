@@ -1,6 +1,6 @@
 const { readBodyOr400 } = require('./_lib/body.js');
 const { serverError } = require('./_lib/errors.js');
-const { guardPages } = require('./_lib/team-guard.js');
+const { guardPages, guardRead } = require('./_lib/team-guard.js');
 const { ENDPOINT_PAGES } = require('./_lib/team.js');
 const { readDoc, writeDoc, withLock } = require('./_lib/store');
 const { dubaiDateKey } = require('./_lib/dubai-calendar.js');
@@ -12,9 +12,9 @@ const { refuseMethod } = require('./_lib/method.js');
 // GET returns counts and, for the range, the reviews; POST saves one aggregator's
 // capture for the days it covers. See public/reviews.js for the rules.
 //
-// REVIEWS_OPEN: true = anyone with the dashboard link can read the reviews and
-// their customer names (user decision, 18 Dec 2026). Set false to need the
-// dashboard PIN or a team sign-in for the review list. Writes always need it.
+// Reading needs a sign-in (user, 25 Dec 2026; open to anyone 18–25 Dec).
+// REVIEWS_OPEN: true = any signed-in person sees the review list with customer
+// names; false = only Data Sources roles. Writes always need Data Sources.
 const REVIEWS_OPEN = true;
 
 const MAX_RANGE_DAYS = 400;
@@ -80,6 +80,8 @@ module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   try {
     if (req.method === 'GET') {
+      // Signed-in reads only, like the rest of the dashboard (user, 25 Dec 2026).
+      if (!(await guardRead(req, res))) return;
       const url = new URL(req.url, 'http://x');
       const from = url.searchParams.get('from'), to = url.searchParams.get('to');
       if (!FHReviews.validDay(from) || !FHReviews.validDay(to) || from > to) {

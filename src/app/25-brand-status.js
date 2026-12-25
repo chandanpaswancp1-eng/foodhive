@@ -7,7 +7,7 @@ let bsLoading = false;
 function loadBrandStatus() {
   if (S.brandStatus || bsLoading) return;
   bsLoading = true;
-  fetch('/api/brand-status', { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+  dataFetch('/api/brand-status', { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(doc => { S.brandStatus = doc; S.bsErr = ''; })
     .catch(e => { S.bsErr = e.message; })
     .finally(() => { bsLoading = false; if (S.page === 'brandstatus') render(); });

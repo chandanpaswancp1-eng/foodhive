@@ -774,7 +774,10 @@ function toggleMultiFilterValue(key, value) {
   const cur = S.f[key] === 'All' ? [] : selectedValuesFor(key).slice();
   const idx = cur.indexOf(value);
   if (idx >= 0) cur.splice(idx, 1); else cur.push(value);
-  S.f[key] = cur.length ? cur : 'All';
+  // Both kitchens ticked is Branch = All: head-office costs and group figures
+  // count only under All, so the two must not give different totals.
+  const every = key === 'location' && FHEntries.BRANCHES.every(b => cur.includes(b));
+  S.f[key] = cur.length && !every ? cur : 'All';
 }
 function buildMultiSelectBox(key, label) {
   const d = document.createElement('div');
@@ -930,7 +933,7 @@ function pageRows(table, { size = 25, key } = {}) {
   holder.after(bar);
 }
 
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let dateTimer;
 function dateChanged() {
   if (S.source === 'live' && S.f.from && S.f.to && S.loadedRange && (S.f.from < S.loadedRange[0] || S.f.to > S.loadedRange[1])) {
@@ -1111,7 +1114,7 @@ const KPI_CLUSTERS = {
   ratings: [['Aggregator ratings', ['Lowest Aggregator Rating', 'Listings Below 4.0★']], ['Rates', ['Negative Ratings %', 'Polarity rate']], ['Ratings', ['Total Ratings', 'Negative Ratings', 'Positive Ratings']]],
   items: [['Stock-outs', ["Currently 86'd", '86 per 100 Orders', '86 Items']], ['Hotspots', ['Brand with Most 86 Items', 'Location with Most 86 Items']]],
   delayed: [['Rates', ['Delayed %', 'Avg Delay (min)']], ['Delays', ['Delayed Orders', 'Orders with Prep Time', 'Prep Coverage %']]],
-  commission: [['Platform cost', ['Net after Per-order Costs', 'Total Platform Cost', 'Blended Cost % of Net Sales']], ['Parts', ['Commission', 'Delivery Subsidies', 'Marketing on Platforms', 'Above Contract (bank)', 'Card Fees', 'One-off Deductions', 'Fixed Platform Fees']], ['Bank check', ['Invoiced vs Contract', 'Bank vs Contract', 'Settlements Cover To']], ['Contracts', ['Next Contract Expiry']], ['Rates', ['Commission % of Gross Sales']], ['Top channel', ['Highest-Cost Channel']]],
+  commission: [['Platform cost', ['Net after Per-order Costs', 'Total Platform Cost', 'Blended Cost % of Net Sales']], ['Parts', ['Commission', 'Delivery Subsidies', 'Marketing on Platforms', 'Above Contract (bank)', 'Estimated Bank Costs (not yet settled)', 'Cancellation Fees', 'Card Fees', 'One-off Deductions', 'Fixed Platform Fees']], ['Bank check', ['Invoiced vs Contract', 'Bank vs Contract', 'Settlements Cover To']], ['Contracts', ['Next Contract Expiry']], ['Rates', ['Commission % of Gross Sales']], ['Top channel', ['Highest-Cost Channel']]],
   ebitda: [['Profit', ['EBITDA', 'EBITDA Margin %', 'Net Result']], ['Month-end outlook', ['Projected Month-End EBITDA', 'Projected Month-End Net Result']], ['Margins', ['Gross Profit %', 'Contribution %', 'Prime Cost %']], ['Cost ratios', ['Food Cost %', 'COGS %', 'Platform Cost %', 'Labour %']], ['Scale', ['Net Sales', 'Contribution / Order', 'Break-even Sales']], ['Report', ['Download P&L (PDF)']]],
   // Planning-mode and live-month tile names both listed; only one set shows at a time.
   targets: [['Target', ['Net Sales Target', 'Status']], ['Progress', ['Projected Net Sales', 'Achieved MTD', 'Projected % of Target', 'Achievement %', 'Target Achieved To Date', 'Gap to Target']], ['Pace', ['Target / Day vs Run-rate / Day', 'Need / Day vs Current / Day', 'Projected Month-End', 'Projected Orders', 'Orders vs Target']]],
@@ -1227,7 +1230,7 @@ const KITCHEN_CALC = {
     const com = pcK.commission, tot = pcK.total;
     return {
       'Total Platform Cost': { v: tot, f: money, add: true }, 'Net after Per-order Costs': { v: net - pcK.perOrder, f: money, add: true },
-      'Commission': { v: com, f: money, add: true }, 'Delivery Subsidies': { v: pcK.subsidy, f: money, add: true }, 'Marketing on Platforms': { v: pcK.marketing, f: money, add: true }, 'Above Contract (bank)': { v: pcK.above, f: money, add: true }, 'Estimated Bank Costs (not yet settled)': { v: pcK.aboveEst, f: money, add: true }, 'Card Fees': { v: pcK.card, f: money, add: true }, 'One-off Deductions': { v: pcK.adjust, f: money, add: true }, 'Fixed Platform Fees': { v: pcK.fixedTotal, f: money, add: true }, 'Blended Cost % of Net Sales': { v: net ? tot / net : null, f: x => pc(x, 1) },
+      'Commission': { v: com, f: money, add: true }, 'Delivery Subsidies': { v: pcK.subsidy, f: money, add: true }, 'Marketing on Platforms': { v: pcK.marketing, f: money, add: true }, 'Above Contract (bank)': { v: pcK.above, f: money, add: true }, 'Estimated Bank Costs (not yet settled)': { v: pcK.aboveEst, f: money, add: true }, 'Card Fees': { v: pcK.card, f: money, add: true }, 'Cancellation Fees': { v: pcK.cancel, f: money, add: true }, 'One-off Deductions': { v: pcK.adjust, f: money, add: true }, 'Fixed Platform Fees': { v: pcK.fixedTotal, f: money, add: true }, 'Blended Cost % of Net Sales': { v: net ? tot / net : null, f: x => pc(x, 1) },
       'Commission % of Gross Sales': { v: gross ? com / (gross / 1.05) : null, f: x => pc(x, 1) }
     };
   },
@@ -2486,7 +2489,7 @@ let aggLoading = null;
 function loadBrandRatings(force) {
   if (S.brandRatings && !force) return Promise.resolve(S.brandRatings);
   if (aggLoading && !force) return aggLoading;
-  aggLoading = fetch('/api/brand-ratings', { cache: 'no-store' })
+  aggLoading = dataFetch('/api/brand-ratings', { cache: 'no-store' })
     .then(r => (r.ok ? r.json() : FHRatings.empty()))
     .catch(() => FHRatings.empty())
     .then(d => { S.brandRatings = d; aggLoading = null; return d; });
@@ -3278,8 +3281,12 @@ function renderCommission() {
     ['Delivery Subsidies', money(pcs.subsidy), false, drill, false, 'Keeta contract: AED 4 merchant-funded delivery subsidy on each order of AED 25 or more before vouchers, for the first 12 months of each shop (Motor City from 28 Sep 2026, Jaddaf from 16 Nov 2026). Months with Talabat tax invoices add Talabat\u2019s Pro delivery fee.', 'drill'],
     ['Marketing on Platforms', money(pcs.marketing), false, drill, false, 'Careem contract, Schedule 1: 4% of Net Sales a month must be spent on Careem marketing (shortfall is charged). Months with Talabat tax invoices add what Talabat invoiced for premium placement, Super Saver, sponsored deals and banners.', 'drill'],
     ...(pcs.invoiced ? [['Invoiced vs Contract', (() => { const ci = sum(chanAgg, r => r.contractInvoiced || 0), iv = pcs.invoiced; return ci ? (iv >= ci ? '+' : '') + pc((iv - ci) / ci, 1) : '–'; })(), false, () => { const el = $('#commInvTable'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, false, `Orders in months a platform's tax invoices cover (mailbox): commission, payment, delivery and marketing charges invoiced ${money(pcs.invoiced)} against ${money(sum(chanAgg, r => r.contractInvoiced || 0))} under the contracts for the same orders (subscription and one-off invoices left out). See Invoiced charges vs contract below.`, 'drill']] : []),
-    ...(pcs.bank.on ? [
-      ['Above Contract (bank)', money(pcs.above), false, drill, false, `What the platforms kept beyond the contract parts on Motor City orders (marketing such as Talabat CPC, Super Saver and Pro, ads, adjustments, VAT on fees taken out): bank cost ${money(pcs.bank.actual + pcs.bank.est)} − contract ${money(pcs.bank.contract)}. ${cnt(pcs.bank.nActual)} orders covered by a bank settlement, ${cnt(pcs.bank.nEst)} after the last one at the rate of each platform's last three runs (estimate).`, 'drill'],
+    // The parts add up to Total Platform Cost: estimates after the last
+    // settlement and Noon cancellation fees have their own tiles.
+    ...(pcs.cancel ? [['Cancellation Fees', money(pcs.cancel), false, drill, false, 'Noon Annex: 2% on orders cancelled after acceptance, where no bank settlement already covers the order.', 'drill']] : []),
+    ...(pcs.aboveEst ? [['Estimated Bank Costs (not yet settled)', money(pcs.aboveEst), false, drill, false, 'Orders after a platform\'s last bank settlement, at the rate of its last three runs, beyond the contract parts. Replaced by the actual cost when the settlement arrives.', 'drill']] : []),
+    ...(pcs.bank.on || pcs.above || pcs.card || pcs.adjust ? [
+      ['Above Contract (bank)', money(pcs.above), false, drill, false, `What the platforms kept beyond the contract parts on Motor City orders (marketing such as Talabat CPC, Super Saver and Pro, ads, adjustments, VAT on fees taken out): bank cost ${money(pcs.bank.actual + pcs.bank.est)} − contract ${money(pcs.bank.contract)}, of which ${money(pcs.aboveEst)} is estimated (its own tile). ${cnt(pcs.bank.nActual)} orders covered by a bank settlement, ${cnt(pcs.bank.nEst)} after the last one at the rate of each platform's last three runs.`, 'drill'],
       ['Card Fees', money(pcs.card), false, drill, false, 'Card acquiring fee on own-channel card sales (Take Away, Dine In, Pickup): ' + pc(FHBooks.cardFee(fbDoc('rates')), 2) + ' of the amount paid (Rates workbook; VAT on it is recoverable).', 'drill'],
       ['One-off Deductions', money(pcs.adjust), false, drill, false, pcs.adjRows.length ? pcs.adjRows.map(r => `${r.platform} ${r.date}: ${r.label} ${money(r.amount)}`).join(' · ') : (pcAll(S.f.brand) ? 'Deductions outside the settlement runs (Talabat registration fees AED 2,625 on 30 Oct 2026); none in these dates.' : 'Not split by brand: clear the Brand filter to include them.'), 'drill']
     ] : []),
@@ -4005,7 +4012,7 @@ function topVendorOwedLabel(z) {
   });
   if (!byVendor.size) return 'None owed';
   const [vendor, amount] = [...byVendor.entries()].sort((a, b) => b[1] - a[1])[0];
-  return `${vendor} · ${money(amount)}`;
+  return `${esc(vendor)} · ${money(amount)}`;
 }
 
 // Generic single-record detail popup, reused for both a Bill row and an
@@ -8199,7 +8206,8 @@ function renderBreakEven() {
   const st = pnlStatement(S.f.location, from, to, offE ? offE.depreciation : null);
   const H = offE ? FHPnl.fromStatements(offE) : st;
   const days = beDays(from, to);
-  const P = FHPnl.breakEvenPlan(H, { days, orders: st.orders, foodTarget: FE.settings.foodCostTarget });
+  // The statements' own order count goes with their sales (orders before 17 Aug 2026 are not in the dashboard).
+  const P = FHPnl.breakEvenPlan(H, { days, orders: H.orders || st.orders, foodTarget: FE.settings.foodCostTarget });
   const pcv = (v, d = 1) => (v == null || !isFinite(v) ? '–' : pc(v, d));
   const num = (v, d = 1) => (v == null || !isFinite(v) ? '–' : v.toLocaleString(LOCALE, { maximumFractionDigits: d, minimumFractionDigits: d }));
   const tip = k => FHMetrics.tip(k);
@@ -8449,7 +8457,7 @@ function feProcBoard(f, prev, only) {
   groups.push({ t: 'Sales by branch', note: 'gross and net sales in the dates, both kitchens', tiles: [
     T('Gross Sales', M(f.gross), { sub: `discounts AED ${money(f.discount || 0)} · incl. VAT, before discounts`, s: sp(x => x.gross, money) }),
     T('Net Sales', M(f.net), { sub: 'ex-VAT, after discounts', s: sp(x => x.net, money) }),
-    T('Purchases % of Gross Sales', f.grossPct != null && cg.total ? P1(f.grossPct) : '–', { sub: `AED ${money(cg.total)} bought on AED ${money(f.gross || 0)} gross sales`, s: sp(x => x.grossPct, P1) }),
+    T('Purchases % of Gross Sales', f.grossPct != null && cg.total ? P1(f.grossPct) : '–', { sub: `AED ${money(cg.total)} bought on AED ${money((f.gross || 0) / 1.05)} gross sales ex-VAT`, s: sp(x => x.grossPct, P1) }),
   ] });
   // Other Food by reason (FHEntries.otherFoodReason), for its tile.
   const ofRows = (cg.purchases || []).filter(p => p.category === 'Other Food'), ofAmt = cg.byCat['Other Food'] || 0;
@@ -12936,7 +12944,7 @@ let cpLoading = false;
 function loadCompetitors() {
   if (S.competitors || cpLoading) return;
   cpLoading = true;
-  fetch('/api/competitors', { cache: 'no-store' }).then(r => r.json())
+  dataFetch('/api/competitors', { cache: 'no-store' }).then(r => r.json())
     .then(j => { S.competitors = j && j.competitors ? j : FHCompetitors.empty(); })
     .catch(() => { S.competitors = FHCompetitors.empty(); })
     .finally(() => { cpLoading = false; if (S.page === 'competitors') render(); });
@@ -13581,7 +13589,7 @@ let bsLoading = false;
 function loadBrandStatus() {
   if (S.brandStatus || bsLoading) return;
   bsLoading = true;
-  fetch('/api/brand-status', { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+  dataFetch('/api/brand-status', { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(doc => { S.brandStatus = doc; S.bsErr = ''; })
     .catch(e => { S.bsErr = e.message; })
     .finally(() => { bsLoading = false; if (S.page === 'brandstatus') render(); });
