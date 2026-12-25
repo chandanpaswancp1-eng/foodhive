@@ -1,13 +1,19 @@
 const { guardRead } = require('./_lib/team-guard.js');
 const { waitUntil } = require('@vercel/functions');
 const { configured, syncOnce, readMeta, dubaiDateKey } = require('./_lib/grubcenter');
-const { readAllOrders, readUpMeta, readUpConn, storeStatus } = require('./_lib/store');
+const { readAllOrders, readUpMeta, readUpConn, storeStatus, readDoc, writeDoc, withLock } = require('./_lib/store');
+const gmail = require('./_lib/gmail');
+const { mailSyncForRefresh } = require('./_lib/mail-sync');
 const { syncAtlasOnce, connectionState } = require('./_lib/atlas-sync');
 const upIo = require('./_lib/up-blob-io');
 const { foldOnce } = require('./_lib/up-webhooks');
 const { timed } = require('./_lib/timing.js');
 
 const SYNC_INTERVAL_MS = 10 * 60 * 1000;
+// The bank & aggregator report email is built every 4 hours; look for a new one
+// at most every 30 minutes per instance (a repeat of the same message is skipped).
+const MAIL_EVERY_MS = 30 * 60 * 1000;
+let mailAt = 0;
 
 module.exports = async (req, res) => {
   // Signed in (the owner PIN, a person's token) or CRON_SECRET for the Neon copy job.
@@ -51,6 +57,10 @@ module.exports = async (req, res) => {
     const bgFrom = from && from >= earliest && from <= bgTo ? from : dubaiDateKey(Date.now() - 864e5);
     // Orders only; line items sync in api/order-items.js (own invocation).
     waitUntil(syncOnce(bgFrom, bgTo).catch(() => {}));
+  }
+  if (dbOk && Date.now() - mailAt > MAIL_EVERY_MS) {
+    mailAt = Date.now();
+    waitUntil(mailSyncForRefresh({ io: { readDoc, writeDoc, withLock }, source: gmail.latestReport, configured: gmail.configured }).catch(() => {}));
   }
   // Jaddaf (Atlas) on the same 10-minute rhythm while a connection is live.
   // Orders only; the catalogue is refreshed by Sync Now and the cron.
