@@ -86,6 +86,7 @@ const sortKeys = v => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'o
     const data = JSON.parse(await f.read());
     const t0 = Date.now();
     await store.writeRows(store.TABLES[table], feed, data);
+    store.forget(); // read what Postgres holds, not this process's copy of the write
     const back = await store.readRows(store.TABLES[table], feed);
     let ok = true;
     try { assert.deepStrictEqual(back, byDay(store.TABLES[table], data)); } catch (_) { ok = false; failed++; }
@@ -95,6 +96,7 @@ const sortKeys = v => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'o
   for (const f of docs) {
     const data = JSON.parse(await f.read());
     await store.writeDoc(f.pathname, data);
+    store.forget(); // read what Postgres holds, not this process's copy of the write
     const back = await store.readDoc(f.pathname, undefined);
     let ok = true;
     try { assert.deepStrictEqual(sortKeys(back), sortKeys(data)); } catch (_) { ok = false; failed++; }

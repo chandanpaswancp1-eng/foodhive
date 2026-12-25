@@ -69,6 +69,9 @@ check('Break-even Gap', () => close(R.breakEven - L.net, 640 - 1000));
   const neg = P.breakEvenPlan(P.fromDashboard({ net: 100, orders: 5, food: 80, packaging: 10, platformTotal: 30, byCat: { Rent: 50 } }), { days: 1, orders: 5 });
   assert.ok(neg.breakEven === null && neg.reach === false && neg.beOrdersPerDay === null && neg.fixedCut === 70);
   assert.strictEqual(P.breakEvenPlan(P.fromDashboard({ net: 0, byCat: { Rent: 50 } }), { days: 1 }), null);
+  // No fixed costs and contribution exactly 0: at break-even (EBITDA 0), not "below" or "not reachable".
+  const zero = P.breakEvenPlan(P.fromDashboard({ net: 100, orders: 5, food: 70, platformTotal: 30 }), { days: 1, orders: 5 });
+  assert.ok(zero.above && zero.reach && zero.breakEven === 0 && zero.safety === 1, JSON.stringify(zero));
 }
 check('Operating Profit', f => { assert.match(f, /EBITDA/); close(L.ebitda, 1000 - 200 - 300 - 320); });
 
@@ -182,6 +185,17 @@ check('Need / Day vs Current / Day', f => {
 // The 1st while still trading: no complete day, so the status is "early", not "No target".
 assert.strictEqual(G.achievement({ achieved: 900, target: 500000, elapsedDays: 1, totalDays: 31, partialDay: true, todaySoFar: 900 }).rag, 'early');
 assert.strictEqual(G.achievement({ achieved: 0, target: 0, elapsedDays: 1, totalDays: 31 }).rag, 'none');
+// Channel plans close the gap at the same month-end projection the page gives
+// the company (weekday projection), not a flat one: 10 days at 100 a day, target 5,000.
+{
+  const hist = [], rows = [];
+  for (let d = 1; d <= 30; d++) hist.push({ key: '2026-11-' + String(d).padStart(2, '0'), channel: 'Talabat', netSales: 100, cancelled: false, hour: 13, discount: 0, brand: 'B' });
+  for (let d = 1; d <= 10; d++) rows.push({ key: '2026-12-' + String(d).padStart(2, '0'), channel: 'Talabat', netSales: 100, cancelled: false });
+  const base = { history: hist, monthRows: rows, targets: { Talabat: { sales: 5000, orders: 0 } }, commissionRates: { Talabat: 0.2 }, elapsedDays: 10, totalDays: 31, remainingDays: 21, monthKey: '2026-12', asOfDay: 10, partialDay: false, todayKey: '2026-12-11' };
+  close(G.channelPlans(base).plans[0].gap, 5000 - 3100); // flat: 100 × 31
+  close(G.channelPlans({ ...base, projected: { Talabat: 4000 } }).plans[0].gap, 1000);
+  console.log('ok   Channel gap uses the projection given');
+}
 check('Gap to Target', f => { assert.match(f, /achieved to date/); close(G.achievement({ achieved: 40000, target: 100000, elapsedDays: 10, totalDays: 30 }).gap, 60000); });
 check('Status', f => {
   assert.match(f, /98%/); assert.match(f, /90/);

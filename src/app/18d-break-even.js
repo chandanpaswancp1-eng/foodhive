@@ -12,8 +12,14 @@ function beDays(from, to) {
 function renderBreakEven() {
   const ready = feEnsure(['acct', 'proc']);
   feStatus('breakeven', ['acct'], ready);
-  const [from, to] = feRange();
-  const hl = fbHeadline(from, to);
+  const [from, rangeTo] = feRange();
+  // Today is still trading: its sales are part of a day but its fixed costs a
+  // whole one, so a range that reaches today stops at yesterday (complete
+  // days). A range of today alone is shown as it is, with a warning.
+  const today = feToday(), yday = addDays(today, -1);
+  const cut = rangeTo >= today && from < today;
+  const to = cut ? yday : rangeTo;
+  const hl = fbHeadline(from, to, { completeDays: cut });
   const offE = hl ? hl.m : null;
   const st = pnlStatement(S.f.location, from, to, offE ? offE.depreciation : null);
   const H = offE ? FHPnl.fromStatements(offE) : st;
@@ -31,7 +37,7 @@ function renderBreakEven() {
   kpis('kpi-breakeven', [
     ['Break-even Sales', none ? '–' : P.breakEven == null ? NR : money(P.breakEven), false, toPl, false, tip('Break-even Sales') + (P ? ` Fixed costs ${money(P.fixed)} ÷ contribution margin ${pcv(P.cm)}.` : ''), 'nav'],
     ['Break-even Gap', none || P.gap == null ? (P && !P.reach ? NR : '–') : money(P.gap), false, toPl, false, tip('Break-even Gap') + (P && P.gap != null ? ` Net Sales ${money(P.net)}.` : ''), 'nav'],
-    ['Safety Margin %', none ? '–' : above && P.safety != null ? pcv(P.safety) : 'below break-even', false, null, false, tip('Safety Margin %') + ' How far sales can fall before EBITDA turns negative.'],
+    ['Safety Margin %', none ? '–' : !above ? 'below break-even' : P.safety != null ? pcv(P.safety) : '–', false, null, false, tip('Safety Margin %') + ' How far sales can fall before EBITDA turns negative.'],
     ['Break-even Sales / Day', none || P.bePerDay == null ? (P && !P.reach ? NR : '–') : `${money(P.bePerDay)} <small class="kv-note">now ${money(P.netPerDay)}</small>`, false, null, false, tip('Break-even Sales / Day') + ` ${days} day${days === 1 ? '' : 's'} in the dates up to today.`],
     ['Sales Increase Needed %', none ? '–' : !P.reach ? NR : above ? 'none' : pcv(P.salesUpPct), false, null, false, tip('Sales Increase Needed %')],
     ['Break-even Orders / Day', none || P.beOrdersPerDay == null ? (P && !P.reach ? NR : '–') : `${num(P.beOrdersPerDay)} <small class="kv-note">now ${num(P.ordersPerDay)}</small>`, false, null, false, tip('Break-even Orders / Day') + (P && P.aov ? ` Net Sales per order ${money(P.aov)}.` : '')],
@@ -43,7 +49,7 @@ function renderBreakEven() {
 
   const note = $('#be-note');
   if (note) note.innerHTML = none ? 'No Net Sales in these dates.'
-    : `Basis: ${basis} for ${esc(shortDay(from))} – ${esc(shortDay(to))}, ${days} day${days === 1 ? '' : 's'} up to today. Each lever alone closes the whole gap with every other figure as today; volume levers keep today's order value and cost ratios. `
+    : `Basis: ${basis} for ${esc(shortDay(from))} – ${esc(shortDay(to))}, ${days} day${days === 1 ? '' : 's'}${cut ? ', complete days only (today is still trading)' : from >= today ? '. Today is still trading: a whole day of fixed costs is set against part of a day\'s sales, so pick complete days' : ''}. Each lever alone closes the whole gap with every other figure as today; volume levers keep today's order value and cost ratios. `
       + (pcAll(S.f.location) ? 'Head-office costs are included.' : 'A single kitchen carries only its own fixed costs; head-office costs show under Branch All.')
       + (offE ? (() => { const B = FHPnl.breakEvenPlan(st, { days, orders: st.orders }); return B ? ` On the dashboard build-up instead (orders, bills, payroll, Zoho): contribution margin ${pcv(B.cm)}, fixed costs ${money(B.fixed)}, break-even ${B.breakEven == null ? NR : money(B.breakEven)} (${B.bePerDay == null ? '–' : money(B.bePerDay)} a day).` : ''; })() : '');
 

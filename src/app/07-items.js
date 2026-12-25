@@ -25,11 +25,17 @@ function itemsOffNow(loc) {
   const atlasOff = Array.isArray(c.atlasOff) ? new Set(c.atlasOff) : null;
   const atlasLatest = new Map();
   if (atlasOff) S.items.forEach(x => { if (x.source !== 'Atlas') return; const k = x.item + '|' + x.brand; if (atlasOff.has(k) && (!atlasLatest.has(k) || x.at > atlasLatest.get(k).at)) atlasLatest.set(k, x); });
-  const firstOff = new Map();
-  S.items.forEach(x => { const k = [x.item, x.brand, x.location].join('|'); if (!firstOff.has(k) || x.at < firstOff.get(k)) firstOff.set(k, x.at); });
+  // Off since: the start of the current stock-out, not the first time ever.
+  // Older Atlas logs hold one event a day while an item stays off (since
+  // 25 Dec 2026 only the switch-off), so walk back over consecutive days.
+  const offDays = new Map();
+  S.items.forEach(x => { if (x.source !== 'Atlas') return; const k = [x.item, x.brand, x.location].join('|'), d = dkey(x.at);
+    const m = offDays.get(k) || offDays.set(k, new Map()).get(k); if (!m.has(d) || x.at < m.get(d)) m.set(d, x.at); });
+  const sinceOf = x => { const m = offDays.get([x.item, x.brand, x.location].join('|')); if (!m) return x.at;
+    let d = dkey(x.at); while (m.has(addDays(d, -1))) d = addDays(d, -1); return Math.min(m.get(d), x.at); };
   return S.items.filter(x => (x.source === NZ.SNAPSHOT_SOURCE ? !!(keys && keys.has(NZ.itemEventKey(x))) : x.source === 'Atlas' && (atlasOff ? atlasLatest.get(x.item + '|' + x.brand) === x : !!atlasDay && dkey(x.at) === atlasDay))
     && eq(x.brand, S.f.brand) && eq(x.location, kitchen))
-    .map(x => ({ ...x, since: x.source === 'Atlas' ? firstOff.get([x.item, x.brand, x.location].join('|')) : x.at }))
+    .map(x => ({ ...x, since: x.source === 'Atlas' ? sinceOf(x) : x.at }))
     .sort((a, b) => a.since - b.since);
 }
 function openItemsNowModal() {

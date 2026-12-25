@@ -246,7 +246,7 @@
       const monthLive = (ctx.monthRows || []).filter(r => r.channel === ch && !r.cancelled);
       const achieved = planning ? (ctx.forecast[ch] || 0) : sumBy(monthLive, r => r.netSales);
       const todaySoFar = ctx.partialDay ? sumBy(monthLive.filter(r => r.key === ctx.todayKey), r => r.netSales) : 0;
-      const ach = achievement({ achieved, target: t.sales || 0, elapsedDays: ctx.elapsedDays, totalDays: ctx.totalDays, partialDay: !planning && !!ctx.partialDay, todaySoFar });
+      const ach = achievement({ achieved, target: t.sales || 0, elapsedDays: ctx.elapsedDays, totalDays: ctx.totalDays, partialDay: !planning && !!ctx.partialDay, todaySoFar, projected: !planning && ctx.projected ? ctx.projected[ch] : undefined });
       // The amount promotions have to close. Planning: target minus forecast.
       // In progress: target minus the projection at the current pace, not
       // minus sales to date (that also holds sales the run-rate will bring).

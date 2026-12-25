@@ -2507,7 +2507,8 @@ function aggRowFilter() {
   const picked = onRatings ? S.selBrands : new Set();
   return r => (!picked.size || picked.has(r.brand))
     && eq(r.brand, brand)
-    && (loc === 'All' || (Array.isArray(loc) ? loc.includes(r.location) : r.location === loc))
+    // A store whose kitchen is unknown stays under any pick, as in the page's own location list.
+    && (loc === 'All' || !r.location || (Array.isArray(loc) ? loc.includes(r.location) : r.location === loc))
     && (!S.selLocs.size || !r.location || S.selLocs.has(r.location));
 }
 function aggMatrix() { return FHRatings.matrix(S.brandRatings, aggRowFilter()); }
@@ -2736,11 +2737,17 @@ function itemsOffNow(loc) {
   const atlasOff = Array.isArray(c.atlasOff) ? new Set(c.atlasOff) : null;
   const atlasLatest = new Map();
   if (atlasOff) S.items.forEach(x => { if (x.source !== 'Atlas') return; const k = x.item + '|' + x.brand; if (atlasOff.has(k) && (!atlasLatest.has(k) || x.at > atlasLatest.get(k).at)) atlasLatest.set(k, x); });
-  const firstOff = new Map();
-  S.items.forEach(x => { const k = [x.item, x.brand, x.location].join('|'); if (!firstOff.has(k) || x.at < firstOff.get(k)) firstOff.set(k, x.at); });
+  // Off since: the start of the current stock-out, not the first time ever.
+  // Older Atlas logs hold one event a day while an item stays off (since
+  // 25 Dec 2026 only the switch-off), so walk back over consecutive days.
+  const offDays = new Map();
+  S.items.forEach(x => { if (x.source !== 'Atlas') return; const k = [x.item, x.brand, x.location].join('|'), d = dkey(x.at);
+    const m = offDays.get(k) || offDays.set(k, new Map()).get(k); if (!m.has(d) || x.at < m.get(d)) m.set(d, x.at); });
+  const sinceOf = x => { const m = offDays.get([x.item, x.brand, x.location].join('|')); if (!m) return x.at;
+    let d = dkey(x.at); while (m.has(addDays(d, -1))) d = addDays(d, -1); return Math.min(m.get(d), x.at); };
   return S.items.filter(x => (x.source === NZ.SNAPSHOT_SOURCE ? !!(keys && keys.has(NZ.itemEventKey(x))) : x.source === 'Atlas' && (atlasOff ? atlasLatest.get(x.item + '|' + x.brand) === x : !!atlasDay && dkey(x.at) === atlasDay))
     && eq(x.brand, S.f.brand) && eq(x.location, kitchen))
-    .map(x => ({ ...x, since: x.source === 'Atlas' ? firstOff.get([x.item, x.brand, x.location].join('|')) : x.at }))
+    .map(x => ({ ...x, since: x.source === 'Atlas' ? sinceOf(x) : x.at }))
     .sort((a, b) => a.since - b.since);
 }
 function openItemsNowModal() {
@@ -4287,7 +4294,8 @@ function fbHeadline(from, to, opts = {}) {
   const end = `${last}-${pad(FHEntries.daysInMonth(last))}`;
   const through = to < today ? to : today;
   if (stm.months[last] || months.slice(0, -1).some(m => !stm.months[m]) || through < last + '-01') return null;
-  if (to !== end && to !== today) return null;
+  // opts.completeDays: a month to date that stops at yesterday (Break-even).
+  if (to !== end && to !== today && !(opts.completeDays && to === addDays(today, -1))) return null;
   const inp = fbFlashInput(last, through);
   const flash = FHBooks.flashMonth(stm, last, inp);
   if (!flash) return null;
@@ -4814,6 +4822,9 @@ function renderTargets() {
     forecast: planning ? forecastByCh : undefined,
     elapsedDays: elapsed, totalDays, remainingDays: ach.remainingDays, monthKey: mKey, asOfDay: elapsed, partialDay, todayKey,
     brandsByCh, brandNet, budgets,
+    // Each channel's month-end on the same weekday projection as the company
+    // figure, so the channel shortfalls add up to the company one.
+    projected: liveMonthOfData ? Object.fromEntries([...new Set(scoped.map(o => o.channel))].map(ch => [ch, weekdayProjection(scoped.filter(o => o.channel === ch), asOf).value])) : undefined,
     // Food-cost target + packaging share: the variable cost besides the platform.
     variableCostRate: ((FE.settings && FE.settings.foodCostTarget) || 0.25) + 0.05
   });
@@ -8200,8 +8211,14 @@ function beDays(from, to) {
 function renderBreakEven() {
   const ready = feEnsure(['acct', 'proc']);
   feStatus('breakeven', ['acct'], ready);
-  const [from, to] = feRange();
-  const hl = fbHeadline(from, to);
+  const [from, rangeTo] = feRange();
+  // Today is still trading: its sales are part of a day but its fixed costs a
+  // whole one, so a range that reaches today stops at yesterday (complete
+  // days). A range of today alone is shown as it is, with a warning.
+  const today = feToday(), yday = addDays(today, -1);
+  const cut = rangeTo >= today && from < today;
+  const to = cut ? yday : rangeTo;
+  const hl = fbHeadline(from, to, { completeDays: cut });
   const offE = hl ? hl.m : null;
   const st = pnlStatement(S.f.location, from, to, offE ? offE.depreciation : null);
   const H = offE ? FHPnl.fromStatements(offE) : st;
@@ -8219,7 +8236,7 @@ function renderBreakEven() {
   kpis('kpi-breakeven', [
     ['Break-even Sales', none ? '–' : P.breakEven == null ? NR : money(P.breakEven), false, toPl, false, tip('Break-even Sales') + (P ? ` Fixed costs ${money(P.fixed)} ÷ contribution margin ${pcv(P.cm)}.` : ''), 'nav'],
     ['Break-even Gap', none || P.gap == null ? (P && !P.reach ? NR : '–') : money(P.gap), false, toPl, false, tip('Break-even Gap') + (P && P.gap != null ? ` Net Sales ${money(P.net)}.` : ''), 'nav'],
-    ['Safety Margin %', none ? '–' : above && P.safety != null ? pcv(P.safety) : 'below break-even', false, null, false, tip('Safety Margin %') + ' How far sales can fall before EBITDA turns negative.'],
+    ['Safety Margin %', none ? '–' : !above ? 'below break-even' : P.safety != null ? pcv(P.safety) : '–', false, null, false, tip('Safety Margin %') + ' How far sales can fall before EBITDA turns negative.'],
     ['Break-even Sales / Day', none || P.bePerDay == null ? (P && !P.reach ? NR : '–') : `${money(P.bePerDay)} <small class="kv-note">now ${money(P.netPerDay)}</small>`, false, null, false, tip('Break-even Sales / Day') + ` ${days} day${days === 1 ? '' : 's'} in the dates up to today.`],
     ['Sales Increase Needed %', none ? '–' : !P.reach ? NR : above ? 'none' : pcv(P.salesUpPct), false, null, false, tip('Sales Increase Needed %')],
     ['Break-even Orders / Day', none || P.beOrdersPerDay == null ? (P && !P.reach ? NR : '–') : `${num(P.beOrdersPerDay)} <small class="kv-note">now ${num(P.ordersPerDay)}</small>`, false, null, false, tip('Break-even Orders / Day') + (P && P.aov ? ` Net Sales per order ${money(P.aov)}.` : '')],
@@ -8231,7 +8248,7 @@ function renderBreakEven() {
 
   const note = $('#be-note');
   if (note) note.innerHTML = none ? 'No Net Sales in these dates.'
-    : `Basis: ${basis} for ${esc(shortDay(from))} – ${esc(shortDay(to))}, ${days} day${days === 1 ? '' : 's'} up to today. Each lever alone closes the whole gap with every other figure as today; volume levers keep today's order value and cost ratios. `
+    : `Basis: ${basis} for ${esc(shortDay(from))} – ${esc(shortDay(to))}, ${days} day${days === 1 ? '' : 's'}${cut ? ', complete days only (today is still trading)' : from >= today ? '. Today is still trading: a whole day of fixed costs is set against part of a day\'s sales, so pick complete days' : ''}. Each lever alone closes the whole gap with every other figure as today; volume levers keep today's order value and cost ratios. `
       + (pcAll(S.f.location) ? 'Head-office costs are included.' : 'A single kitchen carries only its own fixed costs; head-office costs show under Branch All.')
       + (offE ? (() => { const B = FHPnl.breakEvenPlan(st, { days, orders: st.orders }); return B ? ` On the dashboard build-up instead (orders, bills, payroll, Zoho): contribution margin ${pcv(B.cm)}, fixed costs ${money(B.fixed)}, break-even ${B.breakEven == null ? NR : money(B.breakEven)} (${B.bePerDay == null ? '–' : money(B.bePerDay)} a day).` : ''; })() : '');
 
@@ -13128,13 +13145,15 @@ function comparisonWindows(orders) {
   const lastWeekEnd = sameDayLastWeekKey;
 
   // When the latest day is the live Dubai day it is only partly over. Yesterday
-  // is then cut at the same elapsed time (now minus 24h), so Day-over-Day
+  // is then cut at the same elapsed time (24h before the latest order), so Day-over-Day
   // compares like with like instead of a partial day against a full one.
   // null means the latest day is complete and no cut applies.
-  const nowMs = Date.now();
-  const yesterdayCutMs = latestDate === dkey(nowMs) ? nowMs - 24 * 3600 * 1000 : null;
-  // Same for Week-over-Week: last week's same weekday is cut at now minus 7 days.
-  const lastWeekCutMs = latestDate === dkey(nowMs) ? nowMs - 7 * 24 * 3600 * 1000 : null;
+  // The cut is the latest order's time, not the clock: when the sync lags
+  // (last order 20:00, now 22:00) yesterday must also stop at 20:00.
+  const nowMs = Date.now(), lastMs = maxOf(ts);
+  const yesterdayCutMs = latestDate === dkey(nowMs) ? lastMs - 24 * 3600 * 1000 : null;
+  // Same for Week-over-Week: last week's same weekday is cut 7 days before it.
+  const lastWeekCutMs = latestDate === dkey(nowMs) ? lastMs - 7 * 24 * 3600 * 1000 : null;
 
   return { latestDate, yesterdayKey, sameDayLastWeekKey, yesterdaySameDayLastWeekKey, thisWeekStart, lastWeekStart, lastWeekEnd, yesterdayCutMs, lastWeekCutMs };
 }

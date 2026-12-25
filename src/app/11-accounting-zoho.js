@@ -416,7 +416,8 @@ function fbHeadline(from, to, opts = {}) {
   const end = `${last}-${pad(FHEntries.daysInMonth(last))}`;
   const through = to < today ? to : today;
   if (stm.months[last] || months.slice(0, -1).some(m => !stm.months[m]) || through < last + '-01') return null;
-  if (to !== end && to !== today) return null;
+  // opts.completeDays: a month to date that stops at yesterday (Break-even).
+  if (to !== end && to !== today && !(opts.completeDays && to === addDays(today, -1))) return null;
   const inp = fbFlashInput(last, through);
   const flash = FHBooks.flashMonth(stm, last, inp);
   if (!flash) return null;

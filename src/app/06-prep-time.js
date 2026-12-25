@@ -327,7 +327,8 @@ function aggRowFilter() {
   const picked = onRatings ? S.selBrands : new Set();
   return r => (!picked.size || picked.has(r.brand))
     && eq(r.brand, brand)
-    && (loc === 'All' || (Array.isArray(loc) ? loc.includes(r.location) : r.location === loc))
+    // A store whose kitchen is unknown stays under any pick, as in the page's own location list.
+    && (loc === 'All' || !r.location || (Array.isArray(loc) ? loc.includes(r.location) : r.location === loc))
     && (!S.selLocs.size || !r.location || S.selLocs.has(r.location));
 }
 function aggMatrix() { return FHRatings.matrix(S.brandRatings, aggRowFilter()); }

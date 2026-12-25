@@ -24,7 +24,11 @@ async function importCapture(body, io) {
     return locked(async () => {
       const [orders, lines] = await Promise.all([io.readOrders(), io.readOrderItems()]);
       const r = FHAtlas.mergeOrders(orders, lines, body);
-      await Promise.all([io.writeOrders(r.orders), io.writeOrderItems(r.lines)]);
+      // Lines first: if the request is cut off between the two saves, lines with
+      // no order are ignored (and dropped by the next merge), whereas orders
+      // saved without their lines stayed so until the next paste.
+      await io.writeOrderItems(r.lines);
+      await io.writeOrders(r.orders);
       const fresh = (await io.readMeta()) || {};
       await io.writeMeta({ ...fresh, lastCaptureAt: now, capturedRange: [body.from || null, body.to || null], orderCount: r.orders.length, purgedPreLive: (fresh.purgedPreLive || 0) + (r.purgedPreLive || 0) });
       return { status: 200, json: { ok: true, kind: 'orders', added: r.added, updated: r.updated, skippedTests: r.tests, total: r.orders.length } };

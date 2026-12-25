@@ -421,6 +421,9 @@ function renderTargets() {
     forecast: planning ? forecastByCh : undefined,
     elapsedDays: elapsed, totalDays, remainingDays: ach.remainingDays, monthKey: mKey, asOfDay: elapsed, partialDay, todayKey,
     brandsByCh, brandNet, budgets,
+    // Each channel's month-end on the same weekday projection as the company
+    // figure, so the channel shortfalls add up to the company one.
+    projected: liveMonthOfData ? Object.fromEntries([...new Set(scoped.map(o => o.channel))].map(ch => [ch, weekdayProjection(scoped.filter(o => o.channel === ch), asOf).value])) : undefined,
     // Food-cost target + packaging share: the variable cost besides the platform.
     variableCostRate: ((FE.settings && FE.settings.foodCostTarget) || 0.25) + 0.05
   });

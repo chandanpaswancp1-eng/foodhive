@@ -178,8 +178,9 @@
     const days = o.days > 0 ? o.days : null, orders = o.orders > 0 ? o.orders : null;
     const fixed = r2(x.labour + x.occupancy + x.marketing + x.ga);
     const contribution = x.contribution, cm = contribution / net;
-    const reach = cm > 0;
-    const be = reach ? r2(fixed / cm) : null;
+    // No fixed costs and no loss per sale: already at break-even with no sales.
+    const reach = cm > 0 || (fixed <= 0 && cm >= 0);
+    const be = !reach ? null : cm > 0 ? r2(fixed / cm) : 0;
     const deficit = r2(Math.max(0, -x.ebitda));
     const above = x.ebitda >= 0;
     const perDay = v => (v == null || !days ? null : r2(v / days));

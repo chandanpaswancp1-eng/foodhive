@@ -26,13 +26,15 @@ function comparisonWindows(orders) {
   const lastWeekEnd = sameDayLastWeekKey;
 
   // When the latest day is the live Dubai day it is only partly over. Yesterday
-  // is then cut at the same elapsed time (now minus 24h), so Day-over-Day
+  // is then cut at the same elapsed time (24h before the latest order), so Day-over-Day
   // compares like with like instead of a partial day against a full one.
   // null means the latest day is complete and no cut applies.
-  const nowMs = Date.now();
-  const yesterdayCutMs = latestDate === dkey(nowMs) ? nowMs - 24 * 3600 * 1000 : null;
-  // Same for Week-over-Week: last week's same weekday is cut at now minus 7 days.
-  const lastWeekCutMs = latestDate === dkey(nowMs) ? nowMs - 7 * 24 * 3600 * 1000 : null;
+  // The cut is the latest order's time, not the clock: when the sync lags
+  // (last order 20:00, now 22:00) yesterday must also stop at 20:00.
+  const nowMs = Date.now(), lastMs = maxOf(ts);
+  const yesterdayCutMs = latestDate === dkey(nowMs) ? lastMs - 24 * 3600 * 1000 : null;
+  // Same for Week-over-Week: last week's same weekday is cut 7 days before it.
+  const lastWeekCutMs = latestDate === dkey(nowMs) ? lastMs - 7 * 24 * 3600 * 1000 : null;
 
   return { latestDate, yesterdayKey, sameDayLastWeekKey, yesterdaySameDayLastWeekKey, thisWeekStart, lastWeekStart, lastWeekEnd, yesterdayCutMs, lastWeekCutMs };
 }

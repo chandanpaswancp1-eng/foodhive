@@ -114,10 +114,20 @@ function storeStatus() {
 const lists = new Map();
 const assemble = days => [...days.keys()].sort().flatMap(d => days.get(d).recs);
 
+// Readers of one feed on one instance share a single database read: after a
+// sync bumps the version, several requests at once each opened a transaction,
+// the 5-connection pool ran out, and the 6th timed out, was taken for "Neon is
+// down" and blocked saves on that instance for 5 minutes.
+const readingRows = new Map();
 async function readRows(spec, feed) {
   const id = `${spec.kind}:${feed}`;
   try {
-    const out = await readRowsDb(spec, feed);
+    let shared = readingRows.get(id);
+    if (!shared) {
+      shared = readRowsDb(spec, feed).finally(() => readingRows.delete(id));
+      readingRows.set(id, shared);
+    }
+    const out = clone(await shared);
     noteHealthy();
     return out;
   } catch (e) {
@@ -133,18 +143,20 @@ async function readRows(spec, feed) {
 async function readRowsDb(spec, feed) {
   const id = `${spec.kind}:${feed}`;
   const held = lists.get(id);
-  const [ver] = await db().$queryRawUnsafe('SELECT "version"::float8 AS v FROM "feed_versions" WHERE "kind" = $1 AND "feed" = $2', spec.kind, feed);
+  const [ver] = await db().$queryRawUnsafe('SELECT concat("version", chr(64), "updated_at") AS v FROM "feed_versions" WHERE "kind" = $1 AND "feed" = $2', spec.kind, feed);
   if (!ver) {
     // Feed not written since the day grouping was added: read it whole.
     const rows = await db().$queryRawUnsafe(selectSql(spec), feed);
     lists.delete(id);
     return rows.map(r => fromRow(spec, r));
   }
-  if (held && held.version === ver.v) { held.at = Date.now(); return clone(assemble(held.days)); }
+  // The version carries its write time too: after a point-in-time restore the
+  // counter can come back to a number this instance holds for other data.
+  if (held && held.version === ver.v) { held.at = Date.now(); return assemble(held.days); }
 
   // Hashes and changed days from one snapshot, so they agree.
   const { version, hashes, fetched } = await db().$transaction(async tx => {
-    const [v] = await tx.$queryRawUnsafe('SELECT "version"::float8 AS v FROM "feed_versions" WHERE "kind" = $1 AND "feed" = $2', spec.kind, feed);
+    const [v] = await tx.$queryRawUnsafe('SELECT concat("version", chr(64), "updated_at") AS v FROM "feed_versions" WHERE "kind" = $1 AND "feed" = $2', spec.kind, feed);
     const hs = await tx.$queryRawUnsafe('SELECT "day", "hash" FROM "feed_days" WHERE "kind" = $1 AND "feed" = $2', spec.kind, feed);
     const want = hs.filter(h => !(held && held.days.has(h.day) && held.days.get(h.day).hash === h.hash));
     const fromCache = await Promise.all(want.map(h => rcGet(dayCacheKey(spec, feed, h.day, h.hash))));
@@ -164,7 +176,7 @@ async function readRowsDb(spec, feed) {
   }
   lists.set(id, { version, days, at: Date.now() });
   await Promise.all(fetched.missing.map(h => rcSet(dayCacheKey(spec, feed, h.day, h.hash), days.get(h.day).recs)));
-  return clone(assemble(days));
+  return assemble(days); // readRows hands each caller its own copy
 }
 
 async function writeRows(spec, feed, arr) {
@@ -174,13 +186,16 @@ async function writeRows(spec, feed, arr) {
   const sql = insertSql(spec);
   const result = await db().$transaction(async tx => {
     await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', 'fh:' + id);
-    const hs = await tx.$queryRawUnsafe('SELECT "day", "hash" FROM "feed_days" WHERE "kind" = $1 AND "feed" = $2', spec.kind, feed);
-    const [ver] = await tx.$queryRawUnsafe('SELECT "version"::float8 AS v FROM "feed_versions" WHERE "kind" = $1 AND "feed" = $2', spec.kind, feed);
+    const hs = await tx.$queryRawUnsafe('SELECT "day", "hash", "rows" FROM "feed_days" WHERE "kind" = $1 AND "feed" = $2', spec.kind, feed);
+    const [ver] = await tx.$queryRawUnsafe('SELECT concat("version", chr(64), "updated_at") AS v FROM "feed_versions" WHERE "kind" = $1 AND "feed" = $2', spec.kind, feed);
     // Rows written before day grouping (or by an older deployment) have no
     // day hashes: rewrite the whole feed once.
     const [{ n: ungrouped }] = await tx.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "${spec.table}" WHERE "feed" = $1 AND "day" = ''`, feed);
     const blankKnown = hs.find(h => h.day === '');
-    const legacy = !ver || (ungrouped > 0 && (!blankKnown || ungrouped !== (groups.get('') || { rows: [] }).rows.length));
+    // Undated rows are legacy only when feed_days does not account for them
+    // (compared with what is stored, not with this write: a change in the
+    // number of undated rows used to rewrite the whole feed).
+    const legacy = !ver || (ungrouped > 0 && (!blankKnown || ungrouped !== Number(blankKnown.rows)));
     const dbHash = new Map(hs.map(h => [h.day, h.hash]));
     const changed = [...groups.keys()].filter(d => legacy || dbHash.get(d) !== groups.get(d).hash);
     const removed = hs.map(h => h.day).filter(d => !groups.has(d));
@@ -202,7 +217,7 @@ async function writeRows(spec, feed, arr) {
     }
     const [nv] = await tx.$queryRawUnsafe(
       'INSERT INTO "feed_versions" ("kind", "feed", "version", "updated_at") VALUES ($1, $2, 1, now()) ' +
-      'ON CONFLICT ("kind", "feed") DO UPDATE SET "version" = "feed_versions"."version" + 1, "updated_at" = now() RETURNING "version"::float8 AS v',
+      'ON CONFLICT ("kind", "feed") DO UPDATE SET "version" = "feed_versions"."version" + 1, "updated_at" = now() RETURNING concat("version", chr(64), "updated_at") AS v',
       spec.kind, feed);
     return { version: nv.v, wrote: rows.length, changed };
   }, TX);
@@ -354,8 +369,25 @@ async function withLock(name, fn, { ttlMs = 90 * 1000, waitMs = 20 * 1000 } = {}
       await new Promise(r => setTimeout(r, 1000));
     }
   }
+  // While fn runs, the row's time is renewed every third of the lifetime, so a
+  // holder that is still working is never taken over (Docker has no 60 s
+  // limit: a GrubCENTER sync stuck in retries passed 180 s, a second sync took
+  // the lock and the first then saved its older order list over the second's).
+  // A holder that died stops renewing and is taken over after ttlMs.
+  let stamp = mine.acquiredAt, beating = null;
+  const beat = setInterval(() => {
+    if (beating) return;
+    const next = new Date();
+    beating = db().lock.updateMany({ where: { name, acquiredAt: stamp }, data: { acquiredAt: next } })
+      .then(r => { if (r && r.count) stamp = next; }, () => {}).finally(() => { beating = null; });
+  }, Math.max(1000, Math.floor(ttlMs / 3)));
+  if (beat.unref) beat.unref();
   // Release only our own row: after a takeover the row may belong to a newer holder.
-  try { return await fn(); } finally { await db().lock.deleteMany({ where: { name, acquiredAt: mine.acquiredAt } }).catch(() => {}); }
+  try { return await fn(); } finally {
+    clearInterval(beat);
+    if (beating) await beating;
+    await db().lock.deleteMany({ where: { name, acquiredAt: stamp } }).catch(() => {});
+  }
 }
 
 // Aggregator store ratings, captured from partner portals (public/ratings.js).
@@ -391,7 +423,11 @@ async function readAllOrderItems() {
   return withSource(g, 'grubcenter').concat(withSource(u, 'urbanpiper'));
 }
 
-module.exports = { pgJson,
+// Drops what this instance holds, so the next read comes from Postgres (the
+// restore script checks the database, not its own copy).
+function forget() { lists.clear(); docs.clear(); }
+
+module.exports = { forget, pgJson,
   readOrders, writeOrders, readItems, writeItems, readOrderItems, writeOrderItems, readMeta, writeMeta,
   readZoho, writeZoho, readZohoMeta, writeZohoMeta, readDoc, writeDoc,
   // Old names, still used for li_meta.json, items_meta.json and the brand list.
