@@ -38,6 +38,9 @@ async function accessToken() {
     })
   });
   const j = await r.json().catch(() => ({}));
+  // invalid_grant: Google revoked or expired the refresh token (7 days for an
+  // OAuth app left in "Testing"). Only a new sign-in fixes it.
+  if (j.error === 'invalid_grant') throw new Error('Gmail access expired or was revoked: run node scripts/gmail-auth.js, sign in as growth@foodhive.ae and update GMAIL_REFRESH_TOKEN');
   if (!r.ok || !j.access_token) throw new Error('Gmail sign-in failed: ' + (j.error || r.status));
   session = { token: j.access_token, exp: Date.now() + (Number(j.expires_in || 3600) - 60) * 1000 };
   return session.token;
