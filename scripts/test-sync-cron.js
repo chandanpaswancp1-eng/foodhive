@@ -199,18 +199,17 @@ async function t(name, fn) {
     const res = await run({ authorization: `Bearer ${CRON_SECRET}` });
     assert.strictEqual(res.code, 500);
     assert.deepStrictEqual(res.body, { error: 'The server could not finish this. Try again; the details are in the server log.' }); // the raw error goes to the log, not the reply
-    // The reply does not wait for the Atlas chain (retry -> fold -> sync), so
-    // only its first call is checked here.
-    assert.ok(names().includes('lineItems') && names().includes('zoho') && names().includes('retry'), 'the other steps were started');
+    // The reply now waits for every other step, so all of them finished.
+    assert.ok(['lineItems', 'zoho', 'retry', 'fold', 'atlas'].every(n => names().includes(n)), 'the other steps ran to the end');
   });
 
-  await t('a failing webhook fold is not caught inside the Atlas step: reply 500 and the Atlas sync is skipped (current behaviour; not fixed here)', async () => {
+  await t('a failing webhook fold is caught: reply 200, the Atlas sync still runs and the fold error is reported', async () => {
     process.env.CRON_SECRET = CRON_SECRET;
     behave.fold = async () => { throw new Error('fold failed'); };
     const res = await run({ authorization: `Bearer ${CRON_SECRET}` });
-    assert.strictEqual(res.code, 500);
-    assert.deepStrictEqual(res.body, { error: 'The server could not finish this. Try again; the details are in the server log.' }); // the raw error goes to the log, not the reply
-    assert.ok(!names().includes('atlas'), 'syncAtlasOnce is not reached after a fold failure');
+    assert.strictEqual(res.code, 200);
+    assert.ok(names().includes('atlas'), 'syncAtlasOnce still runs after a fold failure');
+    assert.strictEqual(res.body.atlas.fold.ok, false);
   });
 
   console.log(`test-sync-cron: ${pass} passed${fail ? `, ${fail} failed` : ''}`);

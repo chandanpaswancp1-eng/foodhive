@@ -2484,7 +2484,7 @@
         if (!category || !acc.amount) return;
         // A contract names its kitchen (Motor City rent); else the account.
         const ct = CONTRACT_COSTS.find(c => c.account === acc.name);
-        const location = acc.location || (ct && ct.location) || (/jaddaf|-\s*JD?\s*$/i.test(acc.name) ? 'Jaddaf' : /motor city|-\s*MC\s*$/i.test(acc.name) ? 'Motor City' : 'Group');
+        const location = acc.location || (ct && ct.location) || zohoAccountLocation(acc.name);
         if (location !== 'Group' && locs && !locs.includes(location)) return;
         const row = { id: `za-${t.key}-${acc.name}${acc.estimated ? '-est' : ''}`, source: 'zoho', readOnly: true, month: t.key, date: t.key, location, category, vendor: acc.estimated ? `${acc.name} (est.)` : acc.name, account: acc.name, amount: round2(acc.amount * days / (acc.estimated || isRecurringAccount(acc.name) ? spanFull : span)), monthAmount: acc.amount, days, span: acc.estimated || isRecurringAccount(acc.name) ? spanFull : span };
         if (acc.estimated) Object.assign(row, { estimated: true, basis: acc.basis, note: acc.contract ? `Not booked in Zoho for ${t.key}: per contract, ${acc.contract}` : `Not booked in Zoho for ${t.key}: median of ${acc.basis.join(', ')}` });
@@ -2611,6 +2611,12 @@
   // still replaces the sheet (the team's own record); a Zoho booking does not
   // (hrMonthBeatsZoho: the caller drops Zoho salary rows for those months).
   // So salary is never counted twice. locs: the branches in scope.
+  // The kitchen a Zoho account belongs to: "- JD" / "- MC" or a kitchen in
+  // its name, else Group (head office).
+  function zohoAccountLocation(name) {
+    return /jaddaf|-\s*JD?\s*$/i.test(name) ? 'Jaddaf' : /motor city|-\s*MC\s*$/i.test(name) ? 'Motor City' : 'Group';
+  }
+
   function payrollCost(settings, from, to, shareOf, expenseRows, locs) {
     const out = [];
     if (!from || !to || from > to) return out;
@@ -2827,7 +2833,7 @@
 
   // The Zoho document is stale after 30 minutes without a successful sync (or never synced).
   function zohoStale(lastSync, now) { return !lastSync || now - lastSync > 30 * 60 * 1000; }
-  return { zohoStale, salesByBranch, receivableCheck, receivableSummary, zohoOpenItems, zohoPendingItems, zohoAgingBuckets, zohoStatusLabel, AGE_BUCKETS, ageBucket, isPendingBill, billBranch, zohoPendingBills, splitPayouts,
+  return { zohoAccountLocation, zohoStale, salesByBranch, receivableCheck, receivableSummary, zohoOpenItems, zohoPendingItems, zohoAgingBuckets, zohoStatusLabel, AGE_BUCKETS, ageBucket, isPendingBill, billBranch, zohoPendingBills, splitPayouts,
     zohoLineCategory, zohoBillToPurchases, billLineNet, zohoBranch, zohoNoKitchen, INV_INDEX_KEY, invDocKey, parseInventory, invLocationOf, invMonthOf, invUnit, invPackSize, invPurchaseUnit, invCategory, valueInventory, validateInventory, cleanInventory, inventoryStock, inventorySummary, supplierCategories, applySupplierCategory, poUnbilled, poUndelivered, poReceivedNotBilled, poIsDraft, zohoAccountCategory, zohoExpenseRows, zohoPayoutRows, zohoReconRows, zohoReconLastDay,
     SETTINGS_KEY, ESTIMATE_CAT, defaultSettings, validateSettings, cleanSettings, payrollFor, payrollCost, budgetFor, budgetVsActual, daysOutstanding, poMatch, PO_MATCH_TOL, PO_MATCH_DAYS, priceInflation, stockTurns,
     BRANCHES, BRANCHES_GROUP, AGGREGATORS, TENDERS, EXPENSE_CATS, OTHER_FOOD_REASONS, otherFoodReason, NONFOOD_CAT, notCogs, isNonFood, nonFoodExpenseRows, FOOD_CATS, PURCHASE_CATS, UNITS, SECTIONS, BOOKS,

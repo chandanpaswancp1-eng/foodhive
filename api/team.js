@@ -6,6 +6,8 @@ const G = require('./_lib/team-guard.js');
 const { ipOf } = require('./_lib/pin.js');
 
 const LOG_MAX = 500;
+let DUMMY_HASH = null;
+const dummyHash = () => (DUMMY_HASH ||= T.hashPin('not-a-real-pin-' + Math.random()));
 const NAME_ALL_MAX = 30; // wrong PINs for one name from every address before it locks
 
 // The people list for admins: never the PIN hash.
@@ -76,17 +78,26 @@ async function handle({ method, headers = {}, body, query = {}, ip = '' }, io, e
     if (!sec) return { status: 503, json: { ok: false, error: 'Team sign-in needs TEAM_SECRET on the server.' } };
     // Locked per name and address, so a stranger cannot lock someone out; 30
     // wrong tries from anywhere still lock the name against spread-out guessing.
-    const who = name.toLowerCase() + '|' + ip, nameKey = 'name:' + who, nameAllKey = 'name:' + name.toLowerCase();
-    if (T.nameLocked(who) || (await G.lockedUntil(nameKey)) || (await G.lockedUntil(nameAllKey))) return { status: 429, json: { ok: false, error: 'Too many wrong PINs for this name. Try again in 15 minutes.' } };
+    const who = name.toLowerCase() + '|' + ip, nameKey = 'name:' + who, nameAllKey = 'name:' + name.toLowerCase(), ipKey = 'signin:' + ip;
+    if (T.nameLocked(who) || (await G.lockedUntil(nameKey)) || (await G.lockedUntil(nameAllKey)) || (await G.lockedUntil(ipKey))) return { status: 429, json: { ok: false, error: 'Too many wrong PINs for this name. Try again in 15 minutes.' } };
     const t = await readTeam();
     const p = (t.people || []).find(x => x.name.toLowerCase() === name.toLowerCase());
-    const good = p && !p.disabled && T.verifyPin(pin, p.pinHash);
+    // An unknown name takes as long as a known one (scrypt either way), so the
+    // reply time does not tell which names exist.
+    const good = T.verifyPin(pin, p ? p.pinHash : dummyHash()) && p && !p.disabled;
     if (!good) {
+      if (!p) {
+        // Made-up names write no lockout key of their own (any name can be
+        // sent, so the lockout document would only grow); the address counts.
+        await G.noteFail(ipKey, Date.now(), NAME_ALL_MAX);
+        return { status: 401, json: { ok: false, error: 'Name or PIN is not right' } };
+      }
       T.failSignIn(who);
       await G.noteFail(nameKey);
-      await G.noteFail(nameAllKey, Date.now(), NAME_ALL_MAX);
-      // Only a real person's name is logged: anyone can send any name.
-      if (p) await appendLog(io, { at: Date.now(), who: p.name, what: 'sign-in failed' });
+      const n = await G.noteFail(nameAllKey, Date.now(), NAME_ALL_MAX);
+      // Once per name per lockout window (and when it locks), so wrong tries
+      // cannot push the admin history out of the 500-entry log.
+      if (n === 1 || n === NAME_ALL_MAX) await appendLog(io, { at: Date.now(), who: p.name, what: n === 1 ? 'sign-in failed' : `sign-in locked after ${n} wrong PINs` });
       return { status: 401, json: { ok: false, error: 'Name or PIN is not right' } };
     }
     T.clearFails(who);

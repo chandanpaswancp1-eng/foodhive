@@ -856,7 +856,8 @@
     z.cardFee = months.reduce((a, m) => a + (stm.months[m].cardFee || 0), 0);
     z.months = months.slice();
     z.estimate = months.some(m => !!stm.months[m].estimate); // a flash month inside the range
-    z.monthly = months.map(m => ({ m, ebitda: stm.months[m].ebitda, depreciation: stm.months[m].depreciation || 0 }));
+    // A flash month to date carries its elapsed days: the tax allowance covers those only (as the P&L Report's taxOf).
+    z.monthly = months.map(m => ({ m, ebitda: stm.months[m].ebitda, depreciation: stm.months[m].depreciation || 0, ...(stm.months[m].partial && stm.months[m].elapsed ? { elapsed: stm.months[m].elapsed } : {}) }));
     return z;
   }
   // Line by line, the dashboard's build-up (orders, platform costs, Zoho bills

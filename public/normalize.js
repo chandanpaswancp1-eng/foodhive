@@ -327,6 +327,16 @@
     return Object.assign({}, next, { cancelled: true, reason: prev.reason || next.reason, postCancelled: !!prev.postCancelled });
   }
 
+  // A day whose ops report failed comes back without prep times; a time once
+  // recorded never goes away, so the stored one is kept (it used to be wiped
+  // until a later sync's ops pull worked).
+  const TIME_KEYS = ['acceptedAt', 'startedAt', 'preparedAt', 'sentToDispatcherAt', 'dispatchedAt', 'deliveredAt'];
+  function keepTimes(prev, next) {
+    if (!prev) return next;
+    const keep = TIME_KEYS.filter(k => !next[k] && prev[k]);
+    return keep.length ? Object.assign({}, next, Object.fromEntries(keep.map(k => [k, prev[k]]))) : next;
+  }
+
   // Rows saved before the formula (9 Dec 2026) keep GrubCENTER's own netSales
   // (Nov 2026: 628 orders, AED 399.90 too high). Reads restate them from the
   // receipt, as normalizeOrders does, so every page and figure agrees.
@@ -335,5 +345,5 @@
     const net = Math.round(((+o.receiptTotal) - Math.abs(+o.discount || 0)) / (1 + VAT_RATE) * 1e5) / 1e5;
     return Math.abs(net - (+o.netSales || 0)) < 1e-4 ? o : { ...o, netSales: net };
   }
-  return { formulaNet, keepCancellation, normalizeOrders, normalizeItems, normalizeOrderItems, snapshotToItemEvents, mergeItemEvents, itemEventKey, SNAPSHOT_SOURCE, isItemDataset, toDate, key, inferCuisine };
+  return { formulaNet, keepCancellation, keepTimes, normalizeOrders, normalizeItems, normalizeOrderItems, snapshotToItemEvents, mergeItemEvents, itemEventKey, SNAPSHOT_SOURCE, isItemDataset, toDate, key, inferCuisine };
 });

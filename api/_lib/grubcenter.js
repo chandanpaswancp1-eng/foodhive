@@ -117,7 +117,16 @@ async function gt(method, base, p, query, body, session, retries = 3, timeoutMs 
   throw new Error(`Grubtech rate limit exceeded after ${retries} retries: ${url}`);
 }
 
-const rowsOf = d => Array.isArray(d) ? d : (d && (d.rows || d.data || d.items || d.content || d.results || d.orders || d.records)) || [];
+// A reply in a shape we do not know is a failure, not an empty day: as an
+// empty cancellation report it cleared that day's stored cancellations.
+const ROW_KEYS = ['rows', 'data', 'items', 'content', 'results', 'orders', 'records'];
+function rowsOf(d) {
+  if (Array.isArray(d)) return d;
+  if (d == null || d === '') return [];
+  const k = ROW_KEYS.find(k => Array.isArray(d[k]));
+  if (k) return d[k];
+  throw new Error(`GrubCENTER reply has no rows (keys: ${Object.keys(d).slice(0, 6).join(', ') || 'none'})`);
+}
 const bounds = (from, to) => ({ timezone: CFG.timezone, from: `${from}T00:00:00.000Z`, to: `${to}T23:59:59.999Z` });
 
 // Fetch one single page of a day range from a specific base, with retries.
@@ -344,7 +353,11 @@ async function syncOnce(from, to) {
   try {
     return await withLock('grubcenter_sync', () => syncOnceInner(from, to), { ttlMs: 180 * 1000, waitMs: 1000 });
   } catch (e) {
-    if (/being updated by another request/.test(e.message)) return { skipped: true, reason: 'sync already running' };
+    // Only our own lock being held is a skip; a busy meta_json lock after the
+    // orders were written is a real failure.
+    if (/being updated by another request/.test(e.message) && (!e.lock || e.lock === 'grubcenter_sync')) return { skipped: true, reason: 'sync already running' };
+    // Shown on Data Sources; a sync that threw used to leave no trace there.
+    await patchMeta({ syncError: String(e.message || e).replace(/https?:\/\/\S+/g, '').slice(0, 160), syncErrorAt: Date.now() }).catch(() => {});
     throw e;
   }
 }
@@ -432,7 +445,7 @@ async function syncOnceInner(from, to) {
   const cancelKnown = o => !cancelFailed && !cancelGap.has(dubaiDateKey(o.receivedAt));
   filteredLive.forEach(o => {
     if (!ordersMap.has(o.id)) newCount++;
-    ordersMap.set(o.id, N.keepCancellation(ordersMap.get(o.id), o, cancelKnown));
+    ordersMap.set(o.id, N.keepTimes(ordersMap.get(o.id), N.keepCancellation(ordersMap.get(o.id), o, cancelKnown)));
   });
   ordersMap.forEach(o => {
     const op = opsMap.get(o.id);
@@ -463,10 +476,15 @@ async function syncOnceInner(from, to) {
   const rangeDays = dayChunks(f, t).length;
   const allDaysFailed = rawSales.length === 0 && (rawSales.failedDays || []).length === rangeDays;
   if (allDaysFailed) console.warn(`[sync] order-details failed for every day in ${f}..${t}; leaving lastSync untouched so the next request retries`);
+  // Today missing means new orders are missing: keep the cache stale so the
+  // next page load retries, instead of showing green for 10 minutes.
+  const todayFailed = failedDays.orders.includes(today());
 
 
   await patchMeta({
-    lastSync: allDaysFailed ? (meta.lastSync || 0) : Date.now(),
+    lastSync: allDaysFailed || todayFailed ? (meta.lastSync || 0) : Date.now(),
+    failedDays: Object.values(failedDays).some(d => d.length) ? failedDays : null,
+    syncError: null,
     session,
     liveOpsCount: rawOps.length,
     liveCancelCount: rawCancels.length,
@@ -510,12 +528,25 @@ function closesDay(day, todayKey, yesterdayKey, nowMs = Date.now()) {
 // would be closed and never fetched again, so the stored lines are kept.
 const emptyPullKeepsLines = (fresh, existing, day) => !fresh.length && existing.some(x => dubaiDateKey(x.at) === day);
 
+// Which day a line-item run pulls, and whether it may move liClosedThrough.
+// Days after the last closed one are pulled oldest first, so a day missed in
+// an outage is filled in before newer ones (it used to stay empty for good).
+// Gaps older than LI_GAP_DAYS are given up (backfill-order-items.js fills them).
+const LI_GAP_DAYS = 7;
+const shiftDay = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+function lineItemPlan(closed, todayKey, yesterday) {
+  const floor = shiftDay(todayKey, -LI_GAP_DAYS);
+  const from = closed && closed >= shiftDay(floor, -1) ? closed : (closed ? shiftDay(floor, -1) : null);
+  const next = from ? shiftDay(from, 1) : yesterday;
+  return { day: next <= yesterday ? next : todayKey, closedFrom: from, skipped: closed && from !== closed ? [shiftDay(closed, 1), shiftDay(floor, -1)] : null };
+}
+
 async function syncLineItems(opts = {}) {
   if (!configured()) return { skipped: true, reason: 'not configured' };
   try {
     return await withLock('li_sync', () => syncLineItemsInner(opts), { ttlMs: 120 * 1000, waitMs: 1000 });
   } catch (e) {
-    if (/being updated by another request/.test(e.message)) return { skipped: true, reason: 'line items already running' };
+    if (/being updated by another request/.test(e.message) && (!e.lock || e.lock === 'li_sync')) return { skipped: true, reason: 'line items already running' };
     throw e;
   }
 }
@@ -524,7 +555,8 @@ async function syncLineItemsInner(opts = {}) {
   if (!configured()) return { skipped: true, reason: 'not configured' };
   const li = await readLiMeta();
   const todayKey = today(), yesterday = daysAgo(1);
-  const day = opts.day || ((li.liClosedThrough || '') < yesterday ? yesterday : todayKey);
+  const plan = lineItemPlan(li.liClosedThrough || null, todayKey, yesterday);
+  const day = opts.day || plan.day;
   // Claim the run first: other instances skip it for 10 minutes, and a run
   // that dies is not retried on every page load.
   await writeBlobJson(LI_META_KEY, { ...li, lastAttempt: Date.now() });
@@ -557,8 +589,11 @@ async function syncLineItemsInner(opts = {}) {
   }
   const next = existing.filter(x => hasValidDate(x) && dubaiDateKey(x.at) !== day).concat(fresh);
   await writeOrderItems(next);
-  const closed = closesDay(day, todayKey, yesterday) && day > (li.liClosedThrough || '') ? day : li.liClosedThrough;
-  await writeBlobJson(LI_META_KEY, { lastSync: Date.now(), lastAttempt: Date.now(), lastDay: day, lines: fresh.length, liClosedThrough: closed || null, lastError: null });
+  // The mark moves one day at a time, so a day the cron's "yesterday" pull
+  // jumps over is still pulled later.
+  const closed = closesDay(day, todayKey, yesterday) && (!plan.closedFrom ? day === yesterday : day === shiftDay(plan.closedFrom, 1)) ? day : (plan.closedFrom || li.liClosedThrough);
+  const gapNote = plan.skipped ? `line items ${plan.skipped[0]} to ${plan.skipped[1]} not pulled (over ${LI_GAP_DAYS} days old); run scripts/backfill-order-items.js` : null;
+  await writeBlobJson(LI_META_KEY, { lastSync: Date.now(), lastAttempt: Date.now(), lastDay: day, lines: fresh.length, liClosedThrough: closed || null, lastError: null, gap: gapNote });
   return { ok: true, day, lines: fresh.length, total: next.length };
 }
 
@@ -576,6 +611,7 @@ async function syncItems() {
   if (!configured()) return { skipped: true, reason: 'not configured' };
   const meta = await readMeta();
   const session = await ensureSession(meta.session);
+  const fetchedAt = Date.now();
   const raw = await fetchItemsSnapshot(session);
   if (!raw.length) return { ok: false, reason: 'empty snapshot' };
   const now = N.snapshotToItemEvents(raw);
@@ -587,6 +623,9 @@ async function syncItems() {
     // `current`: the events for items Unavailable in this snapshot, i.e. what is
     // switched off right now ("Currently 86'd" on the Items page). Inside the
     // lock, so an older snapshot's list never lands after a newer one.
+    // The snapshot is fetched outside the lock, so another instance may have
+    // saved a newer one meanwhile: then its list stays (events still merge).
+    if (((await readItemsMeta()).lastSync || 0) > fetchedAt) return merged;
     await writeBlobJson(ITEMS_META_KEY, { lastSync: Date.now(), rows: raw.length, events: merged.length, current: [...new Set(now.map(N.itemEventKey))] });
     return merged;
   }, { ttlMs: 120 * 1000, waitMs: 1000 });
@@ -700,4 +739,4 @@ function liveNormalize(rawSales, rawCancels, official) {
   return out;
 }
 
-module.exports = { patchMeta, emptyPullKeepsLines, CFG, LIMITS, pageKeys, droppedBrandsOf, withDeadline, fetchOnePage, closesDay, configured, ensureSession, findPartnerId, fetchPaged, syncOnce, syncLineItems, readLiMeta, syncItems, readItemsMeta, liveToday, liveNormalize, readOrders, writeOrders, readItems, readOrderItems, writeOrderItems, readMeta, dubaiDateKey };
+module.exports = { rowsOf, lineItemPlan, patchMeta, emptyPullKeepsLines, CFG, LIMITS, pageKeys, droppedBrandsOf, withDeadline, fetchOnePage, closesDay, configured, ensureSession, findPartnerId, fetchPaged, syncOnce, syncLineItems, readLiMeta, syncItems, readItemsMeta, liveToday, liveNormalize, readOrders, writeOrders, readItems, readOrderItems, writeOrderItems, readMeta, dubaiDateKey };

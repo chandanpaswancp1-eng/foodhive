@@ -3856,23 +3856,22 @@ function renderEbitda() {
   };
   const costs2 = { total: st.lines.food + st.lines.packaging + st.lines.labour + st.lines.occupancy + st.lines.marketing + st.lines.ga };
   const dates = uniq(O.map(o => dkey(o.receivedAt))).sort();
-  const byDate = {};
-  O.forEach(o => {
-    const k = dkey(o.receivedAt);
-    const row = byDate[k] || (byDate[k] = { net: 0, comm: 0 });
-    row.net += o.netSales;
-    row.comm += FHCommission.platformCostForOrder(o);
-  });
-  // Fixed monthly fees, day by day (same filters as the tile).
-  if (pcAll(S.f.brand)) dates.forEach(d => { const fx = FHCommission.fixedFees(d, d, pcList(S.f.location), pcList(S.f.channel)).total; if (fx && byDate[d]) byDate[d].comm += fx; });
+  // Every day takes its share (by Net Sales) of the statement's own figures,
+  // so the trend adds up to the tile: the contract-only platform cost it used
+  // before left out invoices, bank costs and card fees (29K a month on Talabat).
+  const dayNet = {};
+  O.forEach(o => { const k = dkey(o.receivedAt); dayNet[k] = (dayNet[k] || 0) + (o.netSales || 0); });
+  const netAll = dates.reduce((a, d) => a + (dayNet[d] || 0), 0);
+  const w = d => (netAll ? (dayNet[d] || 0) / netAll : (dates.length ? 1 / dates.length : 0));
+  const platformAll = st.lines.platform + st.lines.card;
   // Operating costs are entered as one lump sum for the whole selected
   // period, so they're spread evenly across the days shown here for the
   // trend line; the KPI tile above uses the exact lump-sum total.
   const dailyOtherCosts = dates.length ? costs2.total / dates.length : 0;
   lineChart('c-ebitdatrend', dates, [
-    { name: 'Net Sales', color: Y, data: dates.map(d => byDate[d] ? byDate[d].net : 0) },
-    { name: 'Platform cost', color: '#e53935', data: dates.map(d => byDate[d] ? byDate[d].comm : 0) },
-    { name: 'EBITDA', color: BLUE, data: dates.map(d => { const r = byDate[d] || { net: 0, comm: 0 }; return FHCommission.ebitda(r.net, r.comm, dailyOtherCosts); }) }
+    { name: 'Net Sales', color: Y, data: dates.map(d => st.lines.net * w(d)) },
+    { name: 'Platform cost', color: '#e53935', data: dates.map(d => platformAll * w(d)) },
+    { name: 'EBITDA', color: BLUE, data: dates.map(d => FHCommission.ebitda(st.lines.net * w(d), platformAll * w(d), dailyOtherCosts)) }
   ], { fmt: money });
 }
 
@@ -6891,7 +6890,11 @@ function feZohoExpenses(from, to, kitchen) {
 function fePayroll(from, to, kitchen) {
   // Salary booked in Zoho, or typed, makes that month's payroll an actual.
   // (The HR salary sheet beats a Zoho booking: payrollCost, feZohoExpenses.)
-  const zSalary = ((S.zoho && S.zoho.trend) || []).filter(t => t.accounts && (t.accounts.opex || []).concat(t.accounts.nonop || []).some(a => a.amount > 0 && FHEntries.zohoAccountCategory(a.name) === 'Salaries & Staff')).map(t => ({ category: 'Salaries & Staff', date: t.key + '-01', source: 'zoho' }));
+  // One row per salary account, with its kitchen: a "- JD" booking replaces
+  // only Jaddaf's payroll (with no location it replaced both kitchens').
+  const zSalary = ((S.zoho && S.zoho.trend) || []).flatMap(t => ((t.accounts && (t.accounts.opex || []).concat(t.accounts.nonop || [])) || [])
+    .filter(a => a.amount > 0 && FHEntries.zohoAccountCategory(a.name) === 'Salaries & Staff')
+    .map(a => ({ category: 'Salaries & Staff', date: t.key + '-01', source: 'zoho', location: FHEntries.zohoAccountLocation(a.name) })));
   const allExp = Object.values(FE.docs.acct).flatMap(d => (d && d.expenses) || []).concat(zSalary);
   const end = to < feToday() ? to : feToday();
   return FHEntries.payrollCost(FE.settings, from, end, feShareOf, allExp, feLocs(kitchen));
@@ -7584,7 +7587,9 @@ function renderFinance() {
   const bank = zHas ? (z.bankAccounts || []).reduce((a, x) => a + (+x.balance || 0), 0) : null;
   const d = feDso(f);
   const recvBal = d.balance;
-  const be = R.breakEven;
+  // Same complete-days statement as the Break-even page, so both show one gap.
+  const beS = (to >= feToday() && from < feToday()) ? beStatement(from, to).H : H;
+  const be = beS.ratios.breakEven, beNet = beS.lines.net;
   kpis('kpi-finance', [
     ['EBITDA', money(L.ebitda) + badge, false, () => show('ebitda'), false, FHMetrics.tip('EBITDA') + fw + ' Click for the full statement.', 'nav'],
     ['EBITDA Margin %', pcv(R.ebitdaPct) + badge, false, () => show('ebitda'), false, FHMetrics.tip('EBITDA Margin %') + fw, 'nav'],
@@ -7594,8 +7599,8 @@ function renderFinance() {
     ['Contribution %', pcv(R.cmPct) + badge, false, () => show('ebitda'), false, FHMetrics.tip('Contribution %'), 'nav'],
     ['Prime Cost %', pcv(R.primePct) + badge, false, () => show('ebitda'), false, FHMetrics.tip('Prime Cost %'), 'nav'],
     ['Net Sales vs Target', tgt && groupAll ? pc(L.net / tgt, 1) : '–', false, () => show('targets'), false, tgt && groupAll ? `${money(L.net)} of ${money(tgt)}: the company Net Sales target for these dates (monthly target × days ÷ days in month; Targets & Growth). Click to open Targets.` : 'No company Net Sales target for these months (set it on Targets & Growth), or a Branch filter is set (targets are company-wide).', 'nav'],
-    ['Break-even Gap', be == null ? 'not reachable' : money(be - L.net) + badge, false, () => show('ebitda'), false, FHMetrics.tip('Break-even Gap') + (be == null ? ' Contribution is negative, so no sales level covers the fixed costs at this margin.' : ` Break-even ${money(be)} for these dates; ${be > L.net ? 'more' : 'less'} Net Sales than now.`), 'nav'],
-    ['Cash at Bank', bank == null ? '–' : money(bank), false, zHas ? () => openAccountingCashDrillModal('bank') : null, false, FHMetrics.tip('Cash at Bank'), 'drill'],
+    ['Break-even Gap', be == null ? 'not reachable' : money(be - beNet) + badge, false, () => show('ebitda'), false, FHMetrics.tip('Break-even Gap') + (be == null ? ' Contribution is negative, so no sales level covers the fixed costs at this margin.' : ` Break-even ${money(be)} for these dates (complete days); ${be > beNet ? 'more' : 'less'} Net Sales than now.`), 'nav'],
+    ['Cash at Bank', bank == null ? '–' : money(bank), false, zHas ? () => openAccountingCashDrillModal() : null, false, FHMetrics.tip('Cash at Bank'), 'drill'],
     ['Aggregator Receivable', f.recv.expectedAll ? money(recvBal) : '–', false, () => show('acctsales'), false, FHMetrics.tip('Aggregator Receivable') + ' Click for Cash & Receivables.', 'nav'],
     ['Days Sales Outstanding', d.days == null ? '–' : `${d.days.toFixed(1)} days`, false, () => show('acctsales'), false, FHMetrics.tip('Days Sales Outstanding'), 'nav'],
     ['Overdue to Suppliers', pay ? money(pay.overdue) : '–', false, () => show('payables'), false, FHMetrics.tip('Overdue to Suppliers') + (pay ? ` ${money(pay.open)} open in all.` : ''), 'nav'],
@@ -7834,7 +7839,7 @@ function renderAcctSales() {
     ['Aggregator Payout (incl. VAT)', f.recv.channels && f.recv.channels.length ? money(f.recv.channels.reduce((a, c) => a + (c.expectedAll || 0), 0)) : '–', false, () => feDrillReceivables(f, false), false, 'Sales in the range, VAT-inclusive: customer paid incl. VAT − platform costs − VAT on fees (5% on fees). Bank-settled cost where a settlement covers the sale. Before payouts received; compare Amount Received in the table below', 'drill'],
     ['Aggregator Outstanding', f.recv.expected ? money(f.recv.outstanding) : f.recv.dueUnrecorded ? `${money(f.recv.dueUnrecorded)} <small class="kv-note">due, not recorded</small>` : '–', false, () => feDrillReceivables(f, false), false, `Expected aggregator payouts for sales in the range (customer-paid − platform costs − VAT on fees where the platform charges it) minus payouts received. Where a bank settlement covers the sales, the cost is what the platform actually kept, so a paid run shows nothing outstanding; later sales use each platform's last three runs.${f.recv.untracked ? ` ${money(f.recv.untracked)} of expected payouts are for sales after the last payout recorded for that channel${f.recv.trackedTo ? ` (latest ${shortDay(f.recv.trackedTo)})` : ''}, so whether they were paid is not known; ${money(f.recv.dueUnrecorded)} of them are past their contract payout date ("due, not recorded").` : ''} Click for each payout period.`, 'drill'],
     ['Next Aggregator Payout', f.recv.nextDue ? `${money(f.recv.nextDue.amount)} <small class="kv-note">${shortDay(f.recv.nextDue.date)}</small>` : '–', false, () => feDrillReceivables(f, false), false, 'The next payout date under the contracts (Deliveroo weekly, paid within 2 business days of each Sunday; Careem weekly; Noon fortnightly; Talabat and Keeta weekly, assumed) and the expected amount for the range\'s sales it covers. Click for each payout period.', 'drill'],
-    (() => { const d = feDso(f); return ['Days Sales Outstanding', d.days == null ? '–' : `${d.days.toFixed(1)} days`, false, () => feDrillReceivables(f, false), false, FHMetrics.tip('Days Sales Outstanding') + (d.days == null ? ' No aggregator sales in the range.' : ` ${money(d.balance)} still to come (outstanding, due not recorded and not yet due) ÷ ${money(d.perDay)} of expected payouts a day over ${d.daysN} days. Contract payout cycles are weekly or fortnightly, so about 7–21 days is normal.`), 'drill']; })(),
+    (() => { const d = feDso(f); return ['Days Sales Outstanding', d.days == null ? '–' : `${d.days.toFixed(1)} days`, false, () => feDrillReceivables(f, false), false, FHMetrics.tip('Days Sales Outstanding') + (d.days == null ? ' No aggregator sales in the range.' : ` ${money(d.balance)} still to come (outstanding, plus every unpaid sale after the last recorded payout) ÷ ${money(d.perDay)} of expected payouts a day over ${d.daysN} days. Contract payout cycles are weekly or fortnightly, so about 7–21 days is normal.`), 'drill']; })(),
     ['Collection %', f.recv.collection == null ? '–' : pc(f.recv.collection, 1), false, feScroll('fe-recv'), false, 'Payouts received ÷ expected payouts for the range, for sales up to each channel\'s last recorded payout. "–" when no payout is recorded for the range\'s sales.', 'nav'],
     ['Overdue Payouts', f.recv.expected ? money(f.recv.overdue) : '–', false, () => feDrillReceivables(f, true), false, `Recorded sales more than ${FHEntries.PAYOUT_GRACE_DAYS} days past their contract payout date that no payout has reached. Sales after the last recorded payout are "due, not recorded", never overdue. Click for each payout period.`, 'drill'],
     ['Operating Profit', f.opProfit == null ? '–' : money(f.opProfit) + (f.cg.estimated || f.estExp ? ' <small class="kv-note">est.</small>' : ''), false, () => feDrillProfit(f.partial ? fAll : f), false, f.partial ? `Profit needs every cost, so it is not shown for one ${f.sel.tender ? 'tender' : 'expense category'}. Clear the selection to see it.` : `Net Sales ${money(f.net)} − aggregator costs ${money(f.commission)} (commission, Keeta subsidy, Careem marketing, fixed fees) − cost of goods ${money(f.goods)} (Procurement page, ${f.cg.basis} basis${f.cg.estimated ? `; ${money(f.cg.estimated)} estimated at ${pc(FE.settings.foodCostTarget, 0)} of sales where no purchases are entered` : ''}) − expenses ${money(f.expTotal)} (payroll included${f.estExp ? `; ${money(f.estExp)} of it estimated: regular monthly costs Zoho has not booked for the month, at the median of their last 3 bookings` : ''}) This is the dashboard build-up; Profit & Loss shows the management accounts' figure.${(() => { const hq = sum(f.exp.filter(x => x.location === 'Group'), x => x.amount || 0); return hq && S.f.location === 'All' ? ` The MC | JD figures below leave out head-office (Group) costs of ${money(hq)}, which count only in the company total, so they do not add up to it.` : ''; })()} Click for the breakdown.`, 'drill'],
@@ -8220,13 +8225,8 @@ function renderBreakEven() {
   // Today is still trading: its sales are part of a day but its fixed costs a
   // whole one, so a range that reaches today stops at yesterday (complete
   // days). A range of today alone is shown as it is, with a warning.
-  const today = feToday(), yday = addDays(today, -1);
-  const cut = rangeTo >= today && from < today;
-  const to = cut ? yday : rangeTo;
-  const hl = fbHeadline(from, to, { completeDays: cut });
-  const offE = hl ? hl.m : null;
-  const st = pnlStatement(S.f.location, from, to, offE ? offE.depreciation : null);
-  const H = offE ? FHPnl.fromStatements(offE) : st;
+  const { to, cut, hl, offE, st, H } = beStatement(from, rangeTo);
+  const today = feToday();
   const days = beDays(from, to);
   // The statements' own order count goes with their sales (orders before 17 Aug 2026 are not in the dashboard).
   const P = FHPnl.breakEvenPlan(H, { days, orders: H.orders || st.orders, foodTarget: FE.settings.foodCostTarget });
@@ -8242,7 +8242,7 @@ function renderBreakEven() {
     ['Break-even Sales', none ? '–' : P.breakEven == null ? NR : money(P.breakEven), false, toPl, false, tip('Break-even Sales') + (P ? ` Fixed costs ${money(P.fixed)} ÷ contribution margin ${pcv(P.cm)}.` : ''), 'nav'],
     ['Break-even Gap', none || P.gap == null ? (P && !P.reach ? NR : '–') : money(P.gap), false, toPl, false, tip('Break-even Gap') + (P && P.gap != null ? ` Net Sales ${money(P.net)}.` : ''), 'nav'],
     ['Safety Margin %', none ? '–' : !above ? 'below break-even' : P.safety != null ? pcv(P.safety) : '–', false, null, false, tip('Safety Margin %') + ' How far sales can fall before EBITDA turns negative.'],
-    ['Break-even Sales / Day', none || P.bePerDay == null ? (P && !P.reach ? NR : '–') : `${money(P.bePerDay)} <small class="kv-note">now ${money(P.netPerDay)}</small>`, false, null, false, tip('Break-even Sales / Day') + ` ${days} day${days === 1 ? '' : 's'} in the dates up to today.`],
+    ['Break-even Sales / Day', none || P.bePerDay == null ? (P && !P.reach ? NR : '–') : `${money(P.bePerDay)} <small class="kv-note">now ${money(P.netPerDay)}</small>`, false, null, false, tip('Break-even Sales / Day') + ` ${days} day${days === 1 ? '' : 's'} in the dates${cut ? ', up to yesterday (today is still trading)' : ''}.`],
     ['Sales Increase Needed %', none ? '–' : !P.reach ? NR : above ? 'none' : pcv(P.salesUpPct), false, null, false, tip('Sales Increase Needed %')],
     ['Break-even Orders / Day', none || P.beOrdersPerDay == null ? (P && !P.reach ? NR : '–') : `${num(P.beOrdersPerDay)} <small class="kv-note">now ${num(P.ordersPerDay)}</small>`, false, null, false, tip('Break-even Orders / Day') + (P && P.aov ? ` Net Sales per order ${money(P.aov)}.` : '')],
     ['Extra Orders / Day', none || P.extraOrdersPerDay == null ? (P && !P.reach ? NR : '–') : above ? 'none' : num(P.extraOrdersPerDay), false, null, false, tip('Extra Orders / Day')],
@@ -8282,8 +8282,12 @@ function renderBreakEven() {
 
   // Last 6 months, group level: Net Sales a day vs break-even a day.
   const months = FHEntries.monthsBetween(FHEntries.addMonths(feToday().slice(0, 7), -5), feToday().slice(0, 7)).filter(m => m >= '2026-08');
-  const T = feEnsureMonths(months) ? months.map(m => {
-    const s = finMonthStatement(m), d = s.partial ? +feToday().slice(8) : FHEntries.daysInMonth(m);
+  // The month in progress counts complete days only, as the tiles do (its
+  // last bar set a whole day of fixed costs against part of today's sales).
+  const T = feEnsureMonths(months) ? months.filter(m => m !== feToday().slice(0, 7) || feToday().slice(8) !== '01').map(m => {
+    const cur = m === feToday().slice(0, 7);
+    const s = cur ? Object.assign(beStatement(m + '-01', feToday(), 'All').H, { partial: true }) : finMonthStatement(m);
+    const d = cur ? +feToday().slice(8) - 1 : FHEntries.daysInMonth(m);
     const p = FHPnl.breakEvenPlan(s, { days: d });
     return { label: feMonthName(m) + (s.partial ? ' (to date)' : '') + (s.official ? ' (mgmt)' : s.flash ? ' (flash est.)' : ''), net: p ? p.netPerDay : null, be: p ? p.bePerDay : null };
   }) : [];
@@ -8292,6 +8296,18 @@ function renderBreakEven() {
     { name: 'Net Sales a day', color: Y, data: T.map(t => t.net) },
     { name: 'Break-even a day', color: '#e53935', data: T.map(t => t.be) }
   ], { fmt: money });
+}
+
+// The statement break-even works from: complete days only, so a range that
+// reaches today stops at yesterday (shared with Finance Overview's gap tile).
+function beStatement(from, rangeTo, loc = S.f.location) {
+  const today = feToday();
+  const cut = rangeTo >= today && from < today;
+  const to = cut ? addDays(today, -1) : rangeTo;
+  const hl = fbHeadline(from, to, { completeDays: cut });
+  const offE = hl ? hl.m : null;
+  const st = pnlStatement(loc, from, to, offE ? offE.depreciation : null);
+  return { to, cut, hl, offE, st, H: offE ? FHPnl.fromStatements(offE) : st };
 }
 // ---------- upload purchases to Procurement & Sales ----------
 async function feUploadPurchases(file) {

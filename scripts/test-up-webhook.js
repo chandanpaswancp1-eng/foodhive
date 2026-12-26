@@ -193,5 +193,12 @@ const status = (id, state, at, msg) => ({ order_id: id, new_state: state, prev_s
   r = await handleWebhook(H, relay(5004), io3);
   assert.strictEqual(r.status, 200); ok('the Vercel key keeps working too');
 
+  ad = await W.tryAdopt(io3, 'AttackerKey12345', real, async () => detail, T0 + 400e3);
+  assert(!ad.adopted && ws.hash === W.sha(atlasKey)); ok('a second key, even one Atlas confirms, is never adopted');
+  let wsN = null;
+  const ioN = Object.assign({}, io3, { readWhKey: async () => wsN, writeWhKey: async v => { wsN = v; }, readMeta: async () => ({ firstWebhookAt: T0 }) });
+  ad = await W.tryAdopt(ioN, atlasKey, real, async () => detail, T0 + 500e3);
+  assert(!ad.adopted && !wsN); ok('no key adopted once deliveries already work');
+
   console.log(`\nAll ${n} checks passed.`);
 })().catch(e => { console.error('FAILED:', e.message); process.exit(1); });

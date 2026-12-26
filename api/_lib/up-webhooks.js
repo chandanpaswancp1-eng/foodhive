@@ -49,6 +49,15 @@ async function tryAdopt(io, given, body, fetchDetail, now = Date.now()) {
   const hash = sha(given);
   const cur = await io.readWhKey();
   if (cur && cur.hash === hash) return { adopted: true, already: true };
+  // Only the first key, and only before any delivery has worked: any signed-in
+  // person can read order ids and times, so later adoption let them install
+  // their own key and post fake orders. A real key change means clearing
+  // up_wh_key.json (and firstWebhookAt) by hand.
+  const meta = io.readMeta ? await io.readMeta().catch(() => null) : null;
+  if (cur || (meta && meta.firstWebhookAt)) {
+    console.warn('[up-webhook] a different key was refused: a key is already in use');
+    return { adopted: false, reason: 'a key is already in use' };
+  }
   if (now - adoptTriedAt < 60e3) return { adopted: false, reason: 'checked recently' };
   adoptTriedAt = now;
   const detail = await fetchDetail(st.orderId).catch(() => null);

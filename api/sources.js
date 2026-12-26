@@ -1,3 +1,4 @@
+const { publicError } = require('./_lib/errors.js');
 const { guardRead } = require('./_lib/team-guard.js');
 const { configured, readMeta, readItemsMeta, readLiMeta } = require('./_lib/grubcenter');
 const FHBooks = require('../public/fin-workbooks.js');
@@ -9,7 +10,7 @@ const { upFacts, connectionState } = require('./_lib/atlas-sync');
 const { dubaiDateKey } = require('./_lib/dubai-calendar.js');
 const FHRatings = require('../public/ratings.js');
 const FHCompetitors = require('../public/competitors.js');
-const { describeSources, summarize, lineItemsNote, droppedBrandsNote, connections, PORTALS, NO_LIVE_STATUS } = require('../public/sources.js');
+const { describeSources, summarize, lineItemsNote, droppedBrandsNote, syncProblemNote, connections, PORTALS, NO_LIVE_STATUS } = require('../public/sources.js');
 const FHZohoBooks = require('../public/zoho-books.js');
 
 // Health of every data source behind the dashboard, for the Data Sources
@@ -24,7 +25,7 @@ function databaseFacts(st) {
   const at = st.copies['orders.json'] || Math.max(0, ...Object.values(st.copies).filter(Boolean));
   const copy = at ? `showing orders saved ${dubai(at)}` : 'showing what this server last held';
   const m = /Message: `([^`]+)`/.exec(st.error);
-  const why = (m ? m[1] : st.error.split('\n').map(x => x.trim()).filter(Boolean).pop() || 'connection failed').slice(0, 160);
+  const why = publicError(m ? m[1] : st.error.split('\n').map(x => x.trim()).filter(Boolean).pop() || 'connection failed');
   return { configured: true, lastSync: st.since, error: `Unreachable since ${dubai(st.since)}: ${why} The dashboard is ${copy}; nothing new is saved until it is back.` };
 }
 
@@ -134,7 +135,7 @@ module.exports = async (req, res) => {
   const zohoMeta = await safe(readZohoMeta());
   const zohoConfigured = !!(process.env.ZOHO_CLIENT_ID && process.env.ZOHO_CLIENT_SECRET && process.env.ZOHO_REFRESH_TOKEN && process.env.ZOHO_ORG_ID);
   const facts = {
-    grubcenter: { configured: configured(), lastSync: meta.lastSync, error: meta.__error, note: configured() ? [lineItemsNote(liMeta), droppedBrandsNote(meta.droppedBrands)].filter(Boolean).join(' · ') || null : null },
+    grubcenter: { configured: configured(), lastSync: meta.lastSync, error: meta.__error || (meta.syncError && (meta.syncErrorAt || 0) > (meta.lastSync || 0) ? meta.syncError : undefined), note: configured() ? [syncProblemNote(meta), lineItemsNote(liMeta), droppedBrandsNote(meta.droppedBrands)].filter(Boolean).join(' · ') || null : null },
     items86: { configured: configured(), lastSync: itemsMeta.lastSync, records: itemsMeta.events, error: itemsMeta.__error },
     ...upFacts(upMeta, Array.isArray(upOrders) ? upOrders.length : null, upConn && !upConn.__error ? upConn : null),
     aggRatings: ratingsFacts(ratings),

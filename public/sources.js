@@ -80,7 +80,18 @@
     const h = new Date(now + 4 * 3600e3).getUTCHours();
     const open = h >= 11 || h < 2;
     if (open && now - li.lastSync > LI_QUIET_MS) return `Line items: none synced since ${dubai(li.lastSync)}`;
-    return `Line items: ${li.lastDay || 'last day'} synced ${dubai(li.lastSync)}`;
+    return `Line items: ${li.lastDay || 'last day'} synced ${dubai(li.lastSync)}` + (li.gap ? ` (${li.gap})` : '');
+  }
+
+  // A GrubCENTER sync that threw, or days it could not pull (meta.json
+  // syncError / failedDays). Without it a partial pull showed as fine.
+  function syncProblemNote(meta) {
+    if (!meta) return null;
+    if (meta.syncError && (meta.syncErrorAt || 0) > (meta.lastSync || 0)) return `Last sync failed: ${meta.syncError}`;
+    const f = meta.failedDays;
+    if (!f) return null;
+    const parts = [['orders', f.orders], ['prep times', f.ops], ['cancellations', f.cancel]].filter(([, d]) => d && d.length).map(([k, d]) => `${k} ${d.slice(0, 3).join(', ')}${d.length > 3 ? ` +${d.length - 3}` : ''}`);
+    return parts.length ? 'Not returned by GrubCENTER: ' + parts.join('; ') : null;
   }
 
   // GrubCENTER brands the sync left out because they are not on the official
@@ -130,5 +141,5 @@
     return rows;
   }
 
-  return { SOURCES, describeSources, summarize, lineItemsNote, droppedBrandsNote, connections, PORTALS, NO_LIVE_STATUS };
+  return { SOURCES, describeSources, summarize, lineItemsNote, droppedBrandsNote, syncProblemNote, connections, PORTALS, NO_LIVE_STATUS };
 });

@@ -1,3 +1,4 @@
+const { publicError } = require('./_lib/errors.js');
 const { guardRead } = require('./_lib/team-guard.js');
 const { waitUntil } = require('@vercel/functions');
 const { configured, syncOnce, dubaiDateKey } = require('./_lib/grubcenter');
@@ -59,11 +60,11 @@ module.exports = async (req, res) => {
   const atlasFrom = /^\d{4}-\d{2}-\d{2}$/.test(af || '') && af >= dubaiDateKey(Date.now() - 44 * 864e5) ? af : undefined;
   const atlasRun = foldOnce(upIo).then(() => syncAtlasOnce(upIo, { catalog: url.searchParams.get('catalog') === '1' ? true : undefined, from: atlasFrom }))
     .then(jaddafResult)
-    .catch(e => ({ ok: false, error: e.message }));
+    .catch(e => ({ ok: false, error: publicError(e) }));
   // The bank & aggregator report is read alongside (no input from the caller):
   // Gmail not set up is a quiet skip, and a slow read is cut off at 25 s.
   const mailRun = mailSyncForRefresh({ io: { readDoc, writeDoc, withLock }, source: gmail.latestReport, configured: gmail.configured })
-    .catch(e => ({ ok: false, error: e.message }));
+    .catch(e => ({ ok: false, error: publicError(e) }));
   if (!configured()) {
     const atlas = await atlasRun;
     res.status(200).json({ ok: false, configured: false, message: 'GrubCENTER credentials not configured on this deployment', atlas });

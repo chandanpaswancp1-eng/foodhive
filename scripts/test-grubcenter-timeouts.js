@@ -111,6 +111,29 @@ async function t(name, fn) { try { await fn(); pass++; console.log('ok  ', name)
     const noReceipt = { netSales: 5 };
     assert.strictEqual(N.formulaNet(noReceipt), noReceipt, 'no receipt: keeps netSales');
   });
+  await t('a GrubCENTER reply in an unknown shape is a failure, not an empty day', async () => {
+    assert.deepStrictEqual(G.rowsOf({ rows: [1] }), [1]);
+    assert.deepStrictEqual(G.rowsOf({ data: [] }), []);
+    assert.deepStrictEqual(G.rowsOf(null), []);
+    assert.throws(() => G.rowsOf({ message: 'gateway', status: 'ok' }), /no rows/);
+  });
+  await t('a fresh order without prep times keeps the stored ones', async () => {
+    const N = require('../public/normalize.js');
+    const prev = { id: 'a', startedAt: 1000, preparedAt: 2000, deliveredAt: 3000 };
+    const next = { id: 'a', startedAt: null, preparedAt: 2500 };
+    assert.deepStrictEqual(N.keepTimes(prev, next), { id: 'a', startedAt: 1000, preparedAt: 2500, deliveredAt: 3000 });
+    assert.strictEqual(N.keepTimes(null, next), next);
+  });
+  await t('line items: an outage gap is pulled oldest first, one day at a time', async () => {
+    const P = G.lineItemPlan;
+    assert.deepStrictEqual(P('2026-12-24', '2026-12-26', '2026-12-25').day, '2026-12-25'); // normal: yesterday
+    assert.strictEqual(P('2026-12-25', '2026-12-26', '2026-12-25').day, '2026-12-26');     // closed: today
+    assert.strictEqual(P('2026-12-21', '2026-12-26', '2026-12-25').day, '2026-12-22');     // gap: oldest first
+    assert.strictEqual(P(null, '2026-12-26', '2026-12-25').day, '2026-12-25');             // first run
+    const old = P('2026-12-01', '2026-12-26', '2026-12-25');                               // past 7 days: given up, named
+    assert.strictEqual(old.day, '2026-12-19');
+    assert.deepStrictEqual(old.skipped, ['2026-12-02', '2026-12-18']);
+  });
   console.log(`\n${pass} passed${fail ? `, ${fail} failed` : ''}`);
   process.exit(fail ? 1 : 0);
 })();

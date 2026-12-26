@@ -41,6 +41,7 @@ async function lockedUntil(key, now = Date.now()) {
 }
 async function noteFail(key, now = Date.now(), max = MAX_FAILS) {
   const io = active();
+  let count = 0; // wrong tries for this key in the window, 0 when it could not be saved
   try {
     await io.withLock('lockouts', async () => {
       const d = (await io.readDoc(LOCK_DOC)) || {};
@@ -51,9 +52,11 @@ async function noteFail(key, now = Date.now(), max = MAX_FAILS) {
       if (r.n >= max) r.until = now + LOCK_MS;
       d[key] = r;
       await io.writeDoc(LOCK_DOC, d);
+      count = r.n;
     });
   } catch (e) { console.error('[lockout] could not record a wrong PIN:', e.message); }
   lockCache = { at: 0, doc: {} };
+  return count;
 }
 async function clearKey(key) {
   const io = active();
@@ -117,7 +120,10 @@ function machineOk(headers, env) {
 }
 async function readRefusal(headers, ip, env = process.env, team) {
   if (machineOk(headers, env)) return null;
-  return checkRequest(headers, ip, undefined, env, team);
+  const r = await checkAccess(headers, ip, undefined, env, team);
+  // Recovery mode (FH_OWNER_RECOVERY=1) opens Team & Access only, never the data.
+  if (!r.refusal && r.access && r.access.recovery) return { status: 403, json: { ok: false, error: 'The owner PIN is for recovery only: sign in as a superadmin' } };
+  return r.refusal;
 }
 async function guardRead(req, res) {
   const no = await readRefusal(req.headers, T.ipOf(req));

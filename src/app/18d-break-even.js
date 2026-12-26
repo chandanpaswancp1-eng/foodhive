@@ -16,13 +16,8 @@ function renderBreakEven() {
   // Today is still trading: its sales are part of a day but its fixed costs a
   // whole one, so a range that reaches today stops at yesterday (complete
   // days). A range of today alone is shown as it is, with a warning.
-  const today = feToday(), yday = addDays(today, -1);
-  const cut = rangeTo >= today && from < today;
-  const to = cut ? yday : rangeTo;
-  const hl = fbHeadline(from, to, { completeDays: cut });
-  const offE = hl ? hl.m : null;
-  const st = pnlStatement(S.f.location, from, to, offE ? offE.depreciation : null);
-  const H = offE ? FHPnl.fromStatements(offE) : st;
+  const { to, cut, hl, offE, st, H } = beStatement(from, rangeTo);
+  const today = feToday();
   const days = beDays(from, to);
   // The statements' own order count goes with their sales (orders before 17 Aug 2026 are not in the dashboard).
   const P = FHPnl.breakEvenPlan(H, { days, orders: H.orders || st.orders, foodTarget: FE.settings.foodCostTarget });
@@ -38,7 +33,7 @@ function renderBreakEven() {
     ['Break-even Sales', none ? '–' : P.breakEven == null ? NR : money(P.breakEven), false, toPl, false, tip('Break-even Sales') + (P ? ` Fixed costs ${money(P.fixed)} ÷ contribution margin ${pcv(P.cm)}.` : ''), 'nav'],
     ['Break-even Gap', none || P.gap == null ? (P && !P.reach ? NR : '–') : money(P.gap), false, toPl, false, tip('Break-even Gap') + (P && P.gap != null ? ` Net Sales ${money(P.net)}.` : ''), 'nav'],
     ['Safety Margin %', none ? '–' : !above ? 'below break-even' : P.safety != null ? pcv(P.safety) : '–', false, null, false, tip('Safety Margin %') + ' How far sales can fall before EBITDA turns negative.'],
-    ['Break-even Sales / Day', none || P.bePerDay == null ? (P && !P.reach ? NR : '–') : `${money(P.bePerDay)} <small class="kv-note">now ${money(P.netPerDay)}</small>`, false, null, false, tip('Break-even Sales / Day') + ` ${days} day${days === 1 ? '' : 's'} in the dates up to today.`],
+    ['Break-even Sales / Day', none || P.bePerDay == null ? (P && !P.reach ? NR : '–') : `${money(P.bePerDay)} <small class="kv-note">now ${money(P.netPerDay)}</small>`, false, null, false, tip('Break-even Sales / Day') + ` ${days} day${days === 1 ? '' : 's'} in the dates${cut ? ', up to yesterday (today is still trading)' : ''}.`],
     ['Sales Increase Needed %', none ? '–' : !P.reach ? NR : above ? 'none' : pcv(P.salesUpPct), false, null, false, tip('Sales Increase Needed %')],
     ['Break-even Orders / Day', none || P.beOrdersPerDay == null ? (P && !P.reach ? NR : '–') : `${num(P.beOrdersPerDay)} <small class="kv-note">now ${num(P.ordersPerDay)}</small>`, false, null, false, tip('Break-even Orders / Day') + (P && P.aov ? ` Net Sales per order ${money(P.aov)}.` : '')],
     ['Extra Orders / Day', none || P.extraOrdersPerDay == null ? (P && !P.reach ? NR : '–') : above ? 'none' : num(P.extraOrdersPerDay), false, null, false, tip('Extra Orders / Day')],
@@ -78,8 +73,12 @@ function renderBreakEven() {
 
   // Last 6 months, group level: Net Sales a day vs break-even a day.
   const months = FHEntries.monthsBetween(FHEntries.addMonths(feToday().slice(0, 7), -5), feToday().slice(0, 7)).filter(m => m >= '2026-08');
-  const T = feEnsureMonths(months) ? months.map(m => {
-    const s = finMonthStatement(m), d = s.partial ? +feToday().slice(8) : FHEntries.daysInMonth(m);
+  // The month in progress counts complete days only, as the tiles do (its
+  // last bar set a whole day of fixed costs against part of today's sales).
+  const T = feEnsureMonths(months) ? months.filter(m => m !== feToday().slice(0, 7) || feToday().slice(8) !== '01').map(m => {
+    const cur = m === feToday().slice(0, 7);
+    const s = cur ? Object.assign(beStatement(m + '-01', feToday(), 'All').H, { partial: true }) : finMonthStatement(m);
+    const d = cur ? +feToday().slice(8) - 1 : FHEntries.daysInMonth(m);
     const p = FHPnl.breakEvenPlan(s, { days: d });
     return { label: feMonthName(m) + (s.partial ? ' (to date)' : '') + (s.official ? ' (mgmt)' : s.flash ? ' (flash est.)' : ''), net: p ? p.netPerDay : null, be: p ? p.bePerDay : null };
   }) : [];
@@ -88,4 +87,16 @@ function renderBreakEven() {
     { name: 'Net Sales a day', color: Y, data: T.map(t => t.net) },
     { name: 'Break-even a day', color: '#e53935', data: T.map(t => t.be) }
   ], { fmt: money });
+}
+
+// The statement break-even works from: complete days only, so a range that
+// reaches today stops at yesterday (shared with Finance Overview's gap tile).
+function beStatement(from, rangeTo, loc = S.f.location) {
+  const today = feToday();
+  const cut = rangeTo >= today && from < today;
+  const to = cut ? addDays(today, -1) : rangeTo;
+  const hl = fbHeadline(from, to, { completeDays: cut });
+  const offE = hl ? hl.m : null;
+  const st = pnlStatement(loc, from, to, offE ? offE.depreciation : null);
+  return { to, cut, hl, offE, st, H: offE ? FHPnl.fromStatements(offE) : st };
 }

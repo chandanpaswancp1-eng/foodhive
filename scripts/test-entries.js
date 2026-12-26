@@ -427,6 +427,16 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     // Only Jaddaf in scope.
     close(E.payrollCost(E.defaultSettings(), '2026-11-01', '2026-11-30', share, [], ['Jaddaf'])[0].amount, 71700 * 0.2);
   });
+  await t('payroll: a Zoho salary booked "- JD" replaces only Jaddaf (audit, 26 Dec 2026)', () => {
+    assert.strictEqual(E.zohoAccountLocation('Salaries & Wages - JD'), 'Jaddaf');
+    assert.strictEqual(E.zohoAccountLocation('Salaries - MC'), 'Motor City');
+    assert.strictEqual(E.zohoAccountLocation('Salaries & Employee Wages'), 'Group');
+    const share = () => ({ 'Motor City': 0.8, Jaddaf: 0.2 });
+    const zoho = [{ category: 'Salaries & Staff', date: '2026-11-01', source: 'zoho', location: E.zohoAccountLocation('Salaries & Wages - JD') }];
+    const rows = E.payrollCost(E.defaultSettings(), '2026-11-01', '2026-11-30', share, zoho, E.BRANCHES);
+    close(rows.filter(r => r.location === 'Motor City').reduce((a, r) => a + r.amount, 0), 57360);
+    assert.ok(!rows.some(r => r.location === 'Jaddaf'), 'Jaddaf comes from its Zoho booking');
+  });
   await t('payroll: a salary entry for one kitchen leaves the other kitchen on payroll', () => {
     const share = () => ({ 'Motor City': 0.8, Jaddaf: 0.2 });
     const rows = E.payrollCost(E.defaultSettings(), '2026-12-01', '2026-12-31', share, [{ date: '2026-12-28', location: 'Jaddaf', category: 'Salaries & Staff', amount: 20000 }], E.BRANCHES);

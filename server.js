@@ -30,7 +30,7 @@ const FHGrpo = require('./public/grpo.js');
 const { handle: handleEntries } = require('./api/entries.js');
 const { checkRequest } = require('./api/_lib/team-guard.js');
 const TeamGuard = require('./api/_lib/team-guard.js');
-const { serverError } = require('./api/_lib/errors.js');
+const { serverError, publicError } = require('./api/_lib/errors.js');
 // A missing local data file is normal; any other failure (a corrupt file) is logged, so a
 // later save cannot overwrite it without anyone seeing why it was empty.
 const quietMissing = e => { if (e && e.code !== 'ENOENT') console.warn('[local] data file could not be read or changed:', e.message); };
@@ -616,7 +616,7 @@ async function runSync(from, to, itemsFrom) {
     const cancelKnown = o => !cancelFailed && !cancelGap.has(dubaiDateKey(o.receivedAt));
     filteredLive.forEach(o => {
       if (!STORE.ordersMap.has(o.id)) newCount++;
-      STORE.ordersMap.set(o.id, N.keepCancellation(STORE.ordersMap.get(o.id), o, cancelKnown));
+      STORE.ordersMap.set(o.id, N.keepTimes(STORE.ordersMap.get(o.id), N.keepCancellation(STORE.ordersMap.get(o.id), o, cancelKnown)));
     });
 
     // Also enrich any historical orders that match ops/cancel IDs
@@ -652,6 +652,10 @@ async function runSync(from, to, itemsFrom) {
     // never matches touchedDays -- drop such rows instead of letting them
     // silently survive every future resync forever.
     const hasValidDate = x => !dubaiDateKey(x.at).includes('NaN');
+    // A day that came back empty but has stored lines keeps them, as on Vercel
+    // (emptyPullKeepsLines): an empty page is more often a hiccup than a day with no sales.
+    const freshDays = new Set(normOrderItems.filter(hasValidDate).map(x => dubaiDateKey(x.at)));
+    for (const d of [...touchedDays]) if (!freshDays.has(d) && STORE.orderItemsArray.some(x => hasValidDate(x) && dubaiDateKey(x.at) === d)) touchedDays.delete(d);
     STORE.orderItemsArray = STORE.orderItemsArray
       .filter(x => hasValidDate(x) && !touchedDays.has(dubaiDateKey(x.at)))
       .concat(normOrderItems.filter(x => hasValidDate(x) && touchedDays.has(dubaiDateKey(x.at))));
@@ -1555,7 +1559,7 @@ http.createServer(async (req, res) => {
         const d = await liveToday();
         return sendGzip(req, res, 200, { ok: true, day: d.day, at: d.at, orders: d.orders });
       } catch (e) {
-        return sendGzip(req, res, 200, { ok: false, error: String(e.message || e).slice(0, 200), orders: [] });
+        return sendGzip(req, res, 200, { ok: false, error: publicError(e), orders: [] });
       }
     }
 
@@ -1570,6 +1574,7 @@ http.createServer(async (req, res) => {
     }
 
     if (u.pathname === '/api/accounting/refresh') {
+      if (req.method !== 'POST') return sendGzip(req, res, 405, { ok: false, error: 'Use POST' });
       if (!(CFG.zohoClientId && CFG.zohoClientSecret && CFG.zohoRefreshToken && CFG.zohoOrgId)) {
         return sendGzip(req, res, 200, { ok: false, configured: false, message: 'Zoho Books credentials not configured on this server' });
       }

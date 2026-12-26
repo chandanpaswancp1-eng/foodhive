@@ -398,7 +398,11 @@ function feZohoExpenses(from, to, kitchen) {
 function fePayroll(from, to, kitchen) {
   // Salary booked in Zoho, or typed, makes that month's payroll an actual.
   // (The HR salary sheet beats a Zoho booking: payrollCost, feZohoExpenses.)
-  const zSalary = ((S.zoho && S.zoho.trend) || []).filter(t => t.accounts && (t.accounts.opex || []).concat(t.accounts.nonop || []).some(a => a.amount > 0 && FHEntries.zohoAccountCategory(a.name) === 'Salaries & Staff')).map(t => ({ category: 'Salaries & Staff', date: t.key + '-01', source: 'zoho' }));
+  // One row per salary account, with its kitchen: a "- JD" booking replaces
+  // only Jaddaf's payroll (with no location it replaced both kitchens').
+  const zSalary = ((S.zoho && S.zoho.trend) || []).flatMap(t => ((t.accounts && (t.accounts.opex || []).concat(t.accounts.nonop || [])) || [])
+    .filter(a => a.amount > 0 && FHEntries.zohoAccountCategory(a.name) === 'Salaries & Staff')
+    .map(a => ({ category: 'Salaries & Staff', date: t.key + '-01', source: 'zoho', location: FHEntries.zohoAccountLocation(a.name) })));
   const allExp = Object.values(FE.docs.acct).flatMap(d => (d && d.expenses) || []).concat(zSalary);
   const end = to < feToday() ? to : feToday();
   return FHEntries.payrollCost(FE.settings, from, end, feShareOf, allExp, feLocs(kitchen));

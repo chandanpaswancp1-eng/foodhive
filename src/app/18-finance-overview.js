@@ -53,7 +53,9 @@ function renderFinance() {
   const bank = zHas ? (z.bankAccounts || []).reduce((a, x) => a + (+x.balance || 0), 0) : null;
   const d = feDso(f);
   const recvBal = d.balance;
-  const be = R.breakEven;
+  // Same complete-days statement as the Break-even page, so both show one gap.
+  const beS = (to >= feToday() && from < feToday()) ? beStatement(from, to).H : H;
+  const be = beS.ratios.breakEven, beNet = beS.lines.net;
   kpis('kpi-finance', [
     ['EBITDA', money(L.ebitda) + badge, false, () => show('ebitda'), false, FHMetrics.tip('EBITDA') + fw + ' Click for the full statement.', 'nav'],
     ['EBITDA Margin %', pcv(R.ebitdaPct) + badge, false, () => show('ebitda'), false, FHMetrics.tip('EBITDA Margin %') + fw, 'nav'],
@@ -63,8 +65,8 @@ function renderFinance() {
     ['Contribution %', pcv(R.cmPct) + badge, false, () => show('ebitda'), false, FHMetrics.tip('Contribution %'), 'nav'],
     ['Prime Cost %', pcv(R.primePct) + badge, false, () => show('ebitda'), false, FHMetrics.tip('Prime Cost %'), 'nav'],
     ['Net Sales vs Target', tgt && groupAll ? pc(L.net / tgt, 1) : '–', false, () => show('targets'), false, tgt && groupAll ? `${money(L.net)} of ${money(tgt)}: the company Net Sales target for these dates (monthly target × days ÷ days in month; Targets & Growth). Click to open Targets.` : 'No company Net Sales target for these months (set it on Targets & Growth), or a Branch filter is set (targets are company-wide).', 'nav'],
-    ['Break-even Gap', be == null ? 'not reachable' : money(be - L.net) + badge, false, () => show('ebitda'), false, FHMetrics.tip('Break-even Gap') + (be == null ? ' Contribution is negative, so no sales level covers the fixed costs at this margin.' : ` Break-even ${money(be)} for these dates; ${be > L.net ? 'more' : 'less'} Net Sales than now.`), 'nav'],
-    ['Cash at Bank', bank == null ? '–' : money(bank), false, zHas ? () => openAccountingCashDrillModal('bank') : null, false, FHMetrics.tip('Cash at Bank'), 'drill'],
+    ['Break-even Gap', be == null ? 'not reachable' : money(be - beNet) + badge, false, () => show('ebitda'), false, FHMetrics.tip('Break-even Gap') + (be == null ? ' Contribution is negative, so no sales level covers the fixed costs at this margin.' : ` Break-even ${money(be)} for these dates (complete days); ${be > beNet ? 'more' : 'less'} Net Sales than now.`), 'nav'],
+    ['Cash at Bank', bank == null ? '–' : money(bank), false, zHas ? () => openAccountingCashDrillModal() : null, false, FHMetrics.tip('Cash at Bank'), 'drill'],
     ['Aggregator Receivable', f.recv.expectedAll ? money(recvBal) : '–', false, () => show('acctsales'), false, FHMetrics.tip('Aggregator Receivable') + ' Click for Cash & Receivables.', 'nav'],
     ['Days Sales Outstanding', d.days == null ? '–' : `${d.days.toFixed(1)} days`, false, () => show('acctsales'), false, FHMetrics.tip('Days Sales Outstanding'), 'nav'],
     ['Overdue to Suppliers', pay ? money(pay.overdue) : '–', false, () => show('payables'), false, FHMetrics.tip('Overdue to Suppliers') + (pay ? ` ${money(pay.open)} open in all.` : ''), 'nav'],

@@ -67,6 +67,11 @@ if (fs.existsSync(f)) {
 near(P.corporateTax(475000, 365), 9000, 'tax on a year above the threshold');
 near(P.corporateTax(375000, 365), 0, 'tax exactly at the threshold');
 near(P.corporateTax(-5000, 365), 0, 'a loss pays no tax (no carry-forward modelled)');
+{ // A flash month to date: allowance for its 8 elapsed days, as the P&L Report's taxOf (audit, 26 Dec 2026).
+  const m = { revenue: { total: 100000 }, cogs: { total: 0 }, opex: {}, ebitda: 20000, depreciation: 0, months: ['2026-12'], monthly: [{ m: '2026-12', ebitda: 20000, depreciation: 0, elapsed: 8 }] };
+  near(P.fromStatements(m).lines.tax, P.corporateTax(20000, 8), 'flash month to date: tax on elapsed days');
+  near(P.fromStatements(m).lines.tax, 1060.27, 'flash month to date: 9% of 20,000 above 8 days of allowance');
+}
 near(P.corporateTax(10000, 31), 0, 'a month under its share of the threshold');
 near(P.corporateTax(100000, 31), (100000 - 375000 * 31 / 365) * 0.09, 'a month over its share', 0.01);
 const taxed = P.fromDashboard({ net: 1000000, food: 300000, packaging: 0, platformTotal: 100000, card: 0, byCat: {}, depreciation: 0 }, { days: 365 });

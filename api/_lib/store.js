@@ -32,7 +32,7 @@
  * the read throws: a sync that read [] and wrote back would delete history. */
 const crypto = require('crypto');
 const { db } = require('./db');
-const { TABLES, fromRow, insertSql, selectSql, groupByDay } = require('./rows');
+const { TABLES, fromRow, insertSql, selectSql, groupByDay, dubaiDay } = require('./rows');
 
 const CHUNK = 5000;
 const MIRROR_EVERY_MS = 60 * 60 * 1000;
@@ -118,13 +118,18 @@ const assemble = days => [...days.keys()].sort().flatMap(d => days.get(d).recs);
 // sync bumps the version, several requests at once each opened a transaction,
 // the 5-connection pool ran out, and the 6th timed out, was taken for "Neon is
 // down" and blocked saves on that instance for 5 minutes.
+// A read made while holding a lock (read before write) never joins a read
+// that started earlier: that one may predate another instance's commit, and
+// writing it back would drop that commit (a webhook order lost in a fold).
+const { AsyncLocalStorage } = require('node:async_hooks');
+const inLock = new AsyncLocalStorage();
 const readingRows = new Map();
 async function readRows(spec, feed) {
   const id = `${spec.kind}:${feed}`;
   try {
-    let shared = readingRows.get(id);
+    let shared = inLock.getStore() ? readRowsDb(spec, feed) : readingRows.get(id);
     if (!shared) {
-      shared = readRowsDb(spec, feed).finally(() => readingRows.delete(id));
+      shared = readRowsDb(spec, feed).finally(() => { if (readingRows.get(id) === shared) readingRows.delete(id); });
       readingRows.set(id, shared);
     }
     const out = clone(await shared);
@@ -342,8 +347,55 @@ async function readUpEvent(name) {
   } catch (_) { return null; }
 }
 const delUpEvents = names => (names.length ? db().webhookEvent.deleteMany({ where: { name: { in: names } } }) : Promise.resolve());
-const readUpWh = () => readDoc('up_wh.json', {});
-const writeUpWh = doc => writeDoc('up_wh.json', doc);
+// A group of documents under one prefix ("<prefix>/<part>"), read in one
+// query that sends only the parts whose hash changed since this instance
+// last read them. up_wh.json (3.5 MB) changed with every webhook delivery and
+// every other instance downloaded it whole; per day, a fold rewrites and
+// others re-read only today's part.
+async function readDocGroup(prefix) {
+  const held = {};
+  for (const [k, v] of docs) if (k.startsWith(prefix + '/')) held[k] = v.hash;
+  const rows = await db().$queryRawUnsafe(
+    'SELECT "key", "hash", "updated_at" AS at, CASE WHEN "hash" = ($2::jsonb ->> "key") THEN NULL ELSE "data" END AS data ' +
+    'FROM "documents" WHERE "key" LIKE $1', prefix + '/%', JSON.stringify(held));
+  const seen = new Set(rows.map(r => r.key));
+  for (const k of Object.keys(held)) if (!seen.has(k)) docs.delete(k);
+  const out = {};
+  for (const r of rows) {
+    if (r.data !== null || !docs.has(r.key)) docs.set(r.key, { hash: r.hash, at: r.at instanceof Date ? r.at.toISOString().replace('Z', '') : String(r.at), data: r.data, seen: Date.now() });
+    out[r.key.slice(prefix.length + 1)] = clone(docs.get(r.key).data);
+  }
+  noteHealthy();
+  return out;
+}
+// Writes the parts that changed and deletes parts no longer given.
+async function writeDocGroup(prefix, parts) {
+  assertWritable();
+  await Promise.all(Object.entries(parts).map(([part, data]) => {
+    const key = `${prefix}/${part}`, held = docs.get(key);
+    return held && held.hash === sha1(pgJson(data)) ? null : writeDoc(key, data);
+  }));
+  const keep = Object.keys(parts).map(p => `${prefix}/${p}`);
+  await db().$executeRawUnsafe('DELETE FROM "documents" WHERE "key" LIKE $1 AND NOT ("key" = ANY($2::text[]))', prefix + '/%', keep);
+  for (const k of [...docs.keys()]) if (k.startsWith(prefix + '/') && !keep.includes(k)) docs.delete(k);
+}
+
+// Webhook copies per Dubai day of the order (up_wh/<YYYY-MM-DD>). Until the
+// first split write, the old single document is read (and then left as is).
+const whDay = v => {
+  const ms = require('../../public/atlas.js').atlasTime(v && v.raw && v.raw.created);
+  return ms ? dubaiDay(ms) : 'undated';
+};
+async function readUpWh() {
+  const parts = await readDocGroup('up_wh');
+  if (!Object.keys(parts).length) return readDoc('up_wh.json', {});
+  return Object.assign({}, ...Object.values(parts));
+}
+async function writeUpWh(doc) {
+  const parts = {};
+  for (const [id, v] of Object.entries(doc || {})) (parts[whDay(v)] ||= {})[id] = v;
+  await writeDocGroup('up_wh', parts);
+}
 const readUpWhPending = () => readDoc('up_wh_pending.json', { at: 0 });
 const writeUpWhPending = doc => writeDoc('up_wh_pending.json', doc);
 // SHA-256 of the webhook key Atlas sends, once verified (up-webhooks tryAdopt).
@@ -362,7 +414,7 @@ async function withLock(name, fn, { ttlMs = 90 * 1000, waitMs = 20 * 1000 } = {}
       break;
     } catch (e) {
       if (e.code !== 'P2002') throw e;
-      if (Date.now() - t0 > waitMs) throw new Error('Jaddaf data is being updated by another request; try again in a minute');
+      if (Date.now() - t0 > waitMs) throw Object.assign(new Error('Jaddaf data is being updated by another request; try again in a minute'), { lock: name });
       const cutoff = new Date(Date.now() - ttlMs);
       const { count } = await db().lock.deleteMany({ where: { name, acquiredAt: { lt: cutoff } } }).catch(() => ({ count: 0 }));
       if (count) continue;
@@ -383,7 +435,7 @@ async function withLock(name, fn, { ttlMs = 90 * 1000, waitMs = 20 * 1000 } = {}
   }, Math.max(1000, Math.floor(ttlMs / 3)));
   if (beat.unref) beat.unref();
   // Release only our own row: after a takeover the row may belong to a newer holder.
-  try { return await fn(); } finally {
+  try { return await inLock.run(true, fn); } finally {
     clearInterval(beat);
     if (beating) await beating;
     await db().lock.deleteMany({ where: { name, acquiredAt: stamp } }).catch(() => {});
@@ -427,7 +479,7 @@ async function readAllOrderItems() {
 // restore script checks the database, not its own copy).
 function forget() { lists.clear(); docs.clear(); }
 
-module.exports = { forget, pgJson,
+module.exports = { readDocGroup, writeDocGroup, forget, pgJson,
   readOrders, writeOrders, readItems, writeItems, readOrderItems, writeOrderItems, readMeta, writeMeta,
   readZoho, writeZoho, readZohoMeta, writeZohoMeta, readDoc, writeDoc,
   // Old names, still used for li_meta.json, items_meta.json and the brand list.

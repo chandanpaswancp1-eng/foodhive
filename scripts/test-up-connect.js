@@ -266,6 +266,18 @@ function mockRes() {
     assert.match(st.meta.atlasError, /session still works/);
   });
 
+  await t('a dying sync never clears a session connected during its recheck', async () => {
+    atlasRejects200();
+    const st = { conn: { token: 'old.b.c', connectedAt: Date.now() - 3600e3, expiresAt: Date.now() + 86400e3 }, meta: { atlasError: null } };
+    let reads = 0;
+    const io = { readConn: async () => (++reads === 1 ? st.conn : { ...st.conn, token: 'new.b.c' }), writeConn: async c => { st.conn = c; }, readMeta: async () => st.meta, writeMeta: async m => { st.meta = m; } };
+    const r = await AS.syncAtlas(io, { recheckWaitMs: 0 });
+    assert.strictEqual(r.ok, false);
+    assert.strictEqual(r.needsConnect, false);
+    assert.ok(st.conn, 'new session not cleared');
+    assert.strictEqual(st.meta.atlasError, null, 'new session keeps clean meta');
+  });
+
   console.log(`test-up-connect: ${pass} passed${fail ? `, ${fail} failed` : ''}`);
   process.exit(fail ? 1 : 0);
 })();

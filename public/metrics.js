@@ -97,7 +97,7 @@
     ['Download P&L (PDF)', 'Profit & Loss', 'The statement above as a PDF', '', 0, '', 'ebitda'],
     // ---- Break-even ----
     ['Safety Margin %', 'Break-even', '(Net Sales − break-even sales) ÷ Net Sales, when above break-even', '%', 1, 'As EBITDA', 'breakeven'],
-    ['Break-even Sales / Day', 'Break-even', 'Break-even sales ÷ days in the dates up to today, beside Net Sales ÷ the same days', 'AED', -1, 'As EBITDA', 'breakeven'],
+    ['Break-even Sales / Day', 'Break-even', 'Break-even sales ÷ complete days in the dates (a range reaching today stops at yesterday), beside Net Sales ÷ the same days', 'AED', -1, 'As EBITDA', 'breakeven'],
     ['Sales Increase Needed %', 'Break-even', '(Break-even sales − Net Sales) ÷ Net Sales, at today’s cost ratios and fixed costs', '%', -1, 'As EBITDA', 'breakeven'],
     ['Break-even Orders / Day', 'Break-even', 'Fixed costs ÷ contribution per order ÷ days (same order value and cost ratios)', 'orders', -1, 'Orders, as EBITDA', 'breakeven'],
     ['Extra Orders / Day', 'Break-even', 'Break-even orders per day − orders not cancelled per day', 'orders', -1, 'Orders, as EBITDA', 'breakeven'],
@@ -122,7 +122,7 @@
     ['Bank vs Contract', 'Platform costs', 'Bank-settled cost ÷ contract model on the same orders', '%', -1, 'Bank settlements', 'commission'],
     ['Settlements Cover To', 'Platform costs', 'Last day any platform\'s bank settlement covers', 'date', 1, 'Bank settlements', 'commission'],
     ['Next Contract Expiry', 'Platform costs', 'Earliest contract expiry from today; notice 30 days before', 'date', 0, 'Contracts register', 'commission'],
-    ['Commission % of Gross Sales', 'Platform costs', 'Contract commission ÷ Gross Sales ex-VAT (receipt total ÷ 1.05, before discounts)', '%', -1, 'As Total Platform Cost', 'commission'],
+    ['Commission % of Gross Sales', 'Platform costs', 'Platform commission ÷ Gross Sales ex-VAT (receipt total ÷ 1.05, before discounts): the contract rate, or in months a tax invoice covers, its commission and payment charges', '%', -1, 'As Total Platform Cost', 'commission'],
     ['Highest-Cost Channel', 'Platform costs', 'Channel with the highest platform cost ÷ its Net Sales', 'name', 0, 'As Total Platform Cost', 'commission'],
     // ---- Accounting (Zoho) ----
     ['Total Expenses', 'Expenses & budget', 'Typed expenses + Zoho expense accounts (spread by days) + estimates for regular costs not yet booked + payroll, ex-VAT', 'AED', -1, 'Zoho, entries, payroll', 'expenses'],
@@ -155,7 +155,7 @@
     ['Payroll', 'Expenses & budget', 'Monthly payroll × days in range ÷ days in month, split by each kitchen\'s share of Net Sales (salary sheet actual where uploaded). Excludes the gratuity and leave provisions, which are shown on Staff Provisions (both are in Total Expenses, so they are not counted twice). Those need the HR PIN: unlock HR before reading EBITDA', 'AED', -1, 'HR sheet, settings', 'expenses'],
     ['Top Expense Category', 'Expenses & budget', 'Largest expense category in the range', 'name', 0, 'Zoho, entries', 'expenses'],
     ['Aggregator Payout (incl. VAT)', 'Cash & receivables', 'Sum over every aggregator of the expected payout for each sale in the range, VAT-inclusive: customer paid incl. VAT − platform costs − VAT on fees (5% on fees); bank-settled cost where a settlement covers the sale. Before payouts received', 'AED', 0, 'Orders, bank settlements', 'acctsales'],
-    ['Aggregator Outstanding', 'Cash & receivables', 'Expected payouts (customer-paid − platform cost, with 5% VAT added to the fees) − payouts received, up to the last recorded payout', 'AED', -1, 'Orders, bank settlements, Zoho', 'acctsales'],
+    ['Aggregator Outstanding', 'Cash & receivables', 'Expected payouts (customer-paid − platform cost, with 5% VAT added to the fees) − payouts received − amounts short-paid on a settled run, up to the last recorded payout', 'AED', -1, 'Orders, bank settlements, Zoho', 'acctsales'],
     ['Next Aggregator Payout', 'Cash & receivables', 'Next contract payout date and its expected amount', 'AED', 0, 'Contracts', 'acctsales'],
     ['Collection %', 'Cash & receivables', 'Received ÷ expected payouts for tracked sales', '%', 1, 'Bank settlements, Zoho', 'acctsales'],
     ['Overdue Payouts', 'Cash & receivables', 'Expected payouts more than 7 days past their contract due date with no payout', 'AED', -1, 'Contracts, payouts', 'acctsales'],

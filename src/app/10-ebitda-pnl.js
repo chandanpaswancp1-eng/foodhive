@@ -455,23 +455,22 @@ function renderEbitda() {
   };
   const costs2 = { total: st.lines.food + st.lines.packaging + st.lines.labour + st.lines.occupancy + st.lines.marketing + st.lines.ga };
   const dates = uniq(O.map(o => dkey(o.receivedAt))).sort();
-  const byDate = {};
-  O.forEach(o => {
-    const k = dkey(o.receivedAt);
-    const row = byDate[k] || (byDate[k] = { net: 0, comm: 0 });
-    row.net += o.netSales;
-    row.comm += FHCommission.platformCostForOrder(o);
-  });
-  // Fixed monthly fees, day by day (same filters as the tile).
-  if (pcAll(S.f.brand)) dates.forEach(d => { const fx = FHCommission.fixedFees(d, d, pcList(S.f.location), pcList(S.f.channel)).total; if (fx && byDate[d]) byDate[d].comm += fx; });
+  // Every day takes its share (by Net Sales) of the statement's own figures,
+  // so the trend adds up to the tile: the contract-only platform cost it used
+  // before left out invoices, bank costs and card fees (29K a month on Talabat).
+  const dayNet = {};
+  O.forEach(o => { const k = dkey(o.receivedAt); dayNet[k] = (dayNet[k] || 0) + (o.netSales || 0); });
+  const netAll = dates.reduce((a, d) => a + (dayNet[d] || 0), 0);
+  const w = d => (netAll ? (dayNet[d] || 0) / netAll : (dates.length ? 1 / dates.length : 0));
+  const platformAll = st.lines.platform + st.lines.card;
   // Operating costs are entered as one lump sum for the whole selected
   // period, so they're spread evenly across the days shown here for the
   // trend line; the KPI tile above uses the exact lump-sum total.
   const dailyOtherCosts = dates.length ? costs2.total / dates.length : 0;
   lineChart('c-ebitdatrend', dates, [
-    { name: 'Net Sales', color: Y, data: dates.map(d => byDate[d] ? byDate[d].net : 0) },
-    { name: 'Platform cost', color: '#e53935', data: dates.map(d => byDate[d] ? byDate[d].comm : 0) },
-    { name: 'EBITDA', color: BLUE, data: dates.map(d => { const r = byDate[d] || { net: 0, comm: 0 }; return FHCommission.ebitda(r.net, r.comm, dailyOtherCosts); }) }
+    { name: 'Net Sales', color: Y, data: dates.map(d => st.lines.net * w(d)) },
+    { name: 'Platform cost', color: '#e53935', data: dates.map(d => platformAll * w(d)) },
+    { name: 'EBITDA', color: BLUE, data: dates.map(d => FHCommission.ebitda(st.lines.net * w(d), platformAll * w(d), dailyOtherCosts)) }
   ], { fmt: money });
 }
 

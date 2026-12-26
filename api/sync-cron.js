@@ -37,20 +37,23 @@ module.exports = async (req, res) => {
     const startedAt = Date.now();
     const yesterday = dubaiDateKey(Date.now() - 864e5);
     const [result, lineItems, zohoResult, atlasResult, mail] = await Promise.all([
-      syncOnce(dubaiDateKey(Date.now() - 7 * 864e5), dubaiDateKey(Date.now())),
+      // Caught like the rest: an uncaught failure answered at once and let
+      // Vercel freeze the other steps mid-run (locks held, lines unsaved).
+      syncOnce(dubaiDateKey(Date.now() - 7 * 864e5), dubaiDateKey(Date.now())).catch(e => ({ __failed: e })),
       syncLineItems({ day: yesterday }).catch(e => ({ ok: false, error: e.message })),
       syncZohoOnce({ deadline: startedAt + 45 * 1000 }).catch(e => ({ error: e.message })),
       // Jaddaf: ask UrbanPiper to resend failed webhook deliveries, fold
       // what arrived, then the Atlas sync (only while a session is live).
       (async () => {
         const retry = await retryFailed(upIo).catch(e => ({ error: e.message }));
-        const fold = await foldOnce(upIo);
+        const fold = await foldOnce(upIo).catch(e => ({ ok: false, error: e.message }));
         const sync = await syncAtlasOnce(upIo, { from: dubaiDateKey(Date.now() - 6 * 864e5) }).catch(e => ({ ok: false, error: e.message }));
         return { ...sync, webhookRetry: retry, fold };
       })(),
       mailSyncForRefresh({ io: { readDoc, writeDoc, withLock }, source: gmail.latestReport, configured: gmail.configured })
         .catch(e => ({ ok: false, error: e.message }))
     ]);
+    if (result && result.__failed) throw result.__failed;
     res.status(200).json({ ...result, lineItems, zoho: zohoResult, atlas: atlasResult, mail });
   } catch (e) {
     res.status(500).json({ error: serverError(e, 'sync-cron') });

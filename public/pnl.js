@@ -127,7 +127,7 @@
     if (Array.isArray(m.monthly) && m.monthly.length && s.lines.depreciation != null) {
       const tax = r2(m.monthly.reduce((a, x) => {
         const [y, mo] = x.m.split('-').map(Number);
-        const days = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+        const days = x.elapsed || new Date(Date.UTC(y, mo, 0)).getUTCDate();
         return a + (corporateTax(r2(x.ebitda - (x.depreciation || 0)), days) || 0);
       }, 0));
       s.lines.tax = tax;

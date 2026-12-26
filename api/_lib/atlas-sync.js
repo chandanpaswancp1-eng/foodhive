@@ -258,6 +258,9 @@ async function syncCatalog(token, io, now) {
     const prevOff = ((await io.readMeta()) || {}).catalogOff;
     const events = FHAtlas.catalogEvents(await io.readItems(), catalog, now, prevOff);
     await Promise.all([io.writeCatalog({ capturedAt: now, receivedAt: now, source: 'atlas-sync', items: catalog }), io.writeItems(events)]);
+    // Saved with the events, not after the order merge: a merge that failed
+    // left the old list, and each next run logged every switched-off item again.
+    await io.writeMeta({ ...((await io.readMeta()) || {}), catalogAt: now, catalogItems: catalog.length, catalogOff: FHAtlas.offKeys(catalog) });
   });
   return { items: catalog.length, disabled: catalog.filter(i => !i.enabled).length, off: FHAtlas.offKeys(catalog) };
 }
@@ -340,6 +343,11 @@ async function syncAtlas(io, opts = {}) {
     });
   } catch (e) {
     const dead = e instanceof AtlasAuthError && !(await sessionStillValid(conn.token, opts.recheckWaitMs));
+    // The user may have reconnected during the recheck (about 6 s): clear
+    // only the session this sync used, and keep a new one's clean meta.
+    const cur = await io.readConn().catch(() => null);
+    const replaced = !!(cur && cur.token && cur.token !== conn.token);
+    if (replaced) return { ok: false, needsConnect: false, error: 'a new Atlas session was connected during this sync', from: win.from, to: win.to };
     if (dead) await io.writeConn(null).catch(() => {});
     const message = e instanceof AtlasAuthError && !dead ? `Atlas refused one request (${e.message.replace(/^Atlas rejected the session: /, '')}), but the session still works; the next sync tries again.` : e.message;
     await (io.withLock || (fn => fn()))(async () => {

@@ -114,6 +114,14 @@ const ok = (name) => { passed++; console.log('  ✓ ' + name); };
     assert.strictEqual(await store.readUpEvent('test-a.json'), null);
     ok('webhook events: put, list, read, delete');
 
+    // A document group: one read, unchanged parts not resent, a dropped part deleted.
+    await store.writeDocGroup('test/grp', { a: { x: 1 }, b: { y: 2 } });
+    assert.deepStrictEqual(await fresh().readDocGroup('test/grp'), { a: { x: 1 }, b: { y: 2 } });
+    await store.writeDocGroup('test/grp', { a: { x: 1 }, c: { z: 3 } });
+    assert.deepStrictEqual(await fresh().readDocGroup('test/grp'), { a: { x: 1 }, c: { z: 3 } });
+    assert.deepStrictEqual(await store.readDocGroup('test/grp'), { a: { x: 1 }, c: { z: 3 } });
+    ok('document group: parts written, read in one query, dropped part deleted');
+
     // Lock: a second holder waits for the first.
     const order = [];
     await Promise.all([
@@ -122,6 +130,12 @@ const ok = (name) => { passed++; console.log('  ✓ ' + name); };
     ]);
     assert.deepStrictEqual(order, ['a+', 'a-', 'b+', 'b-']);
     ok('lock: holders run one at a time');
+
+    // A read inside a lock does not join an outside read already in flight.
+    const outside = store.readRows(store.TABLES.orders, FEED);
+    const inside = await store.withLock('test-lock', () => store.readRows(store.TABLES.orders, FEED));
+    assert.deepStrictEqual(inside, await outside);
+    ok('lock: a read inside a lock is its own read');
 
     // A dead holder's lock is taken over after its ttl.
     await db().lock.create({ data: { name: 'test-stale', acquiredAt: new Date(Date.now() - 10 * 60 * 1000) } });

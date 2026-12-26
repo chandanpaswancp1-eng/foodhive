@@ -68,6 +68,11 @@ const tok = id => ({ 'x-team-token': T.makeToken(id, process.env.TEAM_SECRET) })
     assert.strictEqual(await TG.readRefusal({ authorization: 'Bearer ' + process.env.CRON_SECRET }, '10.0.0.3', process.env, team), null);
     assert.strictEqual((await TG.readRefusal({ 'x-team-token': 'forged.token' }, '10.0.0.4', process.env, team)).status, 401);
   });
+  await t('in recovery mode the owner PIN reads no data', async () => {
+    const env = { ...process.env, FH_OWNER_RECOVERY: '1' };
+    assert.strictEqual((await TG.readRefusal({ 'x-hr-pin': process.env.HR_PIN }, '10.0.0.9', env, team)).status, 403);
+    assert.strictEqual(await TG.readRefusal(tok('cook'), '10.0.0.10', env, team), null, 'people still read');
+  });
   await t('attendance: view reads, edit marks, no page refused', async () => {
     noStore.readDoc = async k => (k === 'team.json' ? team : null);
     const get = h => A.handleAttendance({ method: 'GET', headers: h, ip: '10.0.0.5' }, noStore);

@@ -1,3 +1,4 @@
+const { publicError } = require('./_lib/errors.js');
 const { guardRead } = require('./_lib/team-guard.js');
 const { configured, liveToday } = require('./_lib/grubcenter');
 
@@ -15,6 +16,7 @@ module.exports = async (req, res) => {
     const d = await liveToday();
     res.status(200).json({ ok: true, day: d.day, at: d.at, orders: d.orders });
   } catch (e) {
-    res.status(200).json({ ok: false, error: String(e.message || e).slice(0, 200), orders: [] });
+    console.error('[live]', e && e.message);
+    res.status(200).json({ ok: false, error: publicError(e), orders: [] });
   }
 };

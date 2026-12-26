@@ -333,6 +333,15 @@ const run = async (io, req) => { require('../api/_lib/team-guard.js').useTeamIo(
     T.clearFails('lee|10.9.9.9');
     const log = JSON.stringify((await io.readDoc('team_log.json')) || []);
     assert.ok(!log.includes('lee-pin-123') && !log.includes('nope-nope-1'), 'no PIN in the log');
+    assert.strictEqual((log.match(/sign-in failed/g) || []).length, 1, 'one failed sign-in line per name per window');
+  });
+  await ok_async('made-up names write no lockout key of their own, and still lock the address', async () => {
+    const io = memIo();
+    for (let i = 0; i < 31; i++) await run(io, { ip: '10.8.8.8', method: 'POST', body: { signin: { name: 'Nobody' + i, pin: 'nope-nope-1' } } });
+    const keys = Object.keys((await io.readDoc('lockouts.json')) || {});
+    assert.deepStrictEqual(keys, ['signin:10.8.8.8']);
+    const r = await run(io, { ip: '10.8.8.8', method: 'POST', body: { signin: { name: 'Nobody', pin: 'nope-nope-1' } } });
+    assert.strictEqual(r.status, 429);
   });
   await ok_async('a disabled person cannot sign in; the last admin cannot be disabled through the endpoint', async () => {
     const io = memIo();
