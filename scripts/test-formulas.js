@@ -83,7 +83,10 @@ const B = require('../public/fin-workbooks.js');
   check('Flash Estimate', f => {
     assert.match(f, /median of the last 3/); assert.match(f, /days elapsed/);
     const x = B.flashMonth(stm, '2026-12', { through: '2026-12-15', revenue: { talabat: 600 }, orders: 20 });
-    close(x.cogs.food, 600 * 2400 / 6000); // food share of revenue over the history
+    close(x.cogs.food, 600 * 2400 / 6000); // no dashboard sales given: share of the statements' revenue
+    assert.match(f, /dashboard Net Sales of those months/);
+    const y = B.flashMonth(stm, '2026-12', { through: '2026-12-15', revenue: { talabat: 600 }, orders: 20, histNet: { '2026-09': 1000, '2026-10': 2000, '2026-11': 5000 } });
+    close(y.cogs.food, 600 * 2400 / 8000); // history cost ÷ the dashboard's sales for those months
     close(x.opex.utilities, 200 * 15 / 31); // median 200 (900 is a one-off), 15 of 31 days
     close(x.depreciation, 300 * 15 / 31);
   });

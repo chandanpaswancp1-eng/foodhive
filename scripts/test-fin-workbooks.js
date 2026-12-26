@@ -175,6 +175,16 @@ ok(B.parse({ Sheet1: [[1]] }).error, 'an unrelated workbook is refused');
   near(f.ebitda, f.grossProfit - f.opex.total, 'flash: gross profit − expenses = EBITDA');
   near(f.net, f.ebitda - f.depreciation, 'flash: EBITDA − depreciation = net');
   near(P.fromStatements(f).check.gap, 0, 'FHPnl reads the flash with no gap');
+  { // Food on dashboard sales (26 Dec 2026): Nov accounts with part of the month's revenue.
+    const withNet = B.flashMonth(stm, '2026-12', Object.assign({}, dash, { histNet: { '2026-09': 10000, '2026-10': 20000, '2026-11': 40000 } }));
+    near(withNet.cogs.food, 10000 * 25000 / 70000, 'food: history cost ÷ dashboard sales of those months');
+    ok(/dashboard sales/.test(withNet.basis.food), 'basis names dashboard sales');
+    const partial = B.flashMonth(stm, '2026-12', Object.assign({}, dash, { histNet: { '2026-10': 20000, '2026-11': 40000 } }));
+    near(partial.cogs.food, 10000 * 25000 / 60000, 'a history month without sales: statements revenue as before');
+    const t = B.revenueTieOut(245378, 323325, '2026-11');
+    ok(t && !t.ok && Math.round(t.gap) === 77947, 'Nov 2026 accounts flagged 77.9K below the orders');
+    ok(B.revenueTieOut(237443, 236819, '2026-10').ok, 'Oct 2026 ties');
+  }
   const hr = B.flashMonth(stm, '2026-12', Object.assign({}, dash, { payroll: 70000 }));
   near(hr.opex.payroll, 70000 * 10 / 31, 'salaries: HR sheet first');
   const me = B.flashMonth(stm, '2026-12', dash, { monthEnd: true });

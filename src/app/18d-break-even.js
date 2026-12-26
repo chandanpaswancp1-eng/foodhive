@@ -46,6 +46,7 @@ function renderBreakEven() {
   if (note) note.innerHTML = none ? 'No Net Sales in these dates.'
     : `Basis: ${basis} for ${esc(shortDay(from))} – ${esc(shortDay(to))}, ${days} day${days === 1 ? '' : 's'}${cut ? ', complete days only (today is still trading)' : from >= today ? '. Today is still trading: a whole day of fixed costs is set against part of a day\'s sales, so pick complete days' : ''}. Each lever alone closes the whole gap with every other figure as today; volume levers keep today's order value and cost ratios. `
       + (pcAll(S.f.location) ? 'Head-office costs are included.' : 'A single kitchen carries only its own fixed costs; head-office costs show under Branch All.')
+      + (offE ? esc(fbTieNote(hl.months)) : '')
       + (offE ? (() => { const B = FHPnl.breakEvenPlan(st, { days, orders: st.orders }); return B ? ` On the dashboard build-up instead (orders, bills, payroll, Zoho): contribution margin ${pcv(B.cm)}, fixed costs ${money(B.fixed)}, break-even ${B.breakEven == null ? NR : money(B.breakEven)} (${B.bePerDay == null ? '–' : money(B.bePerDay)} a day).` : ''; })() : '');
 
   // Ways to break even.

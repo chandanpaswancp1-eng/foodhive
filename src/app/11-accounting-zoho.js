@@ -451,6 +451,8 @@ function fbFlashInput(m, through) {
     card: pf.platform ? pf.platform.card || 0 : null,
     payroll: act && act[m] != null && isFinite(act[m]) ? +act[m] : null,
     provision: prProvision(m),
+    // Net Sales of the months the flash takes its cost shares from.
+    histNet: Object.fromEntries(FHBooks.flashHistory(fbStatements(), m).map(h => [h, S.orders.reduce((a, o) => a + (!o.cancelled && dkey(o.receivedAt).slice(0, 7) === h ? o.netSales || 0 : 0), 0)])),
     projectedNet: proj ? proj.value : null, projectedOrders: projO ? projO.value : null
   };
   FIN.cache[key] = inp;
@@ -465,6 +467,13 @@ function fbRevenueTieOut() {
   if (!m || !stm.months[m]) return null;
   const orders = acctFigures('All', { sel: false, from: m + '-01', to: `${m}-${pad(FHEntries.daysInMonth(m))}` }).net;
   return FHBooks.revenueTieOut(stm.months[m].revenue.total, orders, m);
+}
+// A note when official months shown include one whose revenue does not tie to
+// the orders (fbRevenueTieOut: Nov 2026, about 24 days of revenue booked).
+function fbTieNote(months) {
+  const t = fbRevenueTieOut();
+  if (!t || t.ok || !(months || []).includes(t.month)) return '';
+  return ` Check: the ${feMonthName(t.month)} management accounts book ${money(t.statement)} of revenue against ${money(t.orders)} of orders (${pc(Math.abs(t.pct), 1)} ${t.gap > 0 ? 'lower' : 'higher'}), so their figures for that month look incomplete.`;
 }
 function fbFlashWhy(hl) {
   if (!hl || !hl.flash) return '';

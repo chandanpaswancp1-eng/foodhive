@@ -774,10 +774,18 @@
     const basis = {};
     const histRev = H.reduce((a, x) => a + x.revenue.total, 0);
     const rate = f => (histRev ? H.reduce((a, x) => a + (f(x) || 0), 0) / histRev : 0);
+    // Food and packaging: the history months' cost ÷ the dashboard's Net Sales
+    // for those months (dash.histNet), the same sales the share is applied to.
+    // Nov 2026's accounts carried about 24 days of revenue against a whole
+    // month of cost, so cost ÷ their own revenue (52%) overstated December by
+    // about 75K (user, 26 Dec 2026). Without every month's sales, as before.
+    const hn = dash.histNet || {};
+    const netHist = hist.every(m => hn[m] > 0) ? hist.reduce((a, m) => a + hn[m], 0) : 0;
+    const costRateOf = f => (netHist ? H.reduce((a, x) => a + (f(x) || 0), 0) / netHist : rate(f));
     const costLine = (key, f, actual) => {
-      const r = rate(f), est = r * revenue.total, act = actual == null ? null : actual * scale;
+      const r = costRateOf(f), est = r * revenue.total, act = actual == null ? null : actual * scale;
       if (act != null && act > est) { basis[key] = opts.monthEnd && scale !== 1 ? 'bills & counts to date, scaled to the projection' : 'bills & counts (above the usual share)'; return r2(act); }
-      basis[key] = `${(r * 100).toFixed(1)}% of revenue (${span} statements)`;
+      basis[key] = netHist ? `${(r * 100).toFixed(1)}% of Net Sales (${span} cost ÷ dashboard sales)` : `${(r * 100).toFixed(1)}% of revenue (${span} statements)`;
       return r2(est);
     };
     const cogs = {

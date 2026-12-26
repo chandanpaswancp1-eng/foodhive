@@ -369,7 +369,7 @@ function renderEbitda() {
   const L = H.lines, R = H.ratios;
   const badge = fbHeadBadge(hl);
   const pcv = v => (v == null ? '–' : pc(v, 1));
-  const why = hl && hl.flash ? `${fbFlashWhy(hl)} The dashboard build-up gives ${money(st.lines.ebitda)} EBITDA, reconciled below.` : off ? ` Management accounts for ${fbMonthsLabel(offE.months)} (official); the dashboard build-up gives ${money(st.lines.ebitda)} EBITDA, reconciled below.` : narrowed ? ' Under a brand, channel or other order filter the costs are the figures typed in the cost panel below.' : '';
+  const why = hl && hl.flash ? `${fbFlashWhy(hl)} The dashboard build-up gives ${money(st.lines.ebitda)} EBITDA, reconciled below.${fbTieNote(hl.months)}` : off ? ` Management accounts for ${fbMonthsLabel(offE.months)} (official); the dashboard build-up gives ${money(st.lines.ebitda)} EBITDA, reconciled below.${fbTieNote(offE.months)}` : narrowed ? ' Under a brand, channel or other order filter the costs are the figures typed in the cost panel below.' : '';
   const est = !off && !narrowed && (st.est.food || st.est.expenses) ? ` Includes estimates: ${st.est.food ? `food ${money(st.est.food)} at the ${pc(FE.settings.foodCostTarget, 0)} target` : ''}${st.est.food && st.est.expenses ? ', ' : ''}${st.est.expenses ? `regular costs not yet booked ${money(st.est.expenses)}` : ''}.` : '';
   const tipOf = l => FHMetrics.tip(l) + why;
   const drill = () => openEbitdaDrillModal();
@@ -453,7 +453,6 @@ function renderEbitda() {
     from, to, channel: S.f.channel, brand: S.f.brand, location: S.f.location,
     rows: bridge.concat(rowsT.filter(r => r.value != null).map(r => ({ label: sign(r) + r.label, amount: r.value, cls: cls(r), kind: r.kind, k: r.k })))
   };
-  const costs2 = { total: st.lines.food + st.lines.packaging + st.lines.labour + st.lines.occupancy + st.lines.marketing + st.lines.ga };
   const dates = uniq(O.map(o => dkey(o.receivedAt))).sort();
   // Every day takes its share (by Net Sales) of the statement's own figures,
   // so the trend adds up to the tile: the contract-only platform cost it used
@@ -462,15 +461,17 @@ function renderEbitda() {
   O.forEach(o => { const k = dkey(o.receivedAt); dayNet[k] = (dayNet[k] || 0) + (o.netSales || 0); });
   const netAll = dates.reduce((a, d) => a + (dayNet[d] || 0), 0);
   const w = d => (netAll ? (dayNet[d] || 0) / netAll : (dates.length ? 1 / dates.length : 0));
-  const platformAll = st.lines.platform + st.lines.card;
+  // The tile's own statement (management accounts or flash where they apply).
+  const platformAll = H.lines.platform + H.lines.card;
   // Operating costs are entered as one lump sum for the whole selected
   // period, so they're spread evenly across the days shown here for the
   // trend line; the KPI tile above uses the exact lump-sum total.
-  const dailyOtherCosts = dates.length ? costs2.total / dates.length : 0;
+  // Every other cost is what lies between Net Sales less platform and EBITDA, so the days add up to the tile.
+  const dailyOtherCosts = dates.length ? (H.lines.net - platformAll - H.lines.ebitda) / dates.length : 0;
   lineChart('c-ebitdatrend', dates, [
-    { name: 'Net Sales', color: Y, data: dates.map(d => st.lines.net * w(d)) },
+    { name: 'Net Sales', color: Y, data: dates.map(d => H.lines.net * w(d)) },
     { name: 'Platform cost', color: '#e53935', data: dates.map(d => platformAll * w(d)) },
-    { name: 'EBITDA', color: BLUE, data: dates.map(d => FHCommission.ebitda(st.lines.net * w(d), platformAll * w(d), dailyOtherCosts)) }
+    { name: 'EBITDA', color: BLUE, data: dates.map(d => FHCommission.ebitda(H.lines.net * w(d), platformAll * w(d), dailyOtherCosts)) }
   ], { fmt: money });
 }
 

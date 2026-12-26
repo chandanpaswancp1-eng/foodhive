@@ -3770,7 +3770,7 @@ function renderEbitda() {
   const L = H.lines, R = H.ratios;
   const badge = fbHeadBadge(hl);
   const pcv = v => (v == null ? '–' : pc(v, 1));
-  const why = hl && hl.flash ? `${fbFlashWhy(hl)} The dashboard build-up gives ${money(st.lines.ebitda)} EBITDA, reconciled below.` : off ? ` Management accounts for ${fbMonthsLabel(offE.months)} (official); the dashboard build-up gives ${money(st.lines.ebitda)} EBITDA, reconciled below.` : narrowed ? ' Under a brand, channel or other order filter the costs are the figures typed in the cost panel below.' : '';
+  const why = hl && hl.flash ? `${fbFlashWhy(hl)} The dashboard build-up gives ${money(st.lines.ebitda)} EBITDA, reconciled below.${fbTieNote(hl.months)}` : off ? ` Management accounts for ${fbMonthsLabel(offE.months)} (official); the dashboard build-up gives ${money(st.lines.ebitda)} EBITDA, reconciled below.${fbTieNote(offE.months)}` : narrowed ? ' Under a brand, channel or other order filter the costs are the figures typed in the cost panel below.' : '';
   const est = !off && !narrowed && (st.est.food || st.est.expenses) ? ` Includes estimates: ${st.est.food ? `food ${money(st.est.food)} at the ${pc(FE.settings.foodCostTarget, 0)} target` : ''}${st.est.food && st.est.expenses ? ', ' : ''}${st.est.expenses ? `regular costs not yet booked ${money(st.est.expenses)}` : ''}.` : '';
   const tipOf = l => FHMetrics.tip(l) + why;
   const drill = () => openEbitdaDrillModal();
@@ -3854,7 +3854,6 @@ function renderEbitda() {
     from, to, channel: S.f.channel, brand: S.f.brand, location: S.f.location,
     rows: bridge.concat(rowsT.filter(r => r.value != null).map(r => ({ label: sign(r) + r.label, amount: r.value, cls: cls(r), kind: r.kind, k: r.k })))
   };
-  const costs2 = { total: st.lines.food + st.lines.packaging + st.lines.labour + st.lines.occupancy + st.lines.marketing + st.lines.ga };
   const dates = uniq(O.map(o => dkey(o.receivedAt))).sort();
   // Every day takes its share (by Net Sales) of the statement's own figures,
   // so the trend adds up to the tile: the contract-only platform cost it used
@@ -3863,15 +3862,17 @@ function renderEbitda() {
   O.forEach(o => { const k = dkey(o.receivedAt); dayNet[k] = (dayNet[k] || 0) + (o.netSales || 0); });
   const netAll = dates.reduce((a, d) => a + (dayNet[d] || 0), 0);
   const w = d => (netAll ? (dayNet[d] || 0) / netAll : (dates.length ? 1 / dates.length : 0));
-  const platformAll = st.lines.platform + st.lines.card;
+  // The tile's own statement (management accounts or flash where they apply).
+  const platformAll = H.lines.platform + H.lines.card;
   // Operating costs are entered as one lump sum for the whole selected
   // period, so they're spread evenly across the days shown here for the
   // trend line; the KPI tile above uses the exact lump-sum total.
-  const dailyOtherCosts = dates.length ? costs2.total / dates.length : 0;
+  // Every other cost is what lies between Net Sales less platform and EBITDA, so the days add up to the tile.
+  const dailyOtherCosts = dates.length ? (H.lines.net - platformAll - H.lines.ebitda) / dates.length : 0;
   lineChart('c-ebitdatrend', dates, [
-    { name: 'Net Sales', color: Y, data: dates.map(d => st.lines.net * w(d)) },
+    { name: 'Net Sales', color: Y, data: dates.map(d => H.lines.net * w(d)) },
     { name: 'Platform cost', color: '#e53935', data: dates.map(d => platformAll * w(d)) },
-    { name: 'EBITDA', color: BLUE, data: dates.map(d => FHCommission.ebitda(st.lines.net * w(d), platformAll * w(d), dailyOtherCosts)) }
+    { name: 'EBITDA', color: BLUE, data: dates.map(d => FHCommission.ebitda(H.lines.net * w(d), platformAll * w(d), dailyOtherCosts)) }
   ], { fmt: money });
 }
 
@@ -4328,6 +4329,8 @@ function fbFlashInput(m, through) {
     card: pf.platform ? pf.platform.card || 0 : null,
     payroll: act && act[m] != null && isFinite(act[m]) ? +act[m] : null,
     provision: prProvision(m),
+    // Net Sales of the months the flash takes its cost shares from.
+    histNet: Object.fromEntries(FHBooks.flashHistory(fbStatements(), m).map(h => [h, S.orders.reduce((a, o) => a + (!o.cancelled && dkey(o.receivedAt).slice(0, 7) === h ? o.netSales || 0 : 0), 0)])),
     projectedNet: proj ? proj.value : null, projectedOrders: projO ? projO.value : null
   };
   FIN.cache[key] = inp;
@@ -4342,6 +4345,13 @@ function fbRevenueTieOut() {
   if (!m || !stm.months[m]) return null;
   const orders = acctFigures('All', { sel: false, from: m + '-01', to: `${m}-${pad(FHEntries.daysInMonth(m))}` }).net;
   return FHBooks.revenueTieOut(stm.months[m].revenue.total, orders, m);
+}
+// A note when official months shown include one whose revenue does not tie to
+// the orders (fbRevenueTieOut: Nov 2026, about 24 days of revenue booked).
+function fbTieNote(months) {
+  const t = fbRevenueTieOut();
+  if (!t || t.ok || !(months || []).includes(t.month)) return '';
+  return ` Check: the ${feMonthName(t.month)} management accounts book ${money(t.statement)} of revenue against ${money(t.orders)} of orders (${pc(Math.abs(t.pct), 1)} ${t.gap > 0 ? 'lower' : 'higher'}), so their figures for that month look incomplete.`;
 }
 function fbFlashWhy(hl) {
   if (!hl || !hl.flash) return '';
@@ -8255,6 +8265,7 @@ function renderBreakEven() {
   if (note) note.innerHTML = none ? 'No Net Sales in these dates.'
     : `Basis: ${basis} for ${esc(shortDay(from))} – ${esc(shortDay(to))}, ${days} day${days === 1 ? '' : 's'}${cut ? ', complete days only (today is still trading)' : from >= today ? '. Today is still trading: a whole day of fixed costs is set against part of a day\'s sales, so pick complete days' : ''}. Each lever alone closes the whole gap with every other figure as today; volume levers keep today's order value and cost ratios. `
       + (pcAll(S.f.location) ? 'Head-office costs are included.' : 'A single kitchen carries only its own fixed costs; head-office costs show under Branch All.')
+      + (offE ? esc(fbTieNote(hl.months)) : '')
       + (offE ? (() => { const B = FHPnl.breakEvenPlan(st, { days, orders: st.orders }); return B ? ` On the dashboard build-up instead (orders, bills, payroll, Zoho): contribution margin ${pcv(B.cm)}, fixed costs ${money(B.fixed)}, break-even ${B.breakEven == null ? NR : money(B.breakEven)} (${B.bePerDay == null ? '–' : money(B.bePerDay)} a day).` : ''; })() : '');
 
   // Ways to break even.
