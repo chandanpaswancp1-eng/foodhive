@@ -237,6 +237,35 @@ function mockRes() {
     assert.strictEqual(fetchCalls, 0);
   });
 
+  await t('a one-off "Token Expired" keeps the session when a recheck still works', async () => {
+    let n = 0;
+    stubFetch((url, body) => { n++; return n === 1 ? { status: 200, body: { errors: [{ message: 'Token Expired' }] } } : { status: 200, body: { data: { brands: { count: 79 } } } }; });
+    assert.strictEqual(await AS.sessionStillValid('t', 0), true);
+  });
+
+  await t('a session Atlas refuses on every recheck is dead', async () => {
+    atlasRejects200();
+    assert.strictEqual(await AS.sessionStillValid('t', 0), false);
+    assert.strictEqual(fetchCalls, 3);
+  });
+
+  await t('a network failure on recheck is not proof the session is dead', async () => {
+    atlasDown();
+    assert.strictEqual(await AS.sessionStillValid('t', 0), true);
+  });
+
+  await t('syncAtlas keeps the connection after a one-off refusal and says so', async () => {
+    let n = 0;
+    stubFetch((url, body) => { n++; return /brands\(limit:1\)/.test(body.query) ? { status: 200, body: { data: { brands: { count: 79 } } } } : { status: 200, body: { errors: [{ message: 'Token Expired' }] } }; });
+    const st = { conn: { token: 'a.b.c', connectedAt: Date.now() - 3600e3, expiresAt: Date.now() + 86400e3 }, meta: {}, writes: 0 };
+    const io = { readConn: async () => st.conn, writeConn: async c => { st.conn = c; st.writes++; }, readMeta: async () => st.meta, writeMeta: async m => { st.meta = m; } };
+    const r = await AS.syncAtlas(io, { recheckWaitMs: 0 });
+    assert.strictEqual(r.ok, false);
+    assert.strictEqual(r.needsConnect, false);
+    assert.ok(st.conn && st.conn.token, 'session kept');
+    assert.match(st.meta.atlasError, /session still works/);
+  });
+
   console.log(`test-up-connect: ${pass} passed${fail ? `, ${fail} failed` : ''}`);
   process.exit(fail ? 1 : 0);
 })();

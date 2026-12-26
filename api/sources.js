@@ -108,7 +108,7 @@ function connectionFacts({ meta, upMeta, upConn, mailState, zoho, zohoConfigured
   const at = (doc, ch) => { const c = ok(doc) && doc.byChannel && doc.byChannel[ch]; return (c && c.capturedAt) || 0; };
   return {
     grubcenter: { set: configured(), lastSync: meta && meta.lastSync, error: meta && meta.__error },
-    atlas: { ...st, error: st.connected ? null : um.atlasError || null },
+    atlas: { ...st, error: st.connected ? null : um.atlasError || null, lastError: st.connected && um.atlasError && (um.atlasErrorAt || 0) > (um.lastCaptureAt || 0) ? um.atlasError : null },
     upWebhook: { secretSet: env('UP_WEBHOOK_SECRET'), lastEventAt: um.lastWebhookAt || 0 },
     upApi: { set: env('UP_API_USERNAME') && env('UP_API_KEY') },
     gmail: { set: gmail.configured(), lastOk: ok(mailState) && mailState.lastOkAt, error: (mailState && (mailState.__error || mailState.error)) || null },

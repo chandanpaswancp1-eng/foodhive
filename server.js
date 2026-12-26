@@ -1254,7 +1254,7 @@ http.createServer(async (req, res) => {
       const mailState = readEntriesFile('mail_sync.json') || {};
       const connections = FHSources.connections({
         grubcenter: { set: gcConfigured, lastSync: STORE.lastSync },
-        atlas: { ...AtlasSync.connectionState(STORE.upConn), error: (STORE.upMeta && STORE.upMeta.atlasError) || null },
+        atlas: (() => { const st = AtlasSync.connectionState(STORE.upConn), m = STORE.upMeta || {}; return { ...st, error: st.connected ? null : m.atlasError || null, lastError: st.connected && m.atlasError && (m.atlasErrorAt || 0) > (m.lastCaptureAt || 0) ? m.atlasError : null }; })(),
         upWebhook: { secretSet: !!process.env.UP_WEBHOOK_SECRET, lastEventAt: (STORE.upMeta && STORE.upMeta.lastWebhookAt) || 0 },
         upApi: { set: !!(process.env.UP_API_USERNAME && process.env.UP_API_KEY) },
         gmail: { set: GmailSource.configured(), lastOk: mailState.lastOkAt, error: mailState.error || null },

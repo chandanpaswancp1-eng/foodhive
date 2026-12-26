@@ -88,6 +88,20 @@ async function gql(token, query, variables, attempts = 3) {
 }
 
 // Check a token handed over by the bookmarklet and build the stored record.
+// Atlas sometimes refuses one request ("Token Expired" at 04:19 on 26 Dec 2026)
+// while the same token keeps working; clearing the session on that lost two
+// days of a 7-day connection. Before clearing, ask again with a small query:
+// dead only if Atlas refuses that too, every time. A network error is not proof.
+async function sessionStillValid(token, waitMs = 2000) {
+  for (let i = 0; i < 3; i++) {
+    if (i) await sleep(waitMs * i);
+    try { await gql(token, 'query{brands(limit:1){count}}', {}, 1); return true; } catch (e) {
+      if (!(e instanceof AtlasAuthError)) return true;
+    }
+  }
+  return false;
+}
+
 async function connect(token, io, now = Date.now()) {
   if (typeof token !== 'string' || token.split('.').length !== 3 || token.length > 10000) return { status: 400, json: { ok: false, error: 'That is not an Atlas session.' } };
   const c = tokenClaims(token);
@@ -325,12 +339,14 @@ async function syncAtlas(io, opts = {}) {
     return { ...result, catalog, brandStatus };
     });
   } catch (e) {
-    if (e instanceof AtlasAuthError) await io.writeConn(null).catch(() => {});
+    const dead = e instanceof AtlasAuthError && !(await sessionStillValid(conn.token, opts.recheckWaitMs));
+    if (dead) await io.writeConn(null).catch(() => {});
+    const message = e instanceof AtlasAuthError && !dead ? `Atlas refused one request (${e.message.replace(/^Atlas rejected the session: /, '')}), but the session still works; the next sync tries again.` : e.message;
     await (io.withLock || (fn => fn()))(async () => {
       const fresh = (await io.readMeta().catch(() => null)) || meta;
-      await io.writeMeta({ ...fresh, atlasError: e.message, atlasErrorAt: now });
+      await io.writeMeta({ ...fresh, atlasError: message, atlasErrorAt: now });
     }).catch(() => {});
-    return { ok: false, needsConnect: e instanceof AtlasAuthError, error: e.message, from: win.from, to: win.to };
+    return { ok: false, needsConnect: dead, error: message, from: win.from, to: win.to };
   }
 }
 
@@ -392,4 +408,4 @@ async function fetchOrderDetail(io, id) {
   } catch (_) { return null; }
 }
 
-module.exports = { syncBrandStatus, settleMerge, dubaiDay, fetchOrderDetail, listCheck, listIds, syncAtlas, syncAtlasOnce, upFacts, syncCatalog, connect, connectionState, syncWindow, tokenClaims, claimTime, CONNECT_TTL_MS, RENEW_WARN_MS, EXPECTED_BIZ_ID };
+module.exports = { sessionStillValid, syncBrandStatus, settleMerge, dubaiDay, fetchOrderDetail, listCheck, listIds, syncAtlas, syncAtlasOnce, upFacts, syncCatalog, connect, connectionState, syncWindow, tokenClaims, claimTime, CONNECT_TTL_MS, RENEW_WARN_MS, EXPECTED_BIZ_ID };

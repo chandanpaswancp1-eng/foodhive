@@ -25,4 +25,6 @@ assert.ok(!JSON.stringify(rows).includes('eyJ'), 'no token in the output');
 const expired = connections({ atlas: { connected: false, expired: true, error: 'Atlas rejected the session: Token Expired' } }, now);
 assert.strictEqual(expired.find(r => r.id === 'atlas').state, 'error');
 assert.strictEqual(connections({}, now).find(r => r.id === 'grubcenter').state, 'off');
+const failing = connections({ atlas: { connected: true, useUntil: now + 3 * 864e5, lastError: 'Atlas refused one request' } }, now).find(r => r.id === 'atlas');
+assert.strictEqual(failing.state, 'renew'); assert.match(failing.detail, /Last sync failed/);
 console.log('connections: all passed');

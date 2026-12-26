@@ -105,8 +105,9 @@
     const g = c.grubcenter || {};
     add('grubcenter', 'GrubCENTER account', 'Motor City', !g.set ? 'off' : g.error ? 'error' : 'ok', g.error || (g.lastSync ? `Last sync ${when(g.lastSync)}` : 'Not synced yet'), 'Set the GrubCENTER sign-in in Vercel', g.lastSync);
     const a = c.atlas || {};
-    const aState = a.connected ? (a.expiresSoon ? 'renew' : 'ok') : 'error';
-    const aDetail = a.connected ? `Connected until ${when(a.useUntil)}` : (a.error || (a.expired ? 'Session expired' : 'Not connected')) + '. Jaddaf orders still arrive by webhook; catalogue and cross-check wait for it.';
+    // Connected but the last sync failed (a refusal the recheck did not confirm): amber.
+    const aState = a.connected ? (a.expiresSoon || a.lastError ? 'renew' : 'ok') : 'error';
+    const aDetail = a.connected ? `Connected until ${when(a.useUntil)}` + (a.lastError ? `. Last sync failed: ${a.lastError}` : '') : (a.error || (a.expired ? 'Session expired' : 'Not connected')) + '. Jaddaf orders still arrive by webhook; catalogue and cross-check wait for it.';
     add('atlas', 'Atlas session (UrbanPiper)', 'Jaddaf', aState, aDetail, 'Sign in to Atlas in Chrome, run the FoodHive Atlas bookmark and press Connect dashboard (about once a week)', a.connectedAt);
     const w = c.upWebhook || {};
     add('upWebhook', 'UrbanPiper webhook key', 'Jaddaf', !w.secretSet ? 'off' : 'ok', w.lastEventAt ? `Last order event ${when(w.lastEventAt)}` : 'No event yet', 'Set UP_WEBHOOK_SECRET in Vercel and the same header in Atlas → Settings → Webhooks', w.lastEventAt);
