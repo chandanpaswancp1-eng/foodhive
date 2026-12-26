@@ -285,7 +285,7 @@ async function syncPayouts({ zget, io, bankAccounts, force = false, log = () => 
 
 // ---------- vendor credits (read-only) ----------
 // Supplier credit notes (returns, price adjustments) lower what FoodHive
-// owes and what it spent. Needs the Zoho scope ZohoBooks.vendorcredits.READ;
+// owes and what it spent. Needs the Zoho scope ZohoBooks.debitnotes.READ;
 // without it Zoho answers code 57 and the document says 'not-authorised'.
 // Stored as headers plus line items; nothing here is counted in purchases yet.
 const VC_KEY = 'zoho_vendor_credits.json';

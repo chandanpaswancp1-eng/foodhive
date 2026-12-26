@@ -8916,7 +8916,7 @@ function feSuppliersCsv(m) {
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 // ---------- open purchase orders (Zoho, read-only) ----------
-const FE_PO_SCOPES = 'ZohoBooks.bills.READ,ZohoBooks.invoices.READ,ZohoBooks.reports.READ,ZohoBooks.banking.READ,ZohoBooks.purchaseorders.READ';
+const FE_PO_SCOPES = 'ZohoBooks.bills.READ,ZohoBooks.invoices.READ,ZohoBooks.reports.READ,ZohoBooks.banking.READ,ZohoBooks.purchaseorders.READ,ZohoBooks.debitnotes.READ';
 FE.poOpen = null;
 function feRenderPos() {
   const el = $('#fe-sec-proc-pos');
@@ -8928,8 +8928,8 @@ function feRenderPos() {
     el.innerHTML = `<div class="fe-empty-box"><p><b>${d.error === 'not-authorised' ? 'Zoho Books has not allowed the dashboard to read purchase orders yet.' : 'Open purchase orders appear after the next Zoho sync.'}</b></p>${d.error === 'not-authorised' ? `<p class="small">The dashboard's Zoho connection was set up for bills, invoices, reports and bank accounts only. To add purchase orders (read-only):</p>
       <ol class="small"><li>Open <b>api-console.zoho.com</b> → your Self Client → <b>Generate Code</b>.</li>
       <li>Scope: <code>${FE_PO_SCOPES}</code>, time 10 minutes, then <b>Create</b> and copy the code.</li>
-      <li>Exchange it for a refresh token (POST to <code>accounts.zoho.com/oauth/v2/token</code> with grant_type=authorization_code, your client id and secret, and the code).</li>
-      <li>Put the new refresh token in Vercel → Project → Settings → Environment Variables as <b>ZOHO_REFRESH_TOKEN</b> and redeploy. POs appear after the next Zoho sync (within an hour).</li></ol>
+      <li>On the computer with the project, run <code>node --env-file=.env --env-file=.env.local scripts/zoho-auth.js --vercel</code>: it reads the code from the clipboard, checks every scope and saves the new <b>ZOHO_REFRESH_TOKEN</b> in .env and Vercel.</li>
+      <li>Redeploy. POs appear after the next Zoho sync (within an hour).</li></ol>
       <p class="muted small">Last tried ${new Date(d.checkedAt).toLocaleString('en-GB', { timeZone: 'Asia/Dubai' })}.</p>` : ''}</div>`;
     return;
   }
