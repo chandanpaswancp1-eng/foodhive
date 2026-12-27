@@ -643,6 +643,9 @@ function getPeriodStats(page) {
   // Live month: weekday-seasonal projection (weekdayProjection). A past month
   // in view is already complete: monthToDateNet IS its final total.
   const proj = isLiveMonth ? weekdayProjection(srcOrders, liveDate) : null;
+  // Gross Sales (receipt totals) on the same weekday rule, for its own tile.
+  const projG = isLiveMonth ? weekdayProjection(srcOrders, liveDate, o => o.receiptTotal || 0) : null;
+  const mtdGross = sum(mtdOrders, o => o.receiptTotal);
   const daysElapsed = proj ? proj.completeThrough : daysInMonth;
   const avgDaily = proj ? proj.baseDay : (daysInMonth ? monthToDateNet / daysInMonth : 0);
   const remainingProjected = proj ? proj.remainingProjected : 0;
@@ -718,7 +721,7 @@ function getPeriodStats(page) {
     week: { count: weekOrders.length, net: weekNet },
     month: { count: monthOrders.length, net: monthNet },
     all: { count: allOrders.length, net: allNet },
-    projection: { mtdNet: monthToDateNet, daysElapsed, daysInMonth, avgDaily, remainingDays, value: projectedNet, isLiveMonth, viewMonthStart, viewMonthEnd },
+    projection: { mtdNet: monthToDateNet, daysElapsed, daysInMonth, avgDaily, remainingDays, value: projectedNet, mtdGross, grossValue: mtdGross + (projG ? projG.remainingProjected : 0), isLiveMonth, viewMonthStart, viewMonthEnd },
     monthTrend: { breakdown: monthBreakdown, hasPriorMonth, cmpDay, prevSamePeriodNet, momGrowthPct, allAvgPerDay, spanDays }
   };
 }
@@ -1073,7 +1076,7 @@ function buildToggles() {
 const KITCHENS = ['Motor City', 'Jaddaf'];
 const KITCHEN_SHORT = { 'Motor City': 'MC', Jaddaf: 'JD' };
 const KPI_ORDER = {
-  sales: ['Gross Sales', 'Net Sales', 'Total Orders', 'Avg Orders / Day', 'AOV', 'Total Discount', 'Discount %', 'Projected Month-End', 'Month-End Total', 'Top Performing Brand'],
+  sales: ['Gross Sales', 'Net Sales', 'Total Orders', 'Avg Orders / Day', 'AOV', 'Total Discount', 'Discount %', 'Projected Gross Month-End', 'Gross Month-End Total', 'Projected Month-End', 'Month-End Total', 'Top Performing Brand'],
   cancel: ['Cancelled Orders Amount', 'Total Cancelled Orders', 'Cancel Rate %', 'Cancelled AOV', 'Refund Amount', 'Reverted by Aggregator'],
   prep: ['Receiving → Dispatched', 'Acc → Started', 'Started → Prepared', 'Prepared → STD', 'STD → Dispatched', 'Received → Delivered', 'Best vs Worst Brand Location'],
   ratings: ['Total Ratings', 'Positive Ratings', 'Negative Ratings', 'Negative Ratings %', 'Polarity rate'],
@@ -1108,7 +1111,7 @@ const KPI_CLUSTERS = {
   foodsafety: [['Certificates', ['Staff Certified', 'Certified %', 'No Certificate', 'Latest Course']]],
   hrdocs: [['People', ['Staff Complete', 'Photos on File']], ['Renewals', ['Expired', 'Expiring ≤ 30 Days', 'Expiring ≤ 60 Days']], ['Gaps', ['Missing Scans', 'No Expiry Date', 'Files Stored']]],
   hr: [['People', ['Headcount', 'New Joiners', 'Avg Tenure']], ['Payroll', ['Payroll % of Net Sales', 'Paid in Month', 'Monthly Package', 'Avg Package']], ['Compliance', ['Missing IBAN (WPS)', 'Visa Pending', 'Missing Emirates ID', 'Missing MOL']], ['Liabilities (estimates)', ['Gratuity Accrued', 'Leave Accrued', 'In Probation']]],
-  sales: [['Revenue', ['Gross Sales', 'Net Sales', 'AOV']], ['Volume', ['Total Orders', 'Avg Orders / Day']], ['Outlook', ['Projected Month-End', 'Month-End Total', 'Top Performing Brand']], ['Discounts', ['Discount %', 'Total Discount']]],
+  sales: [['Revenue', ['Gross Sales', 'Net Sales', 'AOV']], ['Volume', ['Total Orders', 'Avg Orders / Day']], ['Outlook', ['Projected Gross Month-End', 'Gross Month-End Total', 'Projected Month-End', 'Month-End Total', 'Top Performing Brand']], ['Discounts', ['Discount %', 'Total Discount']]],
   cancel: [['Cancellations', ['Cancel Rate %', 'Total Cancelled Orders', 'Cancelled Orders Amount', 'Cancelled AOV']], ['Money returned', ['Refund Amount', 'Reverted by Aggregator']]],
   prep: [['End to end (min)', ['Receiving → Dispatched', 'Received → Delivered']], ['Kitchen stages (min)', ['Acc → Started', 'Started → Prepared', 'Prepared → STD', 'STD → Dispatched']], ['Outlets', ['Best vs Worst Brand Location']]],
   ratings: [['Aggregator ratings', ['Lowest Aggregator Rating', 'Listings Below 4.0★']], ['Rates', ['Negative Ratings %', 'Polarity rate']], ['Ratings', ['Total Ratings', 'Negative Ratings', 'Positive Ratings']]],
@@ -1726,6 +1729,14 @@ function renderSales() {
       syncFilterUI();
       render();
     }, top && isPick(S.f.brand, top.k), top ? `Click to filter dashboard for "${top.k}" (click again to reset)` : ''],
+
+    [liveMonth ? 'Projected Gross Month-End' : 'Gross Month-End Total', stats ? `${money(stats.projection.grossValue)}<div class="kv-sub">${liveMonth ? `Gross ≈${money(stats.projection.grossValue / stats.projection.daysInMonth)}/day · MTD to ${shortDay(stats.liveDate)}: ${money(stats.projection.mtdGross)}` : `final total for ${feMonthName(stats.projection.viewMonthStart.slice(0, 7))}`}</div>` : '–', false, () => {
+      if (!stats) return;
+      setDates(stats.curMonthStart, stats.liveDate);
+      dateChanged();
+    }, false, !stats ? 'Weekday-seasonal month-end Gross Sales projection' : liveMonth
+      ? `Month-to-date Gross Sales (receipt totals incl. VAT, before discounts) ${money(stats.projection.mtdGross)} through ${stats.liveDate}, plus the rest of today and the ${stats.projection.remainingDays} remaining day${stats.projection.remainingDays === 1 ? '' : 's'}, each projected from this month's complete days, weekday-adjusted (trailing 8 weeks) = ${money(stats.projection.grossValue)}. Same rule as Projected Month-End (Net Sales). Not a true forecast. Click to jump back to month-to-date.`
+      : `${stats.projection.viewMonthStart.slice(0, 7)} is a completed month: actual Gross Sales for the whole month = ${money(stats.projection.grossValue)}. Click to jump back to month-to-date.`],
 
     [projLabel, stats ? `${money(stats.projection.value)}<div class="kv-sub">${projSubtitle}</div>` : '–', false, () => {
       if (!stats) return;

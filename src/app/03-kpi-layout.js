@@ -9,7 +9,7 @@
 const KITCHENS = ['Motor City', 'Jaddaf'];
 const KITCHEN_SHORT = { 'Motor City': 'MC', Jaddaf: 'JD' };
 const KPI_ORDER = {
-  sales: ['Gross Sales', 'Net Sales', 'Total Orders', 'Avg Orders / Day', 'AOV', 'Total Discount', 'Discount %', 'Projected Month-End', 'Month-End Total', 'Top Performing Brand'],
+  sales: ['Gross Sales', 'Net Sales', 'Total Orders', 'Avg Orders / Day', 'AOV', 'Total Discount', 'Discount %', 'Projected Gross Month-End', 'Gross Month-End Total', 'Projected Month-End', 'Month-End Total', 'Top Performing Brand'],
   cancel: ['Cancelled Orders Amount', 'Total Cancelled Orders', 'Cancel Rate %', 'Cancelled AOV', 'Refund Amount', 'Reverted by Aggregator'],
   prep: ['Receiving → Dispatched', 'Acc → Started', 'Started → Prepared', 'Prepared → STD', 'STD → Dispatched', 'Received → Delivered', 'Best vs Worst Brand Location'],
   ratings: ['Total Ratings', 'Positive Ratings', 'Negative Ratings', 'Negative Ratings %', 'Polarity rate'],
@@ -44,7 +44,7 @@ const KPI_CLUSTERS = {
   foodsafety: [['Certificates', ['Staff Certified', 'Certified %', 'No Certificate', 'Latest Course']]],
   hrdocs: [['People', ['Staff Complete', 'Photos on File']], ['Renewals', ['Expired', 'Expiring ≤ 30 Days', 'Expiring ≤ 60 Days']], ['Gaps', ['Missing Scans', 'No Expiry Date', 'Files Stored']]],
   hr: [['People', ['Headcount', 'New Joiners', 'Avg Tenure']], ['Payroll', ['Payroll % of Net Sales', 'Paid in Month', 'Monthly Package', 'Avg Package']], ['Compliance', ['Missing IBAN (WPS)', 'Visa Pending', 'Missing Emirates ID', 'Missing MOL']], ['Liabilities (estimates)', ['Gratuity Accrued', 'Leave Accrued', 'In Probation']]],
-  sales: [['Revenue', ['Gross Sales', 'Net Sales', 'AOV']], ['Volume', ['Total Orders', 'Avg Orders / Day']], ['Outlook', ['Projected Month-End', 'Month-End Total', 'Top Performing Brand']], ['Discounts', ['Discount %', 'Total Discount']]],
+  sales: [['Revenue', ['Gross Sales', 'Net Sales', 'AOV']], ['Volume', ['Total Orders', 'Avg Orders / Day']], ['Outlook', ['Projected Gross Month-End', 'Gross Month-End Total', 'Projected Month-End', 'Month-End Total', 'Top Performing Brand']], ['Discounts', ['Discount %', 'Total Discount']]],
   cancel: [['Cancellations', ['Cancel Rate %', 'Total Cancelled Orders', 'Cancelled Orders Amount', 'Cancelled AOV']], ['Money returned', ['Refund Amount', 'Reverted by Aggregator']]],
   prep: [['End to end (min)', ['Receiving → Dispatched', 'Received → Delivered']], ['Kitchen stages (min)', ['Acc → Started', 'Started → Prepared', 'Prepared → STD', 'STD → Dispatched']], ['Outlets', ['Best vs Worst Brand Location']]],
   ratings: [['Aggregator ratings', ['Lowest Aggregator Rating', 'Listings Below 4.0★']], ['Rates', ['Negative Ratings %', 'Polarity rate']], ['Ratings', ['Total Ratings', 'Negative Ratings', 'Positive Ratings']]],

@@ -224,6 +224,9 @@ function getPeriodStats(page) {
   // Live month: weekday-seasonal projection (weekdayProjection). A past month
   // in view is already complete: monthToDateNet IS its final total.
   const proj = isLiveMonth ? weekdayProjection(srcOrders, liveDate) : null;
+  // Gross Sales (receipt totals) on the same weekday rule, for its own tile.
+  const projG = isLiveMonth ? weekdayProjection(srcOrders, liveDate, o => o.receiptTotal || 0) : null;
+  const mtdGross = sum(mtdOrders, o => o.receiptTotal);
   const daysElapsed = proj ? proj.completeThrough : daysInMonth;
   const avgDaily = proj ? proj.baseDay : (daysInMonth ? monthToDateNet / daysInMonth : 0);
   const remainingProjected = proj ? proj.remainingProjected : 0;
@@ -299,7 +302,7 @@ function getPeriodStats(page) {
     week: { count: weekOrders.length, net: weekNet },
     month: { count: monthOrders.length, net: monthNet },
     all: { count: allOrders.length, net: allNet },
-    projection: { mtdNet: monthToDateNet, daysElapsed, daysInMonth, avgDaily, remainingDays, value: projectedNet, isLiveMonth, viewMonthStart, viewMonthEnd },
+    projection: { mtdNet: monthToDateNet, daysElapsed, daysInMonth, avgDaily, remainingDays, value: projectedNet, mtdGross, grossValue: mtdGross + (projG ? projG.remainingProjected : 0), isLiveMonth, viewMonthStart, viewMonthEnd },
     monthTrend: { breakdown: monthBreakdown, hasPriorMonth, cmpDay, prevSamePeriodNet, momGrowthPct, allAvgPerDay, spanDays }
   };
 }

@@ -290,6 +290,14 @@ function renderSales() {
       render();
     }, top && isPick(S.f.brand, top.k), top ? `Click to filter dashboard for "${top.k}" (click again to reset)` : ''],
 
+    [liveMonth ? 'Projected Gross Month-End' : 'Gross Month-End Total', stats ? `${money(stats.projection.grossValue)}<div class="kv-sub">${liveMonth ? `Gross ≈${money(stats.projection.grossValue / stats.projection.daysInMonth)}/day · MTD to ${shortDay(stats.liveDate)}: ${money(stats.projection.mtdGross)}` : `final total for ${feMonthName(stats.projection.viewMonthStart.slice(0, 7))}`}</div>` : '–', false, () => {
+      if (!stats) return;
+      setDates(stats.curMonthStart, stats.liveDate);
+      dateChanged();
+    }, false, !stats ? 'Weekday-seasonal month-end Gross Sales projection' : liveMonth
+      ? `Month-to-date Gross Sales (receipt totals incl. VAT, before discounts) ${money(stats.projection.mtdGross)} through ${stats.liveDate}, plus the rest of today and the ${stats.projection.remainingDays} remaining day${stats.projection.remainingDays === 1 ? '' : 's'}, each projected from this month's complete days, weekday-adjusted (trailing 8 weeks) = ${money(stats.projection.grossValue)}. Same rule as Projected Month-End (Net Sales). Not a true forecast. Click to jump back to month-to-date.`
+      : `${stats.projection.viewMonthStart.slice(0, 7)} is a completed month: actual Gross Sales for the whole month = ${money(stats.projection.grossValue)}. Click to jump back to month-to-date.`],
+
     [projLabel, stats ? `${money(stats.projection.value)}<div class="kv-sub">${projSubtitle}</div>` : '–', false, () => {
       if (!stats) return;
       setDates(stats.curMonthStart, stats.liveDate);

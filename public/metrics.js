@@ -36,6 +36,8 @@
     ['Prep Coverage %', 'Operations', 'Orders with a prep time ÷ orders not cancelled in the filter', '%', 1, 'Orders', 'delayed'],
     ['Avg Orders / Day', 'Sales', 'Orders ÷ whole days the kitchen traded (only date, Branch and Day Name narrow the days); today is left out while it is still trading. With only today selected: the last 28 complete days with the same filters', 'count', 1, 'Orders', 'sales'],
     ['Projected Month-End', 'Sales', 'Complete days\' Net Sales ÷ Σ their weekday indexes (trailing 8 weeks) × the indexes of today\'s remainder and the days left', 'AED', 1, 'Orders', 'sales targets'],
+    ['Projected Gross Month-End', 'Sales', 'Gross Sales to date + complete days\' Gross Sales (receipt totals incl. VAT) ÷ Σ their weekday indexes (trailing 8 weeks) × the indexes of today\'s remainder and the days left', 'AED', 1, 'Orders', 'sales targets'],
+    ['Gross Month-End Total', 'Sales', 'A past month in view: its actual Gross Sales for the whole month', 'AED', 1, 'Orders', 'sales'],
     ['Month-End Total', 'Sales', 'Net Sales of the month, once it has ended', 'AED', 1, 'Orders', 'sales'],
     ['Top Performing Brand', 'Sales', 'Brand with the highest Net Sales', 'name', 0, 'Orders', 'sales'],
     ['Discount %', 'Sales', 'Discount ÷ Gross Sales', '%', -1, 'Orders', 'sales'],
