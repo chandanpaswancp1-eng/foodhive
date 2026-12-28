@@ -77,7 +77,7 @@ function feProcPrev(from, to, kitchen, sel) {
   if (zFresh.length) { zFresh.forEach(m => feProcPrevAsked.add(m)); feLoadZoho(zFresh); } // redraws itself when done
   const zReady = ms.every(m => m in FE.zoho.proc || (feProcPrevAsked.has(m) && !FE.zoho.pending.has(m)));
   if (docMissing.length || !zReady) return { from: pFrom, to: pTo, kind: pp.kind, f: null };
-  const key = [FE.ver, pFrom, pTo, JSON.stringify(kitchen), JSON.stringify(narrow), Object.keys(FE.docs.proc).length, Object.keys(FE.zoho.proc).length, S.orders.length].join('|');
+  const key = [FE.ver, pFrom, pTo, JSON.stringify(kitchen), JSON.stringify(narrow), Object.keys(FE.docs.proc).length, Object.keys(FE.zoho.proc).length, S.dataVer].join('|');
   if (feProcPrevCache.key !== key) feProcPrevCache = { key, f: procFigures(kitchen, { sel: Object.keys(narrow).length ? narrow : false, range: [pFrom, pTo] }) };
   // A period before the kitchen traded (orders start 17 Aug 2026) holds only
   // pre-opening buys: comparing with it read +60,105% (406K vs AED 675).

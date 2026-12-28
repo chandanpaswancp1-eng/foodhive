@@ -71,13 +71,21 @@ module.exports = async (req, res) => {
     return;
   }
   const full = url.searchParams.get('full') === '1';
-  // `full=1` forces a complete 45-day re-sync regardless of cached data.
-  // This can exceed maxDuration on Vercel; it is meant for a local run or a
-  // deployment with a longer limit.
+  // `full=1` re-syncs 45 days. On Vercel the sync stops at its deadline
+  // (newest days first) and the days it did not reach stay as stored; the
+  // whole 45 days need a local run: node --env-file=.env --env-file=.env.local
+  // -e "require('./api/_lib/grubcenter').syncOnce('<from>', '<to>')" (no deadline off Vercel).
+  // Same one-at-a-time and once-a-minute rule as a normal sync.
   if (full) {
-    waitUntil(syncOnce(dubaiDateKey(Date.now() - 45 * 864e5), dubaiDateKey(Date.now())).catch(() => {}));
+    const now = Date.now();
+    const started = !running && now - lastStart >= MIN_GAP_MS;
+    if (started) {
+      lastStart = now;
+      running = syncOnce(dubaiDateKey(now - 45 * 864e5), dubaiDateKey(now)).catch(() => {}).finally(() => { running = null; });
+      waitUntil(running);
+    }
     const [atlas, mail] = await Promise.all([atlasRun, mailRun]);
-    res.status(200).json({ ok: true, configured: true, message: 'Full 45-day re-sync started', atlas, mail });
+    res.status(200).json({ ok: true, configured: true, message: started ? 'Full 45-day re-sync started' : 'A sync is already running or has just finished; try again in a minute', atlas, mail });
     return;
   }
 

@@ -6,7 +6,7 @@ const FIN = { cache: {} };
 function finMonthStatement(m) {
   // A whole month (to today for the current one): management accounts where
   // they cover it, else the dashboard build-up. Cached per data version.
-  const key = [m, FE.ver, S.orders.length, (FB.docs.statements && FB.docs.statements.savedAt) || 0, JSON.stringify(prProvision(m))].join('|');
+  const key = [m, FE.ver, S.dataVer, (FB.docs.statements && FB.docs.statements.savedAt) || 0, JSON.stringify(prProvision(m))].join('|');
   if (FIN.cache[key]) return FIN.cache[key];
   const today = feToday(), end = `${m}-${pad(FHEntries.daysInMonth(m))}`;
   const to = end < today ? end : today;
@@ -64,7 +64,7 @@ function renderFinance() {
     ['Gross Profit %', pcv(R.gpPct) + badge, false, () => show('ebitda'), false, FHMetrics.tip('Gross Profit %'), 'nav'],
     ['Contribution %', pcv(R.cmPct) + badge, false, () => show('ebitda'), false, FHMetrics.tip('Contribution %'), 'nav'],
     ['Prime Cost %', pcv(R.primePct) + badge, false, () => show('ebitda'), false, FHMetrics.tip('Prime Cost %'), 'nav'],
-    ['Net Sales vs Target', tgt && groupAll ? pc(L.net / tgt, 1) : '–', false, () => show('targets'), false, tgt && groupAll ? `${money(L.net)} of ${money(tgt)}: the company Net Sales target for these dates (monthly target × days ÷ days in month; Targets & Growth). Click to open Targets.` : 'No company Net Sales target for these months (set it on Targets & Growth), or a Branch filter is set (targets are company-wide).', 'nav'],
+    ['Net Sales vs Target', tgt && groupAll ? pc(st.lines.net / tgt, 1) : '–', false, () => show('targets'), false, tgt && groupAll ? `${money(st.lines.net)} (orders, as on Targets) of ${money(tgt)}: the company Net Sales target for these dates (monthly target × days ÷ days in month; Targets & Growth). Click to open Targets.` : 'No company Net Sales target for these months (set it on Targets & Growth), or a Branch filter is set (targets are company-wide).', 'nav'],
     ['Break-even Gap', be == null ? 'not reachable' : money(be - beNet) + badge, false, () => show('ebitda'), false, FHMetrics.tip('Break-even Gap') + (be == null ? ' Contribution is negative, so no sales level covers the fixed costs at this margin.' : ` Break-even ${money(be)} for these dates (complete days); ${be > beNet ? 'more' : 'less'} Net Sales than now.`), 'nav'],
     ['Cash at Bank', bank == null ? '–' : money(bank), false, zHas ? () => openAccountingCashDrillModal() : null, false, FHMetrics.tip('Cash at Bank'), 'drill'],
     ['Aggregator Receivable', f.recv.expectedAll ? money(recvBal) : '–', false, () => show('acctsales'), false, FHMetrics.tip('Aggregator Receivable') + ' Click for Cash & Receivables.', 'nav'],

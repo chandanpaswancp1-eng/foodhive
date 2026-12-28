@@ -58,7 +58,8 @@ const money = n => { if (!isNum(n)) return '–'; n = +n; const a = Math.abs(n);
 // Counts: 8,964 (thousands separator up to 9,999), then 12.5K, 1.20M.
 // One number format for every figure: AED amounts and counts read the same on each page.
 const LOCALE = 'en-US';
-const cnt = n => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K' : Math.round(n).toLocaleString(LOCALE);
+// A missing count shows "–" like money() and pc(), never NaN.
+const cnt = n => !isFinite(n) || n === null ? '–' : n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K' : Math.round(n).toLocaleString(LOCALE);
 const pc = (n, d = 1) => (isNum(n) ? (+n * 100).toFixed(d) + '%' : '–');
 const trunc = (s, n = 15) => (s && s.length > n ? s.slice(0, n - 1) + '…' : s || '');
 const DOW = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];

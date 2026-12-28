@@ -309,7 +309,19 @@ const readZoho = async () => {
   if (z && m && m.syncedAt > (z.lastSync || 0)) z.lastSync = m.syncedAt;
   return z;
 };
-const writeZoho = data => writeDoc('zoho.json', data);
+// Data Sources needs only the sync time, monthly income and bank balances:
+// zoho_summary.json (a few KB) is written beside zoho.json (2.7 MB, read in
+// whole by every new instance). Until the first such write, zoho.json is read.
+const zohoSummary = z => ({ lastSync: z.lastSync, trend: (z.trend || []).map(t => ({ key: t.key, income: t.income })), bankAccounts: (z.bankAccounts || []).map(b => ({ name: b.name, type: b.type, balance: b.balance })) });
+const writeZoho = async data => { await writeDoc('zoho.json', data); await writeDoc('zoho_summary.json', zohoSummary(data)); };
+const readZohoSummary = async () => {
+  const [s, m] = await Promise.all([readDoc('zoho_summary.json', null), readDoc('zoho_meta.json', null)]);
+  const z = s || await readZoho();
+  if (!z) return null;
+  const out = s ? { ...s } : zohoSummary(z);
+  if (m && m.syncedAt > (out.lastSync || 0)) out.lastSync = m.syncedAt;
+  return out;
+};
 const readZohoMeta = () => readDoc('zoho_meta.json', { session: null });
 const writeZohoMeta = meta => writeDoc('zoho_meta.json', meta);
 
@@ -481,7 +493,7 @@ function forget() { lists.clear(); docs.clear(); }
 
 module.exports = { readDocGroup, writeDocGroup, forget, pgJson,
   readOrders, writeOrders, readItems, writeItems, readOrderItems, writeOrderItems, readMeta, writeMeta,
-  readZoho, writeZoho, readZohoMeta, writeZohoMeta, readDoc, writeDoc,
+  readZoho, readZohoSummary, zohoSummary, writeZoho, readZohoMeta, writeZohoMeta, readDoc, writeDoc,
   // Old names, still used for li_meta.json, items_meta.json and the brand list.
   readBlobJson: readDoc, writeBlobJson: writeDoc,
   readUpOrders, writeUpOrders, readUpOrderItems, writeUpOrderItems, readUpMeta, writeUpMeta,

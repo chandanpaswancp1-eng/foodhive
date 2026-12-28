@@ -69,7 +69,7 @@ async function feUploadGrpo(file) {
     wb.SheetNames.forEach(n => { sheets[n] = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null }); });
     p = FHGrpo.parse(sheets, file.name);
   } catch (e) { p = { error: 'Could not read the file: ' + (e && e.message || e) }; }
-  if (p.error) { feModal('Upload PO & invoice tracker', esc(file.name), `<p class="fe-bad">${esc(p.error)}</p>`); return; }
+  if (p.error) { feModal('Upload PO & invoice tracker', file.name, `<p class="fe-bad">${esc(p.error)}</p>`); return; }
   const bills = S.zoho && Array.isArray(S.zoho.bills) ? S.zoho.bills : [];
   const d = FHGrpo.dedupe(FHGrpo.invoices(p.lines), bills);
   const pos = FHGrpo.purchaseOrders(p.lines, (FE.zoho.pos && FE.zoho.pos.history) || []);
@@ -87,7 +87,7 @@ async function feUploadGrpo(file) {
     ${d.notInZoho.length ? feTable([{ label: 'Date', val: x => hrDate(x.date) }, { label: 'Supplier', val: x => x.supplier }, { label: 'Invoice', val: x => x.invNo }, { label: 'Lines', num: true, val: x => cnt(x.lines.length) }, { label: 'Net (AED)', num: true, val: x => feAmt(x.net) }], d.notInZoho) : '<p class="muted small">Every invoice in this workbook is already a Zoho bill.</p>'}
     <p><button type="button" class="btn-yellow" id="grpoSave">Save ${esc(p.month || 'month')}</button> <span class="small muted" id="grpoMsg"></span></p>
   </div>`;
-  feModal('Upload PO & invoice tracker', esc(file.name), html);
+  feModal('Upload PO & invoice tracker', file.name, html);
   $('#kpiModal').classList.add('fe-wide');
   $('#grpoSave').onclick = async () => {
     const month = $('#grpoMonth').value, msg = $('#grpoMsg');
@@ -142,7 +142,7 @@ function feRenderGrpo(inv) {
     });
     el.innerHTML = head + body;
     const rowsOf = s => v.rows.filter(r => FHEntries.sameParty(r.supplier, s.supplier) || r.supplier === s.supplier);
-    $$('tr[data-gi]', el).forEach(tr => { tr.onclick = () => { const s = sup[+tr.dataset.gi]; feModal(`${esc(s.supplier)} · PO vs invoice`, `${cnt(s.lines)} lines · AED ${feAmt(s.above)} above the PO price`, feTable([
+    $$('tr[data-gi]', el).forEach(tr => { tr.onclick = () => { const s = sup[+tr.dataset.gi]; feModal(`${s.supplier} · PO vs invoice`, `${cnt(s.lines)} lines · AED ${feAmt(s.above)} above the PO price`, feTable([
       { label: 'Invoiced', val: r => hrDate(r.date) }, { label: 'PO', val: r => r.poNo }, { label: 'Invoice', val: r => r.invNo }, { label: 'Item', val: r => r.item }, { label: 'UOM', val: r => r.uom || '' },
       { label: 'PO qty', num: true, val: r => (r.poQty == null ? '' : r.poQty) }, { label: 'Inv. qty', num: true, val: r => r.invQty }, { label: 'PO price', num: true, val: r => fePrice(r.poPrice) }, { label: 'Inv. price', num: true, val: r => fePrice(r.invPrice) },
       { label: 'Price diff (AED)', num: true, html: r => (r.pack ? '<span class="muted">pack size</span>' : feVar(r.price)) }
@@ -166,7 +166,7 @@ function feRenderGrpo(inv) {
         : '<div class="fe-cons-empty"><p>No tracker POs dated in these dates for this branch.</p></div>'
     });
     el.innerHTML = head + body;
-    $$('tr[data-pi]', el).forEach(tr => { tr.onclick = () => { const p = pos[+tr.dataset.pi]; feModal(`PO ${esc(p.number)} · ${esc(p.supplier)}`, `${p.date ? hrDate(p.date) : ''} · ${esc(p.branch)} · AED ${feAmt(p.poNet)} ordered, AED ${feAmt(p.invNet)} invoiced`, feTable([
+    $$('tr[data-pi]', el).forEach(tr => { tr.onclick = () => { const p = pos[+tr.dataset.pi]; feModal(`PO ${p.number} · ${p.supplier}`, `${p.date ? hrDate(p.date) : ''} · ${p.branch} · AED ${feAmt(p.poNet)} ordered, AED ${feAmt(p.invNet)} invoiced`, feTable([
       { label: 'Item', val: l => l.item }, { label: 'UOM', val: l => l.uom || '' }, { label: 'PO qty', num: true, val: l => (l.poQty == null ? '' : l.poQty) }, { label: 'PO price', num: true, val: l => (l.poPrice == null ? '' : fePrice(l.poPrice)) }, { label: 'PO net', num: true, val: l => (l.poNet == null ? '' : feAmt(l.poNet)) },
       { label: 'Invoice', val: l => l.invNo || '' }, { label: 'Inv. qty', num: true, val: l => (l.invQty == null ? '' : l.invQty) }, { label: 'Inv. price', num: true, val: l => (l.invPrice == null ? '' : fePrice(l.invPrice)) }, { label: 'Inv. net', num: true, val: l => (l.invNet == null ? '' : feAmt(l.invNet)) }
     ], p.lines)); $('#kpiModal').classList.add('fe-wide'); }; });

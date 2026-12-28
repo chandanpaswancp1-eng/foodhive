@@ -305,7 +305,7 @@ function feEnsureMonths(months) {
 const FE_PAYS = { key: '', rows: [] };
 function feZohoPayouts() {
   const saved = k => (FB.docs[k] && FB.docs[k].savedAt) || 0;
-  const key = [FE.ver, S.orders.length, FE.zoho.payouts ? FE.zoho.payouts.checkedAt || 1 : 0, saved('settlements'), saved('mail'), saved('portal')].join('|');
+  const key = [FE.ver, S.dataVer, FE.zoho.payouts ? FE.zoho.payouts.checkedAt || 1 : 0, saved('settlements'), saved('mail'), saved('portal')].join('|');
   if (FE_PAYS.key !== key) {
     const merged = FHBooks.mergePayouts(FE.zoho.payouts ? FHEntries.zohoPayoutRows(FE.zoho.payouts) : [], fbDoc('settlements'), fbDoc('mail'), fbDoc('portal'));
     FE_PAYS.rows = FHEntries.splitPayouts(merged, S.orders, dkey, feCostFor);
@@ -374,7 +374,7 @@ function feLoadSettings() {
 // month with no sales splits evenly.
 const feShareCache = new Map();
 function feShareOf(month) {
-  const key = month + '|' + S.orders.length;
+  const key = month + '|' + S.dataVer;
   if (feShareCache.has(key)) return feShareCache.get(key);
   const out = FHPnlFigures.shareOf(S.orders, month, dkey, FHEntries.BRANCHES);
   feShareCache.set(key, out);

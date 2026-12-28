@@ -319,26 +319,6 @@ function renderBalanceSheetDrillBody() {
 }
 
 let acctProfitParts = null;
-// What Zoho has not booked for the months (payroll and rent), for tooltips.
-function acctMissingNote(months) {
-  const t = ((S.zoho && S.zoho.trend) || []).filter(x => months.includes(x.key) && x.accounts);
-  if (!t.length) return '';
-  const names = t.flatMap(x => (x.accounts.opex || []).concat(x.accounts.nonop || [])).map(a => FHEntries.zohoAccountCategory(a.name));
-  const miss = ['Salaries & Staff', 'Rent'].filter(c => !names.includes(c));
-  return miss.length ? ` Zoho has no ${miss.join(' or ').toLowerCase()} booked for these months.` : '';
-}
-// A month whose booked costs are under half the 3 months before it.
-function acctLowBooking(z, months) {
-  const tr = (z && z.trend) || [];
-  const notes = months.map(m => {
-    const i = tr.findIndex(t => t.key === m);
-    const prev = tr.slice(Math.max(0, i - 3), i).filter(t => t.expenses > 0);
-    if (i < 0 || prev.length < 2) return null;
-    const avg = prev.reduce((a, t) => a + t.expenses, 0) / prev.length;
-    return tr[i].expenses < avg / 2 ? `${feMonthName(m)} has ${money(tr[i].expenses)} of costs booked in Zoho against ${money(avg)} a month before it: bills may not be booked yet.` : null;
-  }).filter(Boolean);
-  return notes.length ? ' ' + notes.join(' ') : '';
-}
 // Zoho balances that need attention (accounts in the red, aggregator
 // accounts not booked lately).
 function acctDataChecks(z) {
@@ -369,7 +349,11 @@ function acctDataChecks(z) {
 function fbGroupOk(opts = {}) {
   if (opts.group) return true;
   if (!pcAll(S.f.location) && !(Array.isArray(S.f.location) && FHEntries.BRANCHES.every(b => S.f.location.includes(b)))) return false;
-  return pcAll(S.f.brand) && pcAll(S.f.channel);
+  // Brand and channel count only on pages that show them: Finance Overview and
+  // Break-even have no such control, and a pick left on Order Details changed
+  // their basis unseen.
+  const shown = k => (FILTERS[S.page] || []).some(f => f[0] === k);
+  return (!shown('brand') || pcAll(S.f.brand)) && (!shown('channel') || pcAll(S.f.channel));
 }
 // The statements as the official figures see them: each month with the HR
 // estimate of gratuity and leave earned added (FHBooks.withProvision). Asks for
@@ -430,7 +414,7 @@ function fbHeadline(from, to, opts = {}) {
 // sheet's pay, and the weekday projection to month end. Both kitchens.
 const FLASH_REV = { Talabat: 'talabat', 'Keeta 2.0': 'keeta', Deliveroo: 'deliveroo', Careem: 'careem', Noon: 'noon' };
 function fbFlashInput(m, through) {
-  const key = ['flash', m, through, FE.ver, S.orders.length, (FB.docs.statements && FB.docs.statements.savedAt) || 0, JSON.stringify(prProvision(m))].join('|');
+  const key = ['flash', m, through, FE.ver, S.dataVer, (FB.docs.statements && FB.docs.statements.savedAt) || 0, JSON.stringify(prProvision(m))].join('|');
   if (FIN.cache[key]) return FIN.cache[key];
   const from = m + '-01';
   const O = S.orders.filter(o => { if (o.cancelled) return false; const d = dkey(o.receivedAt); return d >= from && d <= through; });

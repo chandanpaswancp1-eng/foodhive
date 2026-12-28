@@ -134,11 +134,11 @@ function feRenderProcConsolidated() {
     <tbody>${lines.map(l => `<tr><td>${esc(l.name || '')}</td><td class="num">${esc(String(l.qty ?? ''))}</td><td>${esc(l.unit || '')}</td><td class="num">${fePrice(l.rate)}</td><td class="num">${feAmt(l.total)}</td>${po ? `<td class="num">${esc(String(l.received ?? ''))}</td><td class="num">${esc(String(l.billed ?? ''))}</td>` : ''}</tr>`).join('')}</tbody>
     <tr class="fe-total"><td colspan="4">Total of lines (ex-VAT; the document total includes VAT)</td><td class="num">${feAmt(sum(lines, l => +l.total || 0))}</td>${po ? '<td></td><td></td>' : ''}</tr>
   </table></div>`;
-  const openPo = d => { feModal(`PO ${esc(d.ref || '(no number)')} · ${esc(d.supplier)}`, `${plural(d.lines.length, 'line')} · ordered ${hrDate(d.date)}${d.due ? ' · expected ' + hrDate(d.due) : ''} · AED ${feAmt(d.total)} · not yet invoiced AED ${feAmt(d.unbilled)}`, d.lines.length ? lineTable(d.lines, true) : '<p class="fe-muted">No lines on this PO.</p>'); $('#kpiModal').classList.add('fe-wide'); };
+  const openPo = d => { feModal(`PO ${d.ref || '(no number)'} · ${d.supplier}`, `${plural(d.lines.length, 'line')} · ordered ${hrDate(d.date)}${d.due ? ' · expected ' + hrDate(d.due) : ''} · AED ${feAmt(d.total)} · not yet invoiced AED ${feAmt(d.unbilled)}`, d.lines.length ? lineTable(d.lines, true) : '<p class="fe-muted">No lines on this PO.</p>'); $('#kpiModal').classList.add('fe-wide'); };
   const openInv = d => {
     const lines = linesOf(d.bill);
     if (lines == null) feLoadZoho([String(d.date || '').slice(0, 7)]);
-    feModal(`Invoice ${esc(d.ref || '(no number)')} · ${esc(d.supplier)}`, `${hrDate(d.date)} · due ${hrDate(d.due)} · AED ${feAmt(d.total)} · balance AED ${feAmt(d.balance)}`,
+    feModal(`Invoice ${d.ref || '(no number)'} · ${d.supplier}`, `${hrDate(d.date)} · due ${hrDate(d.due)} · AED ${feAmt(d.total)} · balance AED ${feAmt(d.balance)}`,
       lines == null ? '<p class="fe-muted">This invoice\'s lines have not been read from Zoho yet (bill lines are read in the background); try again in a moment.</p>'
         : lines.length ? lineTable(lines, false) : '<p class="fe-muted">No lines on this invoice.</p>');
     $('#kpiModal').classList.add('fe-wide');

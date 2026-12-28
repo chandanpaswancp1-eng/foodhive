@@ -28,7 +28,7 @@ const MAILC = { key: '', charges: {}, base: {} };
 const mailPaid = o => (o.receiptTotal || 0) - (o.discount || 0);
 function mailChargeInfo() {
   const doc = fbDoc('mail');
-  const key = [(FB.docs.mail && FB.docs.mail.savedAt) || 0, S.orders.length].join('|');
+  const key = [(FB.docs.mail && FB.docs.mail.savedAt) || 0, S.dataVer].join('|');
   if (MAILC.key !== key) Object.assign(MAILC, FHPnlFigures.mailIndex(doc, S.orders, dkey), { key });
   return MAILC;
 }
@@ -51,10 +51,11 @@ const pcRange = () => [S.f.from, S.f.to];
 const GROWTH_RATES = {};
 function growthCostRates(latest, channels) {
   const from = FHGrowth.addDaysKey(latest, -29);
-  const key = [latest, S.orders.length, FE.ver, (FB.docs.mail && FB.docs.mail.savedAt) || 0, (FB.docs.settlements && FB.docs.settlements.savedAt) || 0].join('|');
+  const key = [latest, S.dataVer, FE.ver, (FB.docs.mail && FB.docs.mail.savedAt) || 0, (FB.docs.settlements && FB.docs.settlements.savedAt) || 0].join('|');
   if (GROWTH_RATES.key !== key) {
     const A = S.orders.filter(o => { const d = dkey(o.receivedAt); return d >= from && d <= latest; });
-    const pcs = platformCosts(A, from, latest);
+    // Company-wide: Targets shows no Branch, Brand or Channel control.
+    const pcs = platformCosts(A, from, latest, { locs: null, channels: null, brand: 'All' });
     const net = {}, n = {};
     A.filter(o => !o.cancelled).forEach(o => { net[o.channel] = (net[o.channel] || 0) + (o.netSales || 0); n[o.channel] = (n[o.channel] || 0) + 1; });
     const out = {};

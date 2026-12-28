@@ -250,7 +250,11 @@ async function hxView(id) {
       render(); hxView(d.id);
     } catch (e) { rc.disabled = false; msg.className = 'small fe-bad'; msg.textContent = e.message; }
   };
-  const kd = e => { if ($('#kpiModal').hidden || !$('#hxStage')) { document.removeEventListener('keydown', kd); return; } if (e.target.closest('input,select,textarea')) return; if (e.key === 'ArrowLeft' && i > 0) { document.removeEventListener('keydown', kd); hxView(mine[i - 1].id); } if (e.key === 'ArrowRight' && i < mine.length - 1) { document.removeEventListener('keydown', kd); hxView(mine[i + 1].id); } };
+  // One arrow-key handler at a time: buttons and thumbnails reopen the viewer
+  // without a key press, and each left its old handler behind.
+  const kd = e => { if ($('#kpiModal').hidden || !$('#hxStage')) { document.removeEventListener('keydown', kd); return; } if (e.target.closest('input,select,textarea')) return; if (e.key === 'ArrowLeft' && i > 0) hxView(mine[i - 1].id); if (e.key === 'ArrowRight' && i < mine.length - 1) hxView(mine[i + 1].id); };
+  if (HX.kd) document.removeEventListener('keydown', HX.kd);
+  HX.kd = kd;
   document.addEventListener('keydown', kd);
   $('#hxEdit').onsubmit = async e => {
     e.preventDefault();

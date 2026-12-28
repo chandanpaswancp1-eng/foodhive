@@ -124,6 +124,17 @@ async function t(name, fn) { try { await fn(); pass++; console.log('ok  ', name)
     assert.deepStrictEqual(N.keepTimes(prev, next), { id: 'a', startedAt: 1000, preparedAt: 2500, deliveredAt: 3000 });
     assert.strictEqual(N.keepTimes(null, next), next);
   });
+  await t('a pull past its deadline starts no day and lists every day as failed (stored rows kept)', async () => {
+    const real = global.fetch; let calls = 0;
+    global.fetch = () => { calls++; return Promise.reject(new Error('should not fetch')); };
+    try {
+      const r = await G.fetchPaged('orders', '2026-12-20', '2026-12-22', 25, { claims: { partnerId: '1' }, idToken: 't' }, Date.now() - 1);
+      assert.strictEqual(calls, 0);
+      assert.strictEqual(r.length, 0);
+      assert.ok(r.cutShort);
+      assert.deepStrictEqual(r.failedDays, ['2026-12-22', '2026-12-21', '2026-12-20']); // newest first
+    } finally { global.fetch = real; }
+  });
   await t('line items: an outage gap is pulled oldest first, one day at a time', async () => {
     const P = G.lineItemPlan;
     assert.deepStrictEqual(P('2026-12-24', '2026-12-26', '2026-12-25').day, '2026-12-25'); // normal: yesterday

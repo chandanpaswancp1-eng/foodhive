@@ -15,6 +15,7 @@
    - After merging, the stored Jaddaf orders in the window must equal the
      listed non-test orders exactly; otherwise nothing is written. */
 const FHAtlas = require('../../public/atlas.js');
+const { publicError } = require('./errors.js');
 const FHBrandStatus = require('../../public/brand-status.js');
 const UpWebhooks = require('./up-webhooks');
 const { dubaiDateKey } = require('./dubai-calendar.js');
@@ -113,7 +114,7 @@ async function connect(token, io, now = Date.now()) {
   try {
     await gql(token, FHAtlas.QUERIES.list, { limit: 1, sort: { field: 'id', order: 'DESC' }, filters: [{ field: 'created', value: 'TODAY' }], brand: 'all', cursor: null }, 2);
   } catch (e) {
-    return { status: 400, json: { ok: false, error: e.message } };
+    return { status: 400, json: { ok: false, error: publicError(e) } };
   }
   const conn = { token, bizId, expiresAt: expiresAt || null, connectedAt: now };
   await io.writeConn(conn);
@@ -127,7 +128,7 @@ async function connect(token, io, now = Date.now()) {
 
 // Window: re-read the last OVERLAP_DAYS (late cancellations) and everything
 // since the last good sync, capped. First sync backfills 30 days.
-function syncWindow(meta, now, from, to) {
+function syncWindow(meta, now, from, to, chunk = CHUNK_DAYS) {
   const today = dubaiDay(now);
   const t = to && to <= today ? to : today;
   const floor = addDays(t, -(MAX_WINDOW_DAYS - 1));
@@ -136,8 +137,13 @@ function syncWindow(meta, now, from, to) {
   else f = addDays(t, -(DEFAULT_BACKFILL_DAYS - 1));
   if (from && from < f) f = from;
   if (f < floor) f = floor;
-  return { from: f, to: t };
+  // On Vercel one run reads at most CHUNK_DAYS (60 s limit: 23 days took 156 s).
+  // It saves that chunk and moves atlasSyncTo, so the next run carries on; a
+  // window that grew every run was killed every run and never moved.
+  const end = isFinite(chunk) ? addDays(f, chunk - 1) : t;
+  return { from: f, to: end < t ? end : t, partial: end < t };
 }
+const CHUNK_DAYS = process.env.VERCEL ? 7 : Infinity;
 
 // Atlas may report a total on the order list; it is asked for once and dropped
 // if Atlas rejects the field (the same fallback orderDetail uses for charges).
@@ -306,11 +312,11 @@ async function syncAtlas(io, opts = {}) {
     if (bad) throw new Error('Atlas data failed validation: ' + bad);
     let catalog = null;
     if (opts.catalog !== false && (opts.catalog === true || !meta.catalogAt || now - meta.catalogAt > CATALOG_MAX_AGE_MS)) {
-      try { catalog = await syncCatalog(conn.token, io, now); } catch (e) { catalog = { error: e.message }; }
+      try { catalog = await syncCatalog(conn.token, io, now); } catch (e) { catalog = { error: publicError(e) }; }
     }
     let brandStatus = null;
     if (!meta.brandStatusAt || now - meta.brandStatusAt >= BRAND_STATUS_EVERY_MS) {
-      try { brandStatus = await syncBrandStatus(conn.token, io, now); } catch (e) { brandStatus = { error: e.message }; }
+      try { brandStatus = await syncBrandStatus(conn.token, io, now); } catch (e) { brandStatus = { error: publicError(e) }; }
     }
     // Read, merge and write under the same lock the webhook fold uses, so
     // neither overwrites the other's orders or meta.
@@ -325,7 +331,7 @@ async function syncAtlas(io, opts = {}) {
     const wh = io.readWh ? (await io.readWh()) || {} : {};
     const { orders: finalOrders, lines: finalLines, removed: extra } = settleMerge(r, expected, win, t0, wh);
     await Promise.all([io.writeOrders(finalOrders), io.writeOrderItems(finalLines)]);
-    const result = { ok: true, from: win.from, to: win.to, listed: ids.length, saved: expected.size, added: r.added, updated: r.updated, removed: extra.length, skippedTests: r.tests, purgedPreLive: r.purgedPreLive || 0, total: finalOrders.length, ms: Date.now() - t0 };
+    const result = { ok: true, from: win.from, to: win.to, listed: ids.length, saved: expected.size, added: r.added, updated: r.updated, removed: extra.length, skippedTests: r.tests, purgedPreLive: r.purgedPreLive || 0, total: finalOrders.length, ms: Date.now() - t0, ...(win.partial ? { catchingUp: true } : {}) };
     const fresh = (await io.readMeta()) || {};
     // Cross-check webhook copies against these Atlas records.
     let reconcile = fresh.reconcile || null;
@@ -349,7 +355,7 @@ async function syncAtlas(io, opts = {}) {
     const replaced = !!(cur && cur.token && cur.token !== conn.token);
     if (replaced) return { ok: false, needsConnect: false, error: 'a new Atlas session was connected during this sync', from: win.from, to: win.to };
     if (dead) await io.writeConn(null).catch(() => {});
-    const message = e instanceof AtlasAuthError && !dead ? `Atlas refused one request (${e.message.replace(/^Atlas rejected the session: /, '')}), but the session still works; the next sync tries again.` : e.message;
+    const message = e instanceof AtlasAuthError && !dead ? `Atlas refused one request (${e.message.replace(/^Atlas rejected the session: /, '')}), but the session still works; the next sync tries again.` : publicError(e);
     await (io.withLock || (fn => fn()))(async () => {
       const fresh = (await io.readMeta().catch(() => null)) || meta;
       await io.writeMeta({ ...fresh, atlasError: message, atlasErrorAt: now });
@@ -391,7 +397,7 @@ function upFacts(meta, orderCount, conn, now = Date.now()) {
       records: orderCount,
       error: (meta && meta.__error) || recentError || (!st.connected && m.atlasConnectedAt ? 'Reconnect Atlas: the connection has expired' : null),
       warn: st.connected && st.expiresSoon ? 'Atlas session ends within a day' : null,
-      note: m.capturedRange && m.capturedRange[0] ? `${note} Last sync covered ${m.capturedRange[0]} to ${m.capturedRange[1]}.` : note
+      note: m.capturedRange && m.capturedRange[0] ? `${note} Last sync covered ${m.capturedRange[0]} to ${m.capturedRange[1]}${m.atlasLast && m.atlasLast.catchingUp ? ' (catching up 7 days a run; later days follow)' : ''}.` : note
     },
     upCatalog: { configured: true, lastSync: m.catalogAt || 0, records: m.catalogItems || null, note: m.catalogAt ? null : 'No Atlas catalogue yet.' }
   };

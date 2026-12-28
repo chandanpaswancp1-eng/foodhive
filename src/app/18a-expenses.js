@@ -8,7 +8,7 @@ const EXP = { cat: null, hist: {} };
 function expHistory(from, loc) {
   const months = [1, 2, 3].map(i => FHEntries.addMonths(from.slice(0, 7), -i)).filter(m => m >= '2026-08');
   const ready = feEnsureMonths(months);
-  const key = [months.join(','), JSON.stringify(loc), FE.ver, S.orders.length].join('|');
+  const key = [months.join(','), JSON.stringify(loc), FE.ver, S.dataVer].join('|');
   if (ready && !EXP.hist[key]) EXP.hist[key] = months.map(m => acctFigures(loc, { sel: false, from: m + '-01', to: `${m}-${pad(FHEntries.daysInMonth(m))}` }).byCat);
   return { months, byCat: EXP.hist[key] || null };
 }

@@ -6,7 +6,7 @@
 const PR = { from: null, to: null, branch: 'All', edit: false, budget: false, doc: null, docReq: null, docErr: '', msg: '', armReset: false, showLog: false, saving: 0 };
 try { PR.budget = localStorage.getItem('fh_pnl_budget_v1') === '1'; } catch (_) {}
 function prOrderMonths() {
-  const key = 'prm|' + S.orders.length;
+  const key = 'prm|' + S.dataVer;
   if (FIN.cache[key]) return FIN.cache[key];
   const m = {};
   S.orders.forEach(o => {
@@ -57,7 +57,7 @@ function prHrPay(m) {
   return out['Motor City'] + out.Jaddaf + out['Head office'] > 0 ? out : null;
 }
 function prShares(m, through) {
-  const key = `prs|${m}|${through || ''}|${FE.ver}|${S.orders.length}|${HR.roster ? 'hr' : ''}`;
+  const key = `prs|${m}|${through || ''}|${FE.ver}|${S.dataVer}|${HR.roster ? 'hr' : ''}`;
   if (FIN.cache[key]) return FIN.cache[key];
   if (!feEnsureMonths([m])) return null;
   const a = m + '-01', e = `${m}-${pad(FHEntries.daysInMonth(m))}`, b = through && through < e ? through : e;
@@ -155,7 +155,7 @@ function renderPnlReport() {
   // Notes: source, branch basis, the sales split, revenue gaps, the flash basis, typed changes.
   const notes = [`Source: FoodHive management accounts (financial statements workbook${FB.docs.statements && FB.docs.statements.savedAt ? `, saved ${dkey(FB.docs.statements.savedAt)}` : ''}). The accounts' figures tie to their net revenue, EBITDA and net result.`];
   if (branch !== 'All') {
-    const salesPay = need.filter(m => { const sh = FIN.cache[`prs|${m}|${isFlash(m) ? flash.through : ''}|${FE.ver}|${S.orders.length}|${HR.roster ? 'hr' : ''}`]; return sh && sh.payBy !== 'hr'; });
+    const salesPay = need.filter(m => { const sh = FIN.cache[`prs|${m}|${isFlash(m) ? flash.through : ''}|${FE.ver}|${S.dataVer}|${HR.roster ? 'hr' : ''}`]; return sh && sh.payBy !== 'hr'; });
     notes.push(`${branch}: the management accounts are group-level, so each line is allocated by the dashboard's own figures for the month: sales from orders, food and packaging from bills and counts per branch, platform costs per kitchen, rent from the leases, other costs as booked${branch === 'Head office' ? ' (Head office = group costs no kitchen carries: total − Motor City − Jaddaf)' : ''}. Payroll follows where staff work (HR salary sheet; staff with no kitchen count as Head office)${salesPay.length ? `, except ${salesPay.map(lbl).join(', ')}, which ${HR.roster ? 'the sheet does not cover' : 'need the HR sheet (not loaded)'} and use the Net Sales split` : ''}. Depreciation follows the Net Sales split. Lines with no dashboard figure follow the Net Sales split. Motor City + Jaddaf + Head office = the group.`);
   }
   notes.push("Gross Sales and Offers & Discounts are the dashboard's orders (ex-VAT, cancelled orders left out" + (branch !== 'All' && branch !== 'Head office' ? `, ${branch} only` : '') + "). The difference to the accounts' net revenue is its own line, so the lines add up to the accounts' Net Sales.");
@@ -391,9 +391,9 @@ function renderItemCost() {
   if (tbl) {
     if (!ing.rows.length) tbl.innerHTML = '<p class="muted pad">No recipe ingredients sold in these dates.</p>';
     else {
-      const qty = r => `${+r.qtyUsed.toFixed(3)} ${r.unit}`;
+      const qty = r => `${+r.qtyUsed.toFixed(3)} ${esc(r.unit)}`;
       tbl.innerHTML = `<table class="fe-table"><thead><tr class="ic-sort"><th scope="col">Ingredient</th><th scope="col">Kitchen</th><th scope="col">Unit</th><th scope="col" class="num">Last price / unit</th><th scope="col" class="num">Quantity used</th><th scope="col" class="num">Cost in dates</th><th scope="col" class="num">Share</th><th scope="col" class="num">Dishes using it</th><th scope="col">Status</th></tr></thead><tbody>${ing.rows.map(r => `<tr>
-    <td>${esc(r.ingredient)}</td><td>${esc(r.kitchen)}</td><td>${r.unit}</td>
+    <td>${esc(r.ingredient)}</td><td>${esc(r.kitchen)}</td><td>${esc(r.unit)}</td>
     <td class="num" data-v="${r.price == null ? '' : r.price}">${r.price == null ? '–' : money(r.price)}</td>
     <td class="num" data-v="${r.qtyUsed}">${qty(r)}</td>
     <td class="num" data-v="${r.cost == null ? '' : r.cost}">${r.cost == null ? '–' : money(r.cost)}</td>

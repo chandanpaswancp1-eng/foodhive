@@ -1,5 +1,5 @@
 const { readBodyOr400 } = require('./_lib/body.js');
-const { serverError } = require('./_lib/errors.js');
+const { serverError, publicError } = require('./_lib/errors.js');
 const { guardPages, guardRead } = require('./_lib/team-guard.js');
 const { ENDPOINT_PAGES } = require('./_lib/team.js');
 const { readCompetitors, writeCompetitors, withLock } = require("./_lib/store");
@@ -37,7 +37,7 @@ module.exports = async (req, res) => {
     } else {
       const err = FHCompetitors.validate(body);
       if (err) { res.status(400).json({ ok: false, error: err }); return; }
-      try { doc = await saveCompetitors(cur => FHCompetitors.merge(cur, body)); } catch (e) { res.status(400).json({ ok: false, error: e.message }); return; }
+      try { doc = await saveCompetitors(cur => FHCompetitors.merge(cur, body)); } catch (e) { res.status(400).json({ ok: false, error: publicError(e) }); return; }
     }
     res.status(200).json({ ok: true, doc });
   } catch (e) {

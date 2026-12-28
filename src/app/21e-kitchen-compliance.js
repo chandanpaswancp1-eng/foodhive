@@ -103,7 +103,7 @@ function kdPost(body) {
 function kdForm(d) {
   const editing = !!(d && d.id);
   const opt = (list, cur) => list.map(([k, l]) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(l)}</option>`).join('');
-  openKpiModal(editing ? 'Edit kitchen document' : 'Add kitchen document', editing ? esc(d.fileName) : 'PDF, JPG, PNG or WEBP, 3 MB at most.');
+  openKpiModal(editing ? 'Edit kitchen document' : 'Add kitchen document', editing ? d.fileName : 'PDF, JPG, PNG or WEBP, 3 MB at most.');
   $('#kpiModalBody').innerHTML = `<form class="kd-form" id="kd-form">
     <label>Kitchen <select name="branch">${opt(FHKitchenDocs.BRANCHES.map(b => [b, b]), d.branch)}</select></label>
     <label>Document <select name="type"><option value="">Pick…</option>${opt(FHKitchenDocs.TYPES.map(t => [t.key, t.label]), d.type)}</select></label>

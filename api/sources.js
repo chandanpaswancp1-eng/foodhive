@@ -5,7 +5,7 @@ const FHBooks = require('../public/fin-workbooks.js');
 const FHGrpo = require('../public/grpo.js');
 const gmail = require('./_lib/gmail');
 const { mailSyncFacts } = require('./_lib/mail-sync');
-const { readUpMeta, readUpOrders, readUpConn, readZoho, readBrandRatings, readBrandStatus, readCompetitors, readEntriesIndex, readDoc, readZohoMeta, storeStatus } = require('./_lib/store');
+const { readUpMeta, readUpOrders, readUpConn, readZohoSummary, readBrandRatings, readBrandStatus, readCompetitors, readEntriesIndex, readDoc, readZohoMeta, storeStatus } = require('./_lib/store');
 const { upFacts, connectionState } = require('./_lib/atlas-sync');
 const { dubaiDateKey } = require('./_lib/dubai-calendar.js');
 const FHRatings = require('../public/ratings.js');
@@ -127,9 +127,9 @@ function ratingsFacts(doc) {
 
 module.exports = async (req, res) => {
   if (!(await guardRead(req, res))) return;
-  const safe = p => p.catch(e => ({ __error: e.message }));
+  const safe = p => p.catch(e => ({ __error: publicError(e) }));
   const [meta, itemsMeta, upMeta, upOrders, upConn, zoho, ratings, entries, billState, hrDocs, posDoc, refIndex, liMeta, competitors, mailState, brandStatus] = await Promise.all([
-    safe(readMeta()), safe(readItemsMeta()), safe(readUpMeta()), safe(readUpOrders()), safe(readUpConn()), safe(readZoho()), safe(readBrandRatings()), safe(readEntriesIndex()), safe(readDoc('zoho_bills_state.json', null)), safe(readDoc('hr_docs.json', null)), safe(readDoc('zoho_pos.json', null)), safe(readDoc('ref_index.json', null)), safe(readLiMeta()), safe(readCompetitors()), safe(readDoc('mail_sync.json', null))
+    safe(readMeta()), safe(readItemsMeta()), safe(readUpMeta()), safe(readUpOrders()), safe(readUpConn()), safe(readZohoSummary()), safe(readBrandRatings()), safe(readEntriesIndex()), safe(readDoc('zoho_bills_state.json', null)), safe(readDoc('hr_docs.json', null)), safe(readDoc('zoho_pos.json', null)), safe(readDoc('ref_index.json', null)), safe(readLiMeta()), safe(readCompetitors()), safe(readDoc('mail_sync.json', null))
   , safe(readBrandStatus())]);
   const [payoutsDoc, vcDoc] = await Promise.all([safe(readDoc('zoho_payouts.json', null)), safe(readDoc('zoho_vendor_credits.json', null))]);
   const zohoMeta = await safe(readZohoMeta());

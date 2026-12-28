@@ -4,7 +4,7 @@
  * in a module-level variable, since nothing here can rely on surviving
  * between invocations other than what's written to the Blob store. */
 const { DUBAI_OFFSET_MS, dubaiDateKey, monthRange } = require('./dubai-calendar.js');
-const { readZoho, writeZoho, readZohoMeta, writeZohoMeta, readDoc, writeDoc, withLock } = require('./store');
+const { readZoho, writeZoho, zohoSummary, readZohoMeta, writeZohoMeta, readDoc, writeDoc, withLock } = require('./store');
 const ZohoFinance = require('./zoho-finance');
 
 const E = process.env;
@@ -322,6 +322,8 @@ async function syncOnceInner(opts = {}) {
   // The sync time itself lives in zoho_meta.json (syncedAt).
   const changed = !prevZoho || sameZoho(prevZoho) !== sameZoho(zoho);
   if (changed) await writeZoho(zoho);
+  // Seed the small summary Data Sources reads once (zoho.json unchanged since).
+  else if (!(await readDoc('zoho_summary.json', null))) await writeDoc('zoho_summary.json', zohoSummary(zoho));
 
   // Finance pages: bill line items (a few per run, newest first) and
   // aggregator payouts. Their own failures never undo the sync above.

@@ -218,6 +218,9 @@ function pageKeys(pathPart, rows) {
 // Rows are deduped by order id because the API applies `offset` before its
 // own internal filtering, so consecutive page windows can overlap by a
 // couple of rows (a blind concat would double-count them).
+// Time a batch of days needs before the deadline, plus saving afterwards.
+const DEADLINE_MARGIN_MS = 10 * 1000;
+
 async function fetchPagedOneRange(pathPart, from, to, maxPages, session, pid) {
   let lastErr;
   for (const base of CFG.apiBases) {
@@ -299,9 +302,10 @@ async function fetchItemsSnapshot(session) {
   throw lastErr;
 }
 
-async function fetchPaged(pathPart, from, to, maxPages, session) {
+async function fetchPaged(pathPart, from, to, maxPages, session, deadline) {
   const pid = findPartnerId(session.claims);
-  const days = dayChunks(from, to);
+  // Newest first, so a pull cut short by its deadline still has today.
+  const days = dayChunks(from, to).reverse();
   // Reduced from 3 to 2: each day already fans out multiple page requests.
   // 3 days of parallel page fetches reliably triggers GrubCENTER rate
   // limiting (429). 2 days keeps throughput high while staying under the
@@ -311,6 +315,9 @@ async function fetchPaged(pathPart, from, to, maxPages, session) {
   const failedDays = [];
   for (let i = 0; i < days.length; i += CONCURRENCY) {
     const batch = days.slice(i, i + CONCURRENCY);
+    // Out of time (Vercel stops the function at 60 s): the days not started
+    // are failed days, so the stored rows stay and the next run pulls them.
+    if (deadline && Date.now() + DEADLINE_MARGIN_MS > deadline) { failedDays.push(...days.slice(i)); all.cutShort = true; break; }
     const results = await Promise.all(batch.map(day =>
       fetchDayWithRetry(pathPart, day, maxPages, session, pid).then(rows => ({ day, rows }))
     ));
@@ -348,10 +355,10 @@ const REOPENED_RE = /\breopen(ed)?\b/i;
 // at once each read the whole order list and wrote it back, so the later
 // write dropped what the earlier one pulled. One run at a time across
 // instances: a run that finds the lock held is skipped, not failed.
-async function syncOnce(from, to) {
+async function syncOnce(from, to, opts = {}) {
   if (!configured()) return { skipped: true, reason: 'not configured' };
   try {
-    return await withLock('grubcenter_sync', () => syncOnceInner(from, to), { ttlMs: 180 * 1000, waitMs: 1000 });
+    return await withLock('grubcenter_sync', () => syncOnceInner(from, to, opts), { ttlMs: 180 * 1000, waitMs: 1000 });
   } catch (e) {
     // Only our own lock being held is a skip; a busy meta_json lock after the
     // orders were written is a real failure.
@@ -362,7 +369,7 @@ async function syncOnce(from, to) {
   }
 }
 
-async function syncOnceInner(from, to) {
+async function syncOnceInner(from, to, opts = {}) {
   if (!configured()) return { skipped: true, reason: 'not configured' };
   const meta = await readMeta();
   const session = await ensureSession(meta.session);
@@ -375,10 +382,13 @@ async function syncOnceInner(from, to) {
   // GrubCENTER's side -- the exact failure mode observed for order-items
   // above. Mirrors server.js's syncGrubcenter(), which fetches sequentially
   // for the same documented reason and has not hit this failure locally.
-  const rawSales = await fetchPaged(CFG.ordersPath, f, t, 25, session);
-  const rawOps = await fetchPaged(CFG.opsPath, f, t, 20, session).catch(() => []);
+  // On Vercel every caller gets a deadline (functions stop at 60 s and a
+  // killed sync saved nothing); the cron passes its own. None locally/Docker.
+  const dl = opts.deadline || (process.env.VERCEL ? Date.now() + 45 * 1000 : null);
+  const rawSales = await fetchPaged(CFG.ordersPath, f, t, 25, session, dl);
+  const rawOps = await fetchPaged(CFG.opsPath, f, t, 20, session, dl).catch(() => []);
   let cancelFailed = false;
-  const rawCancels = await fetchPaged(CFG.cancelPath, f, t, 10, session).catch(() => { cancelFailed = true; return []; });
+  const rawCancels = await fetchPaged(CFG.cancelPath, f, t, 10, session, dl).catch(() => { cancelFailed = true; return []; });
   const failedDays = {
     orders: rawSales.failedDays || [],
     ops: rawOps.failedDays || [],
@@ -497,6 +507,7 @@ async function syncOnceInner(from, to) {
     newCount,
     opsCount: rawOps.length,
     cancelCount: rawCancels.length,
+    cutShort: !!(rawSales.cutShort || rawOps.cutShort || rawCancels.cutShort),
     failedDays
   };
 }

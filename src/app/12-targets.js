@@ -59,8 +59,10 @@ function tgtAsOf(mKey) {
 function recomputeSplit(mKey, resetManual = false) {
   const mt = allTargets[mKey] || (allTargets[mKey] = EMPTY_MONTH_TARGETS());
   if (resetManual) Object.values(mt.channels).forEach(r => { r.manual = false; });
-  const latest = latestKey();
-  if (!latest) return;
+  const last = latestKey();
+  if (!last) return;
+  // Last 30 complete days, as the run-rate below: today's part-day left out.
+  const latest = last === dkey(Date.now()) ? FHGrowth.addDaysKey(last, -1) : last;
   const from = FHGrowth.addDaysKey(latest, -29);
   const sales30 = {}, orders30 = {}, commissionRates = {};
   S.orders.filter(o => !o.cancelled && dkey(o.receivedAt) >= from && dkey(o.receivedAt) <= latest).forEach(o => {
@@ -342,7 +344,7 @@ function renderTargets() {
     ['Achievement %', pctTxt, false, noop, false, 'Achieved Net Sales / Net Sales target.', ''],
     ['Target Achieved To Date', hasTarget && ach.paceRatio != null ? pc(ach.paceRatio, 1) : '–', false, noop, false, 'Net Sales achieved to date / the part of the target that should be reached by now (pro-rated by complete days). Above 100% means ahead of pace.', ''],
     ['Gap to Target', gapTxt, false, noop, false, 'Target minus achieved. Negative means the target is already beaten.', ''],
-    ['Need / Day vs Current / Day', `${hasTarget && ach.remainingDays ? money(ach.requiredDaily) : '–'} / ${money(ach.currentDaily)}`, true, noop, false, 'Net Sales per day still needed to hit target (from today, today included), against the average of the complete days so far.', ''],
+    ['Need / Day vs Current / Day', `${hasTarget && ach.remainingDays ? money(ach.requiredDaily) : '–'} / ${ach.completeDays ? money(ach.currentDaily) : '–'}`, true, noop, false, 'Net Sales per day still needed to hit target (from today, today included), against the average of the complete days so far.', ''],
     ['Projected Month-End', money(ach.projected) + (hasTarget ? `<div class="muted small">(${pc(ach.projected / tgt.sales, 0)} of target)</div>` : ''), false, noop, false, 'Same weekday-seasonal projection as Order Details: this month\'s complete days, weekday-adjusted, carried over the rest of today and the remaining days.', ''],
     ['Orders vs Target', ordAch.paceRatio != null ? `${pc(ordAch.paceRatio, 1)}<div class="muted small">${cnt(live.length)} of ${cnt(Math.round(ordAch.expectedToDate))} expected by now</div>` : cnt(live.length), false, noop, false, 'Non-cancelled orders so far against the orders target pro-rated to the same complete days (100% = on pace).', ''],
     ['Status', ragChip(rag), false, noop, false, 'Pace on complete days: achieved through yesterday against the target pro-rated to yesterday (today counts once it is over). On track at 98% or more, At risk 90% to 98%, Off track below 90%.', '']
@@ -359,7 +361,7 @@ function renderTargets() {
     ['Target (AED)', hasTarget ? money(tgt.sales) : '–'],
     [planning ? 'Projected (AED)' : 'Achieved (AED)', money(achievedSel)],
     ['Gap (AED)', gapTxt],
-    ['Run-rate per day (AED)', money(planning ? achievedSel / totalDays : ach.currentDaily)],
+    ['Run-rate per day (AED)', planning ? money(achievedSel / totalDays) : ach.completeDays ? money(ach.currentDaily) : '–'],
     ['Orders (projected or achieved / target)', `${cnt(ordersSel)} / ${cnt(ordAch.target)}`]
   ]);
   kpiList.forEach(k => { tgtDetail['kpi:' + k[0]] = { title: k[0], subtitle: k[5] || '', html: kpiInputs }; });
@@ -422,8 +424,9 @@ function renderTargets() {
     elapsedDays: elapsed, totalDays, remainingDays: ach.remainingDays, monthKey: mKey, asOfDay: elapsed, partialDay, todayKey,
     brandsByCh, brandNet, budgets,
     // Each channel's month-end on the same weekday projection as the company
-    // figure, so the channel shortfalls add up to the company one.
-    projected: liveMonthOfData ? Object.fromEntries([...new Set(scoped.map(o => o.channel))].map(ch => [ch, weekdayProjection(scoped.filter(o => o.channel === ch), asOf).value])) : undefined,
+    // figure, scaled so the channels add up to the company projection (each
+    // channel's own weekday pattern made their sum drift from it).
+    projected: liveMonthOfData ? (() => { const P = Object.fromEntries([...new Set(scoped.map(o => o.channel))].map(ch => [ch, weekdayProjection(scoped.filter(o => o.channel === ch), asOf).value])); const t = Object.values(P).reduce((a, v) => a + v, 0); const k = t > 0 ? projSales / t : 1; return Object.fromEntries(Object.entries(P).map(([ch, v]) => [ch, v * k])); })() : undefined,
     // Food-cost target + packaging share: the variable cost besides the platform.
     variableCostRate: ((FE.settings && FE.settings.foodCostTarget) || 0.25) + 0.05
   });

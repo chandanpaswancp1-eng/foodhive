@@ -39,7 +39,7 @@ module.exports = async (req, res) => {
     const [result, lineItems, zohoResult, atlasResult, mail] = await Promise.all([
       // Caught like the rest: an uncaught failure answered at once and let
       // Vercel freeze the other steps mid-run (locks held, lines unsaved).
-      syncOnce(dubaiDateKey(Date.now() - 7 * 864e5), dubaiDateKey(Date.now())).catch(e => ({ __failed: e })),
+      syncOnce(dubaiDateKey(Date.now() - 7 * 864e5), dubaiDateKey(Date.now()), { deadline: startedAt + 45 * 1000 }).catch(e => ({ __failed: e })),
       syncLineItems({ day: yesterday }).catch(e => ({ ok: false, error: e.message })),
       syncZohoOnce({ deadline: startedAt + 45 * 1000 }).catch(e => ({ error: e.message })),
       // Jaddaf: ask UrbanPiper to resend failed webhook deliveries, fold

@@ -1450,13 +1450,23 @@ http.createServer(async (req, res) => {
       return sendGzip(req, res, 200, out);
     }
 
+    // These write the production database (api/_lib/store.js); the local
+    // server keeps data/ files only, so they answer plainly instead of 404.
+    if (u.pathname === '/api/portal-capture' || u.pathname === '/api/reviews') {
+      return sendGzip(req, res, 501, { ok: false, error: 'This works on the deployed dashboard only (it saves to the production database).' });
+    }
+
     if (u.pathname === '/api/refresh') {
       // Sync Now pulls both kitchens at once. Atlas (Jaddaf) finishes inside
       // this request and its exact result goes back in `atlas`; GrubCENTER
       // (Motor City) runs on and the client polls lastSync.
-      const atlasRun = UpWebhooks.foldOnce(upFileIo).then(() => syncAtlas({ catalog: u.searchParams.get('catalog') === '1' ? true : undefined })).catch(e => ({ ok: false, error: e.message }));
+      // Same rules as api/refresh.js: atlasFrom (at most 44 days back), a valid
+      // `to` no later than today, cleaned error text.
+      const af = u.searchParams.get('atlasFrom');
+      const atlasFrom = /^\d{4}-\d{2}-\d{2}$/.test(af || '') && af >= daysAgo(44) ? af : undefined;
+      const atlasRun = UpWebhooks.foldOnce(upFileIo).then(() => syncAtlas({ catalog: u.searchParams.get('catalog') === '1' ? true : undefined, from: atlasFrom })).catch(e => ({ ok: false, error: publicError(e) }));
       // The bank & aggregator report, read alongside Atlas (same as api/refresh.js).
-      const mailRun = MailSync.mailSyncForRefresh({ io: entriesFileIo, source: GmailSource.latestReport, configured: GmailSource.configured }).catch(e => ({ ok: false, error: e.message }));
+      const mailRun = MailSync.mailSyncForRefresh({ io: entriesFileIo, source: GmailSource.latestReport, configured: GmailSource.configured }).catch(e => ({ ok: false, error: publicError(e) }));
       if (!(CFG.email && CFG.password)) {
         return sendGzip(req, res, 200, { ok: false, configured: false, message: 'GrubCENTER credentials not configured on this server', atlas: await atlasRun, mail: await mailRun });
       }
@@ -1478,7 +1488,8 @@ http.createServer(async (req, res) => {
       // the on-demand window at 3 days (today only when no range is given),
       // so it finishes in well under a minute and runs alongside a
       // background sync instead of being dropped.
-      const to = u.searchParams.get('to') || today();
+      const askedTo = u.searchParams.get('to');
+      const to = /^\d{4}-\d{2}-\d{2}$/.test(askedTo || '') && askedTo <= today() ? askedTo : today();
       const requestedFrom = u.searchParams.get('from');
       const maxDays = 3;
       const minFrom = new Date(new Date(to + 'T00:00:00Z').getTime() - maxDays * 864e5).toISOString().slice(0, 10);

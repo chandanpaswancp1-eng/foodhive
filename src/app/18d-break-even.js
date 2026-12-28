@@ -96,7 +96,8 @@ function beStatement(from, rangeTo, loc = S.f.location) {
   const today = feToday();
   const cut = rangeTo >= today && from < today;
   const to = cut ? addDays(today, -1) : rangeTo;
-  const hl = fbHeadline(from, to, { completeDays: cut });
+  // 'All' (the trend's group-level bars) must not read the Branch pick.
+  const hl = fbHeadline(from, to, { completeDays: cut, group: pcAll(loc) });
   const offE = hl ? hl.m : null;
   const st = pnlStatement(loc, from, to, offE ? offE.depreciation : null);
   return { to, cut, hl, offE, st, H: offE ? FHPnl.fromStatements(offE) : st };

@@ -135,7 +135,12 @@ function weekdayProjection(srcOrders, latestDate, val = o => o.netSales) {
   Object.entries(histDaily).forEach(([k, v]) => { const w = wdOfKey(k); wdSums[w] += v; wdCounts[w]++; });
   const histVals = Object.values(histDaily);
   const histAvg = histVals.length ? histVals.reduce((a, b) => a + b, 0) / histVals.length : 0;
-  const wdIndex = wdSums.map((sv, i) => (wdCounts[i] && histAvg) ? (sv / wdCounts[i]) / histAvg : 1);
+  // A weekday with no sales in at least 4 weeks of history (a Day Name filter,
+  // or a day the kitchen never trades) projects 0, not the average day. With a
+  // shorter history (a new brand or kitchen) an unseen weekday stays average.
+  const histKeys = Object.keys(histDaily).sort();
+  const longHist = histKeys.length && histKeys[0] <= addDays(monthStart, -28);
+  const wdIndex = wdSums.map((sv, i) => (wdCounts[i] && histAvg) ? (sv / wdCounts[i]) / histAvg : longHist ? 0 : 1);
   let idxSum = 0, completeVal = 0;
   for (let d = 1; d <= completeThrough; d++) { idxSum += wdIndex[wdOfKey(keyOf(d))]; completeVal += monthDaily[keyOf(d)] || 0; }
   const baseDay = idxSum > 0 ? completeVal / idxSum : histAvg;

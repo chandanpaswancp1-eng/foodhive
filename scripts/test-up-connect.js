@@ -278,6 +278,17 @@ function mockRes() {
     assert.strictEqual(st.meta.atlasError, null, 'new session keeps clean meta');
   });
 
+  await t('Atlas window: a long gap is read 7 days a run and moves forward (Vercel 60 s)', async () => {
+    const now = Date.parse('2026-12-28T08:00:00Z');
+    const w = AS.syncWindow({ atlasSyncTo: '2026-12-01' }, now, undefined, undefined, 7);
+    assert.deepStrictEqual([w.from, w.to, w.partial], ['2026-11-29', '2026-12-05', true]);
+    const w2 = AS.syncWindow({ atlasSyncTo: w.to }, now, undefined, undefined, 7);
+    assert.strictEqual(w2.from, '2026-12-03');
+    const near = AS.syncWindow({ atlasSyncTo: '2026-12-27' }, now, undefined, undefined, 7);
+    assert.deepStrictEqual([near.from, near.to, near.partial], ['2026-12-25', '2026-12-28', false]);
+    assert.strictEqual(AS.syncWindow({ atlasSyncTo: '2026-12-01' }, now, undefined, undefined, Infinity).to, '2026-12-28'); // no limit off Vercel
+  });
+
   console.log(`test-up-connect: ${pass} passed${fail ? `, ${fail} failed` : ''}`);
   process.exit(fail ? 1 : 0);
 })();

@@ -58,7 +58,8 @@ const money = n => { if (!isNum(n)) return '–'; n = +n; const a = Math.abs(n);
 // Counts: 8,964 (thousands separator up to 9,999), then 12.5K, 1.20M.
 // One number format for every figure: AED amounts and counts read the same on each page.
 const LOCALE = 'en-US';
-const cnt = n => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K' : Math.round(n).toLocaleString(LOCALE);
+// A missing count shows "–" like money() and pc(), never NaN.
+const cnt = n => !isFinite(n) || n === null ? '–' : n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K' : Math.round(n).toLocaleString(LOCALE);
 const pc = (n, d = 1) => (isNum(n) ? (+n * 100).toFixed(d) + '%' : '–');
 const trunc = (s, n = 15) => (s && s.length > n ? s.slice(0, n - 1) + '…' : s || '');
 const DOW = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -554,7 +555,12 @@ function weekdayProjection(srcOrders, latestDate, val = o => o.netSales) {
   Object.entries(histDaily).forEach(([k, v]) => { const w = wdOfKey(k); wdSums[w] += v; wdCounts[w]++; });
   const histVals = Object.values(histDaily);
   const histAvg = histVals.length ? histVals.reduce((a, b) => a + b, 0) / histVals.length : 0;
-  const wdIndex = wdSums.map((sv, i) => (wdCounts[i] && histAvg) ? (sv / wdCounts[i]) / histAvg : 1);
+  // A weekday with no sales in at least 4 weeks of history (a Day Name filter,
+  // or a day the kitchen never trades) projects 0, not the average day. With a
+  // shorter history (a new brand or kitchen) an unseen weekday stays average.
+  const histKeys = Object.keys(histDaily).sort();
+  const longHist = histKeys.length && histKeys[0] <= addDays(monthStart, -28);
+  const wdIndex = wdSums.map((sv, i) => (wdCounts[i] && histAvg) ? (sv / wdCounts[i]) / histAvg : longHist ? 0 : 1);
   let idxSum = 0, completeVal = 0;
   for (let d = 1; d <= completeThrough; d++) { idxSum += wdIndex[wdOfKey(keyOf(d))]; completeVal += monthDaily[keyOf(d)] || 0; }
   const baseDay = idxSum > 0 ? completeVal / idxSum : histAvg;
@@ -3144,7 +3150,7 @@ const MAILC = { key: '', charges: {}, base: {} };
 const mailPaid = o => (o.receiptTotal || 0) - (o.discount || 0);
 function mailChargeInfo() {
   const doc = fbDoc('mail');
-  const key = [(FB.docs.mail && FB.docs.mail.savedAt) || 0, S.orders.length].join('|');
+  const key = [(FB.docs.mail && FB.docs.mail.savedAt) || 0, S.dataVer].join('|');
   if (MAILC.key !== key) Object.assign(MAILC, FHPnlFigures.mailIndex(doc, S.orders, dkey), { key });
   return MAILC;
 }
@@ -3167,10 +3173,11 @@ const pcRange = () => [S.f.from, S.f.to];
 const GROWTH_RATES = {};
 function growthCostRates(latest, channels) {
   const from = FHGrowth.addDaysKey(latest, -29);
-  const key = [latest, S.orders.length, FE.ver, (FB.docs.mail && FB.docs.mail.savedAt) || 0, (FB.docs.settlements && FB.docs.settlements.savedAt) || 0].join('|');
+  const key = [latest, S.dataVer, FE.ver, (FB.docs.mail && FB.docs.mail.savedAt) || 0, (FB.docs.settlements && FB.docs.settlements.savedAt) || 0].join('|');
   if (GROWTH_RATES.key !== key) {
     const A = S.orders.filter(o => { const d = dkey(o.receivedAt); return d >= from && d <= latest; });
-    const pcs = platformCosts(A, from, latest);
+    // Company-wide: Targets shows no Branch, Brand or Channel control.
+    const pcs = platformCosts(A, from, latest, { locs: null, channels: null, brand: 'All' });
     const net = {}, n = {};
     A.filter(o => !o.cancelled).forEach(o => { net[o.channel] = (net[o.channel] || 0) + (o.netSales || 0); n[o.channel] = (n[o.channel] || 0) + 1; });
     const out = {};
@@ -4208,26 +4215,6 @@ function renderBalanceSheetDrillBody() {
 }
 
 let acctProfitParts = null;
-// What Zoho has not booked for the months (payroll and rent), for tooltips.
-function acctMissingNote(months) {
-  const t = ((S.zoho && S.zoho.trend) || []).filter(x => months.includes(x.key) && x.accounts);
-  if (!t.length) return '';
-  const names = t.flatMap(x => (x.accounts.opex || []).concat(x.accounts.nonop || [])).map(a => FHEntries.zohoAccountCategory(a.name));
-  const miss = ['Salaries & Staff', 'Rent'].filter(c => !names.includes(c));
-  return miss.length ? ` Zoho has no ${miss.join(' or ').toLowerCase()} booked for these months.` : '';
-}
-// A month whose booked costs are under half the 3 months before it.
-function acctLowBooking(z, months) {
-  const tr = (z && z.trend) || [];
-  const notes = months.map(m => {
-    const i = tr.findIndex(t => t.key === m);
-    const prev = tr.slice(Math.max(0, i - 3), i).filter(t => t.expenses > 0);
-    if (i < 0 || prev.length < 2) return null;
-    const avg = prev.reduce((a, t) => a + t.expenses, 0) / prev.length;
-    return tr[i].expenses < avg / 2 ? `${feMonthName(m)} has ${money(tr[i].expenses)} of costs booked in Zoho against ${money(avg)} a month before it: bills may not be booked yet.` : null;
-  }).filter(Boolean);
-  return notes.length ? ' ' + notes.join(' ') : '';
-}
 // Zoho balances that need attention (accounts in the red, aggregator
 // accounts not booked lately).
 function acctDataChecks(z) {
@@ -4258,7 +4245,11 @@ function acctDataChecks(z) {
 function fbGroupOk(opts = {}) {
   if (opts.group) return true;
   if (!pcAll(S.f.location) && !(Array.isArray(S.f.location) && FHEntries.BRANCHES.every(b => S.f.location.includes(b)))) return false;
-  return pcAll(S.f.brand) && pcAll(S.f.channel);
+  // Brand and channel count only on pages that show them: Finance Overview and
+  // Break-even have no such control, and a pick left on Order Details changed
+  // their basis unseen.
+  const shown = k => (FILTERS[S.page] || []).some(f => f[0] === k);
+  return (!shown('brand') || pcAll(S.f.brand)) && (!shown('channel') || pcAll(S.f.channel));
 }
 // The statements as the official figures see them: each month with the HR
 // estimate of gratuity and leave earned added (FHBooks.withProvision). Asks for
@@ -4319,7 +4310,7 @@ function fbHeadline(from, to, opts = {}) {
 // sheet's pay, and the weekday projection to month end. Both kitchens.
 const FLASH_REV = { Talabat: 'talabat', 'Keeta 2.0': 'keeta', Deliveroo: 'deliveroo', Careem: 'careem', Noon: 'noon' };
 function fbFlashInput(m, through) {
-  const key = ['flash', m, through, FE.ver, S.orders.length, (FB.docs.statements && FB.docs.statements.savedAt) || 0, JSON.stringify(prProvision(m))].join('|');
+  const key = ['flash', m, through, FE.ver, S.dataVer, (FB.docs.statements && FB.docs.statements.savedAt) || 0, JSON.stringify(prProvision(m))].join('|');
   if (FIN.cache[key]) return FIN.cache[key];
   const from = m + '-01';
   const O = S.orders.filter(o => { if (o.cancelled) return false; const d = dkey(o.receivedAt); return d >= from && d <= through; });
@@ -4480,8 +4471,10 @@ function tgtAsOf(mKey) {
 function recomputeSplit(mKey, resetManual = false) {
   const mt = allTargets[mKey] || (allTargets[mKey] = EMPTY_MONTH_TARGETS());
   if (resetManual) Object.values(mt.channels).forEach(r => { r.manual = false; });
-  const latest = latestKey();
-  if (!latest) return;
+  const last = latestKey();
+  if (!last) return;
+  // Last 30 complete days, as the run-rate below: today's part-day left out.
+  const latest = last === dkey(Date.now()) ? FHGrowth.addDaysKey(last, -1) : last;
   const from = FHGrowth.addDaysKey(latest, -29);
   const sales30 = {}, orders30 = {}, commissionRates = {};
   S.orders.filter(o => !o.cancelled && dkey(o.receivedAt) >= from && dkey(o.receivedAt) <= latest).forEach(o => {
@@ -4763,7 +4756,7 @@ function renderTargets() {
     ['Achievement %', pctTxt, false, noop, false, 'Achieved Net Sales / Net Sales target.', ''],
     ['Target Achieved To Date', hasTarget && ach.paceRatio != null ? pc(ach.paceRatio, 1) : '–', false, noop, false, 'Net Sales achieved to date / the part of the target that should be reached by now (pro-rated by complete days). Above 100% means ahead of pace.', ''],
     ['Gap to Target', gapTxt, false, noop, false, 'Target minus achieved. Negative means the target is already beaten.', ''],
-    ['Need / Day vs Current / Day', `${hasTarget && ach.remainingDays ? money(ach.requiredDaily) : '–'} / ${money(ach.currentDaily)}`, true, noop, false, 'Net Sales per day still needed to hit target (from today, today included), against the average of the complete days so far.', ''],
+    ['Need / Day vs Current / Day', `${hasTarget && ach.remainingDays ? money(ach.requiredDaily) : '–'} / ${ach.completeDays ? money(ach.currentDaily) : '–'}`, true, noop, false, 'Net Sales per day still needed to hit target (from today, today included), against the average of the complete days so far.', ''],
     ['Projected Month-End', money(ach.projected) + (hasTarget ? `<div class="muted small">(${pc(ach.projected / tgt.sales, 0)} of target)</div>` : ''), false, noop, false, 'Same weekday-seasonal projection as Order Details: this month\'s complete days, weekday-adjusted, carried over the rest of today and the remaining days.', ''],
     ['Orders vs Target', ordAch.paceRatio != null ? `${pc(ordAch.paceRatio, 1)}<div class="muted small">${cnt(live.length)} of ${cnt(Math.round(ordAch.expectedToDate))} expected by now</div>` : cnt(live.length), false, noop, false, 'Non-cancelled orders so far against the orders target pro-rated to the same complete days (100% = on pace).', ''],
     ['Status', ragChip(rag), false, noop, false, 'Pace on complete days: achieved through yesterday against the target pro-rated to yesterday (today counts once it is over). On track at 98% or more, At risk 90% to 98%, Off track below 90%.', '']
@@ -4780,7 +4773,7 @@ function renderTargets() {
     ['Target (AED)', hasTarget ? money(tgt.sales) : '–'],
     [planning ? 'Projected (AED)' : 'Achieved (AED)', money(achievedSel)],
     ['Gap (AED)', gapTxt],
-    ['Run-rate per day (AED)', money(planning ? achievedSel / totalDays : ach.currentDaily)],
+    ['Run-rate per day (AED)', planning ? money(achievedSel / totalDays) : ach.completeDays ? money(ach.currentDaily) : '–'],
     ['Orders (projected or achieved / target)', `${cnt(ordersSel)} / ${cnt(ordAch.target)}`]
   ]);
   kpiList.forEach(k => { tgtDetail['kpi:' + k[0]] = { title: k[0], subtitle: k[5] || '', html: kpiInputs }; });
@@ -4843,8 +4836,9 @@ function renderTargets() {
     elapsedDays: elapsed, totalDays, remainingDays: ach.remainingDays, monthKey: mKey, asOfDay: elapsed, partialDay, todayKey,
     brandsByCh, brandNet, budgets,
     // Each channel's month-end on the same weekday projection as the company
-    // figure, so the channel shortfalls add up to the company one.
-    projected: liveMonthOfData ? Object.fromEntries([...new Set(scoped.map(o => o.channel))].map(ch => [ch, weekdayProjection(scoped.filter(o => o.channel === ch), asOf).value])) : undefined,
+    // figure, scaled so the channels add up to the company projection (each
+    // channel's own weekday pattern made their sum drift from it).
+    projected: liveMonthOfData ? (() => { const P = Object.fromEntries([...new Set(scoped.map(o => o.channel))].map(ch => [ch, weekdayProjection(scoped.filter(o => o.channel === ch), asOf).value])); const t = Object.values(P).reduce((a, v) => a + v, 0); const k = t > 0 ? projSales / t : 1; return Object.fromEntries(Object.entries(P).map(([ch, v]) => [ch, v * k])); })() : undefined,
     // Food-cost target + packaging share: the variable cost besides the platform.
     variableCostRate: ((FE.settings && FE.settings.foodCostTarget) || 0.25) + 0.05
   });
@@ -6818,7 +6812,7 @@ function feEnsureMonths(months) {
 const FE_PAYS = { key: '', rows: [] };
 function feZohoPayouts() {
   const saved = k => (FB.docs[k] && FB.docs[k].savedAt) || 0;
-  const key = [FE.ver, S.orders.length, FE.zoho.payouts ? FE.zoho.payouts.checkedAt || 1 : 0, saved('settlements'), saved('mail'), saved('portal')].join('|');
+  const key = [FE.ver, S.dataVer, FE.zoho.payouts ? FE.zoho.payouts.checkedAt || 1 : 0, saved('settlements'), saved('mail'), saved('portal')].join('|');
   if (FE_PAYS.key !== key) {
     const merged = FHBooks.mergePayouts(FE.zoho.payouts ? FHEntries.zohoPayoutRows(FE.zoho.payouts) : [], fbDoc('settlements'), fbDoc('mail'), fbDoc('portal'));
     FE_PAYS.rows = FHEntries.splitPayouts(merged, S.orders, dkey, feCostFor);
@@ -6887,7 +6881,7 @@ function feLoadSettings() {
 // month with no sales splits evenly.
 const feShareCache = new Map();
 function feShareOf(month) {
-  const key = month + '|' + S.orders.length;
+  const key = month + '|' + S.dataVer;
   if (feShareCache.has(key)) return feShareCache.get(key);
   const out = FHPnlFigures.shareOf(S.orders, month, dkey, FHEntries.BRANCHES);
   feShareCache.set(key, out);
@@ -7561,7 +7555,7 @@ const FIN = { cache: {} };
 function finMonthStatement(m) {
   // A whole month (to today for the current one): management accounts where
   // they cover it, else the dashboard build-up. Cached per data version.
-  const key = [m, FE.ver, S.orders.length, (FB.docs.statements && FB.docs.statements.savedAt) || 0, JSON.stringify(prProvision(m))].join('|');
+  const key = [m, FE.ver, S.dataVer, (FB.docs.statements && FB.docs.statements.savedAt) || 0, JSON.stringify(prProvision(m))].join('|');
   if (FIN.cache[key]) return FIN.cache[key];
   const today = feToday(), end = `${m}-${pad(FHEntries.daysInMonth(m))}`;
   const to = end < today ? end : today;
@@ -7619,7 +7613,7 @@ function renderFinance() {
     ['Gross Profit %', pcv(R.gpPct) + badge, false, () => show('ebitda'), false, FHMetrics.tip('Gross Profit %'), 'nav'],
     ['Contribution %', pcv(R.cmPct) + badge, false, () => show('ebitda'), false, FHMetrics.tip('Contribution %'), 'nav'],
     ['Prime Cost %', pcv(R.primePct) + badge, false, () => show('ebitda'), false, FHMetrics.tip('Prime Cost %'), 'nav'],
-    ['Net Sales vs Target', tgt && groupAll ? pc(L.net / tgt, 1) : '–', false, () => show('targets'), false, tgt && groupAll ? `${money(L.net)} of ${money(tgt)}: the company Net Sales target for these dates (monthly target × days ÷ days in month; Targets & Growth). Click to open Targets.` : 'No company Net Sales target for these months (set it on Targets & Growth), or a Branch filter is set (targets are company-wide).', 'nav'],
+    ['Net Sales vs Target', tgt && groupAll ? pc(st.lines.net / tgt, 1) : '–', false, () => show('targets'), false, tgt && groupAll ? `${money(st.lines.net)} (orders, as on Targets) of ${money(tgt)}: the company Net Sales target for these dates (monthly target × days ÷ days in month; Targets & Growth). Click to open Targets.` : 'No company Net Sales target for these months (set it on Targets & Growth), or a Branch filter is set (targets are company-wide).', 'nav'],
     ['Break-even Gap', be == null ? 'not reachable' : money(be - beNet) + badge, false, () => show('ebitda'), false, FHMetrics.tip('Break-even Gap') + (be == null ? ' Contribution is negative, so no sales level covers the fixed costs at this margin.' : ` Break-even ${money(be)} for these dates (complete days); ${be > beNet ? 'more' : 'less'} Net Sales than now.`), 'nav'],
     ['Cash at Bank', bank == null ? '–' : money(bank), false, zHas ? () => openAccountingCashDrillModal() : null, false, FHMetrics.tip('Cash at Bank'), 'drill'],
     ['Aggregator Receivable', f.recv.expectedAll ? money(recvBal) : '–', false, () => show('acctsales'), false, FHMetrics.tip('Aggregator Receivable') + ' Click for Cash & Receivables.', 'nav'],
@@ -7691,7 +7685,7 @@ const EXP = { cat: null, hist: {} };
 function expHistory(from, loc) {
   const months = [1, 2, 3].map(i => FHEntries.addMonths(from.slice(0, 7), -i)).filter(m => m >= '2026-08');
   const ready = feEnsureMonths(months);
-  const key = [months.join(','), JSON.stringify(loc), FE.ver, S.orders.length].join('|');
+  const key = [months.join(','), JSON.stringify(loc), FE.ver, S.dataVer].join('|');
   if (ready && !EXP.hist[key]) EXP.hist[key] = months.map(m => acctFigures(loc, { sel: false, from: m + '-01', to: `${m}-${pad(FHEntries.daysInMonth(m))}` }).byCat);
   return { months, byCat: EXP.hist[key] || null };
 }
@@ -8326,7 +8320,8 @@ function beStatement(from, rangeTo, loc = S.f.location) {
   const today = feToday();
   const cut = rangeTo >= today && from < today;
   const to = cut ? addDays(today, -1) : rangeTo;
-  const hl = fbHeadline(from, to, { completeDays: cut });
+  // 'All' (the trend's group-level bars) must not read the Branch pick.
+  const hl = fbHeadline(from, to, { completeDays: cut, group: pcAll(loc) });
   const offE = hl ? hl.m : null;
   const st = pnlStatement(loc, from, to, offE ? offE.depreciation : null);
   return { to, cut, hl, offE, st, H: offE ? FHPnl.fromStatements(offE) : st };
@@ -8410,7 +8405,7 @@ function feProcPrev(from, to, kitchen, sel) {
   if (zFresh.length) { zFresh.forEach(m => feProcPrevAsked.add(m)); feLoadZoho(zFresh); } // redraws itself when done
   const zReady = ms.every(m => m in FE.zoho.proc || (feProcPrevAsked.has(m) && !FE.zoho.pending.has(m)));
   if (docMissing.length || !zReady) return { from: pFrom, to: pTo, kind: pp.kind, f: null };
-  const key = [FE.ver, pFrom, pTo, JSON.stringify(kitchen), JSON.stringify(narrow), Object.keys(FE.docs.proc).length, Object.keys(FE.zoho.proc).length, S.orders.length].join('|');
+  const key = [FE.ver, pFrom, pTo, JSON.stringify(kitchen), JSON.stringify(narrow), Object.keys(FE.docs.proc).length, Object.keys(FE.zoho.proc).length, S.dataVer].join('|');
   if (feProcPrevCache.key !== key) feProcPrevCache = { key, f: procFigures(kitchen, { sel: Object.keys(narrow).length ? narrow : false, range: [pFrom, pTo] }) };
   // A period before the kitchen traded (orders start 17 Aug 2026) holds only
   // pre-opening buys: comparing with it read +60,105% (406K vs AED 675).
@@ -9300,11 +9295,11 @@ function feRenderProcConsolidated() {
     <tbody>${lines.map(l => `<tr><td>${esc(l.name || '')}</td><td class="num">${esc(String(l.qty ?? ''))}</td><td>${esc(l.unit || '')}</td><td class="num">${fePrice(l.rate)}</td><td class="num">${feAmt(l.total)}</td>${po ? `<td class="num">${esc(String(l.received ?? ''))}</td><td class="num">${esc(String(l.billed ?? ''))}</td>` : ''}</tr>`).join('')}</tbody>
     <tr class="fe-total"><td colspan="4">Total of lines (ex-VAT; the document total includes VAT)</td><td class="num">${feAmt(sum(lines, l => +l.total || 0))}</td>${po ? '<td></td><td></td>' : ''}</tr>
   </table></div>`;
-  const openPo = d => { feModal(`PO ${esc(d.ref || '(no number)')} · ${esc(d.supplier)}`, `${plural(d.lines.length, 'line')} · ordered ${hrDate(d.date)}${d.due ? ' · expected ' + hrDate(d.due) : ''} · AED ${feAmt(d.total)} · not yet invoiced AED ${feAmt(d.unbilled)}`, d.lines.length ? lineTable(d.lines, true) : '<p class="fe-muted">No lines on this PO.</p>'); $('#kpiModal').classList.add('fe-wide'); };
+  const openPo = d => { feModal(`PO ${d.ref || '(no number)'} · ${d.supplier}`, `${plural(d.lines.length, 'line')} · ordered ${hrDate(d.date)}${d.due ? ' · expected ' + hrDate(d.due) : ''} · AED ${feAmt(d.total)} · not yet invoiced AED ${feAmt(d.unbilled)}`, d.lines.length ? lineTable(d.lines, true) : '<p class="fe-muted">No lines on this PO.</p>'); $('#kpiModal').classList.add('fe-wide'); };
   const openInv = d => {
     const lines = linesOf(d.bill);
     if (lines == null) feLoadZoho([String(d.date || '').slice(0, 7)]);
-    feModal(`Invoice ${esc(d.ref || '(no number)')} · ${esc(d.supplier)}`, `${hrDate(d.date)} · due ${hrDate(d.due)} · AED ${feAmt(d.total)} · balance AED ${feAmt(d.balance)}`,
+    feModal(`Invoice ${d.ref || '(no number)'} · ${d.supplier}`, `${hrDate(d.date)} · due ${hrDate(d.due)} · AED ${feAmt(d.total)} · balance AED ${feAmt(d.balance)}`,
       lines == null ? '<p class="fe-muted">This invoice\'s lines have not been read from Zoho yet (bill lines are read in the background); try again in a moment.</p>'
         : lines.length ? lineTable(lines, false) : '<p class="fe-muted">No lines on this invoice.</p>');
     $('#kpiModal').classList.add('fe-wide');
@@ -9403,7 +9398,7 @@ async function feUploadGrpo(file) {
     wb.SheetNames.forEach(n => { sheets[n] = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null }); });
     p = FHGrpo.parse(sheets, file.name);
   } catch (e) { p = { error: 'Could not read the file: ' + (e && e.message || e) }; }
-  if (p.error) { feModal('Upload PO & invoice tracker', esc(file.name), `<p class="fe-bad">${esc(p.error)}</p>`); return; }
+  if (p.error) { feModal('Upload PO & invoice tracker', file.name, `<p class="fe-bad">${esc(p.error)}</p>`); return; }
   const bills = S.zoho && Array.isArray(S.zoho.bills) ? S.zoho.bills : [];
   const d = FHGrpo.dedupe(FHGrpo.invoices(p.lines), bills);
   const pos = FHGrpo.purchaseOrders(p.lines, (FE.zoho.pos && FE.zoho.pos.history) || []);
@@ -9421,7 +9416,7 @@ async function feUploadGrpo(file) {
     ${d.notInZoho.length ? feTable([{ label: 'Date', val: x => hrDate(x.date) }, { label: 'Supplier', val: x => x.supplier }, { label: 'Invoice', val: x => x.invNo }, { label: 'Lines', num: true, val: x => cnt(x.lines.length) }, { label: 'Net (AED)', num: true, val: x => feAmt(x.net) }], d.notInZoho) : '<p class="muted small">Every invoice in this workbook is already a Zoho bill.</p>'}
     <p><button type="button" class="btn-yellow" id="grpoSave">Save ${esc(p.month || 'month')}</button> <span class="small muted" id="grpoMsg"></span></p>
   </div>`;
-  feModal('Upload PO & invoice tracker', esc(file.name), html);
+  feModal('Upload PO & invoice tracker', file.name, html);
   $('#kpiModal').classList.add('fe-wide');
   $('#grpoSave').onclick = async () => {
     const month = $('#grpoMonth').value, msg = $('#grpoMsg');
@@ -9476,7 +9471,7 @@ function feRenderGrpo(inv) {
     });
     el.innerHTML = head + body;
     const rowsOf = s => v.rows.filter(r => FHEntries.sameParty(r.supplier, s.supplier) || r.supplier === s.supplier);
-    $$('tr[data-gi]', el).forEach(tr => { tr.onclick = () => { const s = sup[+tr.dataset.gi]; feModal(`${esc(s.supplier)} · PO vs invoice`, `${cnt(s.lines)} lines · AED ${feAmt(s.above)} above the PO price`, feTable([
+    $$('tr[data-gi]', el).forEach(tr => { tr.onclick = () => { const s = sup[+tr.dataset.gi]; feModal(`${s.supplier} · PO vs invoice`, `${cnt(s.lines)} lines · AED ${feAmt(s.above)} above the PO price`, feTable([
       { label: 'Invoiced', val: r => hrDate(r.date) }, { label: 'PO', val: r => r.poNo }, { label: 'Invoice', val: r => r.invNo }, { label: 'Item', val: r => r.item }, { label: 'UOM', val: r => r.uom || '' },
       { label: 'PO qty', num: true, val: r => (r.poQty == null ? '' : r.poQty) }, { label: 'Inv. qty', num: true, val: r => r.invQty }, { label: 'PO price', num: true, val: r => fePrice(r.poPrice) }, { label: 'Inv. price', num: true, val: r => fePrice(r.invPrice) },
       { label: 'Price diff (AED)', num: true, html: r => (r.pack ? '<span class="muted">pack size</span>' : feVar(r.price)) }
@@ -9500,7 +9495,7 @@ function feRenderGrpo(inv) {
         : '<div class="fe-cons-empty"><p>No tracker POs dated in these dates for this branch.</p></div>'
     });
     el.innerHTML = head + body;
-    $$('tr[data-pi]', el).forEach(tr => { tr.onclick = () => { const p = pos[+tr.dataset.pi]; feModal(`PO ${esc(p.number)} · ${esc(p.supplier)}`, `${p.date ? hrDate(p.date) : ''} · ${esc(p.branch)} · AED ${feAmt(p.poNet)} ordered, AED ${feAmt(p.invNet)} invoiced`, feTable([
+    $$('tr[data-pi]', el).forEach(tr => { tr.onclick = () => { const p = pos[+tr.dataset.pi]; feModal(`PO ${p.number} · ${p.supplier}`, `${p.date ? hrDate(p.date) : ''} · ${p.branch} · AED ${feAmt(p.poNet)} ordered, AED ${feAmt(p.invNet)} invoiced`, feTable([
       { label: 'Item', val: l => l.item }, { label: 'UOM', val: l => l.uom || '' }, { label: 'PO qty', num: true, val: l => (l.poQty == null ? '' : l.poQty) }, { label: 'PO price', num: true, val: l => (l.poPrice == null ? '' : fePrice(l.poPrice)) }, { label: 'PO net', num: true, val: l => (l.poNet == null ? '' : feAmt(l.poNet)) },
       { label: 'Invoice', val: l => l.invNo || '' }, { label: 'Inv. qty', num: true, val: l => (l.invQty == null ? '' : l.invQty) }, { label: 'Inv. price', num: true, val: l => (l.invPrice == null ? '' : fePrice(l.invPrice)) }, { label: 'Inv. net', num: true, val: l => (l.invNet == null ? '' : feAmt(l.invNet)) }
     ], p.lines)); $('#kpiModal').classList.add('fe-wide'); }; });
@@ -11334,7 +11329,11 @@ async function hxView(id) {
       render(); hxView(d.id);
     } catch (e) { rc.disabled = false; msg.className = 'small fe-bad'; msg.textContent = e.message; }
   };
-  const kd = e => { if ($('#kpiModal').hidden || !$('#hxStage')) { document.removeEventListener('keydown', kd); return; } if (e.target.closest('input,select,textarea')) return; if (e.key === 'ArrowLeft' && i > 0) { document.removeEventListener('keydown', kd); hxView(mine[i - 1].id); } if (e.key === 'ArrowRight' && i < mine.length - 1) { document.removeEventListener('keydown', kd); hxView(mine[i + 1].id); } };
+  // One arrow-key handler at a time: buttons and thumbnails reopen the viewer
+  // without a key press, and each left its old handler behind.
+  const kd = e => { if ($('#kpiModal').hidden || !$('#hxStage')) { document.removeEventListener('keydown', kd); return; } if (e.target.closest('input,select,textarea')) return; if (e.key === 'ArrowLeft' && i > 0) hxView(mine[i - 1].id); if (e.key === 'ArrowRight' && i < mine.length - 1) hxView(mine[i + 1].id); };
+  if (HX.kd) document.removeEventListener('keydown', HX.kd);
+  HX.kd = kd;
   document.addEventListener('keydown', kd);
   $('#hxEdit').onsubmit = async e => {
     e.preventDefault();
@@ -12351,7 +12350,7 @@ function kdPost(body) {
 function kdForm(d) {
   const editing = !!(d && d.id);
   const opt = (list, cur) => list.map(([k, l]) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(l)}</option>`).join('');
-  openKpiModal(editing ? 'Edit kitchen document' : 'Add kitchen document', editing ? esc(d.fileName) : 'PDF, JPG, PNG or WEBP, 3 MB at most.');
+  openKpiModal(editing ? 'Edit kitchen document' : 'Add kitchen document', editing ? d.fileName : 'PDF, JPG, PNG or WEBP, 3 MB at most.');
   $('#kpiModalBody').innerHTML = `<form class="kd-form" id="kd-form">
     <label>Kitchen <select name="branch">${opt(FHKitchenDocs.BRANCHES.map(b => [b, b]), d.branch)}</select></label>
     <label>Document <select name="type"><option value="">Pick…</option>${opt(FHKitchenDocs.TYPES.map(t => [t.key, t.label]), d.type)}</select></label>
@@ -12600,7 +12599,7 @@ const DEFS = { q: '' };
 const PR = { from: null, to: null, branch: 'All', edit: false, budget: false, doc: null, docReq: null, docErr: '', msg: '', armReset: false, showLog: false, saving: 0 };
 try { PR.budget = localStorage.getItem('fh_pnl_budget_v1') === '1'; } catch (_) {}
 function prOrderMonths() {
-  const key = 'prm|' + S.orders.length;
+  const key = 'prm|' + S.dataVer;
   if (FIN.cache[key]) return FIN.cache[key];
   const m = {};
   S.orders.forEach(o => {
@@ -12651,7 +12650,7 @@ function prHrPay(m) {
   return out['Motor City'] + out.Jaddaf + out['Head office'] > 0 ? out : null;
 }
 function prShares(m, through) {
-  const key = `prs|${m}|${through || ''}|${FE.ver}|${S.orders.length}|${HR.roster ? 'hr' : ''}`;
+  const key = `prs|${m}|${through || ''}|${FE.ver}|${S.dataVer}|${HR.roster ? 'hr' : ''}`;
   if (FIN.cache[key]) return FIN.cache[key];
   if (!feEnsureMonths([m])) return null;
   const a = m + '-01', e = `${m}-${pad(FHEntries.daysInMonth(m))}`, b = through && through < e ? through : e;
@@ -12749,7 +12748,7 @@ function renderPnlReport() {
   // Notes: source, branch basis, the sales split, revenue gaps, the flash basis, typed changes.
   const notes = [`Source: FoodHive management accounts (financial statements workbook${FB.docs.statements && FB.docs.statements.savedAt ? `, saved ${dkey(FB.docs.statements.savedAt)}` : ''}). The accounts' figures tie to their net revenue, EBITDA and net result.`];
   if (branch !== 'All') {
-    const salesPay = need.filter(m => { const sh = FIN.cache[`prs|${m}|${isFlash(m) ? flash.through : ''}|${FE.ver}|${S.orders.length}|${HR.roster ? 'hr' : ''}`]; return sh && sh.payBy !== 'hr'; });
+    const salesPay = need.filter(m => { const sh = FIN.cache[`prs|${m}|${isFlash(m) ? flash.through : ''}|${FE.ver}|${S.dataVer}|${HR.roster ? 'hr' : ''}`]; return sh && sh.payBy !== 'hr'; });
     notes.push(`${branch}: the management accounts are group-level, so each line is allocated by the dashboard's own figures for the month: sales from orders, food and packaging from bills and counts per branch, platform costs per kitchen, rent from the leases, other costs as booked${branch === 'Head office' ? ' (Head office = group costs no kitchen carries: total − Motor City − Jaddaf)' : ''}. Payroll follows where staff work (HR salary sheet; staff with no kitchen count as Head office)${salesPay.length ? `, except ${salesPay.map(lbl).join(', ')}, which ${HR.roster ? 'the sheet does not cover' : 'need the HR sheet (not loaded)'} and use the Net Sales split` : ''}. Depreciation follows the Net Sales split. Lines with no dashboard figure follow the Net Sales split. Motor City + Jaddaf + Head office = the group.`);
   }
   notes.push("Gross Sales and Offers & Discounts are the dashboard's orders (ex-VAT, cancelled orders left out" + (branch !== 'All' && branch !== 'Head office' ? `, ${branch} only` : '') + "). The difference to the accounts' net revenue is its own line, so the lines add up to the accounts' Net Sales.");
@@ -12985,9 +12984,9 @@ function renderItemCost() {
   if (tbl) {
     if (!ing.rows.length) tbl.innerHTML = '<p class="muted pad">No recipe ingredients sold in these dates.</p>';
     else {
-      const qty = r => `${+r.qtyUsed.toFixed(3)} ${r.unit}`;
+      const qty = r => `${+r.qtyUsed.toFixed(3)} ${esc(r.unit)}`;
       tbl.innerHTML = `<table class="fe-table"><thead><tr class="ic-sort"><th scope="col">Ingredient</th><th scope="col">Kitchen</th><th scope="col">Unit</th><th scope="col" class="num">Last price / unit</th><th scope="col" class="num">Quantity used</th><th scope="col" class="num">Cost in dates</th><th scope="col" class="num">Share</th><th scope="col" class="num">Dishes using it</th><th scope="col">Status</th></tr></thead><tbody>${ing.rows.map(r => `<tr>
-    <td>${esc(r.ingredient)}</td><td>${esc(r.kitchen)}</td><td>${r.unit}</td>
+    <td>${esc(r.ingredient)}</td><td>${esc(r.kitchen)}</td><td>${esc(r.unit)}</td>
     <td class="num" data-v="${r.price == null ? '' : r.price}">${r.price == null ? '–' : money(r.price)}</td>
     <td class="num" data-v="${r.qtyUsed}">${qty(r)}</td>
     <td class="num" data-v="${r.cost == null ? '' : r.cost}">${r.cost == null ? '–' : money(r.cost)}</td>
@@ -13676,7 +13675,8 @@ function bsPairs(now) {
 }
 // Health figures from the dashboard's own orders, for the last 7 days against the 7 before.
 function bsHealth(orders, now, ratingOf) {
-  const wk = dkey(now - 7 * BS_DAY), prev = dkey(now - 14 * BS_DAY);
+  // Today and the 6 days before = 7 days; the 7 before that to compare.
+  const wk = dkey(now - 6 * BS_DAY), prev = dkey(now - 13 * BS_DAY);
   let net7 = 0, net14 = 0, cancel7 = 0, all7 = 0, last = 0;
   const lastBy = {}, week = [];
   for (const o of orders) {
@@ -13983,6 +13983,11 @@ function setData(orders, items, lineItems, source, label, opts = {}) {
     // unclassified so a rule fix shows at once, without waiting for a resync.
     orders.forEach(o => { if (!o.cuisine || o.cuisine === 'Other' || o.cuisine === 'No Cluster' || o.cuisine === '(Blank)') o.cuisine = NZ.inferCuisine(o.brand, o.cuisine); });
     S.orders = orders;
+    // Cache keys use this, not the order count: a live update can cancel an
+    // order or change its value and keep the count.
+    S.dataVer = (S.dataVer || 0) + 1;
+    FIN.cache = {};
+    feShareCache.clear();
   }
   if (items || orders) S.items = cleanItemEvents(items || S.items || []);
   if (lineItems) S.lineItems = lineItems;

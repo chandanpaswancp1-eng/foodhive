@@ -32,7 +32,8 @@ function bsPairs(now) {
 }
 // Health figures from the dashboard's own orders, for the last 7 days against the 7 before.
 function bsHealth(orders, now, ratingOf) {
-  const wk = dkey(now - 7 * BS_DAY), prev = dkey(now - 14 * BS_DAY);
+  // Today and the 6 days before = 7 days; the 7 before that to compare.
+  const wk = dkey(now - 6 * BS_DAY), prev = dkey(now - 13 * BS_DAY);
   let net7 = 0, net14 = 0, cancel7 = 0, all7 = 0, last = 0;
   const lastBy = {}, week = [];
   for (const o of orders) {

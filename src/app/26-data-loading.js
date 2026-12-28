@@ -32,6 +32,11 @@ function setData(orders, items, lineItems, source, label, opts = {}) {
     // unclassified so a rule fix shows at once, without waiting for a resync.
     orders.forEach(o => { if (!o.cuisine || o.cuisine === 'Other' || o.cuisine === 'No Cluster' || o.cuisine === '(Blank)') o.cuisine = NZ.inferCuisine(o.brand, o.cuisine); });
     S.orders = orders;
+    // Cache keys use this, not the order count: a live update can cancel an
+    // order or change its value and keep the count.
+    S.dataVer = (S.dataVer || 0) + 1;
+    FIN.cache = {};
+    feShareCache.clear();
   }
   if (items || orders) S.items = cleanItemEvents(items || S.items || []);
   if (lineItems) S.lineItems = lineItems;
