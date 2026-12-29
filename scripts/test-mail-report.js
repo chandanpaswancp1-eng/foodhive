@@ -25,6 +25,55 @@ check('periodOf reads "till" and "from … to" bank descriptions', () => {
   assert.deepStrictEqual(FHMail.periodOf('Balance Net Online sales 01 to 04th Dec-2026   Mankousha', '2026-12-07'), { from: '2026-12-01', to: '2026-12-04' });
 });
 
+// Talabat's own mails (Sync Now reads them between two reports). Made-up brands and references.
+const notice = (brand, amount, till, day) => ({
+  subject: `Your payment is on the way | ${brand}`, day,
+  text: `talabat Dear Partner, Your payment of AED ${amount} has been sent to your bank account.\n Total amount: AED ${amount}\n Description: Balance Net Online sales till ${till} ${brand}\n Beneficiary name: TEST LLC Your full sales report … تم إرسال دفعة جديدة`
+});
+const credit = (ref, date, amount, cur = 'AED') => ({ text: `Dear Recipient, TRANSFER DETAILS Transaction Reference ${ref} Transaction Date ${date} Payment Amount ${amount} Payment Currency ${cur} Please note` });
+
+check('parseNotice reads a payment notice and ignores a rolled-over one', () => {
+  const m = notice('Brand A', '1,993.73', '23rd Dec-2026', '2026-12-29');
+  assert.deepStrictEqual(FHMail.parseNotice(m.subject, m.text), { brand: 'Brand A', amount: 1993.73, desc: 'Balance Net Online sales till 23rd Dec-2026 Brand A' });
+  assert.strictEqual(FHMail.parseNotice('Your payment rolled over to the next payout | Brand A', 'Your total payment … is AED -50.90. Total amount: AED 5.00 Description: x Beneficiary name: y'), null);
+});
+
+check('parseCredit reads an AED credit advice and refuses another currency', () => {
+  assert.deepStrictEqual(FHMail.parseCredit(credit('R1', '25-12-2026', '1513.38').text), { ref: 'R1', day: '2026-12-25', amount: 1513.38 });
+  assert.strictEqual(FHMail.parseCredit(credit('R1', '25-12-2026', '1513.38', 'USD').text), null);
+  assert.strictEqual(FHMail.parseCredit('Dear Recipient, nothing here'), null);
+});
+
+check('directRuns: repeats count once, one credit per notice, no credit = waiting', () => {
+  const a = notice('Brand A', '100.00', '20th Dec-2026', '2026-12-25'), b = notice('Brand B', '100.00', '20th Dec-2026', '2026-12-25');
+  const out = FHMail.directRuns(
+    [a, a, a, b, notice('Brand C', '50.50', '20th Dec-2026', '2026-12-25'), notice('Brand D', '7.00', '20th Dec-2026', '2026-12-25')],
+    [credit('R1', '25-12-2026', '100.00'), credit('R1', '25-12-2026', '100.00'), credit('R2', '25-12-2026', '50.50'), credit('R3', '10-12-2026', '7.00')]
+  );
+  assert.deepStrictEqual(out.payouts, [{ channel: 'Talabat', paidOn: '2026-12-25', periodFrom: '2026-12-20', periodTo: '2026-12-20', paid: 150.5, transfers: 2, bank: true, note: FHMail.DIRECT_NOTE }]);
+  assert.deepStrictEqual(out.waiting.map(w => w.brand), ['Brand B', 'Brand D'], 'one 100.00 credit pays one notice; an old credit pays none');
+  assert.ok(!JSON.stringify(out).includes('R1'), 'bank references are not returned');
+});
+
+check('mergeDirect only continues the series, and the next report replaces it', () => {
+  const report = [
+    { channel: 'Talabat', paidOn: '2026-12-22', periodFrom: '2026-12-12', periodTo: '2026-12-18', paid: 900, transfers: 9, bank: true, note: 'Bank credit advices' },
+    { channel: 'Noon', paidOn: '2026-12-22', periodFrom: '2026-12-01', periodTo: '2026-12-15', paid: 70, transfers: 1, bank: true, note: 'Payment advices' }
+  ];
+  const run = (to, paidOn, paid) => ({ channel: 'Talabat', paidOn, periodFrom: to, periodTo: to, paid, transfers: 1, bank: true, note: FHMail.DIRECT_NOTE });
+  const once = FHMail.mergeDirect(report, [run('2026-12-18', '2026-12-22', 900), run('2026-12-20', '2026-12-25', 150.5)]);
+  assert.strictEqual(once.length, 3, 'the run the report covers is left to the report');
+  const mine = once.find(p => p.note === FHMail.DIRECT_NOTE);
+  assert.strictEqual(mine.periodFrom, '2026-12-19', 'the period starts the day after the report\'s last run');
+  const twice = FHMail.mergeDirect(once, [run('2026-12-20', '2026-12-25', 200)]);
+  assert.strictEqual(twice.length, 3);
+  assert.strictEqual(twice.find(p => p.note === FHMail.DIRECT_NOTE).paid, 200, 'read again: replaced, not added');
+  assert.strictEqual(FHMail.mergeDirect(twice, []).length, 3, 'a run outside this read is kept');
+  const later = FHMail.mergePayouts(twice, [{ ...report[0] }, { ...run('2026-12-20', '2026-12-25', 200), note: 'Bank credit advices' }]);
+  assert.strictEqual(later.filter(p => p.channel === 'Talabat').length, 2, 'the report takes the run over');
+  assert.ok(!later.some(p => p.note === FHMail.DIRECT_NOTE));
+});
+
 check('periodOf reads the noon spacing "202 6"', () => {
   assert.deepStrictEqual(FHMail.periodOf('noon Food Payment till 30th Nov 202 6', '2026-12-07'), { from: null, to: '2026-11-30' });
 });

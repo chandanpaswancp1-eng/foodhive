@@ -155,5 +155,88 @@
     return kept.concat(fresh).sort((a, b) => a.channel.localeCompare(b.channel) || a.periodTo.localeCompare(b.periodTo) || a.paidOn.localeCompare(b.paidOn));
   }
 
-  return { HEADER, CHANNEL, parseCsv, periodOf, parse, payoutsOf, mergePayouts, nextDay };
+  /* ---- Talabat read straight from the mailbox (Sync Now), between two reports ----
+     A Talabat "Your payment is on the way" notice counts once Emirates NBD has
+     sent a credit advice of the same amount: the report's own rule. */
+  const DIRECT_NOTE = 'Bank credit advices (read on sync)';
+  const flat = t => String(t || '').replace(/\s+/g, ' ').trim();
+  const money = t => Number(String(t).replace(/,/g, ''));
+
+  // { brand, amount, desc } from a payment notice, null for any other mail (a "rolled over" notice is not money).
+  function parseNotice(subject, text) {
+    const s = /^\s*Your payment is on the way\s*\|\s*(.+?)\s*$/i.exec(String(subject || ''));
+    if (!s) return null;
+    const body = flat(text);
+    const a = /Total amount:\s*AED\s*([\d,]+(?:\.\d+)?)/i.exec(body);
+    const d = /Description:\s*(.+?)\s*Beneficiary name:/i.exec(body);
+    if (!a || !d) return null;
+    const amount = r2(money(a[1]));
+    return isFinite(amount) && amount > 0 ? { brand: s[1], amount, desc: d[1] } : null;
+  }
+
+  // { ref, day, amount } from an Emirates NBD credit advice, null when it is not one in AED.
+  function parseCredit(text) {
+    const body = flat(text);
+    const ref = /Transaction Reference\s*:?\s*(\w+)/i.exec(body);
+    const date = /Transaction Date\s*:?\s*(\d{2})-(\d{2})-(\d{4})/i.exec(body);
+    const amt = /Payment Amount\s*:?\s*([\d,]+(?:\.\d+)?)/i.exec(body);
+    const cur = /Payment Currency\s*:?\s*([A-Z]{3})/.exec(body);
+    if (!ref || !date || !amt || !cur || cur[1] !== 'AED') return null;
+    const amount = r2(money(amt[1]));
+    return isFinite(amount) && amount > 0 ? { ref: ref[1], day: iso(date[3], Number(date[2]), Number(date[1])), amount } : null;
+  }
+
+  // notices: [{ subject, text, day }] (day = the Dubai day the mail arrived); credits: [{ text }].
+  // -> { payouts, waiting }: runs shaped like the report's, and the notices with no bank credit yet.
+  // Each mail arrives two or three times, so a repeated notice (same brand, amount,
+  // description and day) and a repeated bank reference count once.
+  function directRuns(notices, credits) {
+    const seenRef = new Set(), bank = [];
+    (credits || []).forEach(c => {
+      const p = parseCredit(c.text);
+      if (!p || seenRef.has(p.ref)) return;
+      seenRef.add(p.ref); bank.push({ day: p.day, amount: p.amount, used: false });
+    });
+    bank.sort((a, b) => a.day.localeCompare(b.day));
+    const seen = new Set(), rows = [], waiting = [];
+    (notices || []).slice().sort((a, b) => String(a.day).localeCompare(String(b.day))).forEach(m => {
+      const p = parseNotice(m.subject, m.text);
+      if (!p || !DAY.test(m.day || '')) return;
+      const key = [p.brand, p.amount, p.desc, m.day].join('|');
+      if (seen.has(key)) return;
+      seen.add(key);
+      const period = periodOf(p.desc, m.day);
+      // The credit lands the day of the notice or within 3 days (a day early allowed: the two mails are not ordered).
+      const from = new Date(Date.parse(m.day + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
+      const to = new Date(Date.parse(m.day + 'T00:00:00Z') + 3 * 864e5).toISOString().slice(0, 10);
+      const hit = period && DAY.test(period.to) ? bank.find(c => !c.used && c.amount === p.amount && c.day >= from && c.day <= to) : null;
+      if (!hit) { waiting.push({ brand: p.brand, amount: p.amount, day: m.day }); return; }
+      hit.used = true;
+      rows.push({ channel: 'Talabat', day: hit.day, from: period.from, to: period.to, amount: p.amount, bank: true });
+    });
+    const payouts = payoutsOf(rows);
+    payouts.forEach(p => { p.note = DIRECT_NOTE; });
+    return { payouts, waiting };
+  }
+
+  // Add the runs read direct to the stored payouts. They only continue the series:
+  // a run the report already covers (period end up to its last Talabat run) is left
+  // to the report, and a run read again replaces its earlier copy.
+  function mergeDirect(stored, runs) {
+    const report = (stored || []).filter(p => p.note !== DIRECT_NOTE);
+    const lastTo = report.filter(p => p.channel === 'Talabat').reduce((x, p) => (p.periodTo > x ? p.periodTo : x), '');
+    const fresh = (runs || []).filter(p => p.periodTo > lastTo);
+    const again = new Set(fresh.map(p => p.periodTo));
+    const kept = (stored || []).filter(p => p.note === DIRECT_NOTE && p.periodTo > lastTo && !again.has(p.periodTo));
+    const direct = kept.concat(fresh).sort((a, b) => a.periodTo.localeCompare(b.periodTo) || a.paidOn.localeCompare(b.paidOn));
+    // Talabat's notices say only "till": each period starts the day after the one before it.
+    let before = lastTo, cur = '';
+    direct.forEach(p => {
+      if (p.periodTo !== cur) { if (cur) before = cur; cur = p.periodTo; }
+      if (before) p.periodFrom = nextDay(before);
+    });
+    return report.concat(direct).sort((a, b) => a.channel.localeCompare(b.channel) || a.periodTo.localeCompare(b.periodTo) || a.paidOn.localeCompare(b.paidOn));
+  }
+
+  return { HEADER, CHANNEL, parseCsv, periodOf, parse, payoutsOf, mergePayouts, nextDay, DIRECT_NOTE, parseNotice, parseCredit, directRuns, mergeDirect };
 });

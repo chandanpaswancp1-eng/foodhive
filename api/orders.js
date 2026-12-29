@@ -60,7 +60,7 @@ module.exports = async (req, res) => {
   }
   if (dbOk && Date.now() - mailAt > MAIL_EVERY_MS) {
     mailAt = Date.now();
-    waitUntil(mailSyncForRefresh({ io: { readDoc, writeDoc, withLock }, source: gmail.latestReport, configured: gmail.configured }).catch(() => {}));
+    waitUntil(mailSyncForRefresh({ io: { readDoc, writeDoc, withLock }, source: gmail.latestReport, configured: gmail.configured, notices: gmail.talabatMail }).catch(() => {}));
   }
   // Jaddaf (Atlas) on the same 10-minute rhythm while a connection is live.
   // Orders only; the catalogue is refreshed by Sync Now and the cron.

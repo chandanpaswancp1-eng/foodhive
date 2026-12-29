@@ -50,7 +50,7 @@ module.exports = async (req, res) => {
         const sync = await syncAtlasOnce(upIo, { from: dubaiDateKey(Date.now() - 6 * 864e5) }).catch(e => ({ ok: false, error: e.message }));
         return { ...sync, webhookRetry: retry, fold };
       })(),
-      mailSyncForRefresh({ io: { readDoc, writeDoc, withLock }, source: gmail.latestReport, configured: gmail.configured })
+      mailSyncForRefresh({ io: { readDoc, writeDoc, withLock }, source: gmail.latestReport, configured: gmail.configured, notices: gmail.talabatMail })
         .catch(e => ({ ok: false, error: e.message }))
     ]);
     if (result && result.__failed) throw result.__failed;

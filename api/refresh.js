@@ -63,7 +63,7 @@ module.exports = async (req, res) => {
     .catch(e => ({ ok: false, error: publicError(e) }));
   // The bank & aggregator report is read alongside (no input from the caller):
   // Gmail not set up is a quiet skip, and a slow read is cut off at 25 s.
-  const mailRun = mailSyncForRefresh({ io: { readDoc, writeDoc, withLock }, source: gmail.latestReport, configured: gmail.configured })
+  const mailRun = mailSyncForRefresh({ io: { readDoc, writeDoc, withLock }, source: gmail.latestReport, configured: gmail.configured, notices: gmail.talabatMail })
     .catch(e => ({ ok: false, error: publicError(e) }));
   if (!configured()) {
     const atlas = await atlasRun;
