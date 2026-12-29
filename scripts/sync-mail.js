@@ -5,6 +5,7 @@
  *   node scripts/sync-mail.js                          dry run: reads the newest report from Gmail, checks it, writes nothing
  *   node scripts/sync-mail.js --file report.csv        dry run on a downloaded copy of the report
  *   node scripts/sync-mail.js --local --file report.csv  writes data/entries/ (node server.js)
+ *   node scripts/sync-mail.js --direct                 dry run of Talabat's own mails (add --local / --prod to save)
  *   node scripts/sync-mail.js --prod                   writes the production database (Gmail env from .env)
  *
  * --local and --prod save; without them nothing is written. --force saves even when the
@@ -50,6 +51,23 @@ async function main() {
   const source = file
     ? async () => ({ messageId: 'file:' + path.basename(file), csv: fs.readFileSync(file, 'utf8') })
     : gmail.latestReport;
+
+  if (a.includes('--direct')) {
+    // Talabat's own mails (payment notices matched to Emirates NBD credit advices).
+    if (!LOCAL && !PROD) {
+      const mail = await gmail.talabatMail();
+      const { payouts, waiting } = FHMail.directRuns(mail.notices, mail.credits);
+      console.log(`${mail.notices.length} notice mails, ${mail.credits.length} credit advices, ${mail.refused} refused (sender check)`);
+      payouts.forEach(p => console.log(`    paid ${p.paidOn}, sales till ${p.periodTo}: AED ${p.paid.toFixed(2)}, ${p.transfers} transfers`));
+      waiting.forEach(w => console.log(`    waiting for the bank: ${w.brand}, AED ${w.amount.toFixed(2)} (${w.day})`));
+      console.log('Dry run: nothing saved. Add --local or --prod to save (only runs after the report\'s last Talabat run are kept).');
+      return;
+    }
+    const d = await require('../api/_lib/mail-sync').runDirectMail({ io, notices: gmail.talabatMail });
+    if (!d.ok) { console.log('✗ ' + d.error); process.exit(1); }
+    console.log(`✓ ${d.runs} run(s) since the report, ${d.transfers} transfers, AED ${d.amount.toFixed(2)}, ${d.waiting} waiting, ${d.changed ? 'saved' : 'no change'}`);
+    return;
+  }
 
   if (!LOCAL && !PROD) {
     // Dry run: parse and check only, nothing saved.

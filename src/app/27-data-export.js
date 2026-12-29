@@ -361,9 +361,19 @@ async function syncNow(full = false) {
 function mailSyncText(m) {
   if (!m) return { ok: true, text: '' };
   if (m.skipped) return { ok: true, text: 'Bank report: not connected (Gmail not set up)' };
-  if (m.error) return { ok: false, text: `Bank report: ${m.error}` };
-  if (m.unchanged) return { ok: true, text: '✓ Bank report: already up to date' };
-  return { ok: true, text: `✓ Bank report: ${m.rows || 0} rows, saved` };
+  const d = talabatMailText(m.direct);
+  const join = (ok, text) => ({ ok: ok && d.ok, text: [text, d.text].filter(Boolean).join(' · ') });
+  if (m.error) return join(false, `Bank report: ${m.error}`);
+  if (m.unchanged) return join(true, '✓ Bank report: already up to date');
+  return join(true, `✓ Bank report: ${m.rows || 0} rows, saved`);
+}
+// Talabat's payment mails read straight from the mailbox (api/refresh.js `mail.direct`).
+function talabatMailText(d) {
+  if (!d) return { ok: true, text: '' };
+  if (d.error) return { ok: false, text: `Talabat mails: ${d.error}` };
+  const wait = d.waiting ? `${cnt(d.waiting)} notice${d.waiting === 1 ? '' : 's'} waiting for the bank credit` : '';
+  if (!d.runs) return { ok: true, text: wait ? `Talabat mails: ${wait}` : '' };
+  return { ok: true, text: `✓ Talabat mails: ${cnt(d.transfers)} bank credit${d.transfers === 1 ? '' : 's'} since the report, AED ${money(d.amount)}${wait ? ', ' + wait : ''}` };
 }
 function atlasSyncText(a) {
   if (!a) return { ok: false, text: 'Jaddaf: no answer from the UrbanPiper sync' };

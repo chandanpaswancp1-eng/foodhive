@@ -1466,7 +1466,7 @@ http.createServer(async (req, res) => {
       const atlasFrom = /^\d{4}-\d{2}-\d{2}$/.test(af || '') && af >= daysAgo(44) ? af : undefined;
       const atlasRun = UpWebhooks.foldOnce(upFileIo).then(() => syncAtlas({ catalog: u.searchParams.get('catalog') === '1' ? true : undefined, from: atlasFrom })).catch(e => ({ ok: false, error: publicError(e) }));
       // The bank & aggregator report, read alongside Atlas (same as api/refresh.js).
-      const mailRun = MailSync.mailSyncForRefresh({ io: entriesFileIo, source: GmailSource.latestReport, configured: GmailSource.configured }).catch(e => ({ ok: false, error: publicError(e) }));
+      const mailRun = MailSync.mailSyncForRefresh({ io: entriesFileIo, source: GmailSource.latestReport, configured: GmailSource.configured, notices: GmailSource.talabatMail }).catch(e => ({ ok: false, error: publicError(e) }));
       if (!(CFG.email && CFG.password)) {
         return sendGzip(req, res, 200, { ok: false, configured: false, message: 'GrubCENTER credentials not configured on this server', atlas: await atlasRun, mail: await mailRun });
       }

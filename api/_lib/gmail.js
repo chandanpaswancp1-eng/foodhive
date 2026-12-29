@@ -89,4 +89,81 @@ async function latestReport() {
   return null;
 }
 
-module.exports = { configured, latestReport, REPORT_FILE, SENDER, fromAddress };
+/* ---- Talabat payments read straight from the mailbox (Sync Now) ----
+ * Talabat's "Your payment is on the way" notices and Emirates NBD's credit
+ * advices of the last 10 days, as text for FHMail.directRuns. */
+const TALABAT = 'noreply@talabat.com', ENBD = 'businessonline@emiratesnbd.com';
+const WINDOW = 'newer_than:10d';
+const MAX_MAILS = 600;
+// Mails already read by this instance (a mail never changes): id -> { subject, text, day } or null when refused.
+const read = new Map();
+
+const header = (msg, name) => (((msg.payload && msg.payload.headers) || []).find(h => h.name.toLowerCase() === name) || {}).value || '';
+
+// Gmail's own verdict (the header it adds, "mx.google.com; …"): DMARC passed for the
+// sender's domain. A From line alone can be forged, and these mails become money figures.
+function authentic(msg, address) {
+  const domain = address.split('@')[1];
+  return ((msg.payload && msg.payload.headers) || []).some(h => {
+    if (h.name.toLowerCase() !== 'authentication-results' || !/^\s*mx\.google\.com;/i.test(h.value)) return false;
+    const m = /dmarc=pass\b[^;]*?header\.from=([\w.-]+)/i.exec(h.value);
+    return !!m && (m[1].toLowerCase() === domain || m[1].toLowerCase().endsWith('.' + domain) || domain.endsWith('.' + m[1].toLowerCase()));
+  });
+}
+
+function bodyText(part) {
+  const found = { plain: '', html: '' };
+  (function walk(p) {
+    if (!p) return;
+    const data = p.body && p.body.data ? Buffer.from(p.body.data, 'base64url').toString('utf8') : '';
+    if (p.mimeType === 'text/plain' && !found.plain) found.plain = data;
+    if (p.mimeType === 'text/html' && !found.html) found.html = data;
+    (p.parts || []).forEach(walk);
+  })(part);
+  if (found.plain.trim()) return found.plain;
+  return found.html.replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
+}
+
+async function listIds(q) {
+  const ids = [];
+  let pageToken;
+  do {
+    const page = await gget('/messages', Object.assign({ q, maxResults: '200' }, pageToken ? { pageToken } : {}));
+    (page.messages || []).forEach(m => ids.push(m.id));
+    pageToken = page.nextPageToken;
+  } while (pageToken && ids.length < MAX_MAILS);
+  return ids;
+}
+
+async function readAll(ids, address) {
+  const out = [];
+  let refused = 0;
+  for (let i = 0; i < ids.length; i += 10) {
+    await Promise.all(ids.slice(i, i + 10).map(async id => {
+      if (!read.has(id)) {
+        const msg = await gget(`/messages/${id}`, { format: 'full' });
+        const ok = fromAddress(header(msg, 'from')) === address && authentic(msg, address);
+        // Dubai day the mail arrived
+        const day = new Date((Number(msg.internalDate) || 0) + 4 * 3600000).toISOString().slice(0, 10);
+        read.set(id, ok ? { subject: header(msg, 'subject'), text: bodyText(msg.payload), day } : null);
+      }
+      const m = read.get(id);
+      if (m) out.push(m); else refused++;
+    }));
+  }
+  return { mails: out, refused };
+}
+
+// { notices, credits, refused }: refused counts mails that failed the sender check.
+async function talabatMail() {
+  const [n, c] = await Promise.all([
+    listIds(`from:${TALABAT} subject:"Your payment is on the way" ${WINDOW}`),
+    listIds(`from:${ENBD} subject:"CREDIT ADVICE NOTIFICATION" ${WINDOW}`)
+  ]);
+  const notices = await readAll(n, TALABAT);
+  const credits = await readAll(c, ENBD);
+  return { notices: notices.mails, credits: credits.mails, refused: notices.refused + credits.refused };
+}
+
+module.exports = { configured, latestReport, talabatMail, REPORT_FILE, SENDER, fromAddress };

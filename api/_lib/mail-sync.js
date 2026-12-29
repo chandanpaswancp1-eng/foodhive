@@ -11,6 +11,7 @@ const FHMail = require('../../public/mail-report.js');
 const FHBooks = require('../../public/fin-workbooks.js');
 const FHEntries = require('../../public/finance-entries.js');
 const gmail = require('./gmail');
+const { publicError } = require('./errors');
 
 const STATE_KEY = 'mail_sync.json';
 const { SENDER, REPORT_FILE } = gmail;
@@ -32,6 +33,15 @@ function settlementWarnings(payouts, st) {
     if (Math.abs(reportSum - bankSum) >= 0.01) out.push(`${ch} ${from} to ${to}: bank ${bankSum.toFixed(2)}, report ${reportSum.toFixed(2)}`);
   });
   return out;
+}
+
+// Saves agg_mailbox.json and moves the stamp open pages refetch on (settings
+// refsAt), as entries.js does for other workbooks. Call inside the entries lock.
+async function saveMail(io, data, now) {
+  await io.writeDoc(FHBooks.DOC_KEYS.mail, { data, fileName: REPORT_FILE, savedAt: now });
+  const ix = Object.assign({}, (await io.readDoc(FHEntries.REF_INDEX_KEY)) || {}, { fin_mail: now });
+  ix.finInfo = Object.assign({}, ix.finInfo || {}, { mail: { asOf: data.asOf, summary: FHBooks.summaryOf('mail', data), savedAt: now } });
+  await io.writeDoc(FHEntries.REF_INDEX_KEY, ix);
 }
 
 async function runMailSync({ io, source, force = false, now = Date.now() }) {
@@ -71,13 +81,7 @@ async function runMailSync({ io, source, force = false, now = Date.now() }) {
     if (err) return fail(err);
 
     const changed = JSON.stringify(data) !== JSON.stringify(oldData);
-    if (changed) {
-      await io.writeDoc(FHBooks.DOC_KEYS.mail, { data, fileName: REPORT_FILE, savedAt: now });
-      // Open pages refetch when this stamp moves (settings refsAt), as entries.js does for other workbooks.
-      const ix = Object.assign({}, (await io.readDoc(FHEntries.REF_INDEX_KEY)) || {}, { fin_mail: now });
-      ix.finInfo = Object.assign({}, ix.finInfo || {}, { mail: { asOf, summary: FHBooks.summaryOf('mail', data), savedAt: now } });
-      await io.writeDoc(FHEntries.REF_INDEX_KEY, ix);
-    }
+    if (changed) await saveMail(io, data, now);
 
     const st = await io.readDoc(FHBooks.DOC_KEYS.settlements);
     const warnings = settlementWarnings(parsed.payouts, st && st.data);
@@ -91,21 +95,64 @@ async function runMailSync({ io, source, force = false, now = Date.now() }) {
       changed,
       warnings
     };
-    await io.writeDoc(STATE_KEY, { ...summary, lastMessageId: summary.messageId, lastRunAt: now, lastOkAt: now, error: null, errorAt: null });
+    await io.writeDoc(STATE_KEY, { ...summary, lastMessageId: summary.messageId, lastRunAt: now, lastOkAt: now, error: null, errorAt: null, direct: state.direct });
     return { ok: true, unchanged: false, ...summary };
   });
 }
 
-// Sync Now's part: read the newest report under a deadline so the refresh
-// never hangs on Gmail. Never throws; a missing Gmail setup is a quiet skip.
+// Talabat between two reports (CLAUDE.md "Mailbox report sync"): payment notices
+// matched to Emirates NBD credit advices, read straight from the mailbox.
+// notices(): { notices, credits, refused } (gmail.talabatMail). Never throws; a
+// failed read saves nothing and is recorded in mail_sync.json `direct`.
+async function runDirectMail({ io, notices, now = Date.now() }) {
+  const record = async direct => {
+    const state = (await io.readDoc(STATE_KEY)) || {};
+    await io.writeDoc(STATE_KEY, { ...state, direct: { at: now, ...direct } });
+    return direct;
+  };
+  try {
+    const mail = await notices();
+    const { payouts, waiting } = FHMail.directRuns(mail.notices, mail.credits);
+    const out = await io.withLock('entries', async () => {
+      const old = (await io.readDoc(FHBooks.DOC_KEYS.mail)) || {};
+      const oldData = FHBooks.clean('mail', old.data || { payouts: [], charges: [] });
+      const merged = FHMail.mergeDirect(oldData.payouts, payouts);
+      const mine = merged.filter(p => p.note === FHMail.DIRECT_NOTE);
+      const asOf = mine.reduce((x, p) => (p.paidOn > x ? p.paidOn : x), oldData.asOf || '');
+      const data = FHBooks.clean('mail', { asOf, mailbox: oldData.mailbox || SENDER, payouts: merged, charges: oldData.charges });
+      const err = FHBooks.validate({ fin: 'mail', data });
+      if (err) return { ok: false, error: err };
+      const changed = JSON.stringify(data) !== JSON.stringify(oldData);
+      if (changed) await saveMail(io, data, now);
+      return {
+        ok: true, changed, runs: mine.length,
+        transfers: mine.reduce((x, p) => x + (p.transfers || 0), 0),
+        amount: Math.round(mine.reduce((x, p) => x + p.paid, 0) * 100) / 100,
+        waiting: waiting.length, refused: mail.refused || 0
+      };
+    });
+    return await record(out);
+  } catch (e) {
+    const direct = { ok: false, error: publicError(e) };
+    return record(direct).catch(() => direct);
+  }
+}
+
+// Sync Now's part: read the newest report, then (when `notices` is given)
+// Talabat's own mails, under one deadline so the refresh never hangs on Gmail.
+// Never throws; a missing Gmail setup is a quiet skip.
 // shortcut: a run that hits the deadline keeps going in the background and is
 // picked up by the next Sync Now (idempotent by message id), no retry here.
-async function mailSyncForRefresh({ io, source, configured, timeoutMs = 25000, now = Date.now() }) {
+async function mailSyncForRefresh({ io, source, configured, notices, timeoutMs = 25000, now = Date.now() }) {
   if (!configured()) return { skipped: 'Gmail not configured' };
   let timer;
   const deadline = new Promise(resolve => { timer = setTimeout(() => resolve({ ok: false, error: 'Bank report read timed out' }), timeoutMs); });
+  const both = async () => {
+    const report = await runMailSync({ io, source, now }).catch(e => ({ ok: false, error: e.message }));
+    return notices ? { ...report, direct: await runDirectMail({ io, notices, now }) } : report;
+  };
   try {
-    return await Promise.race([runMailSync({ io, source, now }).catch(e => ({ ok: false, error: e.message })), deadline]);
+    return await Promise.race([both(), deadline]);
   } finally {
     clearTimeout(timer);
   }
@@ -119,7 +166,9 @@ function mailSyncFacts(st, gmailOn) {
   const grand = Object.values(st.totals || {}).reduce((a, t) => a + t.amount, 0);
   const day = st.receivedAt ? new Date(st.receivedAt + 4 * 3600000).toISOString().slice(0, 10) : '–';
   const warn = (st.warnings || []).length ? ` · ${st.warnings.length} difference(s) vs bank settlements` : '';
-  return { configured: true, lastSync: st.lastRunAt, records: st.rows || null, note: `Report of ${day} · ${st.rows || 0} rows · AED ${grand.toFixed(2)}${warn}`.slice(0, 200) };
+  const d = st.direct;
+  const direct = !d ? '' : d.error ? ` · Talabat mails: ${d.error}` : ` · Talabat since the report: ${d.runs || 0} run(s), AED ${(d.amount || 0).toFixed(2)}${d.waiting ? `, ${d.waiting} notice(s) waiting for the bank` : ''}`;
+  return { configured: true, lastSync: st.lastRunAt, records: st.rows || null, note: `Report of ${day} · ${st.rows || 0} rows · AED ${grand.toFixed(2)}${warn}${direct}`.slice(0, 200) };
 }
 
-module.exports = { runMailSync, mailSyncForRefresh, mailSyncFacts, settlementWarnings, STATE_KEY };
+module.exports = { runMailSync, runDirectMail, mailSyncForRefresh, mailSyncFacts, settlementWarnings, STATE_KEY };

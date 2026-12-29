@@ -74,6 +74,36 @@ const source = (csvText, messageId = 'msg-r1') => async () => ({ messageId, rece
     assert.strictEqual(io.store['ref_index.json'], undefined, 'no stamp bump on a refused report');
   });
 
+  const N = (brand, amount) => ({ subject: `Your payment is on the way | ${brand}`, day: '2026-12-17', text: `Total amount: AED ${amount} Description: Balance Net Online sales till 14th Dec-2026 ${brand} Beneficiary name: TEST LLC` });
+  const C = (ref, amount) => ({ text: `Transaction Reference ${ref} Transaction Date 17-12-2026 Payment Amount ${amount} Payment Currency AED` });
+  const mails = async () => ({ notices: [N('Brand A', '300.00'), N('Brand B', '45.25')], credits: [C('X1', '300.00')], refused: 0 });
+
+  await checkAsync('Talabat mails: a credited notice is saved after the report, the other waits', async () => {
+    const io = memIo();
+    const out = await mailSyncForRefresh({ io, source: source(REPORT), configured: () => true, notices: mails, now: NOW });
+    assert.strictEqual(out.ok, true);
+    assert.deepStrictEqual({ runs: out.direct.runs, transfers: out.direct.transfers, amount: out.direct.amount, waiting: out.direct.waiting }, { runs: 1, transfers: 1, amount: 300, waiting: 1 });
+    const saved = io.store['agg_mailbox.json'].data.payouts.filter(p => p.channel === 'Talabat');
+    assert.deepStrictEqual(saved.map(p => [p.periodFrom, p.periodTo, p.paid, p.bank]), [['2026-12-11', '2026-12-11', 2108.49, true], ['2026-12-12', '2026-12-14', 300, true]]);
+    const again = await mailSyncForRefresh({ io, source: source(REPORT), configured: () => true, notices: mails, now: NOW + 60000 });
+    assert.strictEqual(again.direct.changed, false, 'the same mails read again change nothing');
+    assert.strictEqual(io.store['mail_sync.json'].direct.runs, 1);
+    assert.match(mailSyncFacts(io.store['mail_sync.json'], true).note, /Talabat since the report: 1 run\(s\), AED 300\.00, 1 notice\(s\) waiting/);
+  });
+
+  await checkAsync('Talabat mails: a failed read keeps the report result and the saved payouts', async () => {
+    const io = memIo();
+    const out = await mailSyncForRefresh({ io, source: source(REPORT), configured: () => true, notices: async () => { throw new Error('Gmail could not be reached'); }, now: NOW });
+    assert.strictEqual(out.ok, true);
+    assert.deepStrictEqual(out.direct, { ok: false, error: 'Gmail could not be reached' });
+    assert.strictEqual(io.store['agg_mailbox.json'].data.payouts.length, 1);
+  });
+
+  await checkAsync('no notices reader: the report alone, as before', async () => {
+    const out = await mailSyncForRefresh({ io: memIo(), source: source(REPORT), configured: () => true, now: NOW });
+    assert.strictEqual(out.direct, undefined);
+  });
+
   check('mailSyncFacts: not configured, not run yet, and a good run', () => {
     assert.deepStrictEqual(mailSyncFacts(null, false), { configured: false });
     assert.strictEqual(mailSyncFacts(null, true).note, 'Not run yet');
