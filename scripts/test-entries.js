@@ -1241,6 +1241,30 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     assert.strictEqual(mc.fileName, 'FoodHive-Inventory-MotorCity-2026-12.xlsx');
   });
 
+  await t('count sheet columns: store + line, recount, and the upload reads them', () => {
+    const S = require('../public/inventory-sheet.js');
+    const heads = S.COLS.map(c => c[1]);
+    const COUNT = /physical\s*count|closing\s*(stock|qty|count)|^count(ed)?( qty)?$|^qty$|^quantity$|stock\s*count/i;
+    assert.deepStrictEqual(heads.filter(h => COUNT.test(h)), ['Physical Count'], 'only one column reads as the count');
+    assert.ok(S.HEAD <= 15, 'header inside the rows the upload scans');
+    const f = S.rowFormulas(12, '$J$7', '$O$7');
+    assert.ok(f.count.startsWith(`IF(${S.L.recount}12<>"",${S.L.recount}12,`), 'a recount replaces store + line');
+    assert.ok(f.check.includes('$J$7') && f.check.includes('$O$7'), 'tolerance from the header cells');
+    const title = ['FoodHive · Jaddaf · Dec 2026 Inventory Count'];
+    const row = (item, store, line, recount, total) => [1, '', item, 'Dry Goods', 'kg', '', 10, null, null, store, line, recount, total];
+    const sheets = [
+      { name: 'Count Sheet', rows: [title, heads, row('RICE', 4, 2, null, 6), row('FLOUR', 4, 2, 5, null), row('SUGAR', 3, null, null, null), row('SALT', null, null, null, null)] },
+      { name: 'Blind Count', rows: [title, ['#', 'Item Name', 'UOM', 'Pack size', 'Store', 'Kitchen line'], [1, 'RICE', 'kg', '', 4, 2]] },
+      { name: 'Variance', rows: [title, ['Rank', '#', 'Item Name', 'Physical Count'], [1, 1, 'RICE', 6]] }
+    ];
+    const p = E.parseInventory(sheets, 'x.xlsx');
+    assert.deepStrictEqual(p.rows.map(r => [r.item, r.qty]), [['RICE', 6], ['FLOUR', 5], ['SUGAR', 3]], 'total, else recount, else store + line; blank = not counted');
+    assert.deepStrictEqual(p.sheets, ['Count Sheet']);
+    assert.deepStrictEqual([p.location, p.month], ['Jaddaf', '2026-12']);
+    const old = E.parseInventory([{ name: 'Stock', rows: [['Item Name', 'Unit', 'Physical Count'], ['RICE', 'kg', 7], ['SALT', 'kg', '']] }], 'Jaddaf Nov 2026.xlsx');
+    assert.deepStrictEqual(old.rows.map(r => [r.item, r.qty]), [['RICE', 7]], 'the team\'s own layout reads as before');
+  });
+
   await t('inventory sheet UOM and pack: bills, then POs (price agrees), then price list, then what the team typed', () => {
     const S = require('../public/inventory-sheet.js');
     const P = o => Object.assign({ supplier: 'S', invoiceNo: 'I', source: 'zoho', location: 'Motor City', date: '2026-11-10', qty: 1, category: 'Dry Goods' }, o);
