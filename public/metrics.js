@@ -23,7 +23,7 @@
     ['Days Sales Outstanding', 'Cash & receivables', 'Aggregator receivable as of today (whole history) ÷ expected aggregator payouts per day over the last 30 days; not changed by the date filter', 'days', -1, 'Orders, settlements, contracts', 'finance acctsales'],
     ['Stock on Hand', 'Finance overview', 'Closing stock from the latest month-end count on or before the end of the dates (a count before the start is used when none falls inside); shown as 0 when counted at zero', 'AED', 0, 'Inventory counts', 'finance'],
     // ---- Expenses & budget ----
-    ['Expenses vs Budget', 'Expenses & budget', 'Actual expenses ÷ budget for the dates (monthly budget per category × days ÷ days in month; baseline = median of the last 3 whole months where no budget is set)', '%', -1, 'Settings, Zoho, entries, payroll', 'expenses'],
+    ['Expenses vs Budget', 'Expenses & budget', 'Actual expenses ÷ budget for the dates (monthly budget per category × days ÷ days in month; baseline = median of the last 3 whole months where no budget is set). The budget is company-wide: under a Branch pick each category is compared with that kitchen\'s own baseline', '%', -1, 'Settings, Zoho, entries, payroll', 'expenses'],
     ['Budget Variance', 'Expenses & budget', 'Actual − budget for the dates (positive = over)', 'AED', -1, 'As Expenses vs Budget', 'expenses'],
     ['Categories Over Budget', 'Expenses & budget', 'Categories whose actual exceeds their budget or baseline', 'count', -1, 'As Expenses vs Budget', 'expenses'],
     ['Estimated Costs', 'Expenses & budget', 'Regular monthly costs Zoho has not booked for a month, at the median of their last 3 bookings (or the contract, for rent)', 'AED', 0, 'Zoho, contracts', 'expenses'],
@@ -150,7 +150,7 @@
     ['Recon Variance', 'Cash & receivables', 'Declared − system (customer-paid, non-cancelled), over the declared day, branch and tender lines only; sales never declared are under Not Declared', 'AED', 0, 'Typed / Zoho daily sales vs orders', 'acctsales'],
     ['Till Count Variance', 'Cash & receivables', 'Counted till − (opening float + cash sales), for the till days with a count', 'AED', 0, 'Till float entries vs orders', 'acctsales'],
     ['Not Declared', 'Cash & receivables', 'System sales (customer-paid, non-cancelled) on a day, branch and tender with no declared line', 'AED', 0, 'Typed / Zoho daily sales vs orders', 'acctsales'],
-    ['Cash Short/Excess', 'Cash & receivables', 'Declared cash − system cash', 'AED', 0, 'Typed / Zoho vs orders', 'acctsales'],
+    ['Cash Short/Excess', 'Cash & receivables', 'Declared cash − system cash. Own-channel sales count on the till\'s day: a sale before 04:00 belongs to the day before', 'AED', 0, 'Typed / Zoho vs orders', 'acctsales'],
     ['Days Reconciled', 'Cash & receivables', 'Branch-days that traded and have a declaration ÷ branch-days that traded', 'count', 1, 'Entries', 'acctsales'],
     ['Expense % of Net Sales', 'Expenses & budget', 'Total expenses ÷ Net Sales', '%', -1, 'Zoho, entries, payroll', 'expenses'],
     ['Staff Provisions', 'Expenses & budget', 'Gratuity and leave accrued in the dates from the HR roster (needs the HR PIN; left out without it). Part of Total Expenses and Operating Profit', 'AED', -1, 'HR roster', 'expenses'],

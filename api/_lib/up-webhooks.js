@@ -266,6 +266,7 @@ function webhookFacts(m, now = Date.now()) {
   }
   if (!retry) notes.push('Missed-delivery retry: not run yet.');
   else if (retry.skipped || retry.reason) notes.push('Missed-delivery retry: add UP_API_USERNAME and UP_API_KEY (Atlas → Settings → API Access) in Vercel.');
+  else if (retry.httpStatus === 401) notes.push('Missed-delivery retry is off: UrbanPiper refused the API username or key. Copy both again from Atlas → Settings → API Access into Vercel (UP_API_USERNAME, UP_API_KEY).');
   else if (retry.error || retry.status !== 'success') notes.push(`Missed-delivery retry failed: ${retry.error || retry.message || retry.httpStatus}.`);
   const recErr = figureDiffs || extra ? `Webhook vs Atlas: ${figureDiffs + extra} differences` : null;
   return {

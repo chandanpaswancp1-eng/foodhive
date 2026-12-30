@@ -18,12 +18,15 @@ function renderExpenses() {
   const [from, to] = feRange();
   const f = acctFigures(null, { sel: false });
   const h = expHistory(from, S.f.location);
-  const budget = (FE.settings && FE.settings.budget) || {};
+  // The budget is one company-wide amount per category: one kitchen is set against
+  // its own baseline instead, never against the whole company's budget.
+  const oneKitchen = !pcAll(S.f.location);
+  const budget = oneKitchen ? {} : (FE.settings && FE.settings.budget) || {};
   // Budget up to today, like the actual costs beside it.
   const bva = FHEntries.budgetVsActual(f.byCat, budget, h.byCat || [], from, to > feToday() ? feToday() : to);
   const over = bva.rows.filter(r => r.over);
   const topCat = bva.rows.filter(r => r.actual > 0)[0];
-  const basisNote = bva.anyBudget ? 'Budget from ⚙ Set budget; categories without one use their baseline (median of the last 3 whole months).' : `No budget set yet: every category is compared with its baseline, the median of ${h.months.map(feMonthName).join(', ')}. Set a budget with ⚙ Set budget.`;
+  const basisNote = oneKitchen ? 'One kitchen: each category is compared with its own baseline (median of the last 3 whole months). The budget is company-wide and applies under Branch All.' : bva.anyBudget ? 'Budget from ⚙ Set budget; categories without one use their baseline (median of the last 3 whole months).' : `No budget set yet: every category is compared with its baseline, the median of ${h.months.map(feMonthName).join(', ')}. Set a budget with ⚙ Set budget.`;
   kpis('kpi-expenses', [
     ['Expenses vs Budget', bva.budget ? pc(bva.actual / bva.budget, 1) : '–', false, feScroll('exBudget'), false, FHMetrics.tip('Expenses vs Budget') + ' ' + basisNote, 'nav'],
     ['Budget Variance', bva.budget ? (bva.variance > 0 ? '+' : '') + `<span>${money(bva.variance)}</span>` : '–', false, feScroll('exBudget'), false, FHMetrics.tip('Budget Variance') + ' ' + basisNote, 'nav'],

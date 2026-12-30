@@ -111,7 +111,10 @@ function downloadPlXlsx(filename, pl) {
   });
   const last = 2 + pl.rows.length + 1;
   set(last, 0, { t: 's', v: 'Prime cost (food, packaging and labour)' }); set(last, 1, money(pl.primeCost)); set(last, 2, pct(last, pl.primeCost));
-  ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: last, c: 2 } });
+  const offEb = pl.official && pl.official.lines ? pl.official.lines.ebitda : null;
+  set(last + 2, 0, { t: 's', v: 'Basis: dashboard build-up (orders, bills, entries)' });
+  if (offEb != null) { set(last + 3, 0, { t: 's', v: 'Management accounts EBITDA (official for these months)' }); set(last + 3, 1, money(offEb)); }
+  ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: last + 3, c: 2 } });
   ws['!cols'] = [{ wch: 34 }, { wch: 16 }, { wch: 14 }];
   ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 2 } }];
   XLSX.utils.book_append_sheet(wb, ws, 'P&L');
@@ -216,8 +219,12 @@ function renderExport() {
   $('#expEventsCount').textContent = `${cnt(events.length)} 86/out-of-stock events in range`;
   if ($('#expInvoicesCount')) $('#expInvoicesCount').textContent = `${cnt(exportInvoicesInRange().length)} invoices total`;
   if ($('#expBillsCount')) $('#expBillsCount').textContent = `${cnt(exportBillsInRange().length)} bills total`;
+  // The export is the dashboard build-up; where the management accounts cover the
+  // dates their EBITDA is the official figure, so it is named beside it.
+  const plReady = feEnsure(['acct', 'proc']);
   const pl = computeExportPL();
-  $('#expPLSummary').textContent = pl ? `Net Sales ${money(pl.net)} · EBITDA ${money(pl.eb)} in range` : 'No data for range';
+  const offEb = pl && pl.official && pl.official.lines ? pl.official.lines.ebitda : null;
+  $('#expPLSummary').textContent = !plReady ? 'Loading the finance months…' : pl ? `Net Sales ${money(pl.net)} · EBITDA ${money(pl.eb)} (dashboard build-up)${offEb == null ? '' : ` · management accounts EBITDA ${money(offEb)} (official)`}` : 'No data for range';
 }
 
 const ORDER_MONEY_COLS = ['Net Sales (AED)', 'Receipt Total (AED)', 'Discount (AED)', 'Charges (AED)', 'Delivery Charges (AED)'];

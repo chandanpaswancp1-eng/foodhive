@@ -437,7 +437,11 @@ function base(page, skipDate, loc) {
     if (!skipDate && !dateOk(o.receivedAt)) return false;
     if (!eq(o.brand, f.brand) || !eq(o.location, kitchen) || !eq(o.cuisine, f.cuisine)) return false;
     if (page === 'sales' || page === 'commission' || page === 'ebitda') {
-      if (!eq(o.channel, f.channel) || !eq(o.payment, f.payment) || !eq(o.partner, f.partner)) return false;
+      if (!eq(o.channel, f.channel)) return false;
+      // Platform Costs and Profit & Loss show no Payment, Partner, Day or time control:
+      // a pick left on Order Details narrowed them unseen.
+      if (page !== 'sales') return true;
+      if (!eq(o.payment, f.payment) || !eq(o.partner, f.partner)) return false;
       if (!eq(dowOf(o.receivedAt), f.day)) return false;
       if (f.slot && f.slot !== 'All' && slotOf(dubaiHour(o.receivedAt)) !== f.slot) return false;
       if (f.hour != null && f.hour !== 'All' && String(dubaiHour(o.receivedAt)) !== String(f.hour)) return false;
@@ -3739,7 +3743,7 @@ function renderZohoCostBreakdownBody() {
 // their figures are official and shown beside it. Under a brand, channel or
 // other order filter the typed cost panel supplies the costs.
 const PL = { view: 'kitchen' };
-const plNarrowed = () => ['channel', 'brand', 'payment', 'partner', 'day', 'slot', 'hour', 'cuisine'].some(k => S.f[k] != null && S.f[k] !== 'All' && !(Array.isArray(S.f[k]) && !S.f[k].length));
+const plNarrowed = () => ['channel', 'brand', 'cuisine'].some(k => S.f[k] != null && S.f[k] !== 'All' && !(Array.isArray(S.f[k]) && !S.f[k].length));
 // The dashboard build-up for one kitchen (or the filter's) and dates.
 // The expense categories inside an operating-cost line, and the accounts
 // inside each (hover text on the statement; "Other" never stands unnamed).
@@ -6518,7 +6522,7 @@ const FE = { docs: { acct: {}, proc: {} }, pending: new Set(), error: null, fail
 // Procurement group (restructure part 3): Purchasing (page id procsales,
 // address #purchasing), POs & Invoices, Payables & Terms, Inventory & COGS.
 const PROC_PAGES = ['procsales', 'procpos', 'payables', 'inventory'];
-const FE_PAGES = ['acctsales', 'ebitda', 'finance', 'expenses', 'breakeven'].concat(PROC_PAGES);
+const FE_PAGES = ['acctsales', 'ebitda', 'finance', 'expenses', 'breakeven', 'export'].concat(PROC_PAGES);
 const feToday = () => dkey(Date.now());
 const feMonthNow = () => feToday().slice(0, 7);
 const feAmt = n => (n == null || !isFinite(n) ? '–' : Number(n).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
@@ -7000,7 +7004,10 @@ function acctFigures(loc, opts) {
   const commission = platform.total;
   const reconRows = feRows('acct', 'recon', { from, to, loc: kitchen }).filter(r => !sel.tender || r.tender === sel.tender);
   const floatRows = sel.tender ? [] : feRows('acct', 'float', { from, to, loc: kitchen });
-  const recon = FHEntries.reconcile(reconRows, O, dkey, floatRows);
+  // Own-channel sales are reconciled by the till's day (a sale after midnight counts
+  // with the shift it belongs to), so the orders are picked by that day too.
+  const RO = S.orders.filter(o => { const d = FHEntries.reconDay(o, dkey, FHEntries.tillDay); return d >= from && d <= to && eq(o.location, kitchen) && (!sel.tender || FHEntries.tenderOf(o) === sel.tender); });
+  const recon = FHEntries.reconcile(reconRows, RO, dkey, floatRows, FHEntries.tillDay);
   const typedExp = feRows('acct', 'expenses', { from, to, loc: kitchen }).filter(r => !sel.category || r.category === sel.category);
   // Zoho P&L expense accounts, spread by days (Group rows only under All).
   const zohoExp = feZohoExpenses(from, to, kitchen).filter(r => !sel.category || r.category === sel.category);
@@ -7232,7 +7239,7 @@ const feVar = v => `<span class="${v < -0.5 ? 'fe-bad' : v > 0.5 ? 'fe-warn' : '
 
 // Orders behind one system figure (day, branch, tender).
 function feDrillOrders(date, location, tender) {
-  const O = S.orders.filter(o => !o.cancelled && dkey(o.receivedAt) === date && o.location === location && FHEntries.tenderOf(o) === tender)
+  const O = S.orders.filter(o => !o.cancelled && FHEntries.reconDay(o, dkey, FHEntries.tillDay) === date && o.location === location && FHEntries.tenderOf(o) === tender)
     .sort((a, b) => a.receivedAt - b.receivedAt);
   const tot = { t: 'Total', paid: sum(O, FHEntries.paidOf), receiptTotal: sum(O, o => o.receiptTotal), discount: sum(O, o => o.discount) };
   feModal(`${tender} orders · ${location} · ${shortDay(date)}`, `${O.length} orders make up the system figure (customer-paid = receipt − discount, VAT-inclusive; cancelled orders excluded).`,
@@ -7698,12 +7705,15 @@ function renderExpenses() {
   const [from, to] = feRange();
   const f = acctFigures(null, { sel: false });
   const h = expHistory(from, S.f.location);
-  const budget = (FE.settings && FE.settings.budget) || {};
+  // The budget is one company-wide amount per category: one kitchen is set against
+  // its own baseline instead, never against the whole company's budget.
+  const oneKitchen = !pcAll(S.f.location);
+  const budget = oneKitchen ? {} : (FE.settings && FE.settings.budget) || {};
   // Budget up to today, like the actual costs beside it.
   const bva = FHEntries.budgetVsActual(f.byCat, budget, h.byCat || [], from, to > feToday() ? feToday() : to);
   const over = bva.rows.filter(r => r.over);
   const topCat = bva.rows.filter(r => r.actual > 0)[0];
-  const basisNote = bva.anyBudget ? 'Budget from ⚙ Set budget; categories without one use their baseline (median of the last 3 whole months).' : `No budget set yet: every category is compared with its baseline, the median of ${h.months.map(feMonthName).join(', ')}. Set a budget with ⚙ Set budget.`;
+  const basisNote = oneKitchen ? 'One kitchen: each category is compared with its own baseline (median of the last 3 whole months). The budget is company-wide and applies under Branch All.' : bva.anyBudget ? 'Budget from ⚙ Set budget; categories without one use their baseline (median of the last 3 whole months).' : `No budget set yet: every category is compared with its baseline, the median of ${h.months.map(feMonthName).join(', ')}. Set a budget with ⚙ Set budget.`;
   kpis('kpi-expenses', [
     ['Expenses vs Budget', bva.budget ? pc(bva.actual / bva.budget, 1) : '–', false, feScroll('exBudget'), false, FHMetrics.tip('Expenses vs Budget') + ' ' + basisNote, 'nav'],
     ['Budget Variance', bva.budget ? (bva.variance > 0 ? '+' : '') + `<span>${money(bva.variance)}</span>` : '–', false, feScroll('exBudget'), false, FHMetrics.tip('Budget Variance') + ' ' + basisNote, 'nav'],
@@ -13682,20 +13692,23 @@ function bsPairs(now) {
 // Health figures from the dashboard's own orders, for the last 7 days against the 7 before.
 function bsHealth(orders, now, ratingOf) {
   // Today and the 6 days before = 7 days; the 7 before that to compare.
-  const wk = dkey(now - 6 * BS_DAY), prev = dkey(now - 13 * BS_DAY);
-  let net7 = 0, net14 = 0, cancel7 = 0, all7 = 0, last = 0;
+  // The change compares complete days only (the 7 to yesterday against the 7 before):
+  // with today's part-day in, a flat brand read about 10% down every morning.
+  const wk = dkey(now - 6 * BS_DAY), today = dkey(now), c7 = dkey(now - 7 * BS_DAY), p7 = dkey(now - 14 * BS_DAY);
+  let net7 = 0, cur = 0, net14 = 0, cancel7 = 0, all7 = 0, last = 0;
   const lastBy = {}, week = [];
   for (const o of orders) {
     const d = oDay(o);
     if (!o.cancelled) {
-      if (d >= wk) net7 += o.netSales || 0; else if (d >= prev) net14 += o.netSales || 0;
+      if (d >= wk) net7 += o.netSales || 0;
+      if (d < today) { if (d >= c7) cur += o.netSales || 0; else if (d >= p7) net14 += o.netSales || 0; }
       if (o.receivedAt > (lastBy[o.channel] || 0)) lastBy[o.channel] = o.receivedAt;
       if (o.receivedAt > last) last = o.receivedAt;
     }
     if (d >= wk) { all7++; week.push(o); if (o.cancelled) cancel7++; }
   }
   const delayed = week.length ? wkValues(week.filter(o => !o.cancelled), []).delayed : null;
-  return { net7, change: net14 ? (net7 - net14) / net14 : null, cancelRate: all7 ? cancel7 / all7 : null, delayed, rating: ratingOf, last, lastBy, orders: all7 };
+  return { net7, change: net14 ? (cur - net14) / net14 : null, cancelRate: all7 ? cancel7 / all7 : null, delayed, rating: ratingOf, last, lastBy, orders: all7 };
 }
 const BS_STATE = { online: ['On', 'bs-on'], offline: ['Off', 'bs-off'], paused: ['Paused', 'bs-pause'], notListed: ['Not in capture', 'bs-na'], notCaptured: ['Not captured', 'bs-na'] };
 function bsCellHtml(cell, flag) {
@@ -13754,7 +13767,7 @@ function renderBrandStatus() {
       + `<td>${h.last ? bsAgo(h.last) : '–'}</td></tr>`;
   }).join('');
   main.innerHTML = `<div class="bs-wrap"><table class="bs-table kc-table"><thead><tr><th scope="col" class="ex-tl">Brand</th><th scope="col">Kitchen</th>${heads}`
-    + `<th scope="col">Net Sales 7 d</th><th scope="col">vs prior 7 d</th><th scope="col">Cancel 7 d</th><th scope="col">Delayed 7 d</th><th scope="col">Rating</th><th scope="col">Last order</th></tr></thead><tbody>${body}</tbody></table></div>`
+    + `<th scope="col">Net Sales 7 d</th><th scope="col" title="The 7 complete days to yesterday against the 7 before">vs prior 7 d</th><th scope="col">Cancel 7 d</th><th scope="col">Delayed 7 d</th><th scope="col">Rating</th><th scope="col">Last order</th></tr></thead><tbody>${body}</tbody></table></div>`
     + `<p class="muted small">Health figures use the dashboard's own orders (last 7 days, cancelled orders excluded from sales). Rating is the brand's average across the aggregators. Click a row for its stores and the pages for that brand.</p>`;
   pageRows($('table', main), { key: 'bs-main' });
   main.onclick = e => {
@@ -14240,7 +14253,10 @@ function downloadPlXlsx(filename, pl) {
   });
   const last = 2 + pl.rows.length + 1;
   set(last, 0, { t: 's', v: 'Prime cost (food, packaging and labour)' }); set(last, 1, money(pl.primeCost)); set(last, 2, pct(last, pl.primeCost));
-  ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: last, c: 2 } });
+  const offEb = pl.official && pl.official.lines ? pl.official.lines.ebitda : null;
+  set(last + 2, 0, { t: 's', v: 'Basis: dashboard build-up (orders, bills, entries)' });
+  if (offEb != null) { set(last + 3, 0, { t: 's', v: 'Management accounts EBITDA (official for these months)' }); set(last + 3, 1, money(offEb)); }
+  ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: last + 3, c: 2 } });
   ws['!cols'] = [{ wch: 34 }, { wch: 16 }, { wch: 14 }];
   ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 2 } }];
   XLSX.utils.book_append_sheet(wb, ws, 'P&L');
@@ -14345,8 +14361,12 @@ function renderExport() {
   $('#expEventsCount').textContent = `${cnt(events.length)} 86/out-of-stock events in range`;
   if ($('#expInvoicesCount')) $('#expInvoicesCount').textContent = `${cnt(exportInvoicesInRange().length)} invoices total`;
   if ($('#expBillsCount')) $('#expBillsCount').textContent = `${cnt(exportBillsInRange().length)} bills total`;
+  // The export is the dashboard build-up; where the management accounts cover the
+  // dates their EBITDA is the official figure, so it is named beside it.
+  const plReady = feEnsure(['acct', 'proc']);
   const pl = computeExportPL();
-  $('#expPLSummary').textContent = pl ? `Net Sales ${money(pl.net)} · EBITDA ${money(pl.eb)} in range` : 'No data for range';
+  const offEb = pl && pl.official && pl.official.lines ? pl.official.lines.ebitda : null;
+  $('#expPLSummary').textContent = !plReady ? 'Loading the finance months…' : pl ? `Net Sales ${money(pl.net)} · EBITDA ${money(pl.eb)} (dashboard build-up)${offEb == null ? '' : ` · management accounts EBITDA ${money(offEb)} (official)`}` : 'No data for range';
 }
 
 const ORDER_MONEY_COLS = ['Net Sales (AED)', 'Receipt Total (AED)', 'Discount (AED)', 'Charges (AED)', 'Delivery Charges (AED)'];

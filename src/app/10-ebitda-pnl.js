@@ -320,7 +320,7 @@ function renderZohoCostBreakdownBody() {
 // their figures are official and shown beside it. Under a brand, channel or
 // other order filter the typed cost panel supplies the costs.
 const PL = { view: 'kitchen' };
-const plNarrowed = () => ['channel', 'brand', 'payment', 'partner', 'day', 'slot', 'hour', 'cuisine'].some(k => S.f[k] != null && S.f[k] !== 'All' && !(Array.isArray(S.f[k]) && !S.f[k].length));
+const plNarrowed = () => ['channel', 'brand', 'cuisine'].some(k => S.f[k] != null && S.f[k] !== 'All' && !(Array.isArray(S.f[k]) && !S.f[k].length));
 // The dashboard build-up for one kitchen (or the filter's) and dates.
 // The expense categories inside an operating-cost line, and the accounts
 // inside each (hover text on the statement; "Other" never stands unnamed).

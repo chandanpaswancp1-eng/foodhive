@@ -58,7 +58,7 @@ const feVar = v => `<span class="${v < -0.5 ? 'fe-bad' : v > 0.5 ? 'fe-warn' : '
 
 // Orders behind one system figure (day, branch, tender).
 function feDrillOrders(date, location, tender) {
-  const O = S.orders.filter(o => !o.cancelled && dkey(o.receivedAt) === date && o.location === location && FHEntries.tenderOf(o) === tender)
+  const O = S.orders.filter(o => !o.cancelled && FHEntries.reconDay(o, dkey, FHEntries.tillDay) === date && o.location === location && FHEntries.tenderOf(o) === tender)
     .sort((a, b) => a.receivedAt - b.receivedAt);
   const tot = { t: 'Total', paid: sum(O, FHEntries.paidOf), receiptTotal: sum(O, o => o.receiptTotal), discount: sum(O, o => o.discount) };
   feModal(`${tender} orders · ${location} · ${shortDay(date)}`, `${O.length} orders make up the system figure (customer-paid = receipt − discount, VAT-inclusive; cancelled orders excluded).`,
