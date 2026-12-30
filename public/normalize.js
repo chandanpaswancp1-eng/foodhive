@@ -330,7 +330,7 @@
   // A day whose ops report failed comes back without prep times; a time once
   // recorded never goes away, so the stored one is kept (it used to be wiped
   // until a later sync's ops pull worked).
-  const TIME_KEYS = ['acceptedAt', 'startedAt', 'preparedAt', 'sentToDispatcherAt', 'dispatchedAt', 'deliveredAt'];
+  const TIME_KEYS = ['acceptedAt', 'startedAt', 'preparedAt', 'stdAt', 'dispatchedAt', 'deliveredAt'];
   function keepTimes(prev, next) {
     if (!prev) return next;
     const keep = TIME_KEYS.filter(k => !next[k] && prev[k]);

@@ -11,7 +11,7 @@ const FE = { docs: { acct: {}, proc: {} }, pending: new Set(), error: null, fail
 // Procurement group (restructure part 3): Purchasing (page id procsales,
 // address #purchasing), POs & Invoices, Payables & Terms, Inventory & COGS.
 const PROC_PAGES = ['procsales', 'procpos', 'payables', 'inventory'];
-const FE_PAGES = ['acctsales', 'ebitda', 'finance', 'expenses'].concat(PROC_PAGES);
+const FE_PAGES = ['acctsales', 'ebitda', 'finance', 'expenses', 'breakeven'].concat(PROC_PAGES);
 const feToday = () => dkey(Date.now());
 const feMonthNow = () => feToday().slice(0, 7);
 const feAmt = n => (n == null || !isFinite(n) ? '–' : Number(n).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));

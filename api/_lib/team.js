@@ -85,7 +85,8 @@ function readPayload(token, secret, now = Date.now()) {
   const [body, sig] = String(token || '').split('.');
   if (!body || !sig) return null;
   const want = crypto.createHmac('sha256', tokenKey(secret)).update(body).digest('base64url');
-  if (sig.length !== want.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
+  const got = Buffer.from(sig), exp = Buffer.from(want); // byte lengths: a non-ASCII signature used to throw
+  if (got.length !== exp.length || !crypto.timingSafeEqual(got, exp)) return null;
   let p; try { p = JSON.parse(Buffer.from(body, 'base64url').toString()); } catch (e) { return null; }
   if (!p || typeof p.id !== 'string') return null; // tokens made before 21 Dec 2026 still carry exp; it is ignored
   return p;

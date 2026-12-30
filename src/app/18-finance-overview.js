@@ -3,15 +3,17 @@
 // for the dates, cash and working capital as of today, and everything that
 // needs attention, each opening its page.
 const FIN = { cache: {} };
-function finMonthStatement(m) {
+function finMonthStatement(m, loc) {
   // A whole month (to today for the current one): management accounts where
   // they cover it, else the dashboard build-up. Cached per data version.
-  const key = [m, FE.ver, S.dataVer, (FB.docs.statements && FB.docs.statements.savedAt) || 0, JSON.stringify(prProvision(m))].join('|');
+  const grp = loc == null || loc === 'All';
+  const key = [m, grp ? 'All' : JSON.stringify(loc), FE.ver, S.dataVer, (FB.docs.statements && FB.docs.statements.savedAt) || 0, JSON.stringify(prProvision(m))].join('|');
   if (FIN.cache[key]) return FIN.cache[key];
   const today = feToday(), end = `${m}-${pad(FHEntries.daysInMonth(m))}`;
   const to = end < today ? end : today;
-  const hl = fbHeadline(m + '-01', to, { group: true });
-  const st = hl ? FHPnl.fromStatements(hl.m) : pnlStatement('All', m + '-01', to, null);
+  // A Branch pick has no management accounts: that kitchen's own build-up.
+  const hl = grp ? fbHeadline(m + '-01', to, { group: true }) : null;
+  const st = hl ? FHPnl.fromStatements(hl.m) : pnlStatement(grp ? 'All' : loc, m + '-01', to, null);
   st.month = m; st.partial = to !== end; st.official = !!(hl && !hl.flash); st.flash = !!(hl && hl.flash);
   FIN.cache[key] = st;
   return st;
@@ -105,7 +107,7 @@ function renderFinance() {
   // This period vs the last closed month, line by line; a period that is that
   // month (or earlier) is set against the month before it, not against itself.
   const cmpM = from.slice(0, 7) <= lastClosed ? FHEntries.addMonths(from.slice(0, 7), -1) : lastClosed;
-  const lc = finMonthStatement(cmpM);
+  const lc = finMonthStatement(cmpM, S.f.location);
   const ct = $('#finCompare');
   if (ct) {
     const cur = FHPnl.rows(H), prev = FHPnl.rows(lc);
@@ -117,7 +119,7 @@ function renderFinance() {
   // Last 6 months: Net Sales, contribution and EBITDA.
   const months = FHEntries.monthsBetween(FHEntries.addMonths(feToday().slice(0, 7), -5), feToday().slice(0, 7)).filter(m => m >= '2026-08');
   const ready2 = feEnsureMonths(months);
-  const T = ready2 ? months.map(finMonthStatement) : [];
+  const T = ready2 ? months.map(m => finMonthStatement(m, S.f.location)) : [];
   if (!T.length) mk('c-fin-trend', { __empty: true, __emptyText: 'Loading the finance months…' });
   else lineChart('c-fin-trend', T.map(t => feMonthName(t.month) + (t.partial ? ' (to date)' : '') + (t.official ? ' (mgmt)' : t.flash ? ' (flash est.)' : '')), [
     { name: 'Net Sales', color: Y, data: T.map(t => t.lines.net) },

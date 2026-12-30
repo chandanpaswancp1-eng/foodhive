@@ -119,9 +119,9 @@ async function t(name, fn) { try { await fn(); pass++; console.log('ok  ', name)
   });
   await t('a fresh order without prep times keeps the stored ones', async () => {
     const N = require('../public/normalize.js');
-    const prev = { id: 'a', startedAt: 1000, preparedAt: 2000, deliveredAt: 3000 };
-    const next = { id: 'a', startedAt: null, preparedAt: 2500 };
-    assert.deepStrictEqual(N.keepTimes(prev, next), { id: 'a', startedAt: 1000, preparedAt: 2500, deliveredAt: 3000 });
+    const prev = { id: 'a', startedAt: 1000, preparedAt: 2000, stdAt: 2600, deliveredAt: 3000 };
+    const next = { id: 'a', startedAt: null, preparedAt: 2500, stdAt: null };
+    assert.deepStrictEqual(N.keepTimes(prev, next), { id: 'a', startedAt: 1000, preparedAt: 2500, stdAt: 2600, deliveredAt: 3000 });
     assert.strictEqual(N.keepTimes(null, next), next);
   });
   await t('a pull past its deadline starts no day and lists every day as failed (stored rows kept)', async () => {

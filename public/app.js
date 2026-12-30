@@ -1520,7 +1520,7 @@ function renderCommissionDrillBody() {
             <td>TOTAL</td><td style="text-align:right">${cnt(totOrders)}</td><td style="text-align:right">${money(net)}</td><td style="text-align:right">${money(commission)}</td><td style="text-align:right">${net ? pc(commission / net, 1) : '–'}</td><td style="text-align:center">–</td>
           </tr>
           ${rows.map(r => {
-            const isActive = S.f.channel === r.k;
+            const isActive = isPick(S.f.channel, r.k);
             return `<tr class="kpi-drill-row" data-channel="${esc(r.k)}" style="cursor:pointer;background:${isActive ? '#FFFDF2' : '#fff'};transition:background-color .15s ease">
               <td style="font-weight:600;${isActive ? 'color:#b38600' : ''}">${isActive ? '● ' : ''}${esc(r.k)}</td>
               <td style="text-align:right">${cnt(r.orders)}</td>
@@ -1536,7 +1536,7 @@ function renderCommissionDrillBody() {
   body.querySelectorAll('.kpi-drill-row').forEach(tr => {
     const ch = tr.dataset.channel;
     tr.onclick = () => {
-      S.f.channel = (S.f.channel === ch ? 'All' : ch);
+      S.f.channel = (isPick(S.f.channel, ch) ? 'All' : ch);
       syncFilterUI();
       renderCommission();
       renderCommissionDrillBody();
@@ -2812,7 +2812,7 @@ function renderItems86() {
     }, isBrandActive, topB ? (isBrandActive ? `Currently showing Brand "${topB.k}" (click to reset)` : `Click to filter 86ed items for Brand "${topB.k}"`) : ''],
     ['Location with Most 86 Items', topL ? `${esc(topL.k)} · ${cnt(topL.rows.length)}` : '–', true, () => {
       if (!topL) return;
-      setKitchen(S.f.location === topL.k ? 'All' : topL.k);
+      setKitchen(isPick(S.f.location, topL.k) ? 'All' : topL.k);
     }, isLocActive, topL ? (isLocActive ? `Currently showing Location "${topL.k}" (click to reset)` : `Click to filter 86ed items for Location "${topL.k}"`) : '']
   ]);
 
@@ -6518,7 +6518,7 @@ const FE = { docs: { acct: {}, proc: {} }, pending: new Set(), error: null, fail
 // Procurement group (restructure part 3): Purchasing (page id procsales,
 // address #purchasing), POs & Invoices, Payables & Terms, Inventory & COGS.
 const PROC_PAGES = ['procsales', 'procpos', 'payables', 'inventory'];
-const FE_PAGES = ['acctsales', 'ebitda', 'finance', 'expenses'].concat(PROC_PAGES);
+const FE_PAGES = ['acctsales', 'ebitda', 'finance', 'expenses', 'breakeven'].concat(PROC_PAGES);
 const feToday = () => dkey(Date.now());
 const feMonthNow = () => feToday().slice(0, 7);
 const feAmt = n => (n == null || !isFinite(n) ? '–' : Number(n).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
@@ -7357,7 +7357,7 @@ function feChannelTx(f, ch, expectedFor, periods, c) {
     .map(([k, l]) => `<button type="button" class="fe-subtab${tab === k ? ' on' : ''}" role="tab" aria-selected="${tab === k}" data-t="${k}">${esc(l)}</button>`).join('');
   let body, foot = '', csv = null;
   if (tab === 'payouts') {
-    const P = f.pays.filter(p => p.periodTo >= f.from && p.periodTo <= f.to)
+    const P = f.pays.filter(p => p.channel === ch && p.periodTo >= f.from && p.periodTo <= f.to)
       .sort((a, b) => String(b.receivedOn || b.periodTo).localeCompare(String(a.receivedOn || a.periodTo)));
     const statusOf = p => { const q = periods.find(x => x.channel === ch && x.location === p.location && x.from === p.periodFrom && x.to === p.periodTo); return q ? q.status : ''; };
     body = feTable([
@@ -7478,7 +7478,8 @@ function feDrillCogs(f) {
 function feDrillStock(f) {
   const m = f.cg.closingMonth;
   const prev = m ? FHEntries.addMonths(m, -1) : null;
-  const val = (mm, loc, cat) => { const d = FE.docs.proc[mm]; const r = ((d && d.stock) || []).find(s => s.location === loc && s.category === cat); return r ? r.closingValue : null; };
+  // Typed rows plus uploaded counts, as the Closing Stock tile reads them.
+  const val = (mm, loc, cat) => { const d = FE.docs.proc[mm]; const r = feStockWithInventory(mm, (d && d.stock) || []).find(s => s.location === loc && s.category === cat); return r ? r.closingValue : null; };
   const rows = [];
   if (m) f.kitchenList.forEach(loc => FHEntries.PURCHASE_CATS.forEach(cat => { const c = val(m, loc, cat), o = val(prev, loc, cat); if (c != null || o != null) rows.push({ loc, cat, o, c, ch: c != null && o != null ? c - o : null }); }));
   feModal(m ? `Stock count · ${m}` : 'Stock count', m ? `Closing count for ${m} against ${prev}. Click a category to narrow the tables to it.` : 'No month-end count entered for the range.', feTable([
@@ -7552,15 +7553,17 @@ function feDso(f) {
 // for the dates, cash and working capital as of today, and everything that
 // needs attention, each opening its page.
 const FIN = { cache: {} };
-function finMonthStatement(m) {
+function finMonthStatement(m, loc) {
   // A whole month (to today for the current one): management accounts where
   // they cover it, else the dashboard build-up. Cached per data version.
-  const key = [m, FE.ver, S.dataVer, (FB.docs.statements && FB.docs.statements.savedAt) || 0, JSON.stringify(prProvision(m))].join('|');
+  const grp = loc == null || loc === 'All';
+  const key = [m, grp ? 'All' : JSON.stringify(loc), FE.ver, S.dataVer, (FB.docs.statements && FB.docs.statements.savedAt) || 0, JSON.stringify(prProvision(m))].join('|');
   if (FIN.cache[key]) return FIN.cache[key];
   const today = feToday(), end = `${m}-${pad(FHEntries.daysInMonth(m))}`;
   const to = end < today ? end : today;
-  const hl = fbHeadline(m + '-01', to, { group: true });
-  const st = hl ? FHPnl.fromStatements(hl.m) : pnlStatement('All', m + '-01', to, null);
+  // A Branch pick has no management accounts: that kitchen's own build-up.
+  const hl = grp ? fbHeadline(m + '-01', to, { group: true }) : null;
+  const st = hl ? FHPnl.fromStatements(hl.m) : pnlStatement(grp ? 'All' : loc, m + '-01', to, null);
   st.month = m; st.partial = to !== end; st.official = !!(hl && !hl.flash); st.flash = !!(hl && hl.flash);
   FIN.cache[key] = st;
   return st;
@@ -7654,7 +7657,7 @@ function renderFinance() {
   // This period vs the last closed month, line by line; a period that is that
   // month (or earlier) is set against the month before it, not against itself.
   const cmpM = from.slice(0, 7) <= lastClosed ? FHEntries.addMonths(from.slice(0, 7), -1) : lastClosed;
-  const lc = finMonthStatement(cmpM);
+  const lc = finMonthStatement(cmpM, S.f.location);
   const ct = $('#finCompare');
   if (ct) {
     const cur = FHPnl.rows(H), prev = FHPnl.rows(lc);
@@ -7666,7 +7669,7 @@ function renderFinance() {
   // Last 6 months: Net Sales, contribution and EBITDA.
   const months = FHEntries.monthsBetween(FHEntries.addMonths(feToday().slice(0, 7), -5), feToday().slice(0, 7)).filter(m => m >= '2026-08');
   const ready2 = feEnsureMonths(months);
-  const T = ready2 ? months.map(finMonthStatement) : [];
+  const T = ready2 ? months.map(m => finMonthStatement(m, S.f.location)) : [];
   if (!T.length) mk('c-fin-trend', { __empty: true, __emptyText: 'Loading the finance months…' });
   else lineChart('c-fin-trend', T.map(t => feMonthName(t.month) + (t.partial ? ' (to date)' : '') + (t.official ? ' (mgmt)' : t.flash ? ' (flash est.)' : '')), [
     { name: 'Net Sales', color: Y, data: T.map(t => t.lines.net) },
@@ -8185,11 +8188,14 @@ function renderPayoutsReceived() {
   const mRows = [];
   [...byM.values()].sort((a, b) => a.month.localeCompare(b.month)).forEach(x => {
     const inc = has && !channelPicked && trend.has(x.month) ? trend.get(x.month) : null;
-    mRows.push({ total: true, month: x.month, channel: 'All platforms', received: x.received, inZoho: x.inZoho, missing: x.missing, inc });
+    // As the tile: the whole month's payouts ex-VAT against Zoho's whole-month income
+    // (the Received column is VAT-inclusive and only the dates picked).
+    const diff = inc == null ? null : sumOf(rows.filter(r => String(r.receivedOn).slice(0, 7) === x.month), r => r.received) / 1.05 - inc;
+    mRows.push({ total: true, month: x.month, channel: 'All platforms', received: x.received, inZoho: x.inZoho, missing: x.missing, inc, diff });
     Object.entries(x.ch).sort((a, b) => b[1].received - a[1].received).forEach(([ch, c]) => mRows.push({ month: x.month, channel: ch, received: c.received, inZoho: c.inZoho, missing: c.missing, inc: null }));
   });
   const mLabel = k => new Date(k + '-01T00:00:00Z').toLocaleString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
-  $('#pr-months').innerHTML = mRows.length ? `<table class="fe-table" id="pr-months-t"><thead><tr><th scope="col">Month paid</th><th scope="col">Platform</th><th scope="col" class="num">Received</th><th scope="col" class="num">In Zoho</th><th scope="col" class="num">Not in Zoho</th><th scope="col" class="num">Zoho income</th><th scope="col" class="num">Received − Zoho income</th></tr></thead><tbody>${mRows.map(r => `<tr${r.total ? ' class="fe-total"' : ''}><td>${r.total ? `<b>${mLabel(r.month)}</b>` : ''}</td><td>${esc(r.channel)}</td><td class="num">${money(r.received)}</td><td class="num">${money(r.inZoho)}</td><td class="num">${money(r.missing)}</td><td class="num">${r.inc == null ? '' : money(r.inc)}</td><td class="num">${r.inc == null ? '' : money(r.received - r.inc)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">No payouts paid in these dates.</p>';
+  $('#pr-months').innerHTML = mRows.length ? `<table class="fe-table" id="pr-months-t"><thead><tr><th scope="col">Month paid</th><th scope="col">Platform</th><th scope="col" class="num">Received</th><th scope="col" class="num">In Zoho</th><th scope="col" class="num">Not in Zoho</th><th scope="col" class="num">Zoho income</th><th scope="col" class="num" title="The whole month's payouts ÷ 1.05, less Zoho income for the month">Month received ex-VAT − Zoho income</th></tr></thead><tbody>${mRows.map(r => `<tr${r.total ? ' class="fe-total"' : ''}><td>${r.total ? `<b>${mLabel(r.month)}</b>` : ''}</td><td>${esc(r.channel)}</td><td class="num">${money(r.received)}</td><td class="num">${money(r.inZoho)}</td><td class="num">${money(r.missing)}</td><td class="num">${r.inc == null ? '' : money(r.inc)}</td><td class="num">${r.diff == null ? '' : money(r.diff)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">No payouts paid in these dates.</p>';
 
   const day = d => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '–');
   const list = sel.slice().sort((a, b) => String(b.receivedOn).localeCompare(String(a.receivedOn)));
@@ -8216,7 +8222,7 @@ function renderPayoutsReceived() {
 
   const csv = {
     tie: () => feCsvDownload(`payouts-tie-out-${from}-${to}.csv`, ['Platform', 'Paid in these dates', 'Zoho or typed', 'For earlier sales', 'For later sales', 'Above expected', 'Paid outside the dates for these sales', 'Amount Received'], tie.concat([tot]).map(r => [r.channel, r.here.toFixed(2), r.other.toFixed(2), (-r.earlier).toFixed(2), (-r.later).toFixed(2), (-r.extra).toFixed(2), r.outside.toFixed(2), r.received.toFixed(2)])),
-    month: () => feCsvDownload(`payouts-by-month-${from}-${to}.csv`, ['Month paid', 'Platform', 'Received', 'In Zoho', 'Not in Zoho', 'Zoho income', 'Received - Zoho income'], mRows.map(r => [r.month, r.channel, r.received.toFixed(2), r.inZoho.toFixed(2), r.missing.toFixed(2), r.inc == null ? '' : r.inc.toFixed(2), r.inc == null ? '' : (r.received - r.inc).toFixed(2)])),
+    month: () => feCsvDownload(`payouts-by-month-${from}-${to}.csv`, ['Month paid', 'Platform', 'Received', 'In Zoho', 'Not in Zoho', 'Zoho income', 'Month received ex-VAT - Zoho income'], mRows.map(r => [r.month, r.channel, r.received.toFixed(2), r.inZoho.toFixed(2), r.missing.toFixed(2), r.inc == null ? '' : r.inc.toFixed(2), r.diff == null ? '' : r.diff.toFixed(2)])),
     rows: () => feCsvDownload(`payouts-${from}-${to}.csv`, ['Paid on', 'Platform', 'Period from', 'Period to', 'Amount', 'Source', 'Zoho', 'Zoho date', 'Zoho account'], list.map(r => [r.receivedOn, r.channel, r.periodFrom || '', r.periodTo || '', (+r.received).toFixed(2), PRV_SRC[r.source] || r.source || '', r.status === 'zoho' ? 'In Zoho' : 'Not in Zoho', r.zoho ? r.zoho.date : '', r.zoho ? r.zoho.to : ''])),
     zoho: () => feCsvDownload(`zoho-transfers-no-payout-${from}-${to}.csv`, ['Date', 'Platform', 'Amount', 'From account', 'To account'], zOnly.map(t => [t.date, t.channel, (+t.amount).toFixed(2), t.account || '', t.to || '']))
   };
@@ -14102,7 +14108,8 @@ async function loadLive(from, to) {
       const mergedOrders = mergeOrdersById(S.orders, j.orders);
       const mergedItems = mergeEvents(S.items, items);
       const mergedLineItems = mergeLineItemsByDay(S.lineItems, oiJson);
-      setData(mergedOrders, mergedItems, mergedLineItems, 'live', `● Live · GrubCENTER (${mergedOrders.length})`);
+      // A date pick only adds days: the Brand, Branch and other picks stay as they are.
+      setData(mergedOrders, mergedItems, mergedLineItems, 'live', `● Live · GrubCENTER (${mergedOrders.length})`, { preserveFilters: true });
       S.loadedRange = [
         S.loadedRange && S.loadedRange[0] && S.loadedRange[0] < from ? S.loadedRange[0] : from,
         S.loadedRange && S.loadedRange[1] && S.loadedRange[1] > to ? S.loadedRange[1] : to
