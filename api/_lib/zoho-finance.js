@@ -255,6 +255,9 @@ async function syncPayouts({ zget, io, bankAccounts, force = false, log = () => 
       rows.forEach(t => {
         if (!t.date) return;
         if (!lastActivity[channel] || t.date > lastActivity[channel]) lastActivity[channel] = t.date;
+        // Zoho can ignore date_start and send the whole history: rows before the
+        // cut-off are already stored, and adding them again stored each day once per run.
+        if (cut && t.date < cut) return;
         if (t.transaction_type === 'customer_payment' && t.debit_or_credit === 'debit') addDeclared(t.date, channel, t.amount);
         // Money leaving the aggregator account for another bank account is the payout.
         if (channel !== 'Cash' && t.transaction_type === 'transfer_fund' && t.debit_or_credit === 'credit') {
@@ -270,8 +273,10 @@ async function syncPayouts({ zget, io, bankAccounts, force = false, log = () => 
   let allTransfers = transfers;
   if (cut) {
     // Stored rows before the cut stay; from the cut on, this read replaces them.
-    allTransfers = (doc.transfers || []).filter(t => t.date < cut).concat(transfers);
-    daily = (doc.declared || []).filter(d => d.date < cut).concat(daily);
+    // One stored row per key: copies saved before the cut-off check are dropped here.
+    const once = (rows, key) => [...new Map(rows.map(r => [key(r), r])).values()];
+    allTransfers = once((doc.transfers || []).filter(t => t.date < cut), t => t.id).concat(transfers);
+    daily = once((doc.declared || []).filter(d => d.date < cut), d => d.date + '|' + d.tender).concat(daily);
     Object.entries(doc.lastActivity || {}).forEach(([c, d]) => { if (!lastActivity[c] || d > lastActivity[c]) lastActivity[c] = d; });
   }
   allTransfers.sort((a, b) => a.date.localeCompare(b.date) || a.channel.localeCompare(b.channel));
