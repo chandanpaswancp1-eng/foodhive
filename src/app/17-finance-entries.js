@@ -11,7 +11,7 @@ const FE = { docs: { acct: {}, proc: {} }, pending: new Set(), error: null, fail
 // Procurement group (restructure part 3): Purchasing (page id procsales,
 // address #purchasing), POs & Invoices, Payables & Terms, Inventory & COGS.
 const PROC_PAGES = ['procsales', 'procpos', 'payables', 'inventory'];
-const FE_PAGES = ['acctsales', 'ebitda', 'finance', 'expenses', 'breakeven'].concat(PROC_PAGES);
+const FE_PAGES = ['acctsales', 'ebitda', 'finance', 'expenses', 'breakeven', 'export'].concat(PROC_PAGES);
 const feToday = () => dkey(Date.now());
 const feMonthNow = () => feToday().slice(0, 7);
 const feAmt = n => (n == null || !isFinite(n) ? '–' : Number(n).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
@@ -493,7 +493,10 @@ function acctFigures(loc, opts) {
   const commission = platform.total;
   const reconRows = feRows('acct', 'recon', { from, to, loc: kitchen }).filter(r => !sel.tender || r.tender === sel.tender);
   const floatRows = sel.tender ? [] : feRows('acct', 'float', { from, to, loc: kitchen });
-  const recon = FHEntries.reconcile(reconRows, O, dkey, floatRows);
+  // Own-channel sales are reconciled by the till's day (a sale after midnight counts
+  // with the shift it belongs to), so the orders are picked by that day too.
+  const RO = S.orders.filter(o => { const d = FHEntries.reconDay(o, dkey, FHEntries.tillDay); return d >= from && d <= to && eq(o.location, kitchen) && (!sel.tender || FHEntries.tenderOf(o) === sel.tender); });
+  const recon = FHEntries.reconcile(reconRows, RO, dkey, floatRows, FHEntries.tillDay);
   const typedExp = feRows('acct', 'expenses', { from, to, loc: kitchen }).filter(r => !sel.category || r.category === sel.category);
   // Zoho P&L expense accounts, spread by days (Group rows only under All).
   const zohoExp = feZohoExpenses(from, to, kitchen).filter(r => !sel.category || r.category === sel.category);

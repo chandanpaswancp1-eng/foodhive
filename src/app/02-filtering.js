@@ -17,7 +17,11 @@ function base(page, skipDate, loc) {
     if (!skipDate && !dateOk(o.receivedAt)) return false;
     if (!eq(o.brand, f.brand) || !eq(o.location, kitchen) || !eq(o.cuisine, f.cuisine)) return false;
     if (page === 'sales' || page === 'commission' || page === 'ebitda') {
-      if (!eq(o.channel, f.channel) || !eq(o.payment, f.payment) || !eq(o.partner, f.partner)) return false;
+      if (!eq(o.channel, f.channel)) return false;
+      // Platform Costs and Profit & Loss show no Payment, Partner, Day or time control:
+      // a pick left on Order Details narrowed them unseen.
+      if (page !== 'sales') return true;
+      if (!eq(o.payment, f.payment) || !eq(o.partner, f.partner)) return false;
       if (!eq(dowOf(o.receivedAt), f.day)) return false;
       if (f.slot && f.slot !== 'All' && slotOf(dubaiHour(o.receivedAt)) !== f.slot) return false;
       if (f.hour != null && f.hour !== 'All' && String(dubaiHour(o.receivedAt)) !== String(f.hour)) return false;

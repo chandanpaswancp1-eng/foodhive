@@ -1680,6 +1680,21 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     assert.ok(err && /declared twice/.test(err), err);
     assert.strictEqual(E.validate({ book: 'acct', month: '2026-12', section: 'recon', op: 'upsert', rows: [row(60)] }), null);
   });
+  await t('reconciliation: an own-channel sale after midnight counts on the till day before; aggregators stay on the calendar day', () => {
+    const ms = s => Date.parse(s + '+04:00'), day = m => new Date(m + 4 * 3600e3).toISOString().slice(0, 10);
+    assert.strictEqual(E.tillDay(ms('2026-12-02T01:30:00')), '2026-12-01');
+    assert.strictEqual(E.tillDay(ms('2026-12-02T03:59:00')), '2026-12-01');
+    assert.strictEqual(E.tillDay(ms('2026-12-02T04:00:00')), '2026-12-02');
+    const o = (at, channel, payment) => ({ receivedAt: ms(at), location: 'Motor City', channel, payment, receiptTotal: 100, discount: 0, cancelled: false });
+    const orders = [o('2026-12-01T20:00:00', 'Take Away', 'CASH'), o('2026-12-02T01:30:00', 'Take Away', 'CASH'), o('2026-12-02T01:30:00', 'Talabat', 'PREPAID')];
+    const r = E.reconcile([{ date: '2026-12-01', location: 'Motor City', tender: 'Cash', declared: 200 }], orders, day, [], E.tillDay);
+    const line = (d, tender) => r.lines.find(l => l.date === d && l.tender === tender);
+    assert.strictEqual(line('2026-12-01', 'Cash').system, 200);
+    assert.strictEqual(r.cashVariance, 0);
+    assert.strictEqual(line('2026-12-02', 'Talabat').system, 100);
+    // Without a till day (older callers) everything stays on the calendar day.
+    assert.strictEqual(E.reconcile([], orders, day).lines.find(l => l.date === '2026-12-02' && l.tender === 'Cash').system, 100);
+  });
   await t('tenderOf: PREPAID and ONLINE are Online; CARD stays Card', () => {
     assert.strictEqual(E.tenderOf({ channel: 'Take Away', payment: 'PREPAID' }), 'Online');
     assert.strictEqual(E.tenderOf({ channel: 'Take Away', payment: 'ONLINE' }), 'Online');

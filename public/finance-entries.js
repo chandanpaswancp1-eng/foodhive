@@ -481,14 +481,21 @@
     if (p === 'PREPAID' || p === 'ONLINE') return 'Online'; // gateway-settled, not the till terminal
     return null; // FOC and unknown: nothing to collect
   }
+  // The till's day: the kitchen trades past midnight (to about 02:00), and the
+  // cashier closes the till after the last order, so an own-channel sale before
+  // TILL_DAY_START_H (Dubai) belongs to the day before. Aggregator sales stay on
+  // the calendar day, as the platforms pay by it.
+  const TILL_DAY_START_H = 4;
+  const tillDay = ms => new Date(ms + (4 - TILL_DAY_START_H) * 3600e3).toISOString().slice(0, 10);
+  const reconDay = (o, dayOf, ownDayOf) => (AGGREGATORS.includes(o.channel) ? dayOf : ownDayOf || dayOf)(o.receivedAt);
   // System amount per day|branch|tender, customer-paid (VAT-inclusive).
-  function systemByTender(orders, dayOf) {
+  function systemByTender(orders, dayOf, ownDayOf) {
     const m = new Map();
     for (const o of orders) {
       if (o.cancelled) continue;
       const t = tenderOf(o);
       if (!t) continue;
-      const k = `${dayOf(o.receivedAt)}|${o.location}|${t}`;
+      const k = `${reconDay(o, dayOf, ownDayOf)}|${o.location}|${t}`;
       m.set(k, (m.get(k) || 0) + paidOf(o));
     }
     return m;
@@ -499,8 +506,8 @@
   // the Not Declared figure). Two declared lines for one key are flagged as duplicates.
   // Cancelled orders that carry a receipt are listed apart: they are not sales,
   // but the money may have been taken and refunded.
-  function reconcile(reconRows, orders, dayOf, floatRows = []) {
-    const sys = systemByTender(orders, dayOf);
+  function reconcile(reconRows, orders, dayOf, floatRows = [], ownDayOf) {
+    const sys = systemByTender(orders, dayOf, ownDayOf);
     const decl = new Map();
     for (const r of reconRows) {
       const k = `${r.date}|${r.location}|${r.tender}`;
@@ -524,7 +531,7 @@
     const tot = (f, ls = lines) => round2(ls.reduce((s, l) => s + f(l), 0));
     const cash = lines.filter(l => l.tender === 'Cash');
     const declaredLines = lines.filter(l => !l.undeclared);
-    const cancelled = cancelledPaid(orders, dayOf);
+    const cancelled = cancelledPaid(orders, ownDayOf || dayOf);
     // Till check: expected till = opening float + cash sales; the count, when
     // taken, is compared with it. A day with no count stays "No count".
     const tm = new Map();
@@ -2847,7 +2854,7 @@
     isMonth, isDate, docKey, monthOf, addMonths, monthsBetween, daysInMonth, prevPeriod,
     emptyDoc, emptyIndex, cleanRow, validate, merge, changedFields, touchIndex, rowCount, newId,
     parseTable, parseDate, parseNum, matchOption, mapHeaders, rowsFromTable, templateCsv, dupKey,
-    daysPayable, tenderOf, paidOf, systemByTender, reconcile, cancelledPaid, refundSuggestions, refundSummary, REFUND_KINDS, REFUND_STATUS, expectedPayout, VAT_ON_FEES, receivables, cogs, priceChanges, itemKey, isGenericLine, itemCatalog, packOf, supplierMatrix, supplierKey, recurringEstimates, isRecurringAccount, CONTRACT_COSTS,
+    daysPayable, tenderOf, tillDay, reconDay, TILL_DAY_START_H, paidOf, systemByTender, reconcile, cancelledPaid, refundSuggestions, refundSummary, REFUND_KINDS, REFUND_STATUS, expectedPayout, VAT_ON_FEES, receivables, cogs, priceChanges, itemKey, isGenericLine, itemCatalog, packOf, supplierMatrix, supplierKey, recurringEstimates, isRecurringAccount, CONTRACT_COSTS,
     REF_KEYS, REF_INDEX_KEY, partyKey, sameParty, parseSupplierTerms, parsePriceList, validateRef, cleanRef, payables, liveBill, billLate, priceIndex, approvedFor, priceCheck, ABOVE_TOL,
     invPackMath, inventoryMasterIndex, inventoryMasterFor, inventoryMasterPack, parseInventoryMaster,
     invUomPack, invNameIndex, invPackText, invCountPack, inventoryValuation, INV_CAT_CODE, INV_CAT_ORDER

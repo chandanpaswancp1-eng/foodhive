@@ -33,20 +33,23 @@ function bsPairs(now) {
 // Health figures from the dashboard's own orders, for the last 7 days against the 7 before.
 function bsHealth(orders, now, ratingOf) {
   // Today and the 6 days before = 7 days; the 7 before that to compare.
-  const wk = dkey(now - 6 * BS_DAY), prev = dkey(now - 13 * BS_DAY);
-  let net7 = 0, net14 = 0, cancel7 = 0, all7 = 0, last = 0;
+  // The change compares complete days only (the 7 to yesterday against the 7 before):
+  // with today's part-day in, a flat brand read about 10% down every morning.
+  const wk = dkey(now - 6 * BS_DAY), today = dkey(now), c7 = dkey(now - 7 * BS_DAY), p7 = dkey(now - 14 * BS_DAY);
+  let net7 = 0, cur = 0, net14 = 0, cancel7 = 0, all7 = 0, last = 0;
   const lastBy = {}, week = [];
   for (const o of orders) {
     const d = oDay(o);
     if (!o.cancelled) {
-      if (d >= wk) net7 += o.netSales || 0; else if (d >= prev) net14 += o.netSales || 0;
+      if (d >= wk) net7 += o.netSales || 0;
+      if (d < today) { if (d >= c7) cur += o.netSales || 0; else if (d >= p7) net14 += o.netSales || 0; }
       if (o.receivedAt > (lastBy[o.channel] || 0)) lastBy[o.channel] = o.receivedAt;
       if (o.receivedAt > last) last = o.receivedAt;
     }
     if (d >= wk) { all7++; week.push(o); if (o.cancelled) cancel7++; }
   }
   const delayed = week.length ? wkValues(week.filter(o => !o.cancelled), []).delayed : null;
-  return { net7, change: net14 ? (net7 - net14) / net14 : null, cancelRate: all7 ? cancel7 / all7 : null, delayed, rating: ratingOf, last, lastBy, orders: all7 };
+  return { net7, change: net14 ? (cur - net14) / net14 : null, cancelRate: all7 ? cancel7 / all7 : null, delayed, rating: ratingOf, last, lastBy, orders: all7 };
 }
 const BS_STATE = { online: ['On', 'bs-on'], offline: ['Off', 'bs-off'], paused: ['Paused', 'bs-pause'], notListed: ['Not in capture', 'bs-na'], notCaptured: ['Not captured', 'bs-na'] };
 function bsCellHtml(cell, flag) {
@@ -105,7 +108,7 @@ function renderBrandStatus() {
       + `<td>${h.last ? bsAgo(h.last) : '–'}</td></tr>`;
   }).join('');
   main.innerHTML = `<div class="bs-wrap"><table class="bs-table kc-table"><thead><tr><th scope="col" class="ex-tl">Brand</th><th scope="col">Kitchen</th>${heads}`
-    + `<th scope="col">Net Sales 7 d</th><th scope="col">vs prior 7 d</th><th scope="col">Cancel 7 d</th><th scope="col">Delayed 7 d</th><th scope="col">Rating</th><th scope="col">Last order</th></tr></thead><tbody>${body}</tbody></table></div>`
+    + `<th scope="col">Net Sales 7 d</th><th scope="col" title="The 7 complete days to yesterday against the 7 before">vs prior 7 d</th><th scope="col">Cancel 7 d</th><th scope="col">Delayed 7 d</th><th scope="col">Rating</th><th scope="col">Last order</th></tr></thead><tbody>${body}</tbody></table></div>`
     + `<p class="muted small">Health figures use the dashboard's own orders (last 7 days, cancelled orders excluded from sales). Rating is the brand's average across the aggregators. Click a row for its stores and the pages for that brand.</p>`;
   pageRows($('table', main), { key: 'bs-main' });
   main.onclick = e => {
