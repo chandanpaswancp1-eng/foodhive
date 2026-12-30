@@ -55,7 +55,7 @@ async function runMailSync({ io, source, force = false, now = Date.now() }) {
   try {
     report = await source();
   } catch (e) {
-    return fail(e.message);
+    return fail(publicError(e));
   }
   if (!report) return fail('No report email found in ' + SENDER);
 
@@ -148,7 +148,7 @@ async function mailSyncForRefresh({ io, source, configured, notices, timeoutMs =
   let timer;
   const deadline = new Promise(resolve => { timer = setTimeout(() => resolve({ ok: false, error: 'Bank report read timed out' }), timeoutMs); });
   const both = async () => {
-    const report = await runMailSync({ io, source, now }).catch(e => ({ ok: false, error: e.message }));
+    const report = await runMailSync({ io, source, now }).catch(e => ({ ok: false, error: publicError(e) }));
     return notices ? { ...report, direct: await runDirectMail({ io, notices, now }) } : report;
   };
   try {

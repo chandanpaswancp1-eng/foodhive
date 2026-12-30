@@ -151,7 +151,8 @@ async function loadLive(from, to) {
       const mergedOrders = mergeOrdersById(S.orders, j.orders);
       const mergedItems = mergeEvents(S.items, items);
       const mergedLineItems = mergeLineItemsByDay(S.lineItems, oiJson);
-      setData(mergedOrders, mergedItems, mergedLineItems, 'live', `● Live · GrubCENTER (${mergedOrders.length})`);
+      // A date pick only adds days: the Brand, Branch and other picks stay as they are.
+      setData(mergedOrders, mergedItems, mergedLineItems, 'live', `● Live · GrubCENTER (${mergedOrders.length})`, { preserveFilters: true });
       S.loadedRange = [
         S.loadedRange && S.loadedRange[0] && S.loadedRange[0] < from ? S.loadedRange[0] : from,
         S.loadedRange && S.loadedRange[1] && S.loadedRange[1] > to ? S.loadedRange[1] : to

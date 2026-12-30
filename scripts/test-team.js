@@ -54,6 +54,8 @@ ok('a tampered token or another secret is refused', () => {
   const forged = Buffer.from(JSON.stringify({ id: 'admin', exp: NOW + 9e9 })).toString('base64url');
   assert.strictEqual(T.readToken(`${forged}.${sig}`, SECRET, NOW), null);
   assert.strictEqual(T.readToken(t, 'other-secret', NOW), null);
+  // Same character count, more bytes: refused, not a crash.
+  assert.strictEqual(T.readToken(`${body}.${sig.slice(0, -1)}é`, SECRET, NOW), null);
   assert.strictEqual(T.readToken(`${body}.`, SECRET, NOW), null);
   assert.strictEqual(T.readToken(undefined, SECRET, NOW), null);
 });

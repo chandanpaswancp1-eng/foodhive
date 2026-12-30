@@ -83,7 +83,7 @@ function renderItems86() {
     }, isBrandActive, topB ? (isBrandActive ? `Currently showing Brand "${topB.k}" (click to reset)` : `Click to filter 86ed items for Brand "${topB.k}"`) : ''],
     ['Location with Most 86 Items', topL ? `${esc(topL.k)} · ${cnt(topL.rows.length)}` : '–', true, () => {
       if (!topL) return;
-      setKitchen(S.f.location === topL.k ? 'All' : topL.k);
+      setKitchen(isPick(S.f.location, topL.k) ? 'All' : topL.k);
     }, isLocActive, topL ? (isLocActive ? `Currently showing Location "${topL.k}" (click to reset)` : `Click to filter 86ed items for Location "${topL.k}"`) : '']
   ]);
 

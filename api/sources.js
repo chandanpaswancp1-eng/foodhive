@@ -41,7 +41,7 @@ function entriesFacts(index, book) {
 // Open purchase orders (zoho_pos.json): a note on the same row.
 function posNote(pos) {
   if (!pos || pos.__error || !pos.checkedAt) return null;
-  return pos.error === 'not-authorised' ? 'Open POs: not authorised (Zoho token needs ZohoBooks.purchaseorders.READ)' : pos.error === 'partial' ? `Open POs: ${pos.pos.length} (some lines not refreshed: Zoho refused access during the last run)` : pos.error ? `Open POs: ${pos.error}` : `Open POs: ${pos.pos.length}`;
+  return pos.error === 'not-authorised' ? 'Open POs: not authorised (Zoho token needs ZohoBooks.purchaseorders.READ)' : pos.error === 'partial' ? `Open POs: ${pos.pos.length} (some lines not refreshed: Zoho refused access during the last run)` : pos.error ? `Open POs: ${publicError(pos.error)}` : `Open POs: ${pos.pos.length}`;
 }
 // Zoho books completeness (public/zoho-books.js): amber when Zoho is missing
 // sales, transfers or bank balances the dashboard shows. Order net sales per
@@ -64,8 +64,8 @@ function zohoFacts(zohoOn, zoho, meta) {
   return {
     configured: zohoOn,
     lastSync: zoho && zoho.lastSync,
-    error: (zoho && zoho.__error) || (failed ? `Last Zoho sync failed: ${failed.message}` : null),
-    note: meta && meta.financeError ? `Bill lines and payouts: ${meta.financeError}` : null
+    error: (zoho && zoho.__error) || (failed ? `Last Zoho sync failed: ${publicError(failed.message)}` : null),
+    note: meta && meta.financeError ? `Bill lines and payouts: ${publicError(meta.financeError)}` : null
   };
 }
 function zohoBillsFacts(st, zohoOn, pos) {
@@ -78,7 +78,7 @@ function zohoBillsFacts0(st, zohoOn) {
   if (st && st.__error) return { configured: true, error: st.__error };
   if (!st || !st.lastRun) return { configured: true, note: 'Starts with the next Zoho sync' };
   const read = (st.total || 0) - (st.pending || 0);
-  return { configured: true, lastSync: st.lastRun, records: read, error: st.lastError && /429|limit/i.test(st.lastError) ? null : st.lastError || null, note: st.pending ? `${read} of ${st.total} bills read; the rest follow over the next syncs` : null };
+  return { configured: true, lastSync: st.lastRun, records: read, error: st.lastError && /429|limit/i.test(st.lastError) ? null : st.lastError ? publicError(st.lastError) : null, note: st.pending ? `${read} of ${st.total} bills read; the rest follow over the next syncs` : null };
 }
 
 // Staff documents: how many files and when one was last saved (no names).
@@ -135,7 +135,7 @@ module.exports = async (req, res) => {
   const zohoMeta = await safe(readZohoMeta());
   const zohoConfigured = !!(process.env.ZOHO_CLIENT_ID && process.env.ZOHO_CLIENT_SECRET && process.env.ZOHO_REFRESH_TOKEN && process.env.ZOHO_ORG_ID);
   const facts = {
-    grubcenter: { configured: configured(), lastSync: meta.lastSync, error: meta.__error || (meta.syncError && (meta.syncErrorAt || 0) > (meta.lastSync || 0) ? meta.syncError : undefined), note: configured() ? [syncProblemNote(meta), lineItemsNote(liMeta), droppedBrandsNote(meta.droppedBrands)].filter(Boolean).join(' · ') || null : null },
+    grubcenter: { configured: configured(), lastSync: meta.lastSync, error: meta.__error || (meta.syncError && (meta.syncErrorAt || 0) > (meta.lastSync || 0) ? publicError(meta.syncError) : undefined), note: configured() ? [syncProblemNote(meta), lineItemsNote(liMeta && liMeta.lastError ? { ...liMeta, lastError: publicError(liMeta.lastError) } : liMeta), droppedBrandsNote(meta.droppedBrands)].filter(Boolean).join(' · ') || null : null },
     items86: { configured: configured(), lastSync: itemsMeta.lastSync, records: itemsMeta.events, error: itemsMeta.__error },
     ...upFacts(upMeta, Array.isArray(upOrders) ? upOrders.length : null, upConn && !upConn.__error ? upConn : null),
     aggRatings: ratingsFacts(ratings),

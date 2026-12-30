@@ -183,7 +183,7 @@ function feChannelTx(f, ch, expectedFor, periods, c) {
     .map(([k, l]) => `<button type="button" class="fe-subtab${tab === k ? ' on' : ''}" role="tab" aria-selected="${tab === k}" data-t="${k}">${esc(l)}</button>`).join('');
   let body, foot = '', csv = null;
   if (tab === 'payouts') {
-    const P = f.pays.filter(p => p.periodTo >= f.from && p.periodTo <= f.to)
+    const P = f.pays.filter(p => p.channel === ch && p.periodTo >= f.from && p.periodTo <= f.to)
       .sort((a, b) => String(b.receivedOn || b.periodTo).localeCompare(String(a.receivedOn || a.periodTo)));
     const statusOf = p => { const q = periods.find(x => x.channel === ch && x.location === p.location && x.from === p.periodFrom && x.to === p.periodTo); return q ? q.status : ''; };
     body = feTable([
@@ -304,7 +304,8 @@ function feDrillCogs(f) {
 function feDrillStock(f) {
   const m = f.cg.closingMonth;
   const prev = m ? FHEntries.addMonths(m, -1) : null;
-  const val = (mm, loc, cat) => { const d = FE.docs.proc[mm]; const r = ((d && d.stock) || []).find(s => s.location === loc && s.category === cat); return r ? r.closingValue : null; };
+  // Typed rows plus uploaded counts, as the Closing Stock tile reads them.
+  const val = (mm, loc, cat) => { const d = FE.docs.proc[mm]; const r = feStockWithInventory(mm, (d && d.stock) || []).find(s => s.location === loc && s.category === cat); return r ? r.closingValue : null; };
   const rows = [];
   if (m) f.kitchenList.forEach(loc => FHEntries.PURCHASE_CATS.forEach(cat => { const c = val(m, loc, cat), o = val(prev, loc, cat); if (c != null || o != null) rows.push({ loc, cat, o, c, ch: c != null && o != null ? c - o : null }); }));
   feModal(m ? `Stock count · ${m}` : 'Stock count', m ? `Closing count for ${m} against ${prev}. Click a category to narrow the tables to it.` : 'No month-end count entered for the range.', feTable([

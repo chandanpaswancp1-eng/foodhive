@@ -92,6 +92,14 @@ const tok = id => ({ 'x-team-token': T.makeToken(id, process.env.TEAM_SECRET) })
     const kd = await HR.handle({ method: 'GET', headers: tok('kd'), query: { kdocs: '1' }, ip: '10.0.0.8' }, io);
     assert.notStrictEqual(kd.status, 403, 'kitchen documents allowed');
   });
+  await t('attendance through /api/hr needs the Attendance page', async () => {
+    const HR = require('../api/hr.js');
+    const read = [];
+    const io = { readDoc: async k => { read.push(k); return k === 'team.json' ? team : null; }, writeDoc: async () => {}, withLock: async (_n, fn) => fn() };
+    const r = await HR.handle({ method: 'GET', headers: tok('fs'), query: { absence: '1' }, ip: '10.0.0.9' }, io);
+    assert.strictEqual(r.status, 403, 'a Food Safety role is refused');
+    assert.ok(!read.some(k => /hr_absence/.test(k)), 'attendance never read');
+  });
   await t('roster: pay only for Staff & Payroll; Staff Documents without pay; Food Safety names only', async () => {
     const HR = require('../api/hr.js');
     const roster = { version: 1, months: ['2026-11'], staff: [{ id: 'S1', firstName: 'Ann', lastName: 'B', team: 'DMC', location: 'Motor City', joiningDate: '2026-01-01', role: 'Cook', visaStatus: 'Done', basic: 2000, total: 3000, paid: { '2026-11': 3000 } }], sheetTotals: { '2026-11': 3000 } };

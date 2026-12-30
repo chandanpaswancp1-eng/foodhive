@@ -81,6 +81,7 @@ async function route({ method, headers = {}, body, query = {}, ip = '' }, io, en
   else if (method === 'POST' && !isAbsence(body)) { const d = await callerOf(headers, ip, ['hr'], env, io, 'edit'); if (d.refusal) return d.refusal; }
   if (docs) return HRDocs.handleDocs({ method, query, body }, io);
   // Attendance: the same code as the open /api/attendance (api/_lib/attendance.js).
+  if (method === 'GET' && query.absence) { const d = await callerOf(headers, ip, ['hrattend'], env, io, 'view'); if (d.refusal) return d.refusal; }
   if (method === 'GET' && query.absence) return { status: 200, json: { ok: true, months: await Attendance.readMonths(io) } };
   if (method === 'POST' && body && (body.absence || body.absenceUndo)) return Attendance.handleAttendance({ method, body: body.absenceUndo ? { undo: body.absenceUndo } : body, ip, headers, env }, io);
   if (method === 'GET') {
