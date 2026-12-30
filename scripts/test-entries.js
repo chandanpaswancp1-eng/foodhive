@@ -692,6 +692,24 @@ const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') 
     await assert.rejects(() => ZF.syncPayouts({ zget, io, force: true, budgetMs: 0, bankAccounts: [{ account_id: 'c', account_name: 'Careem Deliveries A/c', account_type: 'bank' }] }), /passed 0 s/);
     assert.deepStrictEqual(mem['zoho_payouts.json'].transfers, [{ id: 'old' }]);
   });
+  await t('zoho sync: a recent read that gets the whole history back stores each day and transfer once', async () => {
+    const old = { id: 't1', channel: 'Careem', date: '2026-01-05', amount: 100, to: 'EI', account: 'Careem Deliveries A/c' };
+    const day = { date: '2026-01-06', tender: 'Careem', amount: 50, n: 1 };
+    // Stored copies from earlier runs, and a full read a day ago so this run is a recent read.
+    const mem = { 'zoho_payouts.json': { transfers: [old, old, old], declared: [day, day], lastActivity: {}, checkedAt: Date.now() - 86400e3, fullAt: Date.now() - 86400e3 } };
+    const io = { readDoc: async k => mem[k] || null, writeDoc: async (k, d) => { mem[k] = d; } };
+    const today = new Date().toISOString().slice(0, 10);
+    const zget = async () => ({ banktransactions: [
+      { transaction_id: 't1', date: '2026-01-05', transaction_type: 'transfer_fund', debit_or_credit: 'credit', amount: 100 },
+      { transaction_id: 'd1', date: '2026-01-06', transaction_type: 'customer_payment', debit_or_credit: 'debit', amount: 50 },
+      { transaction_id: 't9', date: today, transaction_type: 'transfer_fund', debit_or_credit: 'credit', amount: 7 }], page_context: { has_more_page: false } });
+    const acc = [{ account_id: 'c', account_name: 'Careem Deliveries A/c', account_type: 'bank' }];
+    for (let i = 0; i < 2; i++) await ZF.syncPayouts({ zget, io, force: true, budgetMs: 60000, bankAccounts: acc });
+    const doc = mem['zoho_payouts.json'];
+    assert.ok(doc.readFrom);
+    assert.deepStrictEqual(doc.transfers.map(t => t.id), ['t1', 't9']);
+    assert.deepStrictEqual(doc.declared, [day]);
+  });
   await t('zoho sync: after a full read, payouts read only the recent 60 days and keep older rows', async () => {
     const now = Date.now(), day = 864e5, iso = ms => new Date(ms).toISOString().slice(0, 10);
     const old = { id: 'old', channel: 'Careem', date: '2026-01-05', amount: 10 }, recentOld = { id: 'r1', channel: 'Careem', date: iso(now - 10 * day), amount: 20 };
