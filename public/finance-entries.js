@@ -1596,6 +1596,9 @@
   }
   // sheets: [{ name, rows (arrays) }]. Sheets without an item and a count
   // column, and waste sheets, are skipped; a blank count is "not counted".
+  // The count sheet's Physical Count is a formula (recount, else store + line).
+  // A file saved without recalculating has no value there: work it out the same way.
+  const invCountOf = (total, recount, store, line) => total != null ? total : recount != null ? recount : store == null && line == null ? null : (store || 0) + (line || 0);
   function parseInventory(sheets, fileName) {
     const ITEM = /^(item( name)?|item description|description|product( name)?|name)$/i;
     const COUNT = /physical\s*count|closing\s*(stock|qty|count)|^count(ed)?( qty)?$|^qty$|^quantity$|stock\s*count/i;
@@ -1603,6 +1606,8 @@
     const titles = [fileName];
     for (const sh of sheets || []) {
       if (/waste/i.test(sh.name)) { skipped.push(sh.name + ' (waste)'); continue; }
+      // The count sheet's Blind Count and Variance sheets list the same items again.
+      if (/blind|variance/i.test(sh.name)) { skipped.push(sh.name); continue; }
       const rows = sh.rows || [];
       let h = -1, cols = null;
       for (let i = 0; i < Math.min(rows.length, 15); i++) {
@@ -1613,7 +1618,8 @@
           const find = re => r.findIndex(c => re.test(c));
           cols = { item: iItem, count: iCount, sku: find(/^sku$|item code|^code$/i), main: find(/main code|account code/i), cat: find(/^category$|^group$|^type$/i),
             uom: find(/^uom$|^unit$|unit of measure/i), pack: find(/^pack( size)?$|^packing$/i), opening: find(/opening/i), note: find(/^note|remark/i),
-          cost: find(/^unit cost|^cost per|^unit price|^cost \(aed\)/i) };
+          cost: find(/^unit cost|^cost per|^unit price|^cost \(aed\)/i),
+          store: find(/^store( qty)?$/i), line: find(/^(kitchen )?line( qty)?$/i), recount: find(/^recount( qty)?$/i) };
           break;
         }
       }
@@ -1623,7 +1629,7 @@
       used.push(sh.name);
       for (const r of rows.slice(h + 1)) {
         const item = cellText(r[cols.item]);
-        const qty = countQty(r[cols.count]);
+        const qty = invCountOf(countQty(r[cols.count]), cols.recount >= 0 ? countQty(r[cols.recount]) : null, cols.store >= 0 ? countQty(r[cols.store]) : null, cols.line >= 0 ? countQty(r[cols.line]) : null);
         if (!item || qty == null) continue;
         out.push({
           sheet: String(sh.name).slice(0, 60), item: item.slice(0, 160), qty,
