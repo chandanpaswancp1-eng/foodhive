@@ -1,0 +1,36 @@
+# Daily dashboard check, 02:30 UTC (06:30 Dubai): the code checks, the security
+# check on production and a read-only data audit of the last 45 days. A failed
+# run mails the repository owner; a clean day sends nothing.
+# This repository is public, so these logs are public: the audit runs with
+# --quiet (check names and PASS/FAIL only). Details: run it locally without it.
+# Needs the repository secret CRON_SECRET (as mail-sync.yml).
+name: Daily dashboard check
+
+on:
+  schedule:
+    - cron: '30 2 * * *'
+  workflow_dispatch:
+
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Code checks
+        run: npm run check
+      - name: Security check on production
+        if: always()
+        run: node scripts/audit-security.js
+      - name: Data audit (last 45 days, quiet)
+        if: always()
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: node scripts/audit-data.js --days 45 --quiet

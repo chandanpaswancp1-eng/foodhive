@@ -170,6 +170,7 @@
     ['Purchases % of Sales', 'Procurement', 'Total purchases ÷ Net Sales', '%', -1, 'Zoho bills, typed', 'procsales'],
     ['Purchases % of Gross Sales', 'Procurement', 'Total purchases (ex-VAT) ÷ Gross Sales ex-VAT (receipt total ÷ 1.05, before discounts) of the same kitchen and dates', '%', -1, 'Zoho bills, typed; GrubCENTER, UrbanPiper', 'procsales'],
     ['Total Purchases', 'Procurement', 'Σ purchase lines dated in the range (ex-VAT): food & beverage, packaging, cleaning, and non-food Zoho booked to cost of goods', 'AED', 0, 'Zoho bills, typed', 'procsales'],
+    ['Packaging Purchases', 'Procurement', 'Σ packaging purchase lines dated in the range, ex-VAT (Zoho bill lines on the packaging account or with packaging words, GRPO and typed purchases; credits netted); part of Total Purchases. Packaging % of Sales uses packaging used, which differs when stock was counted', 'AED', -1, 'Zoho bills, typed', 'procsales'],
     ['Other Food', 'Procurement', 'Σ food bill lines no food group could name (lump sums, adjustments, names not recognised), ex-VAT; in cost of goods. Uniforms and equipment booked to cost of goods are not in it: they are their own line and an Office & Supplies expense', 'AED', -1, 'Zoho bills', 'procsales'],
     ['Purchases / Order', 'Procurement', 'Total purchases ÷ orders', 'AED', -1, 'Bills, orders', 'procsales'],
     ['Closing Stock', 'Procurement', 'Latest month-end count value per branch', 'AED', 0, 'Counts', 'procsales inventory'],

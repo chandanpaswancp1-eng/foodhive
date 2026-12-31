@@ -1,0 +1,31 @@
+/* The daily check's quiet mode prints nothing private (this repository's run
+   logs are public) and still counts failures. Run: node scripts/test-daily-check.js */
+const assert = require('assert');
+const { audit } = require('./audit-data.js');
+
+const at = Date.parse('2026-12-30T10:00:00+04:00');
+const order = (id, location, over = {}) => ({ id, location, source: location === 'Jaddaf' ? 'urbanpiper' : 'grubcenter', brand: 'SecretBrand', receivedAt: at, receiptTotal: 105, discount: 0, netSales: 100, charges: 0, cancelled: false, ...over });
+const data = (orders, sj) => ({
+  oj: { orders, lastSync: at + 3600e3 },
+  lj: { items: orders.map(o => ({ orderId: o.id, brand: o.brand, lineTotal: 105 })) },
+  aj: { items: [] },
+  sj
+});
+const run = (d, quiet) => { const lines = []; const fails = audit(d, { from: '2026-12-01', today: '2026-12-31', quiet, log: l => lines.push(l) }); return { fails, text: lines.join('\n') }; };
+
+const clean = run(data([order('gc_1', 'Motor City'), order('up_2', 'Jaddaf')], { sources: [{ name: 'GrubCENTER orders', status: 'ok' }, { name: 'GRPO', status: 'stale' }], connections: [{ name: 'Neon', state: 'ok' }] }), true);
+assert.strictEqual(clean.fails, 0, clean.text);
+assert.ok(/NOTE {2}Source GRPO: stale/.test(clean.text), 'stale is listed, not failed');
+
+// Jaddaf missing yesterday, a negative amount, a source and a connection in error.
+const bad = run(data([order('gc_777123', 'Motor City', { netSales: -5 })], {
+  sources: [{ name: 'Zoho Books', status: 'error', error: 'host db.internal.example refused 9,500.00' }],
+  connections: [{ name: 'Atlas session (UrbanPiper)', state: 'error', detail: 'Token Expired for person@example.com' }]
+}), true);
+assert.strictEqual(bad.fails, 4, bad.text); // negative amount, no Jaddaf yesterday, source, connection
+['gc_777123', 'SecretBrand', 'db.internal', '9,500', 'person@example.com', 'Token Expired', 'AED'].forEach(w => assert.ok(!bad.text.includes(w), 'quiet output leaks ' + w));
+assert.ok(bad.text.includes('FAIL  Source Zoho Books: error') && bad.text.includes('FAIL  Yesterday has Jaddaf orders'));
+
+// The full mode keeps the detail for a local run.
+assert.ok(run(data([order('gc_1', 'Motor City')], { sources: [{ name: 'Zoho Books', status: 'error', error: 'boom' }] }), false).text.includes('boom'));
+console.log('test-daily-check: passed');
