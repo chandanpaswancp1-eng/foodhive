@@ -207,6 +207,8 @@ const ATLAS_ORIGIN = 'https://atlas.urbanpiper.com';
   let handled = false;
   window.addEventListener('message', async e => {
     if (e.origin !== ATLAS_ORIGIN || !e.data || e.data.type !== 'fh-atlas-token' || handled) return;
+    // Signed out, the request would never be sent: say so, and let the next press try again.
+    if (!accessNow()) { try { e.source.postMessage({ type: 'fh-atlas-connected', ok: false, error: 'Sign in to the dashboard in the window that opened, then press Connect dashboard again.' }, ATLAS_ORIGIN); } catch (_) {} return; }
     handled = true;
     let j;
     try {
