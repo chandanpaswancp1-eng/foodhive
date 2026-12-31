@@ -12,6 +12,20 @@ const AS = require('../api/_lib/atlas-sync.js');
 const handler = require('../api/up-connect.js');
 
 const DAY = 864e5;
+
+// The bookmark reads the sign-in's end time by the same rule as claimTime.
+{
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../public/atlas-capture.js'), 'utf8');
+  const line = src.split('\n').find(l => l.trim().startsWith('function endsAt(t)'));
+  assert.ok(line, 'bookmark has endsAt');
+  const endsAt = new Function(line + '; return endsAt;')();
+  const tok = p => 'x.' + Buffer.from(JSON.stringify(p)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') + '.y';
+  for (const p of [{ exp: 1798467157 }, { exp: 1798467157730 }, { expires_on: '2026-11-20 12:29:03.203480' }, { biz_id: 1 }]) {
+    assert.strictEqual(endsAt(tok(p)), AS.claimTime(p.expires_on || p.exp), 'endsAt ' + JSON.stringify(p));
+  }
+  assert.strictEqual(endsAt('not a token'), null);
+  assert.ok(!/(^|[^:])\/\/ /m.test(src.replace(/\/\*[\s\S]*?\*\//g, '')), 'bookmark has no // comments');
+}
 const NOW = Date.parse('2026-12-08T10:00:00Z');
 const FAKE_SIG = 'c2lnbmF0dXJl'; // signature is never verified here
 

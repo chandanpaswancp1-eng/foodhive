@@ -11,7 +11,7 @@
    Connect dashboard: opens the dashboard (DASH, filled in when the
    dashboard builds the bookmarklet) and hands it this tab's Atlas session by
    postMessage, so Sync Now can pull Jaddaf until Atlas ends the session
-   (about 7 days). The
+   (7 days from signing in to Atlas; the panel says when). The
    session goes only to that exact origin, never into a URL.
 
    Comments are stripped when the bookmarklet is built, so keep code lines
@@ -30,6 +30,8 @@
   function token() {
     try { return JSON.parse(localStorage.getItem('AT')).auth.token; } catch (e) { return null; }
   }
+  function endsAt(t) { try { var c = JSON.parse(atob(String(t).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); var v = c.expires_on || c.exp; if (v == null) return null; if (typeof v === 'number' || /^\d+(\.\d+)?$/.test(String(v))) { var n = +v; return n > 1e12 ? n : n * 1000; } var ms = Date.parse(String(v).replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1') + 'Z'); return isFinite(ms) ? ms : null; } catch (e) { return null; } }
+  function dubai(ms) { return new Date(ms).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dubai' }); }
   function gql(query, variables) {
     var t = token();
     if (!t) return Promise.reject(new Error('Not signed in to Atlas. Sign in, then run the bookmark again.'));
@@ -47,7 +49,7 @@
   var today = new Date();
   box.innerHTML = '<b>FoodHive: capture from Atlas</b>' +
     '<div style="margin:8px 0 4px">Orders from <input type="date" id="fhA-from" value="' + ymd(new Date(today - 30 * 864e5)) + '"> to <input type="date" id="fhA-to" value="' + ymd(today) + '"></div>' +
-    (DASH.indexOf('__') === 0 ? '' : '<div style="margin:4px 0 8px"><button id="fhA-connect" style="' + btn + ';background:#FDCB3C;color:#1d1d1d;font-weight:600">Connect dashboard</button><div style="font-size:11px;color:#555">Lets the dashboard sync Jaddaf by itself for about 7 days.</div></div><div style="font-size:11px;color:#555">Or capture by hand and paste:</div>') +
+    (DASH.indexOf('__') === 0 ? '' : '<div style="margin:4px 0 8px"><button id="fhA-connect" style="' + btn + ';background:#FDCB3C;color:#1d1d1d;font-weight:600">Connect dashboard</button><div style="font-size:11px;color:#555">Lets the dashboard sync Jaddaf by itself until this Atlas sign-in ends (7 days from signing in). Connects to ' + esc(DASH.replace(/^https?:\/\//, '')) + '.</div><div id="fhA-ends" style="font-size:11px"></div></div><div style="font-size:11px;color:#555">Or capture by hand and paste:</div>') +
     '<button id="fhA-orders" style="' + btn + '">Capture orders</button><button id="fhA-cat" style="' + btn + '">Capture catalogue</button><button id="fhA-close" style="' + btn + ';background:#d9dfe1;color:#1d1d1d">Close</button>' +
     '<div id="fhA-msg" style="margin-top:8px"></div>';
   document.body.appendChild(box);
@@ -67,9 +69,15 @@
   function fail(e) { say('<span style="color:#c0392b">Capture failed: ' + esc(e.message || e) + '</span>'); }
 
   var connectBtn = box.querySelector('#fhA-connect');
+  var RELOGIN = 'Sign out of Atlas and sign in again, then run the bookmark again.';
+  var ends = token() ? endsAt(token()) : null;
+  if (connectBtn && ends) box.querySelector('#fhA-ends').innerHTML = ends <= Date.now() ? '<span style="color:#c0392b">This Atlas sign-in ended ' + esc(dubai(ends)) + ' (Dubai). ' + RELOGIN + '</span>'
+    : 'This Atlas sign-in ends ' + esc(dubai(ends)) + ' (Dubai).' + (ends - Date.now() < 5 * 864e5 ? ' <span style="color:#b26a00">For a full week, sign out of Atlas and sign in again first.</span>' : '');
   if (connectBtn) connectBtn.onclick = function () {
     var t = token();
     if (!t) return say('<span style="color:#c0392b">Not signed in to Atlas. Sign in, then run the bookmark again.</span>');
+    var end = endsAt(t);
+    if (end && end <= Date.now()) return say('<span style="color:#c0392b">This Atlas sign-in has ended. ' + RELOGIN + '</span>');
     var w = window.open(DASH + '/?atlas-connect=1', 'fh-dashboard');
     if (!w) return say('<span style="color:#c0392b">The browser blocked the dashboard window. Allow pop-ups for Atlas and try again.</span>');
     say('Connecting to the dashboard…');
