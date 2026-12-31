@@ -247,5 +247,14 @@ check('Gratuity Accrued', f => { assert.match(f, /21 days/); close(H.gratuity(st
   close(H.gratuity({ ...staff, total: 3000, joiningDate: '1990-01-01' }, '2026-11-30'), 3000 * 24, 0.01); });
 check('In Probation', f => { assert.match(f, /6 months/); assert.strictEqual(H.probationEnd({ joiningDate: '2026-07-15' }), '2027-01-15'); });
 
+// Packaging bought: two lines and a credit, food and another kitchen's lines stay out.
+check('Packaging Purchases', f => {
+  assert.match(f, /part of Total Purchases/);
+  const P = (location, category, qty, unitCost) => ({ date: '2026-11-10', location, category, qty, unitCost, item: 'x', unit: 'pcs', supplier: 'S' });
+  const docs = { '2026-11': { stock: [], purchases: [P('Motor City', 'Packaging', 100, 2), P('Motor City', 'Packaging', 10, 5), P('Motor City', 'Packaging', -1, 30), P('Motor City', 'Dairy', 4, 25), P('Jaddaf', 'Packaging', 1, 40)] } };
+  const mc = E.cogs(docs, '2026-11-01', '2026-11-30', 'Motor City'), all = E.cogs(docs, '2026-11-01', '2026-11-30', 'All');
+  close(mc.byCat.Packaging, 200 + 50 - 30); close(all.byCat.Packaging, 220 + 40); close(all.total, 260 + 100);
+});
+
 console.log(`\n${pass} passed${fail ? `, ${fail} failed` : ''}`);
 process.exit(fail ? 1 : 0);
