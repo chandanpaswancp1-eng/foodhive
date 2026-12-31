@@ -35,6 +35,19 @@ step(`${files.length} scripts parse`, bad.length === 0, bad.map(f => path.relati
 const t = spawnSync('npm', ['test', '--silent'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 step('npm test', t.status === 0, t.status === 0 ? '' : 'see npm test output');
 
+// 3b. a changed app.js or style.css has a new ?v= in index.html (else browsers keep the old file)
+{
+  const git = (...a) => spawnSync('git', a, { cwd: ROOT, encoding: 'utf8' });
+  const base = git('rev-parse', '--verify', '-q', 'origin/main');
+  if (base.status === 0) {
+    const tag = /(app\.js|style\.css)\?v=[\w.]+/g;
+    const was = (git('show', 'origin/main:public/index.html').stdout || '').match(tag) || [];
+    const now = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8').match(tag) || [];
+    const stale = ['app.js', 'style.css'].filter(f => git('diff', '--quiet', 'origin/main', '--', 'public/' + f).status === 1 && was.find(t => t.startsWith(f)) === now.find(t => t.startsWith(f)));
+    step('changed app.js / style.css have a new ?v= in index.html', stale.length === 0, stale.join(', '));
+  }
+}
+
 // 4. (optional) a running server answers its main routes
 if (process.argv.includes('--smoke')) {
   const base = process.env.BASE_URL || 'http://localhost:3000';
