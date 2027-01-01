@@ -217,5 +217,12 @@ const status = (id, state, at, msg) => ({ order_id: id, new_state: state, prev_s
   assert(!ad.adopted && !wsN); ok('no key adopted once deliveries already work');
 
   assert(/RETRY_URL = 'https:\/\/api\.urbanpiper\.com\//.test(require('fs').readFileSync(require.resolve('../api/_lib/up-webhooks'), 'utf8'))); ok('retry calls the production host, not staging');
+  // A refusal counts whatever the reply's body said (401 with no JSON body used to read as fine).
+  assert(W.retryRefused({ httpStatus: 401, status: null }) && W.retryRefused({ httpStatus: 403, status: 'error' }));
+  assert(!W.retryRefused({ httpStatus: 200, status: 'success' }) && !W.retryRefused({ httpStatus: 429, status: 'error' }) && !W.retryRefused(null)); ok('a 401 or 403 from the retry API is a refused key');
+  const noteOf = retry => W.webhookFacts({ firstWebhookAt: 1, lastWebhookAt: Date.now(), webhookRetry: retry }).note;
+  assert(/refused the API username or key/.test(noteOf({ httpStatus: 403, status: 'error', message: 'Forbidden' }))); ok('a 403 shows the copy-the-key note');
+  const leak = noteOf({ httpStatus: 500, status: 'error', message: 'upstream https://internal.example.com/x id 1234567890123 failed' });
+  assert(/retry failed/.test(leak) && !/internal\.example|1234567890123/.test(leak), leak); ok('retry error text is cleaned before it is shown');
   console.log(`\nAll ${n} checks passed.`);
 })().catch(e => { console.error('FAILED:', e.message); process.exit(1); });

@@ -22,6 +22,7 @@ const RETRY_URL = 'https://api.urbanpiper.com/external/api/v1/webhooks/retry/';
 const OPEN_FROM_H = 11, OPEN_TO_H = 2;
 const STALE_OPEN_MS = 6 * 3600e3;
 const { dubaiDateKey: dubaiDay } = require('./dubai-calendar.js');
+const { publicError } = require('./errors.js');
 
 const sha = v => crypto.createHash('sha256').update(String(v)).digest('hex');
 const sameHex = (x, y) => x.length === y.length && crypto.timingSafeEqual(Buffer.from(x), Buffer.from(y));
@@ -246,6 +247,9 @@ async function retryFailed(io, now = Date.now()) {
 }
 
 // Data Sources facts while webhooks are live (atlas-sync upFacts uses this).
+// UrbanPiper refused the username or key, whatever the reply's body said.
+const retryRefused = retry => !!retry && [401, 403].includes(retry.httpStatus);
+
 function webhookFacts(m, now = Date.now()) {
   if (!m || !m.firstWebhookAt) return null;
   const h = new Date(now + 4 * 3600e3).getUTCHours();
@@ -268,8 +272,8 @@ function webhookFacts(m, now = Date.now()) {
   }
   if (!retry) notes.push('Missed-delivery retry: not run yet.');
   else if (retry.skipped || retry.reason) notes.push('Missed-delivery retry: add UP_API_USERNAME and UP_API_KEY (Atlas → Settings → API Access) in Vercel.');
-  else if (retry.httpStatus === 401) notes.push('Missed-delivery retry is off: UrbanPiper refused the API username or key. Copy both again from Atlas → Settings → API Access into Vercel (UP_API_USERNAME, UP_API_KEY).');
-  else if (retry.error || retry.status !== 'success') notes.push(`Missed-delivery retry failed: ${retry.error || retry.message || retry.httpStatus}.`);
+  else if (retryRefused(retry)) notes.push('Missed-delivery retry is off: UrbanPiper refused the API username or key. Copy both again from Atlas → Settings → API Access into Vercel (UP_API_USERNAME, UP_API_KEY).');
+  else if (retry.error || retry.status !== 'success') notes.push(`Missed-delivery retry failed: ${publicError(retry.error || retry.message || retry.httpStatus)}.`);
   const recErr = figureDiffs || extra ? `Webhook vs Atlas: ${figureDiffs + extra} differences` : null;
   return {
     lastSync: m.lastWebhookAt || m.firstWebhookAt,
@@ -287,4 +291,4 @@ function shape(b) {
   return `{${top}}${det}`;
 }
 
-module.exports = { shape, keyOk, tryAdopt, sha, parseEvent, fold, foldOnce, rebuild, reconcile, retryFailed, webhookFacts, EXPECTED_BIZ_ID };
+module.exports = { shape, keyOk, tryAdopt, sha, parseEvent, fold, foldOnce, rebuild, reconcile, retryFailed, retryRefused, webhookFacts, EXPECTED_BIZ_ID };

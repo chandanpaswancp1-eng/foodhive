@@ -37,6 +37,7 @@ data/brand_ratings.json
 data/brand_status.json
 data/team.json
 data/team_log.json
+data/lockouts.json
 data/order_items.backfill.json
 data/up_wh.json
 data/up_events/

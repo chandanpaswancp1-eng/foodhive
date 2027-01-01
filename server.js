@@ -1260,7 +1260,7 @@ http.createServer(async (req, res) => {
         grubcenter: { set: gcConfigured, lastSync: STORE.lastSync },
         atlas: (() => { const st = AtlasSync.connectionState(STORE.upConn), m = STORE.upMeta || {}; return { ...st, error: st.connected ? null : m.atlasError || null, lastError: st.connected && m.atlasError && (m.atlasErrorAt || 0) > (m.lastCaptureAt || 0) ? m.atlasError : null }; })(),
         upWebhook: { secretSet: !!process.env.UP_WEBHOOK_SECRET, lastEventAt: (STORE.upMeta && STORE.upMeta.lastWebhookAt) || 0 },
-        upApi: (() => { const um = STORE.upMeta || {}; return { set: !!(process.env.UP_API_USERNAME && process.env.UP_API_KEY), refused: !!(um.webhookRetry && um.webhookRetry.status === 'error' && [401, 403].includes(um.webhookRetry.httpStatus)) }; })(),
+        upApi: (() => { const um = STORE.upMeta || {}; return { set: !!(process.env.UP_API_USERNAME && process.env.UP_API_KEY), refused: UpWebhooks.retryRefused(um.webhookRetry) }; })(),
         gmail: { set: GmailSource.configured(), lastOk: mailState.lastOkAt, error: mailState.error || null },
         zoho: { set: zohoConfigured, lastSync: STORE.zoho && STORE.zoho.lastSync },
         database: { ok: true }, blob: { set: !!process.env.BLOB_READ_WRITE_TOKEN },
