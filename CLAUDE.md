@@ -110,6 +110,12 @@ FoodHive Operations & Sales Analytics Dashboard — a functional replica of the 
 - Staff Provisions: the management accounts' EBITDA on screen includes the HR estimate of gratuity and leave earned (`FHBooks.withProvision`) once HR is loaded, so November 2026 reads −146.69K against the workbook's −141,159.09.
 - Checked and left: the line spread (`normalizeLines`) would also fire on an order whose item totals are after an item discount while its subtotal is before it; none of 3,794 webhook copies has that shape (149 carry item discounts, 1 is short of its subtotal: the add-on order).
 
+## Aggregator Receivables table (1 Jan 2027)
+- The platform rate after the last settlement (`portalRates`, `public/pnl-figures.js`) reads every platform credit once (`FHBooks.mergePayouts`: the mailbox's bank credits, then portal runs; `ctx.mailDoc`), not only portal payouts, and accepts a rate up to 70% (`RATE_MAX`; it was 50%, which threw out Careem's 52%). December 2026: Talabat 56.4%, expected payout 105.7K → 85.3K; total platform cost 164K → 183K.
+- Talabat runs with about half the stores' transfers are complete: the other stores had a negative balance and got a "payment rolled over to the next payout" notice (19–27 Dec 2026). Nothing is owed for them.
+- `#fe-recv` rows add down: Commission base × Contract rate = Commission as per contract (the contract's own figure, `platformParts`, also in an invoiced month); Paid in these dates − earlier − later − above expected + paid outside = Amount Received; Expected − Received − Short-paid − Not tracked = Still to receive. Table notes are a `<p class="fe-cap">` above the table (`feCap`), not a `<caption>`, which scrolled sideways and was cut off.
+- `public/style.css` is built from `src/css/` (`npm run build:css`); never edit it directly.
+
 ## Quick Start
 ```bash
 # Start server

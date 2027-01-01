@@ -73,9 +73,9 @@
     if (!ctx.settlements || !ctx.portal) return {};
     const all = ctx.orders || fallback || [];
     const hit = PR_CACHE.get(ctx.portal);
-    if (hit && hit.o === all && hit.n === all.length && hit.s === ctx.settlements) return hit.r;
+    if (hit && hit.o === all && hit.n === all.length && hit.s === ctx.settlements && hit.m === ctx.mailDoc) return hit.r;
     const r = portalRates(all, ctx);
-    PR_CACHE.set(ctx.portal, { o: all, n: all.length, s: ctx.settlements, r });
+    PR_CACHE.set(ctx.portal, { o: all, n: all.length, s: ctx.settlements, m: ctx.mailDoc, r });
     return r;
   }
   // The cost estimate for an order no invoice covers: the bank's actual cost;
@@ -116,9 +116,14 @@
   // portal payouts, over the paid periods that start after the settlements end:
   // rate = (customer paid − paid out) ÷ 1.05 (VAT on fees) ÷ customer paid.
   // Only orders inside those periods take it; everything else keeps the bank estimate.
+  const RATE_MAX = 0.7;
   function portalRates(orders, ctx) {
     const out = {};
-    const payouts = ctx.portal && Array.isArray(ctx.portal.payouts) ? ctx.portal.payouts : [];
+    // The platform's own credits after the settlements, each once (bank credit
+    // advices from the mailbox first, then portal runs no bank credit covers).
+    const payouts = FHBooks.mergePayouts([], ctx.settlements, ctx.mailDoc || null, ctx.portal)
+      .filter(p => p.source === 'portal' || p.source === 'email')
+      .map(p => ({ channel: p.channel, periodFrom: p.periodFrom, periodTo: p.periodTo, paid: p.received }));
     [...new Set(payouts.map(p => p.channel))].forEach(ch => {
       const cov = FHBooks.feeCoverage(ctx.settlements, ch);
       if (!cov || !cov.to) return;
@@ -130,9 +135,10 @@
       if (paid <= 0) return;
       const out_ = mine.reduce((a, p) => a + (p.paid || 0), 0);
       const rate = (paid - out_) / 1.05 / paid;
-      // A rate outside 0–50% means the portal paid out more than our orders hold
-      // (Noon, 16–30 Nov 2026): the portal figure is not used, the bank estimate stays.
-      if (!(rate > 0 && rate < 0.5)) return;
+      // A rate at or below 0 means the platform paid out more than our orders hold
+      // (Noon, 16–30 Nov 2026), and one above RATE_MAX that payouts are missing:
+      // the figure is not used, the bank estimate stays.
+      if (!(rate > 0 && rate < RATE_MAX)) return;
       out[ch] = { from, to, rate };
     });
     return out;
