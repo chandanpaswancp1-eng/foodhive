@@ -142,6 +142,12 @@ const status = (id, state, at, msg) => ({ order_id: id, new_state: state, prev_s
   const sh2 = A.fromWebhook(relay(4002, { details: { order_subtotal: 100, discount: 0, payable_amount: 100 }, items: [{ id: 1, title: 'A', price: 10, quantity: 1, total: 10 }, { id: 2, title: 'B', price: 20, quantity: 1, total: 20 }, { id: 3, title: 'C', price: 40, quantity: 1, total: 40 }] }));
   assert.deepStrictEqual(sh2.items.map(t => t.total), [14.29, 28.57, 57.14]); ok('a spread over several items adds up to the fils');
   assert(!A.fromWebhook(opt).optsSpread && !A.fromWebhook(relay(4003)).optsSpread); ok('no spread when items already add up');
+  // 10c. The same for an order an Atlas sync wrote (Atlas's own record can be short too)
+  const cap = { id: 4010, created: '2026-12-31 22:29:59', channel: 'deliveroo', brand: 'B', subtotal: 416, discount: 0, totalCharges: 0, totalTaxes: 0, payableAmount: 416, statusUpdates: [], items: [{ id: 1, title: 'Box', price: 54, quantity: 4, total: 216, discount: 0 }] };
+  const capO = A.normalizeOrder(cap);
+  assert.deepStrictEqual([capO.receiptTotal, A.normalizeLines(cap, capO).map(l => l.lineTotal)], [416, [416]]); ok('Atlas-written order: lines reach the subtotal');
+  const cap2 = Object.assign({}, cap, { subtotal: 200 }), cap2O = A.normalizeOrder(cap2);
+  assert.deepStrictEqual(A.normalizeLines(cap2, cap2O).map(l => l.lineTotal), [216]); ok('items above the subtotal are left alone (discount rule)');
 
   // 11. Cross-check
   const wo = io.st.orders.find(x => x.id === 'up_1001');
