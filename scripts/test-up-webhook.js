@@ -132,6 +132,16 @@ const status = (id, state, at, msg) => ({ order_id: id, new_state: state, prev_s
   o = io2.st.orders.find(x => x.id === 'up_4000');
   const ln = io2.st.lines.find(l => l.orderId === 'up_4000');
   assert.deepStrictEqual([o.receiptTotal, o.discount, ln.lineTotal], [55, 0, 55]); ok('option prices added when that matches the subtotal');
+  // 10b. Add-ons the two rules cannot place: lines still reach the subtotal
+  const sh = relay(4001, { details: { order_subtotal: 416, discount: 0, payable_amount: 416 }, items: [{ id: 1, title: 'Box', price: 54, quantity: 4, total: 216, options_to_add: [{ title: 'Side' }] }] });
+  await handleWebhook(H, sh, io2); await W.fold(io2);
+  o = io2.st.orders.find(x => x.id === 'up_4001');
+  assert.deepStrictEqual([o.receiptTotal, io2.st.lines.filter(l => l.orderId === 'up_4001').map(l => l.lineTotal)], [416, [416]]);
+  const shRaw = A.fromWebhook(sh);
+  assert(shRaw.optsSpread === true && shRaw.items[0].opts.n === 1); ok('unplaced add-ons are spread so lines equal the subtotal');
+  const sh2 = A.fromWebhook(relay(4002, { details: { order_subtotal: 100, discount: 0, payable_amount: 100 }, items: [{ id: 1, title: 'A', price: 10, quantity: 1, total: 10 }, { id: 2, title: 'B', price: 20, quantity: 1, total: 20 }, { id: 3, title: 'C', price: 40, quantity: 1, total: 40 }] }));
+  assert.deepStrictEqual(sh2.items.map(t => t.total), [14.29, 28.57, 57.14]); ok('a spread over several items adds up to the fils');
+  assert(!A.fromWebhook(opt).optsSpread && !A.fromWebhook(relay(4003)).optsSpread); ok('no spread when items already add up');
 
   // 11. Cross-check
   const wo = io.st.orders.find(x => x.id === 'up_1001');
