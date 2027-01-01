@@ -132,6 +132,7 @@
     const d = c.database || {};
     add('database', 'Database (Neon)', 'Group', d.ok === false ? 'error' : 'ok', d.ok === false ? (d.error || 'Unreachable') : 'Reachable', 'Check the Neon project (transfer or compute limits)');
     add('blob', 'File store (Vercel Blob)', 'Group', c.blob && c.blob.set ? 'ok' : 'off', c.blob && c.blob.set ? 'HR and kitchen documents, saved copy of the data' : 'Not set: documents cannot be stored', 'Set BLOB_READ_WRITE_TOKEN in Vercel');
+    add('assistant', 'AI assistant (Ask AI)', 'Group', c.assistant && c.assistant.set ? 'ok' : 'off', c.assistant && c.assistant.set ? 'Anthropic key set' : 'Not set: the Ask AI button answers "not set up"', 'Create a key at console.anthropic.com and set ANTHROPIC_API_KEY in Vercel');
     const p = c.portals || {};
     for (const ch of PORTALS) {
       const x = p[ch] || {};

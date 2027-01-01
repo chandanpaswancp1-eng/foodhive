@@ -117,6 +117,7 @@ function connectionFacts({ meta, upMeta, upConn, mailState, zoho, zohoConfigured
     zoho: { set: zohoConfigured, lastSync: zoho && zoho.lastSync, error: zoho && zoho.__error, posError: ok(posDoc) && posDoc.error, vcError: ok(vcDoc) && vcDoc.error },
     database: { ok: storeStatus().ok },
     blob: { set: env('BLOB_READ_WRITE_TOKEN') },
+    assistant: { set: env('ANTHROPIC_API_KEY') },
     portals: Object.fromEntries(FHRatings.CHANNELS.map(ch => [ch, { ratingsAt: at(ratings, ch), statusAt: at(brandStatus, ch) }]))
   };
 }

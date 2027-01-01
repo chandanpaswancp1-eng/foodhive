@@ -37,6 +37,8 @@ const quietMissing = e => { if (e && e.code !== 'ENOENT') console.warn('[local] 
 const TeamAccess = require('./api/_lib/team.js');
 const { ENDPOINT_PAGES } = TeamAccess;
 const { handle: handleTeam } = require('./api/team.js');
+const agentHandler = require('./api/agent.js');
+{ const mem = {}; agentHandler._setDeps({ store: () => ({ readDoc: async k => mem[k] || null, writeDoc: async (k, v) => { mem[k] = v; }, withLock: async (_n, fn) => fn() }) }); }
 const { handle: handleHr } = require('./api/hr.js');
 const ZohoFinance = require('./api/_lib/zoho-finance.js');
 const { importCapture: importAtlasCapture } = require('./api/up-import.js');
@@ -1264,6 +1266,7 @@ http.createServer(async (req, res) => {
         gmail: { set: GmailSource.configured(), lastOk: mailState.lastOkAt, error: mailState.error || null },
         zoho: { set: zohoConfigured, lastSync: STORE.zoho && STORE.zoho.lastSync },
         database: { ok: true }, blob: { set: !!process.env.BLOB_READ_WRITE_TOKEN },
+        assistant: { set: !!process.env.ANTHROPIC_API_KEY },
         portals: Object.fromEntries(FHRatings.CHANNELS.map(ch => [ch, { ratingsAt: at(STORE.brandRatings, ch), statusAt: at(STORE.brandStatus, ch) }]))
       });
       return sendGzip(req, res, 200, { checkedAt: Date.now(), summary: FHSources.summarize(sources), sources, connections });
@@ -1319,6 +1322,15 @@ http.createServer(async (req, res) => {
     if (PATH_PAGES[u.pathname]) {
       const no = await checkRequest(req.headers, String(req.socket && req.socket.remoteAddress || ''), ENDPOINT_PAGES[PATH_PAGES[u.pathname]], undefined, undefined, TeamAccess.actionOf(req.method));
       if (no) return sendGzip(req, res, no.status, no.json);
+    }
+    if (u.pathname === '/api/agent') {
+      // The assistant (api/agent.js). Its daily count stays in memory here, so a
+      // local run never writes the production database.
+      let body;
+      if (req.method === 'POST') { try { body = JSON.parse(await readRequestBody(req, 1024 * 1024) || '{}'); } catch (_) { return sendGzip(req, res, 400, { ok: false, error: 'Body is not valid JSON' }); } }
+      let code = 200;
+      const shim = { setHeader() {}, status(c) { code = c; return shim; }, json(j) { sendGzip(req, res, code, j); return shim; } };
+      return agentHandler({ method: req.method, headers: req.headers, body, socket: req.socket }, shim);
     }
     if (u.pathname === '/api/team') {
       let body = null;

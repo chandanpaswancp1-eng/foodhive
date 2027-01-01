@@ -186,7 +186,7 @@ async function waitForBackgroundSync(since, opts = {}) {
   window.charts = charts;
   window.timeRangeForGrain = timeRangeForGrain;
   window.syncFilterUI = syncFilterUI;
-  window.FoodHive = { S, show, render, setData, base, syncFilterUI, charts, syncNow };
+  window.FoodHive = { S, show, render, setData, base, syncFilterUI, charts, syncNow, agentTool: agRunTool };
 })();
 
 // "Last synced Xm ago", independent of any particular data fetch so it
