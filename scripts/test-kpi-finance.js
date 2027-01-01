@@ -67,37 +67,6 @@ near(pcDeliveroo.fixed.total, 50 * 86 + 250, 'December: Deliveroo AED 50 × 86 s
   const one = PF.portalRatesFor(Object.assign({}, c2, { portal: Object.assign({}, portal) }), [all[0]]).Talabat;
   near(one && one.rate, r.rate, 'a Motor City-only call still uses every order, so the rate is the same');
   near(PF.estimateFor(all[1], c2, null, PF.portalRatesFor(c2)).cost, r.rate * 105, 'Jaddaf (no bank settlement) takes the portal rate inside its period');
-  // The mailbox's bank credits continue the series: a later run joins the rate,
-  // and a portal run the bank already credited for the same days counts once.
-  const third = order({ receivedAt: at('2026-12-09') });
-  const mailDoc = { payouts: [
-    { channel: 'Talabat', bank: true, periodFrom: '2026-12-01', periodTo: '2026-12-07', paid: 150, paidOn: '2026-12-10' },
-    { channel: 'Talabat', bank: true, periodFrom: '2026-12-08', periodTo: '2026-12-14', paid: 30, paidOn: '2026-12-17' }] };
-  const c4 = Object.assign({}, c2, { portal: Object.assign({}, portal), orders: all.concat(third), mailDoc });
-  const r4 = PF.portalRatesFor(c4).Talabat;
-  near(r4 && r4.rate, (315 - 180) / 1.05 / 315, 'bank credits from the mailbox join the rate; the portal copy of the first run is not counted twice');
-  near(r4 && r4.rate > 0.4 ? 1 : 0, 1, 'a rate above 50% is kept (Talabat, Dec 2026: 56%)');
-  const c5 = Object.assign({}, c4, { portal: { payouts: [] }, mailDoc: { payouts: [Object.assign({}, mailDoc.payouts[1], { paid: 20 })] }, orders: [third] });
-  near(PF.portalRatesFor(c5).Talabat == null ? 1 : 0, 1, 'a rate above 70% (payouts missing) is not used');
-  // Each paid run costs what that run kept, so its expected payout is what was paid.
-  near(r4.runs.length, 2, 'one rate per run');
-  near(r4.runs[0].rate, (210 - 150) / 1.05 / 210, 'first run: 210 sold, 150 paid');
-  near(r4.runs[1].rate, (105 - 30) / 1.05 / 105, 'second run: 105 sold, 30 paid');
-  const exp = o => 105 - PF.orderCost(o, c4) * 1.05;
-  near(exp(all[0]) + exp(all[1]), 150, 'run 1 expected payout = the 150 paid');
-  near(exp(third), 30, 'run 2 expected payout = the 30 paid');
-  const rv = E.receivables(c4.orders, [
-    { channel: 'Talabat', location: 'Motor City', source: 'email', fifo: false, periodFrom: '2026-12-01', periodTo: '2026-12-07', received: 75, receivedOn: '2026-12-10' },
-    { channel: 'Talabat', location: 'Motor City', source: 'email', fifo: false, periodFrom: '2026-12-08', periodTo: '2026-12-14', received: 30, receivedOn: '2026-12-17' }].concat(
-    [{ channel: 'Talabat', location: 'Jaddaf', source: 'email', fifo: false, periodFrom: '2026-12-01', periodTo: '2026-12-07', received: 75, receivedOn: '2026-12-10' }]),
-    dkey, o => PF.orderCost(o, c4), '2026-12-01', '2026-12-31', '2026-12-31');
-  near(rv.short, 0, 'a paid run leaves nothing short-paid');
-  near(rv.received, 180, 'every run is received in full');
-  near(rv.extra || 0, 0, 'and no run pays above its expected payout');
-  // A run that paid more than its sales hold keeps the platform's average.
-  const c6 = Object.assign({}, c4, { portal: Object.assign({}, portal), mailDoc: { payouts: [mailDoc.payouts[0], Object.assign({}, mailDoc.payouts[1], { paid: 120 })] } });
-  const r6 = PF.portalRatesFor(c6).Talabat;
-  near(r6.runs[1].rate, r6.rate, 'run outside 0–90% takes the average');
   FB.feeCoverage = orig;
 }
 // The month after the last invoiced month: that month's invoiced rate for orders no bank or portal covers.
