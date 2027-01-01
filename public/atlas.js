@@ -139,9 +139,17 @@
   // Line items in the order_items shape the Menu pages use.
   function normalizeLines(o, order) {
     if (!order) return [];
-    return (o.items || []).map(it => {
+    // Items short of the subtotal are add-ons not in the item totals (Atlas's
+    // own record of 31 Dec 2026: 4 x 54 against 416). The shortfall is spread
+    // over the items by their totals; the last takes the rounding.
+    const its = o.items || [], tot = it => it.total != null ? num(it.total) : num(it.price) * (num(it.quantity) || 1);
+    const base = its.reduce((s, it) => s + tot(it), 0), short = base > 0 && o.subtotal != null ? round2(num(o.subtotal) - base) : 0;
+    let left = short;
+    return its.map((it, i) => {
       const qty = num(it.quantity) || 1;
-      const lineTotal = it.total != null ? num(it.total) : num(it.price) * qty;
+      const add = short > 0.01 ? (i === its.length - 1 ? round2(left) : round2(short * tot(it) / base)) : 0;
+      left -= add;
+      const lineTotal = tot(it) + add;
       return {
         orderId: order.id, item: String(it.title || '').trim(), itemId: it.id == null ? '' : String(it.id),
         modifier: '', modifierId: '', type: 'Menu Item', qty, unitPrice: num(it.price), lineTotal: round2(lineTotal),
