@@ -13,7 +13,7 @@ const rows = connections({
   portals: { Talabat: { ratingsAt: now, statusAt: now } }
 }, now);
 const by = Object.fromEntries(rows.map(r => [r.id, r]));
-assert.strictEqual(rows.length, 8 + PORTALS.length);
+assert.strictEqual(rows.length, 9 + PORTALS.length);
 assert.strictEqual(by.grubcenter.state, 'ok'); assert.strictEqual(by.grubcenter.fix, null);
 assert.strictEqual(by.atlas.state, 'renew', 'Atlas ending within a day is amber');
 assert.strictEqual(by.upApi.state, 'off');

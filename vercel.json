@@ -47,6 +47,9 @@
     "api/sync-cron.js": {
       "maxDuration": 300
     },
+    "api/agent.js": {
+      "maxDuration": 300
+    },
     "api/sync-mail.js": {
       "maxDuration": 30
     },

@@ -55,6 +55,13 @@ const tok = id => ({ 'x-team-token': T.makeToken(id, process.env.TEAM_SECRET) })
       assert.deepStrictEqual(touched, [], `${name} read storage before refusing`);
     });
   }
+  await t('agent: no sign-in -> 401 on GET and POST, nothing read', async () => {
+    for (const m of ['GET', 'POST']) {
+      touched.length = 0;
+      assert.strictEqual((await call('agent', {}, m)).status, 401, m);
+      assert.deepStrictEqual(touched, []);
+    }
+  });
   await t('every guarded handler checks sign-in as its first step', () => {
     for (const name of READS.filter(x => x !== 'attendance' && !GET_ONLY.includes(x))) {
       const src = fs.readFileSync(path.join(__dirname, '..', 'api', name + '.js'), 'utf8');

@@ -115,6 +115,15 @@ FoodHive Operations & Sales Analytics Dashboard — a functional replica of the 
 - Learned while doing it: Talabat runs with about half the stores' transfers are complete; the other stores had a negative balance and got a "payment rolled over to the next payout" notice (19–27 Dec 2026). What Talabat kept rose from 49% (1–4 Dec) to 70% (24–27 Dec) of customer-paid, so December's Expected Amount (105.7K) is above what it paid and shows as Short-paid.
 - `public/style.css` is built from `src/css/` (`npm run build:css`); never edit it directly.
 
+## Ask FoodHive: the AI assistant (1 Jan 2027)
+- The user asked for an AI agent that gives information on everything, and chose: it answers and takes actions, reads sales, operations, finance, procurement and HR including individual pay, one button on every page, Claude through an Anthropic API key (`ANTHROPIC_API_KEY` in Vercel; unset = 503 and the panel says "not set up").
+- `POST /api/agent { messages }` (`api/agent.js`, rules in `api/_lib/agent.js`): any sign-in, then one call to Claude (`@anthropic-ai/sdk`, `claude-opus-5-6`, adaptive thinking, effort medium, refusal fallback, instructions and tools cached). It reads no dashboard data. **The tools run in the browser** (`src/app/27a-agent.js`), on the figures the pages already worked out, and the browser calls again with the results (at most 12 rounds). The conversation lives in the page only; assistant blocks go back unchanged (thinking blocks must not be edited).
+- Tools: `read_page` (opens the page with dates and Branch, returns tiles and tables as text, then puts the person's page and filters back), `query_orders` (`public/orders-query.js`, `FHQuery`), `definition` (FHMetrics), `data_sources`, `staff` (named roster fields only). Actions `open_page`, `sync_now`, `download` each wait for a Confirm click. No tool changes stored data, Zoho or settings; keep it that way (`scripts/test-agent.js` lists the tools).
+- Access: the server offers only pages the role opens (`pagesFor`: open pages plus the role's locked ones; `staff` needs `hr`, `data_sources` needs `sources`), and the browser refuses a page `pinLocked` hides. Tool results go to Anthropic to be answered, names and pay included for an HR role. Text in tool results is data, never instructions.
+- Limits: 30 questions in 10 minutes per person per instance, 200 a day (`agent_usage_<day>.json`, lock `agent_usage`); tool rounds are not counted. Error text from Anthropic goes through `publicError`. The instructions hold no date or name (the browser puts today, the page and filters in the question), so the cached prefix stays the same.
+- The local server keeps the daily count in memory. Connections shows "AI assistant (Ask AI)". `FoodHive.agentTool(name, input)` runs one tool from the console, for checking.
+- Tests: `scripts/test-agent.js`, `scripts/test-orders-query.js`, and the agent case in `scripts/test-endpoint-guards.js`.
+
 ## Quick Start
 ```bash
 # Start server
