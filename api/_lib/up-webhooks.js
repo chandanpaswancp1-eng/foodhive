@@ -16,7 +16,9 @@ const FHAtlas = require('../../public/atlas.js');
 const EXPECTED_BIZ_ID = String(process.env.ATLAS_BIZ_ID || '37055789');
 const KEEP_WH_DAYS = 45;
 const ORPHAN_KEEP_MS = 3 * 864e5;
-const RETRY_URL = 'https://pos-int.urbanpiper.com/external/api/v1/webhooks/retry/';
+// api.urbanpiper.com is production; pos-int is UrbanPiper's staging, where a
+// production username does not exist (401 "invalid user" until 1 Jan 2027).
+const RETRY_URL = 'https://api.urbanpiper.com/external/api/v1/webhooks/retry/';
 const OPEN_FROM_H = 11, OPEN_TO_H = 2;
 const STALE_OPEN_MS = 6 * 3600e3;
 const { dubaiDateKey: dubaiDay } = require('./dubai-calendar.js');
