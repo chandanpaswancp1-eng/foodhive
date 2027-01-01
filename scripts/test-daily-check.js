@@ -28,4 +28,11 @@ assert.ok(bad.text.includes('FAIL  Source Zoho Books: error') && bad.text.includ
 
 // The full mode keeps the detail for a local run.
 assert.ok(run(data([order('gc_1', 'Motor City')], { sources: [{ name: 'Zoho Books', status: 'error', error: 'boom' }] }), false).text.includes('boom'));
+// Workflows never print a reply body (amounts, ids), and the routes that run
+// syncs keep the long limit: at 60 s the nightly job was killed every night.
+const fs = require('fs'), path = require('path');
+const wfDir = path.join(__dirname, '..', '.github', 'workflows');
+fs.readdirSync(wfDir).forEach(f => assert.ok(!/\bcat\s+\S*response|jq\s+\.\s/.test(fs.readFileSync(path.join(wfDir, f), 'utf8')), f + ' prints a reply body'));
+const fn = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'vercel.json'), 'utf8')).functions;
+['api/sync-cron.js', 'api/orders.js', 'api/refresh.js', 'api/availability.js'].forEach(f => assert.ok(fn[f].maxDuration >= 300, f + ' is limited to ' + fn[f].maxDuration + ' s'));
 console.log('test-daily-check: passed');

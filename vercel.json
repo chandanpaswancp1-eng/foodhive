@@ -45,19 +45,19 @@
   ],
   "functions": {
     "api/sync-cron.js": {
-      "maxDuration": 60
+      "maxDuration": 300
     },
     "api/sync-mail.js": {
       "maxDuration": 30
     },
     "api/orders.js": {
-      "maxDuration": 60
+      "maxDuration": 300
     },
     "api/order-items.js": {
       "maxDuration": 60
     },
     "api/refresh.js": {
-      "maxDuration": 60
+      "maxDuration": 300
     },
     "api/live.js": {
       "maxDuration": 30
@@ -69,7 +69,7 @@
       "maxDuration": 60
     },
     "api/availability.js": {
-      "maxDuration": 60
+      "maxDuration": 300
     },
     "api/up-import.js": {
       "maxDuration": 30

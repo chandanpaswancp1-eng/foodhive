@@ -103,6 +103,13 @@ FoodHive Operations & Sales Analytics Dashboard — a functional replica of the 
 
 - The webhook retry call goes to `api.urbanpiper.com` (1 Jan 2027). It pointed at `pos-int.urbanpiper.com`, UrbanPiper's staging host, where the production username does not exist: that was the 401 "invalid user", not a wrong key.
 
+## Audit (1 Jan 2027)
+- Vercel's limit is no longer 60 s: the project runs on Fluid Compute (default 300 s) and the 60 was only `vercel.json`. The nightly cron was killed at 60 s on every run of the week to 1 Jan (its 7-day Atlas re-read has no deadline), and a 7-day Atlas catch-up after a reconnect was killed inside `/api/orders` and `/api/refresh`. `api/sync-cron.js`, `api/orders.js`, `api/refresh.js` and `api/availability.js` now have `maxDuration` 300; the in-code deadlines (45 s orders and Zoho, 48 s line items, 25 s mailbox) stay, so the page-facing parts are as quick as before.
+- `.github/workflows/mail-sync.yml` printed the whole `/api/sync-mail` reply (message id; totals and warnings with amounts on a run that loads a report) into the public log. It prints the HTTP status only (`scripts/test-daily-check.js` refuses a workflow that prints a reply body).
+- The UrbanPiper API key row is "refused" on any 401 or 403 (`UpWebhooks.retryRefused`, one rule for `api/sources.js`, `server.js` and the webhook note); it needed the reply body to say `error`. The retry's error text goes through `publicError`.
+- Staff Provisions: the management accounts' EBITDA on screen includes the HR estimate of gratuity and leave earned (`FHBooks.withProvision`) once HR is loaded, so November 2026 reads −146.69K against the workbook's −141,159.09.
+- Checked and left: the line spread (`normalizeLines`) would also fire on an order whose item totals are after an item discount while its subtotal is before it; none of 3,794 webhook copies has that shape (149 carry item discounts, 1 is short of its subtotal: the add-on order).
+
 ## Quick Start
 ```bash
 # Start server

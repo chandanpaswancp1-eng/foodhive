@@ -22,5 +22,5 @@ jobs:
             -H "Authorization: Bearer $CRON_SECRET" \
             https://foodhive-ops-dashboard.vercel.app/api/sync-mail)
           echo "HTTP $code"
-          cat response.json; echo
+          # Public log: the reply holds amounts and ids, so only the status is printed.
           test "$code" = "200"
