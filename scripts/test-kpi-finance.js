@@ -67,6 +67,18 @@ near(pcDeliveroo.fixed.total, 50 * 86 + 250, 'December: Deliveroo AED 50 × 86 s
   const one = PF.portalRatesFor(Object.assign({}, c2, { portal: Object.assign({}, portal) }), [all[0]]).Talabat;
   near(one && one.rate, r.rate, 'a Motor City-only call still uses every order, so the rate is the same');
   near(PF.estimateFor(all[1], c2, null, PF.portalRatesFor(c2)).cost, r.rate * 105, 'Jaddaf (no bank settlement) takes the portal rate inside its period');
+  // The mailbox's bank credits continue the series: a later run joins the rate,
+  // and a portal run the bank already credited for the same days counts once.
+  const third = order({ receivedAt: at('2026-12-09') });
+  const mailDoc = { payouts: [
+    { channel: 'Talabat', bank: true, periodFrom: '2026-12-01', periodTo: '2026-12-07', paid: 150, paidOn: '2026-12-10' },
+    { channel: 'Talabat', bank: true, periodFrom: '2026-12-08', periodTo: '2026-12-14', paid: 30, paidOn: '2026-12-17' }] };
+  const c4 = Object.assign({}, c2, { portal: Object.assign({}, portal), orders: all.concat(third), mailDoc });
+  const r4 = PF.portalRatesFor(c4).Talabat;
+  near(r4 && r4.rate, (315 - 180) / 1.05 / 315, 'bank credits from the mailbox join the rate; the portal copy of the first run is not counted twice');
+  near(r4 && r4.rate > 0.4 ? 1 : 0, 1, 'a rate above 50% is kept (Talabat, Dec 2026: 56%)');
+  const c5 = Object.assign({}, c4, { portal: { payouts: [] }, mailDoc: { payouts: [Object.assign({}, mailDoc.payouts[1], { paid: 20 })] }, orders: [third] });
+  near(PF.portalRatesFor(c5).Talabat == null ? 1 : 0, 1, 'a rate above 70% (payouts missing) is not used');
   FB.feeCoverage = orig;
 }
 // The month after the last invoiced month: that month's invoiced rate for orders no bank or portal covers.
