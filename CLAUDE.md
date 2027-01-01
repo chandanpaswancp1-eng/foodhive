@@ -101,6 +101,8 @@ FoodHive Operations & Sales Analytics Dashboard — a functional replica of the 
 
 - Connections' "UrbanPiper API key" row turns to error ("Refused by UrbanPiper") when the last nightly retry was answered 401 or 403 (`upApi.refused` from `up_meta.webhookRetry`, 1 Jan 2027); it read "Connected" whenever the two env values were set. The daily check fails on it until the key is copied again.
 
+- The webhook retry call goes to `api.urbanpiper.com` (1 Jan 2027). It pointed at `pos-int.urbanpiper.com`, UrbanPiper's staging host, where the production username does not exist: that was the 401 "invalid user", not a wrong key.
+
 ## Quick Start
 ```bash
 # Start server

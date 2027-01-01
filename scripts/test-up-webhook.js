@@ -216,5 +216,6 @@ const status = (id, state, at, msg) => ({ order_id: id, new_state: state, prev_s
   ad = await W.tryAdopt(ioN, atlasKey, real, async () => detail, T0 + 500e3);
   assert(!ad.adopted && !wsN); ok('no key adopted once deliveries already work');
 
+  assert(/RETRY_URL = 'https:\/\/api\.urbanpiper\.com\//.test(require('fs').readFileSync(require.resolve('../api/_lib/up-webhooks'), 'utf8'))); ok('retry calls the production host, not staging');
   console.log(`\nAll ${n} checks passed.`);
 })().catch(e => { console.error('FAILED:', e.message); process.exit(1); });
