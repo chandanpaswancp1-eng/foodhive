@@ -303,15 +303,28 @@
     const plat = (d.ext_platforms || [])[0] || {};
     const items = (ord.items || []).map(t => ({
       id: t.id, title: t.title, price: t.price, quantity: t.quantity, total: t.total, discount: t.discount,
-      options: (t.options_to_add || []).reduce((s, x) => s + num(x.total_price != null ? x.total_price : num(x.price) * (num(x.quantity) || 1)), 0)
+      options: (t.options_to_add || []).reduce((s, x) => s + num(x.total_price != null ? x.total_price : num(x.price) * (num(x.quantity) || 1)), 0),
+      optN: (t.options_to_add || []).length
     }));
     // Option prices are sometimes outside item `total`. Add them only when
     // that is what makes the items add up to Atlas's subtotal.
     const sub = num(d.order_subtotal), base = items.reduce((s, t) => s + num(t.total), 0);
     const opts = items.reduce((s, t) => s + t.options, 0), optsQ = items.reduce((s, t) => s + t.options * (num(t.quantity) || 1), 0);
     const addOpts = Math.abs(base - sub) > 0.01 && opts > 0 ? (Math.abs(base + opts - sub) <= 0.01 ? 1 : Math.abs(base + optsQ - sub) <= 0.01 ? 'q' : 0) : 0;
+    const totalOf = t => addOpts === 1 ? num(t.total) + t.options : addOpts === 'q' ? num(t.total) + t.options * (num(t.quantity) || 1) : t.total;
+    // Items still short of the subtotal are add-ons neither rule could place
+    // (31 Dec 2026: 4 x 54 against 416). The shortfall is spread over the items
+    // by their totals, so lines equal the subtotal; `opts` keeps what was sent.
+    const short = addOpts === 0 && base > 0 ? round2(sub - base) : 0, spread = short > 0.01;
+    let left = short;
+    const totals = items.map((t, i) => {
+      if (!spread) return totalOf(t);
+      const add = i === items.length - 1 ? round2(left) : round2(short * num(t.total) / base);
+      left -= add;
+      return round2(num(t.total) + add);
+    });
     const created = dubaiString(d.created);
-    return {
+    return Object.assign(spread ? { optsSpread: true } : {}, {
       id: d.id, created, channel: d.channel || plat.name || null, type: d.order_type || null,
       brand: (d.brand && d.brand.name) || null, store: ord.store ? ord.store.name : null,
       paymentMode: ((ord.payment || [])[0] || {}).option || null,
@@ -322,9 +335,9 @@
       bizId: d.biz_id != null ? String(d.biz_id) : null,
       test: /test\s*order/i.test(cust), via: 'webhook',
       statusUpdates: [{ status: 'PLACED', created, message: '' }],
-      items: items.map(t => ({ id: t.id, title: t.title, price: t.price, quantity: t.quantity, discount: t.discount,
-        total: addOpts === 1 ? num(t.total) + t.options : addOpts === 'q' ? num(t.total) + t.options * (num(t.quantity) || 1) : t.total }))
-    };
+      items: items.map((t, i) => Object.assign({ id: t.id, title: t.title, price: t.price, quantity: t.quantity, discount: t.discount, total: totals[i] },
+        spread ? { opts: { n: t.optN, sum: round2(t.options), sent: num(t.total) } } : {}))
+    });
   }
   // Order Status Update payload to { orderId, status, created, message }.
   function statusFromWebhook(p) {
