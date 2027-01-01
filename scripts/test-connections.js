@@ -27,4 +27,8 @@ assert.strictEqual(expired.find(r => r.id === 'atlas').state, 'error');
 assert.strictEqual(connections({}, now).find(r => r.id === 'grubcenter').state, 'off');
 const failing = connections({ atlas: { connected: true, useUntil: now + 3 * 864e5, lastError: 'Atlas refused one request' } }, now).find(r => r.id === 'atlas');
 assert.strictEqual(failing.state, 'renew'); assert.match(failing.detail, /Last sync failed/);
+const api = f => connections({ upApi: f }, now).find(r => r.id === 'upApi');
+assert.strictEqual(api({ set: true }).state, 'ok');
+assert.strictEqual(api({ set: true, refused: true }).state, 'error', 'a key UrbanPiper refuses is not Connected');
+assert.match(api({ set: true, refused: true }).fix, /again/);
 console.log('connections: all passed');

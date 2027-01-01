@@ -111,7 +111,7 @@ function connectionFacts({ meta, upMeta, upConn, mailState, zoho, zohoConfigured
     grubcenter: { set: configured(), lastSync: meta && meta.lastSync, error: meta && meta.__error },
     atlas: { ...st, error: st.connected ? null : um.atlasError || null, lastError: st.connected && um.atlasError && (um.atlasErrorAt || 0) > (um.lastCaptureAt || 0) ? um.atlasError : null },
     upWebhook: { secretSet: env('UP_WEBHOOK_SECRET'), lastEventAt: um.lastWebhookAt || 0 },
-    upApi: { set: env('UP_API_USERNAME') && env('UP_API_KEY') },
+    upApi: { set: env('UP_API_USERNAME') && env('UP_API_KEY'), refused: !!(um.webhookRetry && um.webhookRetry.status === 'error' && [401, 403].includes(um.webhookRetry.httpStatus)) },
     gmail: { set: gmail.configured(), lastOk: ok(mailState) && mailState.lastOkAt, error: (mailState && (mailState.__error || mailState.error)) || null },
     zoho: { set: zohoConfigured, lastSync: zoho && zoho.lastSync, error: zoho && zoho.__error, posError: ok(posDoc) && posDoc.error, vcError: ok(vcDoc) && vcDoc.error },
     database: { ok: storeStatus().ok },

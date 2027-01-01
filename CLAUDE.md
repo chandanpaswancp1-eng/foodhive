@@ -99,6 +99,8 @@ FoodHive Operations & Sales Analytics Dashboard — a functional replica of the 
 - `.github/workflows/daily-check.yml` (02:30 UTC): `npm run check`, `scripts/audit-security.js` on production, and `scripts/audit-data.js --days 45 --quiet` signed in with the repository secret `CRON_SECRET`. A failed run mails the owner; a clean day sends nothing. **The repository is public, so run logs are public**: `--quiet` prints check names and PASS/FAIL only (`scripts/test-daily-check.js`). Never print amounts, ids, names or outside error text in a workflow. A source or connection in `error` fails the audit; `stale` or `renew` is a NOTE.
 - A cloud scheduled task reads that run and the last day's commits each morning and opens a pull request for a clear bug (failing test first). It never merges, deploys or writes production data.
 
+- Connections' "UrbanPiper API key" row turns to error ("Refused by UrbanPiper") when the last nightly retry was answered 401 or 403 (`upApi.refused` from `up_meta.webhookRetry`, 1 Jan 2027); it read "Connected" whenever the two env values were set. The daily check fails on it until the key is copied again.
+
 ## Quick Start
 ```bash
 # Start server

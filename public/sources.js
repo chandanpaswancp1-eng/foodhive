@@ -122,7 +122,8 @@
     add('atlas', 'Atlas session (UrbanPiper)', 'Jaddaf', aState, aDetail, 'Sign in to Atlas in Chrome, run the FoodHive Atlas bookmark and press Connect dashboard (about once a week)', a.connectedAt);
     const w = c.upWebhook || {};
     add('upWebhook', 'UrbanPiper webhook key', 'Jaddaf', !w.secretSet ? 'off' : 'ok', w.lastEventAt ? `Last order event ${when(w.lastEventAt)}` : 'No event yet', 'Set UP_WEBHOOK_SECRET in Vercel and the same header in Atlas → Settings → Webhooks', w.lastEventAt);
-    add('upApi', 'UrbanPiper API key', 'Jaddaf', c.upApi && c.upApi.set ? 'ok' : 'off', c.upApi && c.upApi.set ? 'Missed webhook deliveries are re-sent daily' : 'Not set: missed webhook deliveries are not re-sent', 'Create it in Atlas → Settings → API Access, then add UP_API_USERNAME and UP_API_KEY in Vercel');
+    const apiSet = c.upApi && c.upApi.set, apiRefused = apiSet && c.upApi.refused;
+    add('upApi', 'UrbanPiper API key', 'Jaddaf', apiRefused ? 'error' : apiSet ? 'ok' : 'off', apiRefused ? 'Refused by UrbanPiper: missed webhook deliveries are not re-sent' : apiSet ? 'Missed webhook deliveries are re-sent daily' : 'Not set: missed webhook deliveries are not re-sent', apiRefused ? 'Copy the username and key again from Atlas → Settings → API Access into UP_API_USERNAME and UP_API_KEY in Vercel, then redeploy' : 'Create it in Atlas → Settings → API Access, then add UP_API_USERNAME and UP_API_KEY in Vercel');
     const m = c.gmail || {};
     add('gmail', 'Gmail (bank & aggregator report)', 'Group', !m.set ? 'off' : m.error ? 'error' : 'ok', m.error || (m.lastOk ? `Last report read ${when(m.lastOk)}` : 'Not read yet'), 'Run node scripts/gmail-auth.js as growth@foodhive.ae and update GMAIL_REFRESH_TOKEN', m.lastOk);
     const z = c.zoho || {};
