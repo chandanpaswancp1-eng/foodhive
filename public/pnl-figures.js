@@ -86,7 +86,10 @@
     if (b0 && b0.actual) return b0;
     const d = ctx.dkey(o.receivedAt), paid = mailPaid(o);
     const po = pr && pr[o.channel];
-    if (po && d >= po.from && d <= po.to) return { cost: po.rate * paid, actual: false, portal: true };
+    if (po && d >= po.from && d <= po.to) {
+      const run = (po.runs || []).find(r => d >= r.from && d <= r.to);
+      return { cost: (run ? run.rate : po.rate) * paid, actual: false, portal: true };
+    }
     if (b0) return b0;
     const n = ctx.mail && ctx.mail.next && ctx.mail.next[o.channel];
     if (n && d.slice(0, 7) === n.month) return { cost: n.rate * paid, actual: false, invoiced: true };
@@ -116,7 +119,7 @@
   // portal payouts, over the paid periods that start after the settlements end:
   // rate = (customer paid − paid out) ÷ 1.05 (VAT on fees) ÷ customer paid.
   // Only orders inside those periods take it; everything else keeps the bank estimate.
-  const RATE_MAX = 0.7;
+  const RATE_MAX = 0.7, RUN_MAX = 0.9;
   function portalRates(orders, ctx) {
     const out = {};
     // The platform's own credits after the settlements, each once (bank credit
@@ -139,7 +142,16 @@
       // (Noon, 16–30 Nov 2026), and one above RATE_MAX that payouts are missing:
       // the figure is not used, the bank estimate stays.
       if (!(rate > 0 && rate < RATE_MAX)) return;
-      out[ch] = { from, to, rate };
+      // Each run costs what that run kept: a platform's share moves run by run
+      // (Talabat, Dec 2026: 49% to 70%), and one average made early runs look
+      // over-paid (their excess went to older sales) and late ones short-paid.
+      // A run outside 0–RUN_MAX (no sales in it, or paid more than they hold) keeps the average.
+      const runs = mine.map(p => {
+        const sold = O.reduce((a, o) => { const d = ctx.dkey(o.receivedAt); return a + (d >= p.periodFrom && d <= p.periodTo ? (o.receiptTotal || 0) - (o.discount || 0) : 0); }, 0);
+        const r = sold > 0 ? (sold - (p.paid || 0)) / 1.05 / sold : NaN;
+        return { from: p.periodFrom, to: p.periodTo, rate: r > 0 && r < RUN_MAX ? r : rate };
+      });
+      out[ch] = { from, to, rate, runs };
     });
     return out;
   }
