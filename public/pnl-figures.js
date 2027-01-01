@@ -73,9 +73,9 @@
     if (!ctx.settlements || !ctx.portal) return {};
     const all = ctx.orders || fallback || [];
     const hit = PR_CACHE.get(ctx.portal);
-    if (hit && hit.o === all && hit.n === all.length && hit.s === ctx.settlements && hit.m === ctx.mailDoc) return hit.r;
+    if (hit && hit.o === all && hit.n === all.length && hit.s === ctx.settlements) return hit.r;
     const r = portalRates(all, ctx);
-    PR_CACHE.set(ctx.portal, { o: all, n: all.length, s: ctx.settlements, m: ctx.mailDoc, r });
+    PR_CACHE.set(ctx.portal, { o: all, n: all.length, s: ctx.settlements, r });
     return r;
   }
   // The cost estimate for an order no invoice covers: the bank's actual cost;
@@ -86,10 +86,7 @@
     if (b0 && b0.actual) return b0;
     const d = ctx.dkey(o.receivedAt), paid = mailPaid(o);
     const po = pr && pr[o.channel];
-    if (po && d >= po.from && d <= po.to) {
-      const run = (po.runs || []).find(r => d >= r.from && d <= r.to);
-      return { cost: (run ? run.rate : po.rate) * paid, actual: false, portal: true };
-    }
+    if (po && d >= po.from && d <= po.to) return { cost: po.rate * paid, actual: false, portal: true };
     if (b0) return b0;
     const n = ctx.mail && ctx.mail.next && ctx.mail.next[o.channel];
     if (n && d.slice(0, 7) === n.month) return { cost: n.rate * paid, actual: false, invoiced: true };
@@ -119,14 +116,9 @@
   // portal payouts, over the paid periods that start after the settlements end:
   // rate = (customer paid − paid out) ÷ 1.05 (VAT on fees) ÷ customer paid.
   // Only orders inside those periods take it; everything else keeps the bank estimate.
-  const RATE_MAX = 0.7, RUN_MAX = 0.9;
   function portalRates(orders, ctx) {
     const out = {};
-    // The platform's own credits after the settlements, each once (bank credit
-    // advices from the mailbox first, then portal runs no bank credit covers).
-    const payouts = FHBooks.mergePayouts([], ctx.settlements, ctx.mailDoc || null, ctx.portal)
-      .filter(p => p.source === 'portal' || p.source === 'email')
-      .map(p => ({ channel: p.channel, periodFrom: p.periodFrom, periodTo: p.periodTo, paid: p.received }));
+    const payouts = ctx.portal && Array.isArray(ctx.portal.payouts) ? ctx.portal.payouts : [];
     [...new Set(payouts.map(p => p.channel))].forEach(ch => {
       const cov = FHBooks.feeCoverage(ctx.settlements, ch);
       if (!cov || !cov.to) return;
@@ -138,20 +130,10 @@
       if (paid <= 0) return;
       const out_ = mine.reduce((a, p) => a + (p.paid || 0), 0);
       const rate = (paid - out_) / 1.05 / paid;
-      // A rate at or below 0 means the platform paid out more than our orders hold
-      // (Noon, 16–30 Nov 2026), and one above RATE_MAX that payouts are missing:
-      // the figure is not used, the bank estimate stays.
-      if (!(rate > 0 && rate < RATE_MAX)) return;
-      // Each run costs what that run kept: a platform's share moves run by run
-      // (Talabat, Dec 2026: 49% to 70%), and one average made early runs look
-      // over-paid (their excess went to older sales) and late ones short-paid.
-      // A run outside 0–RUN_MAX (no sales in it, or paid more than they hold) keeps the average.
-      const runs = mine.map(p => {
-        const sold = O.reduce((a, o) => { const d = ctx.dkey(o.receivedAt); return a + (d >= p.periodFrom && d <= p.periodTo ? (o.receiptTotal || 0) - (o.discount || 0) : 0); }, 0);
-        const r = sold > 0 ? (sold - (p.paid || 0)) / 1.05 / sold : NaN;
-        return { from: p.periodFrom, to: p.periodTo, rate: r > 0 && r < RUN_MAX ? r : rate };
-      });
-      out[ch] = { from, to, rate, runs };
+      // A rate outside 0–50% means the portal paid out more than our orders hold
+      // (Noon, 16–30 Nov 2026): the portal figure is not used, the bank estimate stays.
+      if (!(rate > 0 && rate < 0.5)) return;
+      out[ch] = { from, to, rate };
     });
     return out;
   }

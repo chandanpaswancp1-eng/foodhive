@@ -234,9 +234,7 @@ function renderAcctSales() {
       const c = ch.find(x => x.channel === name) || {};
       const gross = rs.reduce((a, o) => a + (+o.receiptTotal || 0), 0) / 1.05;
       const disc = rs.reduce((a, o) => a + (+o.discount || 0), 0) / 1.05;
-      // The contract's own commission, so it matches the rate row in every month
-      // (agCost holds the invoiced commission where a month was invoiced).
-      const commission = rs.reduce((a, o) => a + FHCommission.platformParts(o).commission, 0);
+      const commission = (agCost[name] && agCost[name].commission) || 0;
       const sum = FHEntries.receivableSummary(c);
       return { name, gross, disc, net: gross - disc, commission, cycle: T[name] ? T[name].label : '–', expected: sum.expected, received: sum.received, paidIn: sum.paidIn, paidEarlier: sum.paidEarlier, paidLater: sum.paidLater, paidExtra: sum.paidExtra, paidOutside: sum.paidOutside, paidOther: sum.paidOther, still: sum.stillToReceive, short: sum.shortPaid, notTracked: sum.notTracked, next: sum.nextDue };
     });
@@ -250,7 +248,7 @@ function renderAcctSales() {
       ['Discount', 'disc', 'Discount of those orders ÷ 1.05'],
       ['Net Sales', 'net', 'Gross Sales − Discount'],
       ['Contract rate on base', 'rate', 'Commission plus payment fee the contract charges on the base (Platform Costs rate card)'],
-      ['Commission as per contract', 'commission', 'Contract rate on the commission base (Net Sales × 1.05 less delivery and packaging charges), ex-VAT. Keeta: ÷ 1.05, AED 6 minimum an order'],
+      ['Commission as per contract', 'commission', 'Contract commission on Net Sales (Platform Costs, ex-VAT)'],
       ['Payout cycle as per contract', 'cycle', 'FHCommission.PAYOUT_TERMS: the contract payout cycle (observed where the contract gives no day count)'],
       ['Expected Amount', 'expected', 'Every sale in the range, VAT-inclusive: customer paid incl. VAT − platform costs − VAT on fees (bank-settled where known)'],
       ['Amount Received', 'received', 'Payouts matched to these sales (Finance workbook settlements, mailbox, portal, Zoho or typed)'],
