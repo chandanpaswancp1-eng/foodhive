@@ -14663,6 +14663,8 @@ async function agGoto(page, from, to, branch) {
     setDates(from, to);
   }
   if (branch) S.f.location = ['Motor City', 'Jaddaf'].includes(branch) ? branch : 'All';
+  // Targets shows one month from its own picker, not the date range (it read February for a December question).
+  if (page === 'targets' && from) tgtMonth = from.slice(0, 7);
   syncFilterUI();
   render();
   await agSettle(page);
@@ -14672,12 +14674,18 @@ const agRowsOf = t => [...t.rows].map(r => [...r.cells].map(c => agClean(c.textC
 function agPageText(page, rows, only) {
   const root = $('#page-' + page);
   if (!root) return 'The page did not open.';
-  const out = [`Page: ${page}. Dates ${S.f.from || '?'} to ${S.f.to || '?'}. Branch ${Array.isArray(S.f.location) ? S.f.location.join(' + ') : S.f.location}.`];
+  const out = [`Page: ${page}. ${page === 'targets' ? 'Month ' + tgtMonth : `Dates ${S.f.from || '?'} to ${S.f.to || '?'}`}. Branch ${Array.isArray(S.f.location) ? S.f.location.join(' + ') : S.f.location}.`];
   const want = String(only || '').toLowerCase();
   if (!want) {
     const tiles = [...root.querySelectorAll('.kpi')].map(k => {
-      const g = c => agClean((k.querySelector(c) || {}).textContent);
+      // child nodes joined with a space: a note inside the value ("90" + "1 duplicate excluded") read as 901
+      const g = c => { const e = k.querySelector(c); return e ? agClean([...e.childNodes].map(n => n.textContent).join(' ')) : ''; };
       return `${g('.kh')}: ${g('.kv')}${g('.ks') ? ' (' + g('.ks') + ')' : ''}`;
+    });
+    // The procurement board draws its own tiles (.pob-tile), not .kpi.
+    root.querySelectorAll('.pob-tile').forEach(k => {
+      const g = c => { const e = k.querySelector(c); return e ? agClean([...e.childNodes].map(n => n.textContent).join(' ')) : ''; };
+      tiles.push(`${g('.pob-k')}: ${g('.pob-v')}${g('.pob-sub') ? ' (' + g('.pob-sub') + ')' : ''}${g('.pob-s') ? ' [' + g('.pob-s') + ']' : ''}`);
     });
     if (tiles.length) out.push('Tiles:\n' + tiles.join('\n'));
     const notes = [...root.querySelectorAll('.fe-status, .zoho-note')].map(e => agClean(e.textContent)).filter(Boolean);
@@ -14697,7 +14705,7 @@ function agPageText(page, rows, only) {
   const text = out.join('\n\n');
   return text.length > AG_MAX_TEXT ? text.slice(0, AG_MAX_TEXT) + '\n(cut: ask for one table with fewer rows)' : text;
 }
-const agKeep = () => { if (!AG.restore) AG.restore = { page: S.page, f: JSON.parse(JSON.stringify(S.f)) }; };
+const agKeep = () => { if (!AG.restore) AG.restore = { page: S.page, f: JSON.parse(JSON.stringify(S.f)), tgtMonth }; };
 
 const AG_ACTIONS = {
   open_page: i => `Open ${i.page}${i.from ? ` for ${i.from} to ${i.to}` : ''}${i.branch ? `, ${i.branch}` : ''}`,
@@ -14825,6 +14833,7 @@ async function agAsk(text) {
   if (AG.restore) {
     const back = AG.restore; AG.restore = null;
     Object.assign(S.f, back.f);
+    tgtMonth = back.tgtMonth;
     show(back.page);
     if (back.f.from && back.f.to) setDates(back.f.from, back.f.to);
     syncFilterUI();
