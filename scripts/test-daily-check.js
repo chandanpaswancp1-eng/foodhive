@@ -26,6 +26,22 @@ assert.strictEqual(bad.fails, 4, bad.text); // negative amount, no Jaddaf yester
 ['gc_777123', 'SecretBrand', 'db.internal', '9,500', 'person@example.com', 'Token Expired', 'AED'].forEach(w => assert.ok(!bad.text.includes(w), 'quiet output leaks ' + w));
 assert.ok(bad.text.includes('FAIL  Source Zoho Books: error') && bad.text.includes('FAIL  Yesterday has Jaddaf orders'));
 
+// Today's lines are pulled only while a dashboard is open (or overnight), apart
+// from the orders, so a new order without lines today is normal. An earlier day
+// without them is not.
+const noLines = receivedAt => {
+  const d = data([order('gc_1', 'Motor City'), order('up_2', 'Jaddaf')], {});
+  d.oj.orders.push(order('gc_3', 'Motor City', { receivedAt }));
+  d.oj.lastSync = Date.parse('2026-12-31T14:00:00+04:00');
+  return run(d, true);
+};
+const lineCheck = 'Every active order before today has item lines';
+const todays = noLines(Date.parse('2026-12-31T13:00:00+04:00'));
+assert.strictEqual(todays.fails, 0, todays.text);
+const older = noLines(at);
+assert.strictEqual(older.fails, 1, older.text);
+assert.ok(older.text.includes('FAIL  ' + lineCheck), older.text);
+
 // The full mode keeps the detail for a local run.
 assert.ok(run(data([order('gc_1', 'Motor City')], { sources: [{ name: 'Zoho Books', status: 'error', error: 'boom' }] }), false).text.includes('boom'));
 // Workflows never print a reply body (amounts, ids), and the routes that run

@@ -50,10 +50,11 @@ function audit({ oj, lj, aj, sj }, { from, today, quiet = false, log = console.l
 
   // Line items
   const byOrder = new Map(); L.forEach(l => { const k = String(l.orderId); if (!byOrder.has(k)) byOrder.set(k, []); byOrder.get(k).push(l); });
-  const lastSync = oj.lastSync || 0;
-  const noLines = O.filter(o => !o.cancelled && day(o.receivedAt) >= (lj.coveredFrom || from) && o.receivedAt < lastSync - 15 * 60e3 && !byOrder.has(String(o.id)));
+  // Today is left out: lines are synced apart from orders, only while a
+  // dashboard is open or overnight, so lastSync says nothing about them.
+  const noLines = O.filter(o => { const d = day(o.receivedAt); return !o.cancelled && d >= (lj.coveredFrom || from) && d < today && !byOrder.has(String(o.id)); });
   const nlDays = {}; noLines.forEach(o => { const k = `${o.location} ${day(o.receivedAt)}`; nlDays[k] = (nlDays[k] || 0) + 1; });
-  check('Every active order (older than the last sync) has item lines', noLines.length === 0, noLines.length ? JSON.stringify(nlDays) : '');
+  check('Every active order before today has item lines', noLines.length === 0, noLines.length ? JSON.stringify(nlDays) : '');
   const ordById = new Map(O.map(o => [String(o.id), o]));
   const orphan = [...byOrder.keys()].filter(k => !ordById.has(k));
   info('Item lines whose order is not in the range', `${orphan.length} orders`);
