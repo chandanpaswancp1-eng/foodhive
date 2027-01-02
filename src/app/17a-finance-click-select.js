@@ -145,7 +145,9 @@ function feRenderSettlements(f) {
     return Math.abs(g) <= 0.05 ? '<span class="fe-badge ok">within 5%</span>' : `<span class="fe-badge ${g < 0 ? 'bad' : 'blue'}">${g > 0 ? '+' : ''}${pc(g, 1)}</span>`;
   };
   const T = k => sum(rows, x => x.r[k]);
-  const accr = FHBooks.PLATFORMS.filter(p => !sel.tender || sel.tender === FHBooks.CHANNEL[p]).map(p => ({ p, a: st.platforms[p] && st.platforms[p].accrued })).filter(x => x.a && x.a.sales);
+  const accr = FHBooks.PLATFORMS.filter(p => !sel.tender || sel.tender === FHBooks.CHANNEL[p]).map(p => ({ p, a: st.platforms[p] && st.platforms[p].accrued }))
+    // a period due over 14 days ago is no longer "not yet paid": it is paid (payouts above) or overdue (receivables)
+    .filter(x => x.a && x.a.sales && !((x.a.due || x.a.to) && addDays(x.a.due || x.a.to, 14) < feToday()));
   // One row per credit: the contract's expected figure against what the bank
   // received. A credit can pay more than one period (the workbook notes Talabat's
   // 10-26 Nov credit); it counts as the payout for its own period in the receivables.

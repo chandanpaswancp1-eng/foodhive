@@ -76,13 +76,14 @@ function orderKpis(page, list) {
 // Per-kitchen figures for one page: { tile title: { v: number|null, f: formatter, add: additive? } }.
 // Same formulas as the page's own tiles, over base(page, false, kitchen).
 // Trading days behind Avg Orders / Day: days in the date range on which the
-// kitchen (Branch filter, or \`loc\`) had at least one order, cancelled ones
-// included. Only the date, Branch and Day Name filters apply, so a brand,
+// kitchen (Branch filter, or \`loc\`) had at least one order that was not
+// cancelled (2 Jan 2027: four Jaddaf launch days with only cancelled orders
+// counted as trading days). Only the date, Branch and Day Name filters apply, so a brand,
 // channel or hour filter still divides by every day the kitchen was open
 // and days it sold none of that brand count as zero.
 const tradingDayKeys = loc => {
   const kitchen = loc == null ? S.f.location : loc;
-  return new Set(S.orders.filter(o => dateOk(o.receivedAt) && eq(o.location, kitchen) && eq(dowOf(o.receivedAt), S.f.day)).map(o => dkey(o.receivedAt)));
+  return new Set(S.orders.filter(o => !o.cancelled && dateOk(o.receivedAt) && eq(o.location, kitchen) && eq(dowOf(o.receivedAt), S.f.day)).map(o => dkey(o.receivedAt)));
 };
 // Avg Orders / Day counts whole days only. Today is still trading, so while
 // another day is in range its orders and its day are both left out (a lone
@@ -98,7 +99,7 @@ function avgBasis(orders, keys, page, loc) {
     const kitchen = loc == null ? S.f.location : loc;
     return {
       orders: base(page, true, loc).filter(o => !o.cancelled && inWin(o.receivedAt)),
-      keys: new Set(S.orders.filter(o => inWin(o.receivedAt) && eq(o.location, kitchen) && eq(dowOf(o.receivedAt), S.f.day)).map(o => dkey(o.receivedAt)))
+      keys: new Set(S.orders.filter(o => !o.cancelled && inWin(o.receivedAt) && eq(o.location, kitchen) && eq(dowOf(o.receivedAt), S.f.day)).map(o => dkey(o.receivedAt)))
     };
   });
   return FHKpi.avgBasis(orders, keys, o => dkey(o.receivedAt), today, recent);

@@ -42,7 +42,7 @@ function exFig(all, perOrderCost, dropDay = dkey(Date.now())) {
   // Per-order platform cost (Platform Costs' Net after Per-order Costs): invoices,
   // bank settlements, contracts and card fees, for every subset the deck shows.
   const comm = perOrderCost != null ? perOrderCost : (all.length ? platformCosts(all, null, null, {}).perOrder : 0);
-  const dayKeys = new Set(all.map(oDay)); // a day counts when it had any order, cancelled too (as the Sales tile)
+  const dayKeys = new Set(O.map(oDay)); // a day counts when it had an order that was not cancelled (as the Sales tile)
   // Whole days only, as Avg Orders / Day: today is left out while it is still trading.
   const partialToday = !!dropDay && dayKeys.size > 1 && dayKeys.has(dropDay);
   if (partialToday) dayKeys.delete(dropDay);

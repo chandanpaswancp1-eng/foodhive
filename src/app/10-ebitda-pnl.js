@@ -324,6 +324,16 @@ const plNarrowed = () => ['channel', 'brand', 'cuisine'].some(k => S.f[k] != nul
 // The dashboard build-up for one kitchen (or the filter's) and dates.
 // The expense categories inside an operating-cost line, and the accounts
 // inside each (hover text on the statement; "Other" never stands unnamed).
+// Kitchen split of food cost, flagged and not guessed (2 Jan 2027: Jaddaf 11%
+// against Motor City 32%, because Zoho books one kitchen's food under the other).
+function plFoodSplitNote(cols) {
+  const k = cols.filter(c => FHEntries.BRANCHES.includes(c.h) && c.s.lines.net >= FE_MIN_NET).map(c => ({ h: c.h, p: c.s.lines.food / c.s.lines.net }));
+  if (k.length < 2) return '';
+  k.sort((a, b) => a.p - b.p);
+  const lo = k[0], hi = k[k.length - 1];
+  if (!(hi.p > 0) || lo.p >= hi.p / 2) return '';
+  return ` · Kitchen split not reliable: food cost is ${pc(lo.p, 1)} at ${lo.h} against ${pc(hi.p, 1)} at ${hi.h}, so part of ${lo.h}'s food is probably booked under ${hi.h} in Zoho. The kitchens' Gross Profit, Contribution and EBITDA are as booked; the Total is right. To fix: book the bills at ${lo.h}'s Zoho location or upload the GRPO tracker.`;
+}
 function plLineParts(st, k) {
   if (!st || !st.pf || !['labour', 'occupancy', 'marketing', 'ga'].includes(k)) return '';
   const parts = expCategoryParts(st.pf);
@@ -379,7 +389,7 @@ function renderEbitda() {
   if (plHead) {
     const period = from === to ? shortDay(from) : `${shortDay(from)} – ${shortDay(to)}`;
     const flashTxt = hl && hl.flash ? ` Flash estimate for ${esc(feMonthName(hl.flash.months[0]))}.` : '';
-    plHead.innerHTML = `<b>${esc(period)}:</b> EBITDA ${money(L.ebitda)} on net sales of ${money(L.net)} (${pcv(R.ebitdaPct)} of net sales).${narrowed ? ' Filtered view.' : ''}${flashTxt}`;
+    plHead.innerHTML = `<b>${esc(period)}:</b> EBITDA ${money(L.ebitda)} on net sales of ${money(L.net)} (${pcv(R.ebitdaPct)} of net sales).${narrowed ? ' Filtered view.' : ''}${flashTxt}${esc(fbTwoFigures(hl, H, st))}`;
   }
   kpis('kpi-ebitda', [
     ['EBITDA', money(L.ebitda) + badge, false, drill, false, tipOf('EBITDA') + est, 'drill'],
@@ -433,7 +443,7 @@ function renderEbitda() {
   const memo = $('#plMemo');
   if (memo) {
     const sr = st.ratios;
-    memo.innerHTML = `Prime cost ${money(st.lines.food + st.lines.packaging + st.lines.labour)} (${pcv(sr.primePct)}) · contribution margin ${pcv(sr.cmPct)} · fixed costs ${money(sr.fixed)} · break-even ${sr.breakEven == null ? 'not reachable' : money(sr.breakEven)}${view === 'month' && cols.some(c => /\*$/.test(c.h)) ? ' · * part of the month' : ''}${est ? ' · ' + esc(est.trim()) : ''}`;
+    memo.innerHTML = `Prime cost ${money(st.lines.food + st.lines.packaging + st.lines.labour)} (${pcv(sr.primePct)}) · contribution margin ${pcv(sr.cmPct)} · fixed costs ${money(sr.fixed)} · break-even ${sr.breakEven == null ? 'not reachable' : money(sr.breakEven)}${view === 'month' && cols.some(c => /\*$/.test(c.h)) ? ' · * part of the month' : ''}${est ? ' · ' + esc(est.trim()) : ''}${esc(plFoodSplitNote(view === 'kitchen' ? cols : []))}`;
   }
   const vt = $('#plView');
   if (vt) {

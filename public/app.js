@@ -1153,13 +1153,14 @@ function orderKpis(page, list) {
 // Per-kitchen figures for one page: { tile title: { v: number|null, f: formatter, add: additive? } }.
 // Same formulas as the page's own tiles, over base(page, false, kitchen).
 // Trading days behind Avg Orders / Day: days in the date range on which the
-// kitchen (Branch filter, or \`loc\`) had at least one order, cancelled ones
-// included. Only the date, Branch and Day Name filters apply, so a brand,
+// kitchen (Branch filter, or \`loc\`) had at least one order that was not
+// cancelled (2 Jan 2027: four Jaddaf launch days with only cancelled orders
+// counted as trading days). Only the date, Branch and Day Name filters apply, so a brand,
 // channel or hour filter still divides by every day the kitchen was open
 // and days it sold none of that brand count as zero.
 const tradingDayKeys = loc => {
   const kitchen = loc == null ? S.f.location : loc;
-  return new Set(S.orders.filter(o => dateOk(o.receivedAt) && eq(o.location, kitchen) && eq(dowOf(o.receivedAt), S.f.day)).map(o => dkey(o.receivedAt)));
+  return new Set(S.orders.filter(o => !o.cancelled && dateOk(o.receivedAt) && eq(o.location, kitchen) && eq(dowOf(o.receivedAt), S.f.day)).map(o => dkey(o.receivedAt)));
 };
 // Avg Orders / Day counts whole days only. Today is still trading, so while
 // another day is in range its orders and its day are both left out (a lone
@@ -1175,7 +1176,7 @@ function avgBasis(orders, keys, page, loc) {
     const kitchen = loc == null ? S.f.location : loc;
     return {
       orders: base(page, true, loc).filter(o => !o.cancelled && inWin(o.receivedAt)),
-      keys: new Set(S.orders.filter(o => inWin(o.receivedAt) && eq(o.location, kitchen) && eq(dowOf(o.receivedAt), S.f.day)).map(o => dkey(o.receivedAt)))
+      keys: new Set(S.orders.filter(o => !o.cancelled && inWin(o.receivedAt) && eq(o.location, kitchen) && eq(dowOf(o.receivedAt), S.f.day)).map(o => dkey(o.receivedAt)))
     };
   });
   return FHKpi.avgBasis(orders, keys, o => dkey(o.receivedAt), today, recent);
@@ -1934,7 +1935,7 @@ function renderSales() {
   S.orders.forEach(o => {
     if (!dowFallback && !dateOk(o.receivedAt)) return;
     const d = dkey(o.receivedAt);
-    if (!inDowWindow(d) || !eq(o.location, S.f.location)) return;
+    if (o.cancelled || !inDowWindow(d) || !eq(o.location, S.f.location)) return;
     dowDays[(dubaiDOW(o.receivedAt) + 6) % 7].add(d);
   });
   const additive = ['sales', 'gross', 'receipt', 'orders', 'disc'].includes(m);
@@ -3747,6 +3748,16 @@ const plNarrowed = () => ['channel', 'brand', 'cuisine'].some(k => S.f[k] != nul
 // The dashboard build-up for one kitchen (or the filter's) and dates.
 // The expense categories inside an operating-cost line, and the accounts
 // inside each (hover text on the statement; "Other" never stands unnamed).
+// Kitchen split of food cost, flagged and not guessed (2 Jan 2027: Jaddaf 11%
+// against Motor City 32%, because Zoho books one kitchen's food under the other).
+function plFoodSplitNote(cols) {
+  const k = cols.filter(c => FHEntries.BRANCHES.includes(c.h) && c.s.lines.net >= FE_MIN_NET).map(c => ({ h: c.h, p: c.s.lines.food / c.s.lines.net }));
+  if (k.length < 2) return '';
+  k.sort((a, b) => a.p - b.p);
+  const lo = k[0], hi = k[k.length - 1];
+  if (!(hi.p > 0) || lo.p >= hi.p / 2) return '';
+  return ` · Kitchen split not reliable: food cost is ${pc(lo.p, 1)} at ${lo.h} against ${pc(hi.p, 1)} at ${hi.h}, so part of ${lo.h}'s food is probably booked under ${hi.h} in Zoho. The kitchens' Gross Profit, Contribution and EBITDA are as booked; the Total is right. To fix: book the bills at ${lo.h}'s Zoho location or upload the GRPO tracker.`;
+}
 function plLineParts(st, k) {
   if (!st || !st.pf || !['labour', 'occupancy', 'marketing', 'ga'].includes(k)) return '';
   const parts = expCategoryParts(st.pf);
@@ -3802,7 +3813,7 @@ function renderEbitda() {
   if (plHead) {
     const period = from === to ? shortDay(from) : `${shortDay(from)} – ${shortDay(to)}`;
     const flashTxt = hl && hl.flash ? ` Flash estimate for ${esc(feMonthName(hl.flash.months[0]))}.` : '';
-    plHead.innerHTML = `<b>${esc(period)}:</b> EBITDA ${money(L.ebitda)} on net sales of ${money(L.net)} (${pcv(R.ebitdaPct)} of net sales).${narrowed ? ' Filtered view.' : ''}${flashTxt}`;
+    plHead.innerHTML = `<b>${esc(period)}:</b> EBITDA ${money(L.ebitda)} on net sales of ${money(L.net)} (${pcv(R.ebitdaPct)} of net sales).${narrowed ? ' Filtered view.' : ''}${flashTxt}${esc(fbTwoFigures(hl, H, st))}`;
   }
   kpis('kpi-ebitda', [
     ['EBITDA', money(L.ebitda) + badge, false, drill, false, tipOf('EBITDA') + est, 'drill'],
@@ -3856,7 +3867,7 @@ function renderEbitda() {
   const memo = $('#plMemo');
   if (memo) {
     const sr = st.ratios;
-    memo.innerHTML = `Prime cost ${money(st.lines.food + st.lines.packaging + st.lines.labour)} (${pcv(sr.primePct)}) · contribution margin ${pcv(sr.cmPct)} · fixed costs ${money(sr.fixed)} · break-even ${sr.breakEven == null ? 'not reachable' : money(sr.breakEven)}${view === 'month' && cols.some(c => /\*$/.test(c.h)) ? ' · * part of the month' : ''}${est ? ' · ' + esc(est.trim()) : ''}`;
+    memo.innerHTML = `Prime cost ${money(st.lines.food + st.lines.packaging + st.lines.labour)} (${pcv(sr.primePct)}) · contribution margin ${pcv(sr.cmPct)} · fixed costs ${money(sr.fixed)} · break-even ${sr.breakEven == null ? 'not reachable' : money(sr.breakEven)}${view === 'month' && cols.some(c => /\*$/.test(c.h)) ? ' · * part of the month' : ''}${est ? ' · ' + esc(est.trim()) : ''}${esc(plFoodSplitNote(view === 'kitchen' ? cols : []))}`;
   }
   const vt = $('#plView');
   if (vt) {
@@ -4358,6 +4369,17 @@ function fbTieNote(months) {
   const t = fbRevenueTieOut();
   if (!t || t.ok || !(months || []).includes(t.month)) return '';
   return ` Check: the ${feMonthName(t.month)} management accounts book ${money(t.statement)} of revenue against ${money(t.orders)} of orders (${pc(Math.abs(t.pct), 1)} ${t.gap > 0 ? 'lower' : 'higher'}), so their figures for that month look incomplete.`;
+}
+// A flash headline and the build-up from the month's own bills, side by side,
+// when they are far apart (2 Jan 2027: December -114K against -24K, because
+// December's bills were not all in Zoho). Plain text; '' when close or no flash.
+function fbTwoFigures(hl, H, st) {
+  if (!hl || !hl.flash || !H || !st || !st.lines.net) return '';
+  const a = H.lines.ebitda, b = st.lines.ebitda;
+  if (a == null || b == null || Math.abs(a - b) < 0.05 * st.lines.net) return '';
+  const fp = s => (s.ratios.foodPct == null ? null : pc(s.ratios.foodPct, 1));
+  const food = fp(H) && fp(st) ? ` (food cost ${fp(st)} from the bills against ${fp(H)} in the estimate)` : '';
+  return ` Two figures: the flash estimate gives EBITDA ${money(a)}; the build-up from this month's own bills gives ${money(b)}${food}. When the month's bills are not all in Zoho the build-up is too favourable, so the true figure is likely between the two.`;
 }
 function fbFlashWhy(hl) {
   if (!hl || !hl.flash) return '';
@@ -5405,7 +5427,7 @@ function exFig(all, perOrderCost, dropDay = dkey(Date.now())) {
   // Per-order platform cost (Platform Costs' Net after Per-order Costs): invoices,
   // bank settlements, contracts and card fees, for every subset the deck shows.
   const comm = perOrderCost != null ? perOrderCost : (all.length ? platformCosts(all, null, null, {}).perOrder : 0);
-  const dayKeys = new Set(all.map(oDay)); // a day counts when it had any order, cancelled too (as the Sales tile)
+  const dayKeys = new Set(O.map(oDay)); // a day counts when it had an order that was not cancelled (as the Sales tile)
   // Whole days only, as Avg Orders / Day: today is left out while it is still trading.
   const partialToday = !!dropDay && dayKeys.size > 1 && dayKeys.has(dropDay);
   if (partialToday) dayKeys.delete(dropDay);
@@ -7328,7 +7350,9 @@ function feRenderSettlements(f) {
     return Math.abs(g) <= 0.05 ? '<span class="fe-badge ok">within 5%</span>' : `<span class="fe-badge ${g < 0 ? 'bad' : 'blue'}">${g > 0 ? '+' : ''}${pc(g, 1)}</span>`;
   };
   const T = k => sum(rows, x => x.r[k]);
-  const accr = FHBooks.PLATFORMS.filter(p => !sel.tender || sel.tender === FHBooks.CHANNEL[p]).map(p => ({ p, a: st.platforms[p] && st.platforms[p].accrued })).filter(x => x.a && x.a.sales);
+  const accr = FHBooks.PLATFORMS.filter(p => !sel.tender || sel.tender === FHBooks.CHANNEL[p]).map(p => ({ p, a: st.platforms[p] && st.platforms[p].accrued }))
+    // a period due over 14 days ago is no longer "not yet paid": it is paid (payouts above) or overdue (receivables)
+    .filter(x => x.a && x.a.sales && !((x.a.due || x.a.to) && addDays(x.a.due || x.a.to, 14) < feToday()));
   // One row per credit: the contract's expected figure against what the bank
   // received. A credit can pay more than one period (the workbook notes Talabat's
   // 10-26 Nov credit); it counts as the payout for its own period in the receivables.
@@ -7648,6 +7672,8 @@ function renderFinance() {
   if (unrec > 0) add('warn', `${unrec} trading branch-day${unrec === 1 ? '' : 's'} not reconciled (no declared cash, card or aggregator figure).`, 'acctsales');
   if (pay && pay.overLimit && pay.overLimit.length) add('bad', `${pay.overLimit.length} supplier${pay.overLimit.length === 1 ? '' : 's'} over the credit limit.`, 'payables');
   if (pay && pay.overdue > 0.5) add('warn', `${money(pay.overdue)} owed to suppliers is past its due date.`, 'payables');
+  const two = fbTwoFigures(hl, H, st);
+  if (two) add('warn', two.trim(), 'ebitda');
   const tie = fbRevenueTieOut();
   if (tie && !tie.ok) add('bad', `Management accounts revenue for ${feMonthName(tie.month)} is ${money(tie.statement)} but the orders give ${money(tie.orders)} (${pc(Math.abs(tie.pct), 1)} ${tie.gap > 0 ? 'lower' : 'higher'}). Check that the statement covers the whole month before relying on its EBITDA.`, 'sources');
   const setl = fbDoc('settlements');
@@ -7910,7 +7936,7 @@ function renderAcctSales() {
       ? `The channel totals equal the sum of their payout periods below (expected ${feAmt(chk.expected)}, received ${feAmt(chk.received)}).`
       : `<span class="fe-warn">Does not agree with the payout periods below: expected differs by ${feAmt(chk.diffExpected)}, received by ${feAmt(chk.diffReceived)}. Check before using these figures.</span>`;
     const bridgeText = S.f.location && S.f.location !== 'All' && !(Array.isArray(S.f.location) && !S.f.location.length) ? ' Paid in these dates is this kitchen\'s share; Payouts Received shows the whole credit.' : '';
-    const recvCaption = `<caption class="fe-cap small muted">One column per aggregator for the sales in the range, ex-VAT. ${chkText} Amount Received counts payouts by the sales they paid; Paid in these dates counts them by the day they were paid, as Payouts Received does.${bridgeText}</caption>`;
+    const recvCaption = `<caption class="fe-cap small muted">One column per aggregator for the sales in the range. Gross, Discount, Net and Commission are ex-VAT; Expected Amount and the rows under it include VAT. ${chkText} Amount Received counts payouts by the sales they paid; Paid in these dates counts them by the day they were paid, as Payouts Received does.${bridgeText}</caption>`;
     const T = FHCommission.PAYOUT_TERMS;
     const AG = ['Talabat', 'Deliveroo', 'Keeta 2.0', 'Careem', 'Noon'];
     // Gross and discount from the orders (receipt and discount are VAT-inclusive, so ÷ 1.05);
@@ -7968,7 +7994,7 @@ function renderAcctSales() {
     // Still to receive must equal the Outstanding tile (checked on the whole table only, not one aggregator).
     const totalCheck = chPick || Math.abs(sumOf('still') - (fAll.recv.outstanding || 0)) <= 0.05 ? '' : ' <span class="fe-warn">Still to receive does not equal the Outstanding tile.</span>';
     rt.innerHTML = `${recvCaption}<thead><tr><th scope="col">Aggregator</th>${headCells}<th scope="col" class="num">Total</th></tr></thead><tbody>${bodyRows}`
-      + `<tr><td colspan="${shown.length + 2}" class="small muted fe-recv-note">Payout dates follow the contracts: Deliveroo weekly (Mon–Sun), paid within 2 business days; Careem weekly; Noon fortnightly; Keeta for 1–7, 8–14, 15–21 and 22–month end, paid within 4 business days (General Terms). Talabat (not in its LOA) pays twice a week, Sat–Mon and Tue–Fri runs about 3 days later, as its payment emails show. Received counts payouts recorded in Zoho or typed under Entries → Aggregator payouts${ut ? `; Zoho's bookkeeping of aggregator transfers stopped on 7 Oct and Jaddaf's payouts were never booked, so later sales past their payout date show as "Due, not recorded" until the payouts are booked or typed` : ''}. Expected payouts are estimates: statements also carry refunds and adjustments.${totalCheck}</td></tr></tbody>`;
+      + `<tr><td colspan="${shown.length + 2}" class="small muted fe-recv-note">Payout dates follow the contracts: Deliveroo weekly (Mon–Sun), paid within 2 business days; Careem weekly; Noon fortnightly; Keeta for 1–7, 8–14, 15–21 and 22–month end, paid within 4 business days (General Terms). Talabat (not in its LOA) pays twice a week, Sat–Mon and Tue–Fri runs about 3 days later, as its payment emails show. Received counts payouts from the bank settlements workbook, the mailbox, the partner portals and Zoho, and those typed under Entries → Aggregator payouts${ut ? `; Zoho's bookkeeping of aggregator transfers stopped on 7 Oct and Jaddaf's payouts were never booked, so later sales past their payout date show as "Due, not recorded" until the payouts are booked or typed` : ''}. Expected payouts are estimates: statements also carry refunds and adjustments.${totalCheck}</td></tr></tbody>`;
     $$('th.fe-click', rt).forEach(th => { th.onclick = () => feSelect('acctsales', 'tender', th.dataset.k); });
     const pick = $('#fe-recv-ch');
     if (pick) {

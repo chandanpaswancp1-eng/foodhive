@@ -89,6 +89,8 @@ function renderFinance() {
   if (unrec > 0) add('warn', `${unrec} trading branch-day${unrec === 1 ? '' : 's'} not reconciled (no declared cash, card or aggregator figure).`, 'acctsales');
   if (pay && pay.overLimit && pay.overLimit.length) add('bad', `${pay.overLimit.length} supplier${pay.overLimit.length === 1 ? '' : 's'} over the credit limit.`, 'payables');
   if (pay && pay.overdue > 0.5) add('warn', `${money(pay.overdue)} owed to suppliers is past its due date.`, 'payables');
+  const two = fbTwoFigures(hl, H, st);
+  if (two) add('warn', two.trim(), 'ebitda');
   const tie = fbRevenueTieOut();
   if (tie && !tie.ok) add('bad', `Management accounts revenue for ${feMonthName(tie.month)} is ${money(tie.statement)} but the orders give ${money(tie.orders)} (${pc(Math.abs(tie.pct), 1)} ${tie.gap > 0 ? 'lower' : 'higher'}). Check that the statement covers the whole month before relying on its EBITDA.`, 'sources');
   const setl = fbDoc('settlements');

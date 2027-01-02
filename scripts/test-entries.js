@@ -304,6 +304,7 @@ const at = (day, hour = 14) => Date.parse(day + 'T00:00:00Z') + (hour - 4) * 360
     let x = E.receivables(orders, [], dayOf, com, '2026-12-01', '2026-12-31', '2026-12-30', C.payoutDue);
     close(x.expectedAll, exp); close(x.dueUnrecorded, 0); close(x.overdue, 0); close(x.notYetDue, 0);
     assert.ok(x.periods.every(p => p.status === 'Expected' || p.status === 'Not tracked'), 'expected-only periods are not judged');
+    assert.ok(x.periods.every(p => p.judged === false), 'periods say they are not judged, so the page can mark the date (expected)');
   });
 const P = (date, location, category, qty, unitCost, item = 'x', supplier = 'S') => ({ date, location, category, qty, unitCost, item, unit: 'kg', supplier });
   const docs = {
