@@ -124,6 +124,14 @@ FoodHive Operations & Sales Analytics Dashboard — a functional replica of the 
 - The local server keeps the daily count in memory. Connections shows "AI assistant (Ask AI)". `FoodHive.agentTool(name, input)` runs one tool from the console, for checking.
 - Tests: `scripts/test-agent.js`, `scripts/test-orders-query.js`, and the agent case in `scripts/test-endpoint-guards.js`.
 
+## Formula audit decisions (2 Jan 2027)
+- Production check of the sales, operations, finance and purchasing pages found no figure errors; the user then said "fix 1-4 decision" and the recommended option was taken for each.
+- A flash headline far from the build-up (over 5% of Net Sales) states both EBITDA figures and their food cost (`fbTwoFigures`: Profit & Loss headline, Finance Overview Needs Attention). December 2026: -114.02K against -23.64K, because December's bills were not all in Zoho.
+- Kitchen food split is flagged, not guessed (`plFoodSplitNote`, under the P&L statement) when one kitchen's food cost is under half the other's.
+- A trading day is a day with at least one order that was not cancelled (`tradingDayKeys`, the day-of-week average, `exFig`); Jaddaf's four launch days of cancelled orders no longer count.
+- Cash & Receivables labels only: periods return `judged` so observed dates show "(expected)", the footnote names every payout source, the caption says which rows include VAT, and "Accrued, not yet paid" drops periods due over 14 days ago. Receivables figures were not changed (what counts as outstanding, Talabat short-pay, Noon's cycle are still open).
+- The assistant's reader reads the procurement board tiles (`.pob-tile`) and the Targets page for the month asked.
+
 ## Quick Start
 ```bash
 # Start server

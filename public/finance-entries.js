@@ -836,7 +836,7 @@
       else if (!P.judged) status = P.received > 0.005 ? 'Part received' : 'Expected';
       else if (P.today && P.dueOn > P.today) status = P.received > 0.005 ? 'Part received' : 'Not yet due';
       else status = late ? 'Overdue' : (P.received > 0.005 ? 'Part received' : 'Due');
-      return { channel: P.channel, location: P.location, from: P.from, to: P.to, dueOn: P.dueOn, orders: P.orders, expected: round2(P.expected), received: round2(Math.min(P.received, P.expected)), short: round2(P.short), remaining: round2(remaining), untracked: round2(P.untracked), status };
+      return { channel: P.channel, location: P.location, from: P.from, to: P.to, dueOn: P.dueOn, orders: P.orders, expected: round2(P.expected), received: round2(Math.min(P.received, P.expected)), short: round2(P.short), remaining: round2(remaining), untracked: round2(P.untracked), status, judged: P.judged };
     }).sort((a, b) => String(b.dueOn).localeCompare(String(a.dueOn)) || a.channel.localeCompare(b.channel) || a.location.localeCompare(b.location));
     return { periods, expected: round2(expected), received: round2(received), outstanding: round2(Math.max(0, expected - received - short)), short: round2(short), overdue: round2(overdue), collection: expected ? received / expected : null, untracked: round2(untracked), trackedTo: tracked.length ? tracked[tracked.length - 1] : null, expectedAll: round2(expected + untracked), dueUnrecorded: round2(dueUnrecorded), notYetDue: round2(notYetDue), notYetDueUntracked: round2(notYetDueUntracked), nextDue: firstOf(nextAll), channels, paid: paidOf(paidAll) };
   }

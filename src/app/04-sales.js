@@ -484,7 +484,7 @@ function renderSales() {
   S.orders.forEach(o => {
     if (!dowFallback && !dateOk(o.receivedAt)) return;
     const d = dkey(o.receivedAt);
-    if (!inDowWindow(d) || !eq(o.location, S.f.location)) return;
+    if (o.cancelled || !inDowWindow(d) || !eq(o.location, S.f.location)) return;
     dowDays[(dubaiDOW(o.receivedAt) + 6) % 7].add(d);
   });
   const additive = ['sales', 'gross', 'receipt', 'orders', 'disc'].includes(m);

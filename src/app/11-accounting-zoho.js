@@ -459,6 +459,17 @@ function fbTieNote(months) {
   if (!t || t.ok || !(months || []).includes(t.month)) return '';
   return ` Check: the ${feMonthName(t.month)} management accounts book ${money(t.statement)} of revenue against ${money(t.orders)} of orders (${pc(Math.abs(t.pct), 1)} ${t.gap > 0 ? 'lower' : 'higher'}), so their figures for that month look incomplete.`;
 }
+// A flash headline and the build-up from the month's own bills, side by side,
+// when they are far apart (2 Jan 2027: December -114K against -24K, because
+// December's bills were not all in Zoho). Plain text; '' when close or no flash.
+function fbTwoFigures(hl, H, st) {
+  if (!hl || !hl.flash || !H || !st || !st.lines.net) return '';
+  const a = H.lines.ebitda, b = st.lines.ebitda;
+  if (a == null || b == null || Math.abs(a - b) < 0.05 * st.lines.net) return '';
+  const fp = s => (s.ratios.foodPct == null ? null : pc(s.ratios.foodPct, 1));
+  const food = fp(H) && fp(st) ? ` (food cost ${fp(st)} from the bills against ${fp(H)} in the estimate)` : '';
+  return ` Two figures: the flash estimate gives EBITDA ${money(a)}; the build-up from this month's own bills gives ${money(b)}${food}. When the month's bills are not all in Zoho the build-up is too favourable, so the true figure is likely between the two.`;
+}
 function fbFlashWhy(hl) {
   if (!hl || !hl.flash) return '';
   const f = hl.flash, b = f.basis, mo = feMonthName(f.months[0]);
